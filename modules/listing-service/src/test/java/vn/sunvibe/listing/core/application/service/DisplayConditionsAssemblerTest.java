@@ -4,11 +4,13 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.domain.model.listing.AgreementReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayConditions;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
+import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.listing.UnitAvailability;
@@ -22,7 +24,9 @@ import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -210,6 +214,209 @@ class DisplayConditionsAssemblerTest {
         units.availability(new UnitAvailabilityFacts(UNIT, "P101", "RESERVED", false));
 
         assertThrows(IllegalStateException.class, () -> assembler().withoutLock(ROW, ListingState.UNPUBLISHED, NOW));
+    }
+
+    /**
+     * listing-publish E06-S7c spec E06S7c-D3, LJ-18: three listings of three units and agreements: one {@code reviews}
+     * call with the three pairs and one {@code availability} call with the three units, and each entry equal to what the
+     * single read form answers for its row with its stored state.
+     */
+    @Test
+    void withoutLock_setOfThree_oneCallEachEqualToSingle() {
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000S1", "01UNIT000000000000000000S1", "01AGREEMENT00000000000000S1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000S2", "01UNIT000000000000000000S2", "01AGREEMENT00000000000000S2",
+                        ListingState.UNPUBLISHED),
+                row("01LISTING0000000000000000S3", "01UNIT000000000000000000S3", "01AGREEMENT00000000000000S3",
+                        ListingState.PAUSED));
+        reviewOf(rows.get(0), false, true, List.of(), snapshotTerms());
+        reviewOf(rows.get(1), false, false, List.of("SUSPENDED", "OWNER"), snapshotTerms());
+        reviewOf(rows.get(2), true, false, List.of("ENDED"), null);
+        units.availability(new UnitAvailabilityFacts(rows.get(0).unitId(), "P101", "AVAILABLE", false));
+        units.availability(new UnitAvailabilityFacts(rows.get(1).unitId(), "P102", "OCCUPIED", false));
+        units.availability(new UnitAvailabilityFacts(rows.get(2).unitId(), "P103", "AVAILABLE", true));
+        Map<String, FreshnessSummary> freshness = freshnessOf(rows, List.of(confirmedToday(), FreshnessSummary.none(),
+                new FreshnessSummary(FreshnessPolicy.today(NOW).minusDays(3), false)));
+
+        List<ListingConditions> entries = assembler().withoutLock(rows, freshness, NOW);
+        List<String> reviewCalls = rights.calls();
+        List<String> unitCalls = units.calls();
+
+        List<ListingConditions> single = singleForms(rows);
+        assertAll(
+                () -> assertEquals(List.of("reviews [01UNIT000000000000000000S1 01AGREEMENT00000000000000S1,"
+                        + " 01UNIT000000000000000000S2 01AGREEMENT00000000000000S2,"
+                        + " 01UNIT000000000000000000S3 01AGREEMENT00000000000000S3]"), reviewCalls),
+                () -> assertEquals(List.of("availability [01UNIT000000000000000000S1, 01UNIT000000000000000000S2,"
+                        + " 01UNIT000000000000000000S3]"), unitCalls),
+                () -> assertEquals(single, entries),
+                () -> assertEquals(conditionsOf(single), conditionsOf(entries)));
+    }
+
+    /**
+     * E06S7c-D3: two rows of one (unit, agreement) pair and a third on that unit under another agreement: the pair and
+     * the unit sent once each, and every row answered with its own pair's and unit's answer, in the rows' order.
+     */
+    @Test
+    void withoutLock_repeatedPairAndUnit_oneEntryEachEveryRowAnswered() {
+        String unit = "01UNIT000000000000000000R1";
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000R1", unit, "01AGREEMENT00000000000000R1", ListingState.PUBLISHED),
+                row("01LISTING0000000000000000R2", unit, "01AGREEMENT00000000000000R1", ListingState.PUBLISHED),
+                row("01LISTING0000000000000000R3", unit, "01AGREEMENT00000000000000R2", ListingState.PUBLISHED));
+        reviewOf(rows.get(0), false, true, List.of(), snapshotTerms());
+        reviewOf(rows.get(2), false, false, List.of("OWNER"), snapshotTerms());
+        units.availability(new UnitAvailabilityFacts(unit, "P101", "AVAILABLE", false));
+        Map<String, FreshnessSummary> freshness = freshnessOf(rows, List.of(confirmedToday(), confirmedToday(),
+                confirmedToday()));
+
+        List<ListingConditions> entries = assembler().withoutLock(rows, freshness, NOW);
+        List<String> reviewCalls = rights.calls();
+        List<String> unitCalls = units.calls();
+
+        List<ListingConditions> single = singleForms(rows);
+        assertAll(
+                () -> assertEquals(List.of("reviews [" + unit + " 01AGREEMENT00000000000000R1, " + unit
+                        + " 01AGREEMENT00000000000000R2]"), reviewCalls),
+                () -> assertEquals(List.of("availability [" + unit + "]"), unitCalls),
+                () -> assertEquals(single, entries),
+                () -> assertEquals(conditionsOf(single), conditionsOf(entries)));
+    }
+
+    /** E06S7c-D3, E06S1-D9: an E05 group listing does not know empties only the entries of that pair (not visible). */
+    @Test
+    void withoutLock_unknownGroup_onlyThatPairEmpty() {
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000U1", "01UNIT000000000000000000U1", "01AGREEMENT00000000000000U1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000U2", "01UNIT000000000000000000U1", "01AGREEMENT00000000000000U1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000U3", "01UNIT000000000000000000U2", "01AGREEMENT00000000000000U2",
+                        ListingState.PUBLISHED));
+        reviewOf(rows.get(0), false, false, List.of("SOMETHING_NEW"), snapshotTerms());
+        reviewOf(rows.get(2), false, true, List.of(), snapshotTerms());
+        units.availability(new UnitAvailabilityFacts("01UNIT000000000000000000U1", "P101", "AVAILABLE", false));
+        units.availability(new UnitAvailabilityFacts("01UNIT000000000000000000U2", "P102", "AVAILABLE", false));
+
+        List<ListingConditions> entries = assembler().withoutLock(rows, freshnessOf(rows, List.of(confirmedToday(),
+                confirmedToday(), confirmedToday())), NOW);
+
+        assertEquals(List.of(false, false, true), entries.stream().map(ListingConditions::readable).toList());
+    }
+
+    /** E06S7c-D3: more than 250 rows are refused before any read. */
+    @Test
+    void withoutLock_251Rows_refused() {
+        List<ListingRow> rows = new ArrayList<>();
+        Map<String, FreshnessSummary> freshness = new HashMap<>();
+        for (int n = 0; n < 251; n++) {
+            ListingRow row = row(String.format("01LISTING%017d", n), UNIT, AGREEMENT, ListingState.PUBLISHED);
+            rows.add(row);
+            freshness.put(row.listingId(), confirmedToday());
+        }
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> assembler().withoutLock(rows, freshness, NOW)),
+                () -> assertEquals(List.of(List.of(), List.of()), List.of(rights.calls(), units.calls()),
+                        "neither stub recorded a call"));
+    }
+
+    /** Plan E06S7c-P2: a row whose listing has no freshness summary in the map is a caller error, before any read. */
+    @Test
+    void withoutLock_rowWithoutFreshness_refused() {
+        ListingRow first = row("01LISTING0000000000000000F1", UNIT, AGREEMENT, ListingState.PUBLISHED);
+        ListingRow second = row("01LISTING0000000000000000F2", UNIT, AGREEMENT, ListingState.PUBLISHED);
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> assembler().withoutLock(List.of(first, second),
+                        Map.of(first.listingId(), confirmedToday()), NOW)),
+                () -> assertEquals(List.of(List.of(), List.of()), List.of(rights.calls(), units.calls()),
+                        "neither stub recorded a call"));
+    }
+
+    /** No row: an empty answer and no read. */
+    @Test
+    void withoutLock_noRows_emptyNoRead() {
+        List<ListingConditions> entries = assembler().withoutLock(List.of(), Map.of(), NOW);
+
+        assertAll(
+                () -> assertEquals(List.of(), entries, "the answer"),
+                () -> assertEquals(List.of(List.of(), List.of()), List.of(rights.calls(), units.calls()),
+                        "neither stub recorded a call"));
+    }
+
+    /** Plan E06S7c-P2: E05 answering one pair twice is a broken port: the whole set fails. */
+    @Test
+    void withoutLock_pairAnsweredTwice_illegalState() {
+        AdvertisingReviewFacts review = new AdvertisingReviewFacts(UNIT, AGREEMENT, false, true, List.of(), null, true,
+                true, snapshotTerms(), null, null);
+        StubAdvertisingRightPort twice = new StubAdvertisingRightPort() {
+            @Override
+            public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
+                return List.of(review, review);
+            }
+        };
+        units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false));
+        ListingRow row = row(LISTING, UNIT, AGREEMENT, ListingState.PUBLISHED);
+
+        assertThrows(IllegalStateException.class, () -> new DisplayConditionsAssembler(twice, units, listings)
+                .withoutLock(List.of(row), Map.of(LISTING, confirmedToday()), NOW));
+    }
+
+    /** Plan E06S7c-P2: property answering one unit twice is a broken port: the whole set fails. */
+    @Test
+    void withoutLock_unitAnsweredTwice_illegalState() {
+        UnitAvailabilityFacts facts = new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false);
+        StubUnitInventoryPort twice = new StubUnitInventoryPort() {
+            @Override
+            public List<UnitAvailabilityFacts> availability(Collection<String> unitIds) {
+                return List.of(facts, facts);
+            }
+        };
+        rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, true, List.of(), null, true, true,
+                snapshotTerms(), null, null));
+        ListingRow row = row(LISTING, UNIT, AGREEMENT, ListingState.PUBLISHED);
+
+        assertThrows(IllegalStateException.class, () -> new DisplayConditionsAssembler(rights, twice, listings)
+                .withoutLock(List.of(row), Map.of(LISTING, confirmedToday()), NOW));
+    }
+
+    private static ListingRow row(String listingId, String unitId, String agreementId, ListingState state) {
+        return new ListingRow(listingId, CODE, unitId, TransactionType.LONG_TERM_RENT, agreementId, state, "S1",
+                CREATED, 7L);
+    }
+
+    private void reviewOf(ListingRow row, boolean ended, boolean allowed, List<String> groups,
+                          AgreementTermsFacts.Terms inEffectOrNull) {
+        rights.review(new AdvertisingReviewFacts(row.unitId(), row.agreementId(), ended, allowed, groups, null, true,
+                true, inEffectOrNull, null, null));
+    }
+
+    /** The summaries by listing, also stored in the repository for the single form, which reads them there. */
+    private Map<String, FreshnessSummary> freshnessOf(List<ListingRow> rows, List<FreshnessSummary> summaries) {
+        Map<String, FreshnessSummary> byListing = new HashMap<>();
+        for (int n = 0; n < rows.size(); n++) {
+            byListing.put(rows.get(n).listingId(), summaries.get(n));
+            listings.putFreshness(rows.get(n).listingId(), summaries.get(n), null);
+        }
+        return byListing;
+    }
+
+    /** What the single read form answers for each row with its stored state. */
+    private List<ListingConditions> singleForms(List<ListingRow> rows) {
+        return rows.stream().map(row -> new ListingConditions(row.listingId(),
+                assembler().withoutLock(row, row.storedState(), NOW))).toList();
+    }
+
+    /** DisplayConditions names no fact in its text: each entry's facts as a comparable list. */
+    private static List<List<Object>> conditionsOf(List<ListingConditions> entries) {
+        return entries.stream().map(entry -> {
+            DisplayConditions c = entry.conditionsOrNull();
+            return c == null ? List.<Object>of() : List.<Object>of(c.state(), c.agreementEnded(), c.advertisingAllowed(),
+                    c.agreementGroups(), String.valueOf(c.termsInEffectOrNull() != null),
+                    String.valueOf(c.unitAvailabilityOrNull()), c.availabilityDiffers(), c.freshness());
+        }).toList();
     }
 
     /** E05 allows with the snapshot's terms in effect, the unit available, a valid confirmation today. */
