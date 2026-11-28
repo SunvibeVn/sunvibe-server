@@ -9,6 +9,7 @@ import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
+import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 
 import java.time.Instant;
@@ -168,4 +169,45 @@ public interface ListingDomainRepository {
      * the listings of one unit.
      */
     List<String> findPublishedListingIds(String unitId);
+
+    /**
+     * The listing job's page (listing-publish E06-S7c spec E06S7c-D2 step 2): at most {@code limit} ids of listings that
+     * have a publication row, in id order, after the cursor when one is given. One statement on the publication table's
+     * primary key. Its one caller is {@code ListingEvaluationService}.
+     */
+    List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit);
+
+    /**
+     * What the listing job evaluates of the listings given (E06S7c-D3): each one's row, its publication row's terms with
+     * its fee rows in fee number order, its freshness summary and its stored fingerprint; a listing without a publication
+     * row is left out; in listing id order. Two statements (the candidates, then the fees of all of them), none for an
+     * empty set. Its one caller is {@code ListingEvaluationService}.
+     */
+    List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds);
+
+    /**
+     * The listing job's guarded fingerprint write (E06S7c-D4): an update guarded by the values read when a fingerprint
+     * was read, else an insert that does nothing on a conflict. One statement; true when it wrote. Its one caller is
+     * {@code ListingEvaluationService}.
+     */
+    boolean saveFingerprint(String listingId, PublicFingerprint readOrNull, PublicFingerprint next, Instant evaluatedAt);
+
+    /**
+     * Deletes the stored fingerprints of the listings given, so the next run of the listing job signals each once more
+     * (E06S7c-D6). One statement, none for an empty set. Its one caller is {@code ListingSignalService}.
+     */
+    void deleteFingerprints(Collection<String> listingIds);
+
+    /**
+     * Claims the listing job's lease (E06S7c-D2 step 1): an upsert of its one row that takes it when it is free or its end
+     * is not after {@code now}, with the token and end given. One statement; true when this call took it. Its one caller
+     * is {@code ListingEvaluationService}.
+     */
+    boolean claimEvaluationLease(String token, Instant now, Instant until);
+
+    /**
+     * Releases the listing job's lease (E06S7c-D2 step 4): its end set to {@code now} where the token is the one given; a
+     * lease another run took over is left alone. One statement. Its one caller is {@code ListingEvaluationService}.
+     */
+    void releaseEvaluationLease(String token, Instant now);
 }
