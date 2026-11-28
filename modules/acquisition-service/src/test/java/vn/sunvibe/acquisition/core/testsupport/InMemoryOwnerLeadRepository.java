@@ -130,6 +130,10 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
                 .map(lead -> copy(lead, lead.getVersion()));
     }
 
+    /**
+     * Matches the current intent: this fake keeps no requirement history, so after a change it differs from the
+     * adapter, which matches the intent the owner sent (covered on PostgreSQL).
+     */
     @Override
     public Optional<OwnerLead> findRecentSameSubmission(String phoneNormalized, OwnerLeadIntent intent,
                                                         String wardCode, String addressKey,

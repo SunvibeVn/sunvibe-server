@@ -288,6 +288,18 @@ class AcquisitionPersistencePostgresTest {
 		assertEquals(newer.getId(), found.getId());
 	}
 
+	@Test
+	void findRecentSameSubmission_sameCreationTime_returnsTheHighestId() {
+		OwnerLead one = saveLead(plainLead("0901234567", "12 a", OwnerLeadStatus.NEW, T0));
+		OwnerLead other = saveLead(plainLead("0901234567", "12 a", OwnerLeadStatus.NEW, T0));
+		OwnerLead highest = one.getId().getValue().compareTo(other.getId().getValue()) > 0 ? one : other;
+
+		OwnerLead found = leads.findRecentSameSubmission("+84901234567", OwnerLeadIntent.LONG_TERM_RENT, "20194",
+				"12 a", T0).orElseThrow();
+
+		assertEquals(highest.getId(), found.getId());
+	}
+
 	// ==================== consent ====================
 
 	@Test

@@ -62,8 +62,9 @@ public interface OwnerLeadDomainRepository {
     boolean existsByRequestCode(String requestCode);
 
     /**
-     * The newest lead with this phone, intent, ward and address key created at or after the given time: a repeated
-     * submission (acquisition-owner-intake BR-10).
+     * The newest lead submitted with this phone, intent, ward and address key, created at or after the given time: a
+     * repeated submission (acquisition-owner-intake BR-10). The intent is the one the owner sent, whatever staff changed
+     * it to since.
      */
     Optional<OwnerLead> findRecentSameSubmission(String phoneNormalized, OwnerLeadIntent intent, String wardCode,
                                                  String addressKey, Instant createdAtOrAfter);

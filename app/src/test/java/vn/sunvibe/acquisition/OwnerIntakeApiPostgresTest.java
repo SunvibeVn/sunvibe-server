@@ -578,6 +578,22 @@ class OwnerIntakeApiPostgresTest {
 		assertEquals(2, count("select count(*) from owner_leads where phone_normalized = ?", normalized(phone)));
 	}
 
+	/** W9-9: the repeat rule does not read the status: a lead staff closed within the 5 minutes is still replayed. */
+	@Test
+	void post_sameSubmissionOfAClosedLead_returnsSameCode() throws Exception {
+		Map<String, Object> body = validBody(nextPhone(), nextAddress());
+		String firstCode = post(body).body().path("requestCode").asString();
+		jdbc.update("update owner_leads set status = 'REJECTED' where request_code = ?", firstCode);
+		Map<String, Integer> before = intakeRowCounts();
+
+		Result second = post(body);
+
+		assertEquals(202, second.status(), second.rawBody());
+		assertEquals("true", second.header("Idempotent-Replayed"));
+		assertEquals(firstCode, second.body().path("requestCode").asString());
+		assertEquals(before, intakeRowCounts());
+	}
+
 	// ==================== W9-11: possible duplicates ====================
 
 	/** W9-11: a new lead is linked to every open lead with its phone; a closed lead is not a candidate. */
