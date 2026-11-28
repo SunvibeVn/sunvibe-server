@@ -1,5 +1,6 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.repository;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -58,9 +59,26 @@ public interface OwnerLeadJpaRepository
 
     List<CycleRow> findByStatusInAndAssignedUserId(Collection<OwnerLeadStatus> statuses, String assignedUserId);
 
-    Optional<OwnerLeadEntity> findFirstByPhoneNormalizedAndIntentAndWardCodeAndAddressKeyAndCreatedAtGreaterThanEqualOrderByCreatedAtDescIdDesc(
-            String phoneNormalized, OwnerLeadIntent intent, String wardCode, String addressKey,
-            Instant createdAtOrAfter);
+    /**
+     * The leads submitted with this phone, intent, ward and address key at or after the given time, newest first. The
+     * submitted intent is the lead's own while it was never changed (cycle 1), else the one its first change (cycle 2)
+     * started from: that history is insert-only (index idx_owner_lead_intent_changes_lead_id_occurred_at). One
+     * statement, so a change that commits meanwhile is seen whole or not at all.
+     */
+    @Query("""
+            select l from OwnerLeadEntity l
+            where l.phoneNormalized = :phoneNormalized and l.wardCode = :wardCode and l.addressKey = :addressKey
+              and l.createdAt >= :createdAtOrAfter
+              and (l.intentCycle = 1 and l.intent = :intent
+                   or exists (select c.id from OwnerLeadIntentChangeEntity c
+                              where c.leadId = l.id and c.newIntentCycle = 2 and c.fromIntent = :intent))
+            order by l.createdAt desc, l.id desc
+            """)
+    List<OwnerLeadEntity> findBySubmission(@Param("phoneNormalized") String phoneNormalized,
+                                           @Param("intent") OwnerLeadIntent intent,
+                                           @Param("wardCode") String wardCode,
+                                           @Param("addressKey") String addressKey,
+                                           @Param("createdAtOrAfter") Instant createdAtOrAfter, Limit limit);
 
     @Query("select l.id from OwnerLeadEntity l where l.phoneNormalized = :phoneNormalized and l.status in :statuses")
     List<String> findIdsByPhoneNormalizedAndStatusIn(@Param("phoneNormalized") String phoneNormalized,
