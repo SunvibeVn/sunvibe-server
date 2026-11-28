@@ -5,6 +5,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -76,6 +77,14 @@ public class StubAdvertisingRightPort implements AdvertisingRightPort {
     public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
         calls.add("review " + unitId + " " + agreementId);
         return Optional.ofNullable(reviews.get(unitId + " " + agreementId));
+    }
+
+    /** The set form (E06S7c-D7): one call recorded with its pairs, the stored reviews of those pairs, in their order. */
+    @Override
+    public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
+        calls.add("reviews " + pairs.stream().map(pair -> pair.unitId() + " " + pair.agreementId()).toList());
+        return pairs.stream().map(pair -> reviews.get(pair.unitId() + " " + pair.agreementId()))
+                .filter(Objects::nonNull).toList();
     }
 
     private Optional<AdvertisingAnswerFacts> answerOf(String unitId, String agreementId) {
