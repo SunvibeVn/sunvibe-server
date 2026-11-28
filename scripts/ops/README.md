@@ -199,6 +199,10 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 - **The spool** (`app.survey.media.spool-dir`, on tmpfs or a volume outside backups): each instance keeps its bodies
   in a subdirectory named by its instance id and locks it while it runs, so instances may share the directory; set
   `app.survey.media.instance-id` per instance when its logs should name it across restarts.
+- **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
+  before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
+  period are stale, and the next run then signals every listing with a publication row once. The lease table needs
+  nothing.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)
 

@@ -240,6 +240,12 @@ app:
       # default. While off, every GET of the public path answers the one 404 before any read. Turning it on in an
       # environment is the owner's act, with LISTING_PUBLIC_READ_ENABLED=true (staging-local needs that line too).
       enabled: ${LISTING_PUBLIC_READ_ENABLED:false}
+    evaluation:
+      # The listing job (listing-publish E06-S7c spec E06S7c-D2): every listing with a publication row re-evaluated at
+      # this fixed rate (10 to 30 seconds accepted, else the start-up stops), its signal appended when its public
+      # fingerprint changed. On in every profile that does not turn it off; the test profile turns it off.
+      enabled: true
+      interval: 30s
   survey:
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;

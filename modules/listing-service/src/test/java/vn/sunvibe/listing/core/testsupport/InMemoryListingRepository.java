@@ -9,12 +9,14 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
+import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
+import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
 
@@ -27,6 +29,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -50,7 +53,12 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final Map<String, Set<String>> authors = new HashMap<>();
     private final List<ReviewCandidate> reviewCandidates = new ArrayList<>();
     private final Map<String, ListingPublication> publications = new HashMap<>();
+    private final Map<String, PublicFingerprint> fingerprints = new HashMap<>();
+    private final List<Map.Entry<String, Instant>> claims = new ArrayList<>();
     private boolean refuseNextInsertAsOpen;
+    private boolean loseFingerprintWrites;
+    private String leaseToken;
+    private Instant leaseUntil;
 
     /** Stores a listing as if an earlier command had, without recording an insert. */
     public void put(Listing listing) {
@@ -436,6 +444,108 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                 .map(ListingPublication::listingId)
                 .sorted()
                 .toList();
+    }
+
+    /** The listing job's page (E06S7c-D2): the publication rows' listing ids, sorted, after the cursor, limited. */
+    @Override
+    public List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit) {
+        calls.add("findPublishedListingIdsAfter " + afterListingIdOrNull + " " + limit);
+        return publications.keySet().stream()
+                .filter(id -> afterListingIdOrNull == null || id.compareTo(afterListingIdOrNull) > 0)
+                .sorted()
+                .limit(limit)
+                .toList();
+    }
+
+    /**
+     * The candidates in the order of the ids given (E06S7c-D3): a stored listing with a publication row, its row as
+     * {@link #findRow} builds it, the publication's terms, the summary {@link #findFreshnessSummary} answers and the
+     * stored fingerprint. Every call is recorded, an empty one too.
+     */
+    @Override
+    public List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds) {
+        calls.add("findPublicationCandidates " + List.copyOf(listingIds));
+        List<PublicationCandidate> answer = new ArrayList<>();
+        for (String listingId : listingIds) {
+            ListingPublication publication = publications.get(listingId);
+            Optional<Listing> listing = stored(listingId);
+            if (publication != null && listing.isPresent()) {
+                answer.add(new PublicationCandidate(toRow(listing.get()), publication.terms(),
+                        summaries.getOrDefault(listingId, FreshnessSummary.none()), fingerprints.get(listingId)));
+            }
+        }
+        return answer;
+    }
+
+    /** The guarded write (E06S7c-D4): stored only when the stored value equals the one read, unless writes are lost. */
+    @Override
+    public boolean saveFingerprint(String listingId, PublicFingerprint readOrNull, PublicFingerprint next,
+                                   Instant evaluatedAt) {
+        calls.add("saveFingerprint " + listingId + " " + readOrNull + " " + next);
+        if (loseFingerprintWrites || !Objects.equals(fingerprints.get(listingId), readOrNull)) {
+            return false;
+        }
+        fingerprints.put(listingId, next);
+        return true;
+    }
+
+    @Override
+    public void deleteFingerprints(Collection<String> listingIds) {
+        calls.add("deleteFingerprints " + List.copyOf(listingIds));
+        listingIds.forEach(fingerprints::remove);
+    }
+
+    /** Taken when free or its end is not after {@code now} (E06S7c-D2); the call is named without its token. */
+    @Override
+    public boolean claimEvaluationLease(String token, Instant now, Instant until) {
+        calls.add("claimEvaluationLease");
+        claims.add(Map.entry(token, until));
+        if (leaseToken != null && leaseUntil.isAfter(now)) {
+            return false;
+        }
+        leaseToken = token;
+        leaseUntil = until;
+        return true;
+    }
+
+    /** Released only by its own token: its end set to {@code now}. */
+    @Override
+    public void releaseEvaluationLease(String token, Instant now) {
+        calls.add("releaseEvaluationLease");
+        if (token.equals(leaseToken)) {
+            leaseUntil = now;
+        }
+    }
+
+    /** From now on every fingerprint write answers false and stores nothing (LJ-23). */
+    public void loseFingerprintWrites() {
+        loseFingerprintWrites = true;
+    }
+
+    /** A fingerprint stored as if an earlier run had written it; nothing is recorded. */
+    public void putFingerprint(String listingId, PublicFingerprint fingerprint) {
+        fingerprints.put(listingId, fingerprint);
+    }
+
+    /** The stored fingerprints, by listing id. */
+    public Map<String, PublicFingerprint> fingerprints() {
+        return Map.copyOf(fingerprints);
+    }
+
+    /** Another run holds the lease until the time given. */
+    public void holdLease(String token, Instant until) {
+        leaseToken = token;
+        leaseUntil = until;
+    }
+
+    /** The lease's end, or null before any claim. */
+    public Instant leaseUntil() {
+        return leaseUntil;
+    }
+
+    /** The token and end of every claim call, in call order. */
+    public List<Map.Entry<String, Instant>> claims() {
+        return List.copyOf(claims);
     }
 
     /** E06S7-D3, as the adapter writes it: when a write is due, the row deleted, then the pending one stored. */

@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingCodeTakenException;
 import vn.sunvibe.listing.core.domain.exception.OpenListingExistsException;
+import vn.sunvibe.listing.core.domain.model.listing.ChargeUnit;
+import vn.sunvibe.listing.core.domain.model.listing.DepositBasis;
+import vn.sunvibe.listing.core.domain.model.listing.FeeBasis;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
@@ -18,14 +21,19 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
+import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChange;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChangeKind;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
+import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
+import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
+import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingEntity;
@@ -46,8 +54,11 @@ import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevi
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionReviewJpaRepository;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -95,6 +106,43 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** E06S7-D3: the listing's publication row deleted, its fee rows by the cascade; the row version it held, if any. */
     private static final String DELETE_PUBLICATION =
             "DELETE FROM listing_publications WHERE listing_id = ?1 RETURNING row_version";
+    /** listing-publish E06-S7c spec E06S7c-D2 step 2: the listing job's first page, on the publication primary key. */
+    private static final String FIRST_PAGE =
+            "SELECT listing_id FROM listing_publications ORDER BY listing_id LIMIT :limit";
+    /** E06S7c-D2 step 2: the page after the cursor. */
+    private static final String NEXT_PAGE =
+            "SELECT listing_id FROM listing_publications WHERE listing_id > :after ORDER BY listing_id LIMIT :limit";
+    /** E06S7c-D3: each listing's row, its published terms and its stored fingerprint; no row without a publication. */
+    private static final String CANDIDATES = "SELECT l.id, l.code, l.unit_id, l.transaction_type, l.agreement_id,"
+            + " l.state, l.created_by, l.created_at, l.row_version, l.freshness_confirmed_on, l.freshness_latest_valid,"
+            + " p.monthly_rent, p.deposit_basis, p.deposit_months, p.deposit_amount, p.minimum_term_months,"
+            + " p.payment_period_months, p.went_live_at, f.visible, f.listing_row_version"
+            + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
+            + " LEFT JOIN listing_public_fingerprints f ON f.listing_id = p.listing_id"
+            + " WHERE p.listing_id IN (:ids) ORDER BY p.listing_id";
+    /** E06S7c-D3: the fee rows of every candidate at once, in (listing, fee number) order. */
+    private static final String CANDIDATE_FEES = "SELECT listing_id, fee_no, name, basis, amount, charge_unit"
+            + " FROM listing_publication_fees WHERE listing_id IN (:ids) ORDER BY listing_id, fee_no";
+    /** E06S7c-D4: a stored fingerprint was read; written only while the row still holds the values read. */
+    private static final String UPDATE_FINGERPRINT = "UPDATE listing_public_fingerprints SET visible = :visible,"
+            + " listing_row_version = :version, evaluated_at = :at"
+            + " WHERE listing_id = :id AND visible = :readVisible AND listing_row_version = :readVersion";
+    /** E06S7c-D4: none was read; a row written meanwhile wins. */
+    private static final String INSERT_FINGERPRINT = "INSERT INTO listing_public_fingerprints (listing_id, visible,"
+            + " listing_row_version, evaluated_at) VALUES (:id, :visible, :version, :at) ON CONFLICT (listing_id) DO NOTHING";
+    /** E06S7c-D6: the fingerprints of the listings E05's event signals. */
+    private static final String DELETE_FINGERPRINTS = "DELETE FROM listing_public_fingerprints WHERE listing_id IN (:ids)";
+    /**
+     * E06S7c-D2 step 1: the lease taken when free or ended; PostgreSQL rechecks the WHERE of DO UPDATE on the row it locks
+     * (persistence.md), so two claims never both take it.
+     */
+    private static final String CLAIM_LEASE = "INSERT INTO listing_evaluation_leases (name, lease_token, lease_until)"
+            + " VALUES ('LISTING_EVALUATION', :token, :until) ON CONFLICT (name) DO UPDATE"
+            + " SET lease_token = EXCLUDED.lease_token, lease_until = EXCLUDED.lease_until"
+            + " WHERE listing_evaluation_leases.lease_until <= :now RETURNING lease_token";
+    /** E06S7c-D2 step 4: released by its own token only. */
+    private static final String RELEASE_LEASE = "UPDATE listing_evaluation_leases SET lease_until = :now"
+            + " WHERE name = 'LISTING_EVALUATION' AND lease_token = :token";
 
     private final ListingJpaRepository listings;
     private final ListingRevisionJpaRepository revisions;
@@ -494,6 +542,142 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     @Override
     public List<String> findPublishedListingIds(String unitId) {
         return publications.findListingIdsOfUnit(unitId);
+    }
+
+    /** E06S7c-D2 step 2: one statement on listing_publications_pkey, the first page or the page after the cursor. */
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit) {
+        jakarta.persistence.Query query = afterListingIdOrNull == null
+                ? entityManager.createNativeQuery(FIRST_PAGE)
+                : entityManager.createNativeQuery(NEXT_PAGE).setParameter("after", afterListingIdOrNull);
+        return List.copyOf((List<String>) query.setParameter("limit", limit).getResultList());
+    }
+
+    /**
+     * E06S7c-D3: two statements, none for an empty set: the candidates (the listing row, the publication row's terms
+     * columns and the stored fingerprint by a left join), then the fee rows of all of them in (listing, fee number)
+     * order; a listing without a publication row is not joined. Each row is mapped by the column readers, which fail
+     * closed on a type they do not know.
+     */
+    @Override
+    public List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds) {
+        if (listingIds.isEmpty()) {
+            return List.of();
+        }
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(CANDIDATES).setParameter("ids", listingIds)
+                .getResultList());
+        List<Object[]> feeRows = resultRows(entityManager.createNativeQuery(CANDIDATE_FEES)
+                .setParameter("ids", listingIds).getResultList());
+        Map<String, List<RevisionTerms.Fee>> feesByListing = new HashMap<>();
+        for (Object[] fee : feeRows) {
+            feesByListing.computeIfAbsent((String) fee[0], id -> new ArrayList<>()).add(new RevisionTerms.Fee(
+                    (String) fee[2], FeeBasis.valueOf((String) fee[3]), longOf(fee[4]),
+                    fee[5] == null ? null : ChargeUnit.valueOf((String) fee[5])));
+        }
+        return rows.stream().map(row -> candidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
+                .toList();
+    }
+
+    /** E06S7c-D4: one statement, the update guarded by the values read, or the insert that does nothing on a conflict. */
+    @Override
+    public boolean saveFingerprint(String listingId, PublicFingerprint readOrNull, PublicFingerprint next,
+                                   Instant evaluatedAt) {
+        jakarta.persistence.Query write = readOrNull == null
+                ? entityManager.createNativeQuery(INSERT_FINGERPRINT)
+                : entityManager.createNativeQuery(UPDATE_FINGERPRINT)
+                        .setParameter("readVisible", readOrNull.visible())
+                        .setParameter("readVersion", readOrNull.listingRowVersion());
+        return write.setParameter("id", listingId)
+                .setParameter("visible", next.visible())
+                .setParameter("version", next.listingRowVersion())
+                .setParameter("at", evaluatedAt)
+                .executeUpdate() == 1;
+    }
+
+    /** E06S7c-D6: one statement on the primary key, none for an empty set. */
+    @Override
+    public void deleteFingerprints(Collection<String> listingIds) {
+        if (listingIds.isEmpty()) {
+            return;
+        }
+        entityManager.createNativeQuery(DELETE_FINGERPRINTS).setParameter("ids", listingIds).executeUpdate();
+    }
+
+    /** E06S7c-D2 step 1: one upsert; a row returned means this call took the lease. */
+    @Override
+    public boolean claimEvaluationLease(String token, Instant now, Instant until) {
+        return !entityManager.createNativeQuery(CLAIM_LEASE)
+                .setParameter("token", token)
+                .setParameter("until", until)
+                .setParameter("now", now)
+                .getResultList().isEmpty();
+    }
+
+    /** E06S7c-D2 step 4: one statement on the primary key, guarded by the token. */
+    @Override
+    public void releaseEvaluationLease(String token, Instant now) {
+        entityManager.createNativeQuery(RELEASE_LEASE)
+                .setParameter("now", now)
+                .setParameter("token", token)
+                .executeUpdate();
+    }
+
+    /** One candidate row of {@link #CANDIDATES}, its terms built as {@code ListingEntityMapper.toPublication} builds them. */
+    private static PublicationCandidate candidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        ListingRow listing = new ListingRow((String) row[0], ListingCode.of((String) row[1]), (String) row[2],
+                TransactionType.valueOf((String) row[3]), (String) row[4], ListingState.valueOf((String) row[5]),
+                (String) row[6], instantOf(row[7]), longOf(row[8]));
+        FreshnessSummary freshness = new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]);
+        RevisionTerms terms = new RevisionTerms(TermsSource.IN_EFFECT, null, instantOf(row[17]), longOf(row[11]),
+                new RevisionTerms.Deposit(DepositBasis.valueOf((String) row[12]), intOrNull(row[13]), longOf(row[14])),
+                intOrNull(row[15]), intOrNull(row[16]), fees);
+        PublicFingerprint stored = row[18] == null ? null
+                : new PublicFingerprint((Boolean) row[18], longOf(row[19]));
+        return new PublicationCandidate(listing, terms, freshness, stored);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object[]> resultRows(List<?> rows) {
+        return (List<Object[]>) rows;
+    }
+
+    private static Integer intOrNull(Object valueOrNull) {
+        Long value = longOf(valueOrNull);
+        return value == null ? null : Math.toIntExact(value);
+    }
+
+    /**
+     * A time column of a native result (E06S7c-P7): {@code Instant}, {@code OffsetDateTime} or {@code Timestamp}; null for
+     * null; any other type is a broken assumption and fails the caller.
+     */
+    static Instant instantOf(Object valueOrNull) {
+        return switch (valueOrNull) {
+            case null -> null;
+            case Instant instant -> instant;
+            case OffsetDateTime offset -> offset.toInstant();
+            case Timestamp timestamp -> timestamp.toInstant();
+            default -> throw new IllegalStateException("a time column of an unknown type");
+        };
+    }
+
+    /** A date column of a native result: {@code LocalDate} or {@code java.sql.Date}; null for null; else refused. */
+    static LocalDate dateOf(Object valueOrNull) {
+        return switch (valueOrNull) {
+            case null -> null;
+            case LocalDate date -> date;
+            case java.sql.Date date -> date.toLocalDate();
+            default -> throw new IllegalStateException("a date column of an unknown type");
+        };
+    }
+
+    /** A number column of a native result, through {@code Number}; null for null; else refused. */
+    static Long longOf(Object valueOrNull) {
+        return switch (valueOrNull) {
+            case null -> null;
+            case Number number -> number.longValue();
+            default -> throw new IllegalStateException("a number column of an unknown type");
+        };
     }
 
     /**

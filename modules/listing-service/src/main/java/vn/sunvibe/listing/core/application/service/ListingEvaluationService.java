@@ -1,0 +1,207 @@
+package vn.sunvibe.listing.core.application.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
+import vn.sunvibe.listing.core.application.usecase.ListingEvaluationUseCase;
+import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
+import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
+import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
+import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
+import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
+import vn.sunvibe.shared.outbox.EventOutboxPort;
+import vn.sunvibe.shared.outbox.ListingChangedEvent;
+import vn.sunvibe.shared.time.AppClock;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Use Case Implementation - one run of the listing job (listing-publish E06-S7c spec E06S7c-D2 to D5, D10; ADR-012
+ * decision 6). Not {@code @Transactional}: it opens its own short transactions through a {@code TransactionTemplate}
+ * (plan E06S7c-P3), so one chunk's failure never rolls back another. A run claims the one lease in its own read-write
+ * transaction (another instance holding it ends the run at once: nothing is read or logged), then walks the listings that
+ * have a publication row in id-ordered pages, each page read in a read-only transaction and evaluated in its own
+ * READ COMMITTED read-write chunk transaction, and releases the lease in a {@code finally}. A chunk reads its candidates
+ * and their facts first (the set form of the display facts), then for each listing in id order decides whether the public
+ * read would show it now, by its rule (listing-publish BR-11, listing BR-4: an unreadable fact is not visible, fail
+ * closed), and for each listing whose fingerprint (visible, data version) differs from the stored one writes the new one
+ * with the guarded write and appends the listing's signal, due now, whether or not the write wrote (LJ-23). A failed chunk
+ * is counted and logged, and the walk goes on. The claim, a page read and the release are not caught (plan E06S7c-P4).
+ * Log lines are fixed codes with counts only: no id, code, value or exception message.
+ */
+@Service
+public class ListingEvaluationService implements ListingEvaluationUseCase {
+
+    /** ADR-012 decision 2: chunks of 250, the bound of E05's and property's set reads. */
+    static final int CHUNK_SIZE = AdvertisingRightPort.MAX_PAIRS;
+    /** Spec A-1: the lease outlives a run's expected time; a run that outlives it may be overtaken. */
+    static final Duration LEASE = Duration.ofMinutes(1);
+    /** ADR-012 decision 9: a run longer than 20 seconds is the upgrade trigger. */
+    static final long SLOW_MILLIS = 20_000;
+
+    private static final Logger LOG = LoggerFactory.getLogger(ListingEvaluationService.class);
+
+    private final ListingDomainRepository listings;
+    private final DisplayConditionsAssembler assembler;
+    private final EventOutboxPort outbox;
+    /** The claim, each chunk and the release: read-write, READ COMMITTED. */
+    private final TransactionTemplate writes;
+    /** The pages: read-only. */
+    private final TransactionTemplate reads;
+    private final int chunkSize;
+
+    @Autowired
+    public ListingEvaluationService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
+                                    EventOutboxPort outbox, TransactionTemplate transactions) {
+        this(listings, assembler, outbox, transactions, CHUNK_SIZE);
+    }
+
+    /** The chunk size is a seam of the unit tests; production uses {@link #CHUNK_SIZE}. */
+    ListingEvaluationService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
+                             EventOutboxPort outbox, TransactionTemplate transactions, int chunkSize) {
+        if (chunkSize < 1 || chunkSize > CHUNK_SIZE) {
+            throw new IllegalArgumentException("a chunk holds 1 to " + CHUNK_SIZE + " listings");
+        }
+        this.listings = listings;
+        this.assembler = assembler;
+        this.outbox = outbox;
+        this.chunkSize = chunkSize;
+        this.writes = new TransactionTemplate(transactions.getTransactionManager());
+        this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.reads = new TransactionTemplate(transactions.getTransactionManager());
+        this.reads.setReadOnly(true);
+    }
+
+    @Override
+    public void runOnce() {
+        runOnceAt(AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS));
+    }
+
+    /** One run at the time given, the seam of the unit tests (testing.md: AppClock is not a test seam). */
+    void runOnceAt(Instant now) {
+        String token = UUID.randomUUID().toString();
+        Boolean claimed = writes.execute(status -> listings.claimEvaluationLease(token, now, now.plus(LEASE)));
+        if (!Boolean.TRUE.equals(claimed)) {
+            return;
+        }
+        // plan E06S7c-P5: an elapsed time, never compared with data
+        long start = System.nanoTime();
+        Counts counts = new Counts();
+        try {
+            walk(now, counts);
+        } finally {
+            try {
+                writes.executeWithoutResult(status -> listings.releaseEvaluationLease(token, now));
+            } finally {
+                log(counts, (System.nanoTime() - start) / 1_000_000);
+            }
+        }
+    }
+
+    /** ADR-012 decision 9: the upgrade trigger. */
+    static boolean slow(long millis) {
+        return millis > SLOW_MILLIS;
+    }
+
+    /** E06S7c-D2 steps 2 and 3: a page shorter than the chunk is the last; a failed chunk is counted and skipped. */
+    private void walk(Instant now, Counts counts) {
+        String after = null;
+        while (true) {
+            String cursor = after;
+            List<String> page = reads.execute(status -> listings.findPublishedListingIdsAfter(cursor, chunkSize));
+            if (page == null) {
+                throw new IllegalStateException("a page read answered nothing");
+            }
+            counts.listings += page.size();
+            if (!page.isEmpty()) {
+                try {
+                    ChunkResult result = writes.execute(status -> evaluate(page, now));
+                    counts.changed += result.changed();
+                    counts.unreadable += result.unreadable();
+                } catch (RuntimeException e) {
+                    // E06S7c-D2 step 3, SV-319 (2): one bad chunk never holds back the others; counts only
+                    counts.failedChunks++;
+                    LOG.warn("LISTING_EVALUATION_CHUNK_FAILED listings={} error={}", page.size(),
+                            e.getClass().getSimpleName());
+                }
+            }
+            if (page.size() < chunkSize) {
+                return;
+            }
+            after = page.getLast();
+        }
+    }
+
+    /**
+     * E06S7c-D3 to D5, in the chunk's transaction: every read before any write, then per changed listing in id order its
+     * guarded fingerprint write and its signal.
+     */
+    private ChunkResult evaluate(List<String> page, Instant now) {
+        List<PublicationCandidate> candidates = listings.findPublicationCandidates(page).stream()
+                .sorted(Comparator.comparing(candidate -> candidate.row().listingId()))
+                .toList();
+        Map<String, FreshnessSummary> freshness = new HashMap<>();
+        candidates.forEach(candidate -> freshness.put(candidate.row().listingId(), candidate.freshness()));
+        List<ListingConditions> conditions = assembler.withoutLock(
+                candidates.stream().map(PublicationCandidate::row).toList(), freshness, now);
+        int changed = 0;
+        int unreadable = 0;
+        for (int index = 0; index < candidates.size(); index++) {
+            PublicationCandidate candidate = candidates.get(index);
+            ListingConditions entry = conditions.get(index);
+            if (!entry.readable()) {
+                unreadable++;
+            }
+            // listing-publish BR-11, listing BR-4: the public read's rule over the stored state and the published terms
+            boolean visible = entry.readable() && ListingDisplayPolicy.liveReasons(entry.conditionsOrNull(),
+                    candidate.publishedTerms(), now).isEmpty();
+            PublicFingerprint current = new PublicFingerprint(visible, candidate.row().rowVersion());
+            if (current.differsFrom(candidate.storedOrNull())) {
+                String listingId = candidate.row().listingId();
+                listings.saveFingerprint(listingId, candidate.storedOrNull(), current, now);
+                outbox.append(ListingChangedEvent.now(listingId));
+                changed++;
+            }
+        }
+        return new ChunkResult(changed, unreadable);
+    }
+
+    /** E06S7c-D10: counts only. */
+    private static void log(Counts counts, long millis) {
+        if (counts.changed + counts.unreadable + counts.failedChunks > 0) {
+            LOG.info("LISTING_EVALUATION_RUN listings={} changed={} unreadable={} failedChunks={} millis={}",
+                    counts.listings, counts.changed, counts.unreadable, counts.failedChunks, millis);
+        }
+        if (slow(millis)) {
+            LOG.warn("LISTING_EVALUATION_SLOW millis={} listings={}", millis, counts.listings);
+        }
+    }
+
+    /** The counts of one chunk that committed. */
+    private record ChunkResult(int changed, int unreadable) {
+    }
+
+    /**
+     * The counts of one run (plan E06S7c-P6): the ids the pages read, the changed and unreadable listings of chunks that
+     * committed, the chunks that failed. Local to its run's thread.
+     */
+    private static final class Counts {
+
+        private int listings;
+        private int changed;
+        private int unreadable;
+        private int failedChunks;
+    }
+}

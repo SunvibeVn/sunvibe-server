@@ -1,5 +1,6 @@
 package vn.sunvibe.integration;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -18,12 +19,15 @@ import vn.sunvibe.brokerage.core.application.usecase.AgreementStandingView;
 import vn.sunvibe.brokerage.core.application.usecase.UnfinishedAgreementView;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 
 /**
  * E05's published answer as the review reads it (listing-publish E06-S4 spec E06S4-D13; RV-15): one call of
  * {@code answers} for the one pair, every field copied as it is (codes as strings, terms translated as {@code terms}
  * translates them), nothing for a pair E05 does not answer. The fake of the use case is copied from
- * {@link BrokerageAdvertisingRightAdapterTermsTest}, which stays untouched.
+ * {@link BrokerageAdvertisingRightAdapterTermsTest}, which stays untouched. Pinned before listing-publish E06-S7c
+ * (spec section 8.1), which keeps these two tests as they are and adds the tests of the set form {@code reviews}
+ * (E06S7c-D7, LJ-19).
  */
 class BrokerageAdvertisingRightAdapterReviewTest {
 
@@ -61,6 +65,56 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 
 		assertEquals(Optional.empty(), adapter.review("01UNITA", "01AGRA"));
 		assertEquals(List.of("answers [AdvertisingPair[unitId=01UNITA, agreementId=01AGRA]]"), rights.calls);
+	}
+
+	/**
+	 * listing-publish E06-S7c spec E06S7c-D7, LJ-19: one {@code answers} call holds the three pairs, and each view is
+	 * copied as {@code review} copies it, in order.
+	 */
+	@Test
+	void reviews_threePairs_oneSetCallViewsCopied() {
+		List<AdvertisingRightView> views = List.of(
+				new AdvertisingRightView("01UNITA", "01AGRA", false, true, List.of(), LocalDate.parse("2027-06-30"), null,
+						true, false, new AdvertisingRightView.Terms(8_000_000L,
+						new AdvertisingRightView.Deposit("MONTHS", 2, null), 6, 1, List.of(
+						new AdvertisingRightView.MandatoryFee("Điện", "AMOUNT", 3_500L, "PER_KWH"))), null, null, null),
+				new AdvertisingRightView("01UNITB", "01AGRB", true, false, List.of("ENDED"), null, null, false, false, null,
+						null, null, null),
+				new AdvertisingRightView("01UNITC", "01AGRC", false, false, List.of("OWNER", "SUSPENDED"), null, null,
+						false, true, null, LocalDate.parse("2026-12-01"), null, new AdvertisingRightView.Terms(9_500_000L,
+						new AdvertisingRightView.Deposit("AMOUNT", null, 5_000_000L), 12, 3, List.of())));
+		rights.answers = views;
+		List<AdvertisingReviewFacts> expected = views.stream().map(BrokerageAdvertisingRightAdapterReviewTest::reviewOf)
+				.toList();
+
+		List<AdvertisingReviewFacts> answer = adapter.reviews(List.of(new UnitAgreementPair("01UNITA", "01AGRA"),
+				new UnitAgreementPair("01UNITB", "01AGRB"), new UnitAgreementPair("01UNITC", "01AGRC")));
+
+		assertAll(
+				() -> assertEquals(List.of("answers [AdvertisingPair[unitId=01UNITA, agreementId=01AGRA],"
+						+ " AdvertisingPair[unitId=01UNITB, agreementId=01AGRB],"
+						+ " AdvertisingPair[unitId=01UNITC, agreementId=01AGRC]]"), rights.calls),
+				() -> assertEquals(expected, answer));
+	}
+
+	/** E06S7c-D7: an empty set makes no call and answers nothing, whatever E05 would answer. */
+	@Test
+	void reviews_empty_noCall() {
+		rights.answers = List.of(new AdvertisingRightView("01UNITA", "01AGRA", false, true, List.of(), null, null, true,
+				true, null, null, null, null));
+
+		List<AdvertisingReviewFacts> answer = adapter.reviews(List.of());
+
+		assertAll(
+				() -> assertEquals(List.of(), rights.calls, "no call"),
+				() -> assertEquals(List.of(), answer, "empty answer"));
+	}
+
+	/** What {@code review} answers for the one view, through an adapter of its own. */
+	private static AdvertisingReviewFacts reviewOf(AdvertisingRightView view) {
+		FakeAdvertisingRights single = new FakeAdvertisingRights();
+		single.answers = List.of(view);
+		return new BrokerageAdvertisingRightAdapter(single).review(view.unitId(), view.agreementId()).orElseThrow();
 	}
 
 	/** Records each call and answers what the test set; the unit read is not listing's and fails. */

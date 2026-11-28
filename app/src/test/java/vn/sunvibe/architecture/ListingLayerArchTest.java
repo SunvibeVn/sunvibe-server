@@ -5,11 +5,16 @@ import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nam
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
+
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 
@@ -110,5 +115,57 @@ class ListingLayerArchTest {
 				.and().doNotHaveFullyQualifiedName(useCase)
 				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
 				.check(all);
+	}
+
+	/**
+	 * listing-publish E06-S7c spec E06S7c-D12, LJ-21: the listing job's use case is used only by its job and its service,
+	 * so no controller or other module reaches a run, and the job is a scheduled trigger of listing's infrastructure.
+	 */
+	@Test
+	void evaluationUseCase_dependedOnOnlyByItsJobAndService() {
+		String useCase = ROOT + ".application.usecase.ListingEvaluationUseCase";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(useCase)).isTrue();
+
+		assertAll(
+				() -> noClasses().that().doNotHaveSimpleName("ListingEvaluationJob")
+						.and().doNotHaveSimpleName("ListingEvaluationService")
+						.and().doNotHaveFullyQualifiedName(useCase)
+						.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+						.check(all),
+				() -> classes().that().haveSimpleName("ListingEvaluationJob")
+						.should().resideInAPackage(ROOT + ".infrastructure.scheduling")
+						.check(all));
+	}
+
+	/**
+	 * E06S7c-D4, plan E06S7c-P9, LJ-21: the job's repository methods are called only by its service, and the fingerprint
+	 * delete only by listing's consumer of E05's event, so the fingerprints are never a source of visibility.
+	 */
+	@Test
+	void fingerprintMethods_calledOnlyByTheJobAndTheConsumer() {
+		JavaClasses all = mainClassesOfTheApp();
+		String repository = ROOT + ".domain.repository.ListingDomainRepository";
+		Set<String> jobMethods = Set.of("findPublishedListingIdsAfter", "findPublicationCandidates", "saveFingerprint",
+				"claimEvaluationLease", "releaseEvaluationLease");
+
+		assertAll(
+				() -> noClasses().that().doNotHaveSimpleName("ListingEvaluationService")
+						.should().callMethodWhere(DescribedPredicate.describe(
+								"a call of the listing job's repository methods",
+								(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
+										&& jobMethods.contains(call.getName())))
+						.check(all),
+				() -> noClasses().that().doNotHaveSimpleName("ListingSignalService")
+						.should().callMethodWhere(DescribedPredicate.describe("a call of the fingerprint delete",
+								(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
+										&& call.getName().equals("deleteFingerprints")))
+						.check(all));
+	}
+
+	private static JavaClasses mainClassesOfTheApp() {
+		return new ClassFileImporter()
+				.withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+				.importPackages("vn.sunvibe");
 	}
 }

@@ -12,6 +12,9 @@ import java.util.Optional;
  */
 public interface AdvertisingRightPort {
 
+    /** ADR-012 decision 2: the pairs one call of {@link #reviews} takes, E05's bound of pairs per read. */
+    int MAX_PAIRS = 250;
+
     /** Group (ii) of each of those agreements; an unknown agreement is left out. */
     List<AgreementStandingFacts> standings(Collection<String> agreementIds);
 
@@ -43,4 +46,14 @@ public interface AdvertisingRightPort {
      * read in the caller's transaction, no lock; empty when E05 answers nothing for the pair.
      */
     Optional<AdvertisingReviewFacts> review(String unitId, String agreementId);
+
+    /**
+     * E05's whole answer for each pair as {@link #review} gives it for one (listing-publish E06-S7c spec E06S7c-D7, the
+     * listing job's set read; ADR-012 decision 2): a plain read in the caller's transaction, no lock; a pair E05 leaves out
+     * is absent; at most {@link #MAX_PAIRS} pairs. The default exists so the test doubles that never call it compile
+     * unchanged; it refuses the call.
+     */
+    default List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
+        throw new UnsupportedOperationException("this port has no set form of E05's answer");
+    }
 }
