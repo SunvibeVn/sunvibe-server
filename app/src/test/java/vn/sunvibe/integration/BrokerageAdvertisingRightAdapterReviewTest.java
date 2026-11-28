@@ -23,7 +23,9 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTe
  * E05's published answer as the review reads it (listing-publish E06-S4 spec E06S4-D13; RV-15): one call of
  * {@code answers} for the one pair, every field copied as it is (codes as strings, terms translated as {@code terms}
  * translates them), nothing for a pair E05 does not answer. The fake of the use case is copied from
- * {@link BrokerageAdvertisingRightAdapterTermsTest}, which stays untouched.
+ * {@link BrokerageAdvertisingRightAdapterTermsTest}, which stays untouched. Pinned before listing-publish E06-S7c
+ * (spec section 8.1), which keeps these two tests as they are and adds the tests of the set form {@code reviews}
+ * (E06S7c-D7, LJ-19).
  */
 class BrokerageAdvertisingRightAdapterReviewTest {
 

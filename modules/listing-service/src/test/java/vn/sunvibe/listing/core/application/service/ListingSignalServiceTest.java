@@ -22,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * Listing's answer to E05's event (listing-publish E06-S7 spec E06S7-D13; criterion PB-16, Review Focus 5): every
  * listing of the unit that has a publication row is signalled, one listing event each, in id order; a unit without
  * one is signalled nothing. The fake holds a published listing of another unit in every case, so a read that ignores
- * the unit signals it.
+ * the unit signals it. Pinned before listing-publish E06-S7c (spec section 8.1), which keeps these two tests as they
+ * are and adds {@code signalUnit_publishedListings_fingerprintsCleared} (E06S7c-D6, LJ-9).
  */
 class ListingSignalServiceTest {
 

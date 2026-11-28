@@ -40,6 +40,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.NOW;
  * command, E05's answer under its share lock first, then E05's terms, then property's availability, then the freshness
  * summary; for a read, E05's review answer without a lock. E05's groups are mapped by code and an unknown one fails, as
  * an availability property sends that listing does not know; a unit property does not know is not available.
+ * Pinned before listing-publish E06-S7c (spec section 8.1), which keeps these ten tests as they are and adds the tests
+ * of the set form {@code withoutLock(List, Map, Instant)} (E06S7c-D3, LJ-18).
  */
 class DisplayConditionsAssemblerTest {
 
