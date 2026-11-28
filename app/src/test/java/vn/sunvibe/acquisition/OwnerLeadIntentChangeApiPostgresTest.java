@@ -353,6 +353,8 @@ class OwnerLeadIntentChangeApiPostgresTest {
 		Map<String, Object> sentAgain = sameForm(leadId, sent, sentUnit);
 		changeRequirement(leadId, changed, changedUnit);
 		String key = "resend-test-0000-" + sent;
+		int consents = jdbc.queryForObject("select count(*) from consent_records", Integer.class);
+		int activities = activitiesOf(leadId);
 
 		Result underNewKey = submit(sentAgain, key);
 		Result underSameKey = submit(sentAgain, key);
@@ -360,6 +362,8 @@ class OwnerLeadIntentChangeApiPostgresTest {
 		assertReplayOf(code, underNewKey);
 		assertReplayOf(code, underSameKey);
 		assertEquals(1, leadsOfPhone(leadId));
+		assertEquals(consents, jdbc.queryForObject("select count(*) from consent_records", Integer.class));
+		assertEquals(activities, activitiesOf(leadId));
 		assertEquals(leadId, jdbc.queryForObject(
 				"select lead_id from owner_intake_idempotency_keys where idempotency_key = ?", String.class, key));
 		assertEquals(snapshot, snapshot(leadId));
@@ -460,6 +464,12 @@ class OwnerLeadIntentChangeApiPostgresTest {
 
 	private String intent(String leadId) {
 		return jdbc.queryForObject("select intent from owner_leads where id = ?", String.class, leadId);
+	}
+
+	/** The History entries of the lead (owner_lead_activities). */
+	private int activitiesOf(String leadId) {
+		return jdbc.queryForObject("select count(*) from owner_lead_activities where lead_id = ?", Integer.class,
+				leadId);
 	}
 
 	private int leadsOfPhone(String leadId) {
