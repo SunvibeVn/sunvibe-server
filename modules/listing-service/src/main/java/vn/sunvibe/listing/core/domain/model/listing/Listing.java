@@ -384,6 +384,8 @@ public final class Listing {
             case SALE_COMMAND -> ListingHistoryAction.REVISION_PUT_LIVE;
             case APPROVAL -> ListingHistoryAction.REVISION_PUT_LIVE_ON_APPROVAL;
             case VALID_CONFIRMATION -> ListingHistoryAction.REVISION_PUT_LIVE_ON_CONFIRMATION;
+            case RESUME -> ListingHistoryAction.REVISION_PUT_LIVE_ON_RESUME;
+            case REINSTATEMENT -> ListingHistoryAction.REVISION_PUT_LIVE_ON_REINSTATEMENT;
         };
     }
 
