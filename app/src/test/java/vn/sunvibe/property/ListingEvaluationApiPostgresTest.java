@@ -143,7 +143,7 @@ class ListingEvaluationApiPostgresTest extends ListingPublicReadApiTestBase {
 				() -> assertEquals(0, pendingForUnit, "no due event of E05 for the unit"),
 				() -> assertEquals(404, publicAnswer),
 				() -> assertEquals(List.of(eventRow(listingId)), listingEventRows(listingId)),
-				() -> assertEquals("false " + version, storedFingerprint(listingId)));
+				() -> assertEquals(null, storedFingerprint(listingId)));
 	}
 
 	/** LJ-5, E06S7c-D9: a freshness deadline whose due event has no row: the job is the signal. */
