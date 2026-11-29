@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Who may decide a revision (listing-publish BR-7, US-4 AC-4, E-6; listing BR-16; E06-S4 spec E06S4-D2 to D5; RV-2
  * policy half): a reviewer role, none of the authors, not the assigned Sale whatever roles, a Pending review revision of
- * a listing not archived; every reason in contract order.
+ * a listing not archived; every reason in contract order. Pinned before listing-publish E06-S8 (spec section 8.1),
+ * which keeps these four tests as they are and adds the tests of {@code reinstatementIneligibility} (E06S8-D12).
  */
 class ListingReviewPolicyTest {
 
