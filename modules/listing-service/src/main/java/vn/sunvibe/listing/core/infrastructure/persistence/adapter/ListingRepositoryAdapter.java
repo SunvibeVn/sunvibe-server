@@ -21,16 +21,23 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
+import vn.sunvibe.listing.core.domain.model.listing.PauseReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.PauseRecord;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChange;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChangeKind;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
+import vn.sunvibe.listing.core.domain.model.listing.StopChange;
+import vn.sunvibe.listing.core.domain.model.listing.StopNote;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
+import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
@@ -143,6 +150,29 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** E06S7c-D2 step 4: released by its own token only. */
     private static final String RELEASE_LEASE = "UPDATE listing_evaluation_leases SET lease_until = :now"
             + " WHERE name = 'LISTING_EVALUATION' AND lease_token = :token";
+    /** listing-publish E06-S8 spec E06S8-D4: at most one open pause per listing. */
+    private static final String PAUSE_OPEN_INDEX = "uq_listing_pauses_open";
+    /** E06S8-D4: at most one open takedown per listing. */
+    private static final String TAKEDOWN_OPEN_INDEX = "uq_listing_takedowns_open";
+    /** E06S8-D5 step (4): the open records of a listing, one statement over both tables, the command's first read. */
+    private static final String FIND_OPEN_STOPS = "SELECT 'PAUSE' AS kind, p.id, p.reason_group, p.note,"
+            + " p.paused_by AS actor, p.paused_at AS at, CAST(NULL AS VARCHAR(30)) AS state_before"
+            + " FROM listing_pauses p WHERE p.listing_id = :listingId AND p.resumed_at IS NULL"
+            + " UNION ALL SELECT 'TAKEDOWN', t.id, t.reason_group, t.note, t.taken_down_by, t.taken_down_at,"
+            + " t.state_before FROM listing_takedowns t WHERE t.listing_id = :listingId AND t.reinstated_at IS NULL";
+    /** E06S8-D4: a new open pause. */
+    private static final String INSERT_PAUSE = "INSERT INTO listing_pauses (id, listing_id, reason_group, note,"
+            + " paused_by, paused_at) VALUES (:id, :listingId, :reasonGroup, :note, :pausedBy, :pausedAt)";
+    /** E06S8-D4: the open pause closed once, guarded by being open. */
+    private static final String CLOSE_PAUSE = "UPDATE listing_pauses SET resumed_by = :by, resumed_at = :at"
+            + " WHERE id = :id AND resumed_at IS NULL";
+    /** E06S8-D4: a new open takedown with the state it left. */
+    private static final String INSERT_TAKEDOWN = "INSERT INTO listing_takedowns (id, listing_id, reason_group, note,"
+            + " taken_down_by, taken_down_at, state_before) VALUES (:id, :listingId, :reasonGroup, :note, :takenDownBy,"
+            + " :takenDownAt, :stateBefore)";
+    /** E06S8-D4: the open takedown closed once with its note, guarded by being open. */
+    private static final String CLOSE_TAKEDOWN = "UPDATE listing_takedowns SET reinstated_by = :by,"
+            + " reinstated_at = :at, reinstatement_note = :note WHERE id = :id AND reinstated_at IS NULL";
 
     private final ListingJpaRepository listings;
     private final ListingRevisionJpaRepository revisions;
@@ -263,7 +293,9 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
      * one inserted), its fee rows replaced only when its terms were and written with a copy (E06-S4 spec E06S4-D14), then
      * each pending decision (E06S4-D8), then the pending history; every entity detached. A revision index or decision key
      * violation here means a row was written without moving the listing's version: the backstop answers it as a
-     * concurrent change. A command without a copy or a decision sends the statements it sent before E06-S4.
+     * concurrent change. A command without a copy or a decision sends the statements it sent before E06-S4. The pending
+     * stop record change of a stop command (E06-S8 spec E06S8-D4) is written after the decisions and before the history;
+     * a command without one sends no stop statement.
      */
     @Override
     public void update(Listing listing) {
@@ -279,6 +311,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         for (RevisionDecision decision : listing.pendingDecisions()) {
             insertDecision(listing.id(), decision);
         }
+        writeStopChange(listing);
         history.saveAllAndFlush(mapper.toHistoryEntities(listing)).forEach(entityManager::detach);
     }
 
@@ -309,6 +342,92 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         // no revision is numbered below 1, so 0 selects the approved and live revisions only
         int target = targetRevisionNoOrNull == null ? 0 : targetRevisionNoOrNull;
         return Optional.of(loaded(row, PUT_LIVE_STATUSES, target));
+    }
+
+    /**
+     * One statement over the two stop tables on their open-record indexes (listing-publish E06-S8 spec E06S8-D4, D5 step
+     * (4)): the open pause and the open takedown of the listing, each possibly none. The record's listing is the id asked.
+     *
+     * @throws IllegalStateException two open records of one kind, which the open-record indexes forbid
+     */
+    @Override
+    public OpenStops findOpenStops(String listingId) {
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(FIND_OPEN_STOPS)
+                .setParameter("listingId", listingId).getResultList());
+        PauseRecord pause = null;
+        TakedownRecord takedown = null;
+        for (Object[] row : rows) {
+            if ("PAUSE".equals(row[0])) {
+                if (pause != null) {
+                    throw new IllegalStateException("a listing has at most one open pause");
+                }
+                pause = PauseRecord.opened((String) row[1], listingId, PauseReasonGroup.valueOf((String) row[2]),
+                        new StopNote((String) row[3]), (String) row[4], instantOf(row[5]));
+            } else {
+                if (takedown != null) {
+                    throw new IllegalStateException("a listing has at most one open takedown");
+                }
+                takedown = TakedownRecord.opened((String) row[1], listingId,
+                        TakedownReasonGroup.valueOf((String) row[2]), new StopNote((String) row[3]), (String) row[4],
+                        instantOf(row[5]), ListingState.valueOf((String) row[6]));
+            }
+        }
+        return new OpenStops(pause, takedown);
+    }
+
+    /**
+     * E06S8-D4: the command's one stop record change, inside its guarded write. An insert the open-record index refuses
+     * is a record written without moving the listing's version: answered as a concurrent change; a close must touch one
+     * open row, else another command closed it first. Any other failure is rethrown.
+     */
+    private void writeStopChange(Listing listing) {
+        Optional<StopChange> pending = listing.pendingStopChange();
+        if (pending.isEmpty()) {
+            return;
+        }
+        switch (pending.get()) {
+            case StopChange.PauseOpened opened -> insertStopRecord(entityManager.createNativeQuery(INSERT_PAUSE)
+                    .setParameter("id", opened.pause().id())
+                    .setParameter("listingId", listing.id())
+                    .setParameter("reasonGroup", opened.pause().reasonGroup().name())
+                    .setParameter("note", opened.pause().note().text())
+                    .setParameter("pausedBy", opened.pause().pausedBy())
+                    .setParameter("pausedAt", opened.pause().pausedAt()), PAUSE_OPEN_INDEX);
+            case StopChange.PauseClosed closed -> closeStopRecord(entityManager.createNativeQuery(CLOSE_PAUSE)
+                    .setParameter("id", closed.pause().id())
+                    .setParameter("by", closed.pause().resumedByOrNull())
+                    .setParameter("at", closed.pause().resumedAtOrNull()));
+            case StopChange.TakedownOpened opened -> insertStopRecord(entityManager.createNativeQuery(INSERT_TAKEDOWN)
+                    .setParameter("id", opened.takedown().id())
+                    .setParameter("listingId", listing.id())
+                    .setParameter("reasonGroup", opened.takedown().reasonGroup().name())
+                    .setParameter("note", opened.takedown().note().text())
+                    .setParameter("takenDownBy", opened.takedown().takenDownBy())
+                    .setParameter("takenDownAt", opened.takedown().takenDownAt())
+                    .setParameter("stateBefore", opened.takedown().stateBefore().name()), TAKEDOWN_OPEN_INDEX);
+            case StopChange.TakedownClosed closed -> closeStopRecord(entityManager.createNativeQuery(CLOSE_TAKEDOWN)
+                    .setParameter("id", closed.takedown().id())
+                    .setParameter("by", closed.takedown().reinstatedByOrNull())
+                    .setParameter("at", closed.takedown().reinstatedAtOrNull())
+                    .setParameter("note", closed.takedown().reinstatementNoteOrNull().text()));
+        }
+    }
+
+    private void insertStopRecord(jakarta.persistence.Query insert, String openIndex) {
+        try {
+            insert.executeUpdate();
+        } catch (PersistenceException | DataIntegrityViolationException e) {
+            if (violates(e, openIndex)) {
+                throw new ListingChangedException();
+            }
+            throw e;
+        }
+    }
+
+    private static void closeStopRecord(jakarta.persistence.Query close) {
+        if (close.executeUpdate() != 1) {
+            throw new ListingChangedException();
+        }
     }
 
     /**

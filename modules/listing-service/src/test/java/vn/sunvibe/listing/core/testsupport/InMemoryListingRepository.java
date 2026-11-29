@@ -12,7 +12,9 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
+import vn.sunvibe.listing.core.domain.model.listing.StopChange;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
@@ -55,6 +57,8 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final Map<String, ListingPublication> publications = new HashMap<>();
     private final Map<String, PublicFingerprint> fingerprints = new HashMap<>();
     private final List<Map.Entry<String, Instant>> claims = new ArrayList<>();
+    private final Map<String, OpenStops> openStops = new HashMap<>();
+    private final List<StopChange> stopWrites = new ArrayList<>();
     private boolean refuseNextInsertAsOpen;
     private boolean loseFingerprintWrites;
     private String leaseToken;
@@ -166,7 +170,8 @@ public class InMemoryListingRepository implements ListingDomainRepository {
 
     /**
      * Enforces the row version and the one-open rule as the adapter and the unique index do, then stores the listing
-     * with its state, its changed revisions, the version plus one and the pending history.
+     * with its state, its changed revisions, the version plus one and the pending history, and applies its pending stop
+     * change (E06S8-P7).
      */
     @Override
     public void update(Listing listing) {
@@ -175,10 +180,13 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         if (current.rowVersion() != listing.rowVersion()) {
             throw new ListingChangedException();
         }
+        OpenStops nextStops = afterStopChange(listing);
         store(current, listing, listing.updatedAt());
         writePublication(listing);
         writtenHistory.addAll(listing.pendingHistory());
         writtenDecisions.addAll(listing.pendingDecisions());
+        openStops.put(listing.id(), nextStops);
+        listing.pendingStopChange().ifPresent(stopWrites::add);
     }
 
     /** The listing row's version as the lock answers it; a test subclass may answer another (E06S6-D5 step (8)). */
@@ -214,6 +222,68 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                                 || revision.status() == RevisionStatus.LIVE
                                 || targetRevisionNoOrNull != null && revision.revisionNo() == targetRevisionNoOrNull)
                         .toList()));
+    }
+
+    /** The open records {@link #putOpenStops} or the updates left; none by default (E06S8-P7). */
+    @Override
+    public OpenStops findOpenStops(String listingId) {
+        calls.add("findOpenStops " + listingId);
+        return openStops(listingId);
+    }
+
+    /** A listing's open records, as if earlier stop commands had left them; nothing is recorded. */
+    public void putOpenStops(String listingId, OpenStops stops) {
+        openStops.put(listingId, stops);
+    }
+
+    /** The open records as the next read would find them. */
+    public OpenStops openStops(String listingId) {
+        return openStops.getOrDefault(listingId, OpenStops.NONE);
+    }
+
+    /** The stop changes {@link #update} applied, in order. */
+    public List<StopChange> stopWrites() {
+        return List.copyOf(stopWrites);
+    }
+
+    /**
+     * The pending stop change applied as the adapter writes it (E06S8-D4): an insert beside an open record of the same
+     * kind is what the open-record index refuses, and a close of a record that is not the open one is what the guarded
+     * close refuses; both answer a concurrent change.
+     */
+    private OpenStops afterStopChange(Listing listing) {
+        OpenStops current = openStops(listing.id());
+        Optional<StopChange> pending = listing.pendingStopChange();
+        if (pending.isEmpty()) {
+            return current;
+        }
+        return switch (pending.get()) {
+            case StopChange.PauseOpened opened -> {
+                if (current.pauseOrNull() != null) {
+                    throw new ListingChangedException();
+                }
+                yield new OpenStops(opened.pause(), current.takedownOrNull());
+            }
+            case StopChange.PauseClosed closed -> {
+                if (current.pauseOrNull() == null || !current.pauseOrNull().id().equals(closed.pause().id())) {
+                    throw new ListingChangedException();
+                }
+                yield new OpenStops(null, current.takedownOrNull());
+            }
+            case StopChange.TakedownOpened opened -> {
+                if (current.takedownOrNull() != null) {
+                    throw new ListingChangedException();
+                }
+                yield new OpenStops(current.pauseOrNull(), opened.takedown());
+            }
+            case StopChange.TakedownClosed closed -> {
+                if (current.takedownOrNull() == null
+                        || !current.takedownOrNull().id().equals(closed.takedown().id())) {
+                    throw new ListingChangedException();
+                }
+                yield new OpenStops(current.pauseOrNull(), null);
+            }
+        };
     }
 
     /**
