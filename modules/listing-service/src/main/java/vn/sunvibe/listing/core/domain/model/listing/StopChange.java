@@ -45,4 +45,17 @@ public sealed interface StopChange {
             }
         }
     }
+
+    /**
+     * The listing's one archive record, inserted (listing-publish E06-S9 spec E06S9-D4, D5); the open pause and the open
+     * takedown stay as they are.
+     */
+    record Archived(ArchiveRecord archive) implements StopChange {
+
+        public Archived {
+            if (archive == null) {
+                throw new IllegalArgumentException("an archive change carries its record");
+            }
+        }
+    }
 }

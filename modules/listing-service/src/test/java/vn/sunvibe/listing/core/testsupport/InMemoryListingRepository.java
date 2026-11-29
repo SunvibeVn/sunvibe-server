@@ -283,6 +283,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                 }
                 yield new OpenStops(current.pauseOrNull(), null);
             }
+            case StopChange.Archived archived -> current;
         };
     }
 

@@ -410,6 +410,8 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                     .setParameter("by", closed.takedown().reinstatedByOrNull())
                     .setParameter("at", closed.takedown().reinstatedAtOrNull())
                     .setParameter("note", closed.takedown().reinstatementNoteOrNull().text()));
+            case StopChange.Archived archived -> throw new UnsupportedOperationException(
+                    "The archive record is not written yet.");
         }
     }
 
