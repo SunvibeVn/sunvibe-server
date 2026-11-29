@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAddressFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
+import vn.sunvibe.listing.core.application.shared.external.property.UnitPlacementFacts;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitLocationView;
 
@@ -101,5 +102,31 @@ class PropertyUnitInventoryAdapterTest {
 
 		assertEquals(Optional.empty(), adapter.address("01UNIT1"));
 		assertEquals(List.of(List.of("01UNIT1")), locationCalls);
+	}
+
+	/** listing-publish E06-S9 spec E06S9-D13: each known unit's code and property, from property's intake view. */
+	@Test
+	void placements_fieldsCopied_propertyIdFromIntakeView() {
+		intakeViews = List.of(new UnitIntakeView("01UNIT1", "P101", "01PROP1", "OCCUPIED", List.of()),
+				new UnitIntakeView("01UNIT2", null, "01PROP2", "AVAILABLE", List.of()));
+
+		List<UnitPlacementFacts> placements = adapter.placements(List.of("01UNIT1", "01UNIT2", "01UNIT9"));
+
+		assertEquals(List.of(new UnitPlacementFacts("01UNIT1", "P101", "01PROP1"),
+				new UnitPlacementFacts("01UNIT2", null, "01PROP2")), placements);
+		assertEquals(List.of(List.of("01UNIT1", "01UNIT2", "01UNIT9")), intakeCalls);
+		assertEquals(List.of(), locationCalls);
+	}
+
+	/** E06S9-D13: the 250 bound of the port, before any read. */
+	@Test
+	void placements_aboveMaxUnits_refusedBeforeRead() {
+		List<String> ids = IntStream.rangeClosed(1, 251).mapToObj(index -> "01UNIT" + index).toList();
+
+		assertThrows(IllegalArgumentException.class, () -> adapter.placements(ids));
+
+		assertEquals(List.of(), intakeCalls);
+		adapter.placements(ids.subList(0, 250));
+		assertEquals(1, intakeCalls.size());
 	}
 }
