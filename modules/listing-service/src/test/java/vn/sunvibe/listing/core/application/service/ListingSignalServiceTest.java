@@ -10,6 +10,7 @@ import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.RecordingAgreementEndUseCase;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
@@ -44,7 +45,8 @@ class ListingSignalServiceTest {
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
-    private final ListingSignalService service = new ListingSignalService(listings, outbox);
+    private final ListingSignalService service = new ListingSignalService(listings, new RecordingAgreementEndUseCase(),
+            outbox);
 
     /** Review Focus 5: two published listings of the unit, both signalled, in id order. */
     @Test
@@ -97,7 +99,7 @@ class ListingSignalServiceTest {
             repository.putFingerprint(listing[0], visible);
         }
 
-        new ListingSignalService(repository, appends).signalUnit(UNIT);
+        new ListingSignalService(repository, new RecordingAgreementEndUseCase(), appends).signalUnit(UNIT);
 
         assertAll(
                 () -> assertEquals(List.of("findPublishedListingIds " + UNIT, "deleteFingerprints " + List.of(FIRST,
@@ -107,6 +109,39 @@ class ListingSignalServiceTest {
                 () -> assertEquals(List.of(ListingChangedEvent.now(FIRST), ListingChangedEvent.now(SECOND)),
                         appends.events()),
                 () -> assertEquals(List.of("delete", "append", "append"), shared, "the delete before the appends"));
+    }
+
+    /**
+     * listing-publish E06-S9 spec E06S9-D8: the consumer first archives the unit's listings whose agreement ended, then
+     * reads, clears and signals as before; the repository sees the same calls.
+     */
+    @Test
+    void signalUnit_unit_archiveEndedOfUnitFirst() {
+        List<String> shared = new ArrayList<>();
+        RecordingAgreementEndUseCase agreementEnds = new RecordingAgreementEndUseCase() {
+            @Override
+            public int archiveEndedOfUnit(String unitId, Instant now) {
+                shared.add("archiveEndedOfUnit");
+                return super.archiveEndedOfUnit(unitId, now);
+            }
+        };
+        InMemoryListingRepository repository = new InMemoryListingRepository() {
+            @Override
+            public List<String> findPublishedListingIds(String unitId) {
+                shared.add("findPublishedListingIds");
+                return super.findPublishedListingIds(unitId);
+            }
+        };
+        publishedIn(repository, FIRST, UNIT, "TD-2345-678A");
+
+        new ListingSignalService(repository, agreementEnds, outbox).signalUnit(UNIT);
+
+        assertAll(
+                () -> assertEquals(List.of("archiveEndedOfUnit " + UNIT), agreementEnds.calls()),
+                () -> assertEquals(List.of("archiveEndedOfUnit", "findPublishedListingIds"), shared),
+                () -> assertEquals(List.of("findPublishedListingIds " + UNIT, "deleteFingerprints " + List.of(FIRST)),
+                        repository.calls()),
+                () -> assertEquals(List.of(ListingChangedEvent.now(FIRST)), outbox.events()));
     }
 
     /** A listing of the unit, stored Published with its live revision 1 and its publication row. */

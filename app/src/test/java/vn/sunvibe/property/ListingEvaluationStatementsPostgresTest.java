@@ -96,7 +96,7 @@ class ListingEvaluationStatementsPostgresTest extends ListingPublicationApiTestB
 		assertAll(
 				() -> assertEquals(0, delete, "the delete of no fingerprint"),
 				() -> assertEquals(0, candidates, "the candidates of no listing"),
-				() -> assertEquals(1, signal, "the signal of a unit without a listing with a row"));
+				() -> assertEquals(2, signal, "the signal of a unit without a listing with a row"));
 	}
 
 	/** A listing put live while every condition holds, as ListingPublicReadApiTestBase builds one; answers its id. */

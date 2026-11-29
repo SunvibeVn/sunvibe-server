@@ -140,6 +140,24 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * listing-publish E06-S9 spec E06S9-D8, ST-16: the system archive (no actor) is used only by E05's consumer, the
+	 * listing job's service and its own service, so no controller can reach it over HTTP.
+	 */
+	@Test
+	void agreementEndUseCase_dependedOnOnlyBySignalEvaluationAndItsService() {
+		String useCase = ROOT + ".application.usecase.ListingAgreementEndUseCase";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(useCase)).isTrue();
+
+		noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingSignalService")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingEvaluationService")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingAgreementEndService")
+				.and().doNotHaveFullyQualifiedName(useCase)
+				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+				.check(all);
+	}
+
+	/**
 	 * E06S7c-D4, plan E06S7c-P9, LJ-21: the job's repository methods are called only by its service, and the fingerprint
 	 * delete only by listing's consumer of E05's event, so the fingerprints are never a source of visibility.
 	 */
