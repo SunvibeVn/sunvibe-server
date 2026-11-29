@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingCodeTakenException;
+import vn.sunvibe.listing.core.domain.exception.ListingStateException;
 import vn.sunvibe.listing.core.domain.exception.RevisionNotSubmittableException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
@@ -58,6 +59,7 @@ public class ListingExceptionHandler {
     static final String CONFLICT_MESSAGE = "Something changed at the same time. Try again.";
     static final String NOT_SUBMITTABLE = "REVISION_NOT_SUBMITTABLE";
     static final String NOT_INDEPENDENT = "REVIEWER_NOT_INDEPENDENT";
+    static final String STATE_CONFLICT = "LISTING_STATE_CONFLICT";
     static final String REASON_MESSAGE = "This reason stops the decision.";
     static final String DISPLAY_REASON_MESSAGE = "This reason stops the put live.";
     private static final HttpStatusCode UNPROCESSABLE = HttpStatusCode.valueOf(422);
@@ -114,6 +116,16 @@ public class ListingExceptionHandler {
         };
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(ErrorResponse.of(e.reason().name(), message, List.of()));
+    }
+
+    /**
+     * listing section 3.2, listing-publish US-8, BR-12 (E06-S8 spec E06S8-D11, plan E06S8-P4): a stop command does not
+     * apply to the listing's state; a stable code, a fixed message, no entry.
+     */
+    @ExceptionHandler(ListingStateException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleListingState(ListingStateException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ErrorResponse.of(STATE_CONFLICT,
+                "The command does not apply to the listing's state.", List.of()));
     }
 
     /**
