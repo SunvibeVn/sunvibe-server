@@ -18,6 +18,8 @@ import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
 import vn.sunvibe.listing.core.domain.model.listing.ChangeReason;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingAccessLog;
+import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RejectionGroup;
@@ -26,6 +28,9 @@ import vn.sunvibe.listing.core.domain.model.listing.ReviewIneligibility;
 import vn.sunvibe.listing.core.domain.model.listing.ReviewOutcome;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
+import vn.sunvibe.listing.core.domain.model.listing.StopNote;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingAccessLogRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
@@ -402,6 +407,205 @@ class ListingReviewCommandServiceTest {
                 () -> service.openUnitLocation(new UnitLocationOpenCommand(LISTING, 1), REVIEWER_VIEWER)));
 
         assertEquals(List.of(), failingLogs.recorded());
+    }
+
+    /**
+     * listing-publish E06-S9 spec E06S9-D11 (BR-12): an approval of a listing whose unit and mode hold an open mark,
+     * without a handling reason: 409 TAKEDOWN_HANDLING_MISMATCH REQUIRED, nothing written.
+     */
+    @Test
+    void decide_approvalWithMarksWithoutHandling_mismatchRequiredNothingWritten() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        mark(1);
+
+        ListingRefusedException refused = assertThrows(ListingRefusedException.class,
+                () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER));
+
+        assertHandlingMismatch(refused, ListingRefusedException.HandlingEntry.REQUIRED);
+    }
+
+    /**
+     * E06S9-D11, D16: an approval with one mark and a handling reason: approved, one handling row with the normalized
+     * note, the reviewer and the revision, and one history entry TAKEDOWN_MARKS_HANDLED after the decision's.
+     */
+    @Test
+    void decide_approvalWithMarkAndHandling_handledOnceHistory() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        mark(1);
+
+        RevisionCommandResult result = service().decide(approveHandling(" Đã xác minh "), REVIEWER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(RevisionStatus.APPROVED, result.status()),
+                () -> assertEquals(1, listings.decisions().size()),
+                () -> assertEquals(List.of("T1 " + LISTING + " 1 Đã xác minh " + REVIEWER), handlings()),
+                () -> assertEquals(ListingHistoryAction.TAKEDOWN_MARKS_HANDLED,
+                        listings.writtenHistory().getLast().action()),
+                () -> assertEquals(1, listings.writtenHistory().stream()
+                        .filter(entry -> entry.action() == ListingHistoryAction.TAKEDOWN_MARKS_HANDLED).count()),
+                () -> assertEquals(1, listings.writtenHistory().getLast().revisionNoOrNull()),
+                () -> assertEquals(REVIEWER, listings.writtenHistory().getLast().actorIdOrNull()),
+                () -> assertEquals(List.of(), listings.findOpenTakedownMarks(LISTING), "the mark is handled"));
+    }
+
+    /** E06S9-D11 ("blank is none"): a mark and a blank handling reason: REQUIRED, nothing written, never a 500. */
+    @Test
+    void decide_approvalMarksBlankHandling_mismatchRequired() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        mark(1);
+
+        ListingRefusedException refused = assertThrows(ListingRefusedException.class,
+                () -> service().decide(approveHandling(" \n "), REVIEWER_VIEWER));
+
+        assertHandlingMismatch(refused, ListingRefusedException.HandlingEntry.REQUIRED);
+    }
+
+    /** E06S9-D11 ("blank is none"): no mark and a blank handling reason: approved as without one, no handling. */
+    @Test
+    void decide_approvalNoMarkBlankHandling_approved() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+
+        RevisionCommandResult result = service().decide(approveHandling("  "), REVIEWER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(RevisionStatus.APPROVED, result.status()),
+                () -> assertEquals(List.of(), listings.handlings()),
+                () -> assertTrue(listings.writtenHistory().stream()
+                        .noneMatch(entry -> entry.action() == ListingHistoryAction.TAKEDOWN_MARKS_HANDLED)));
+    }
+
+    /** Review Focus 3 (E06S9-D11): two marks and one handling reason: one handling row each, the same note, in order. */
+    @Test
+    void decide_approvalTwoMarks_oneHandlingEach() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        mark(1);
+        mark(2);
+
+        service().decide(approveHandling("Đã xác minh"), REVIEWER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(List.of("T2 " + LISTING + " 1 Đã xác minh " + REVIEWER,
+                        "T1 " + LISTING + " 1 Đã xác minh " + REVIEWER), handlings()),
+                () -> assertEquals(1, listings.writtenHistory().stream()
+                        .filter(entry -> entry.action() == ListingHistoryAction.TAKEDOWN_MARKS_HANDLED).count()),
+                () -> assertEquals(List.of(), listings.findOpenTakedownMarks(LISTING)));
+    }
+
+    /** E06S9-D11: no mark and a handling reason: 409 TAKEDOWN_HANDLING_MISMATCH NOT_EXPECTED, nothing written. */
+    @Test
+    void decide_approvalNoMarkWithHandling_mismatchNotExpected() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+
+        ListingRefusedException refused = assertThrows(ListingRefusedException.class,
+                () -> service().decide(approveHandling("Đã xác minh"), REVIEWER_VIEWER));
+
+        assertHandlingMismatch(refused, ListingRefusedException.HandlingEntry.NOT_EXPECTED);
+    }
+
+    /** E06S9-D11 (US-4 AC-7): a return and a rejection read no mark and write no handling. */
+    @Test
+    void decide_returnOrRejection_readsNoMarkWritesNoHandling() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        mark(1);
+        service().decide(new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.NEEDS_CHANGES, List.of(),
+                List.of(ChangeReason.TERMS_MISMATCH), null, NOTE), REVIEWER_VIEWER);
+        List<String> returnCalls = listings.calls();
+        List<String> returnHandlings = handlings();
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        mark(1);
+        service().decide(new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.REJECTED, List.of(), List.of(),
+                RejectionGroup.WRONG_UNIT, NOTE), REVIEWER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(List.of(), marksReads(returnCalls), "the return"),
+                () -> assertEquals(List.of(), returnHandlings, "the return"),
+                () -> assertEquals(List.of(), marksReads(listings.calls()), "the rejection"),
+                () -> assertEquals(List.of(), handlings(), "the rejection"),
+                () -> assertEquals(1, listings.decisions().size()));
+    }
+
+    /** E06S9-D11: the terms check answers first: its 409, and no mark read. */
+    @Test
+    void decide_termsMismatch_beforeMarks() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), false);
+        mark(1);
+
+        ListingRefusedException refused = assertThrows(ListingRefusedException.class,
+                () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER));
+
+        assertAll(
+                () -> assertEquals(ListingRefusedException.Reason.REVISION_TERMS_MISMATCH, refused.reason()),
+                () -> assertEquals(List.of(), marksReads(listings.calls())));
+    }
+
+    /** E06S9-D11: an author is refused by the independence check before any mark is read. */
+    @Test
+    void decide_author_refusedBeforeMarks() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(REVIEWER), true);
+        mark(1);
+
+        assertThrows(ReviewerNotIndependentException.class,
+                () -> service().decide(approveHandling("Đã xác minh"), REVIEWER_VIEWER));
+
+        assertEquals(List.of(), marksReads(listings.calls()));
+    }
+
+    /** E06S9-D11: an approval reads the marks once, after the authors and before the one write. */
+    @Test
+    void decide_approval_marksReadOnceAfterTermsCheck() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        mark(1);
+
+        service().decide(approveHandling("Đã xác minh"), REVIEWER_VIEWER);
+
+        List<String> calls = listings.calls();
+        int marks = calls.indexOf("findOpenTakedownMarks " + LISTING);
+        assertAll(
+                () -> assertEquals(List.of("findOpenTakedownMarks " + LISTING), marksReads(calls)),
+                () -> assertTrue(marks > calls.indexOf("findAuthors [R1]"), calls.toString()),
+                () -> assertTrue(marks < calls.indexOf(calls.stream().filter(call -> call.startsWith("update"))
+                        .findFirst().orElseThrow()), calls.toString()),
+                () -> assertTrue(rights.calls().stream().anyMatch(call -> call.startsWith("terms")),
+                        rights.calls().toString()));
+    }
+
+    private void assertHandlingMismatch(ListingRefusedException refused, ListingRefusedException.HandlingEntry entry) {
+        assertAll(
+                () -> assertEquals(ListingRefusedException.Reason.TAKEDOWN_HANDLING_MISMATCH, refused.reason()),
+                () -> assertEquals(entry, refused.handlingEntryOrNull()),
+                () -> assertTrue(listings.decisions().isEmpty()),
+                () -> assertEquals(List.of(), listings.handlings()),
+                () -> assertFalse(listings.calls().stream().anyMatch(call -> call.startsWith("update"))),
+                () -> assertEquals(VERSION, listings.stored(LISTING).orElseThrow().rowVersion()));
+    }
+
+    /**
+     * An earlier listing {@code n} of the unit and mode, archived, created n hours before the listing, holding an open
+     * takedown {@code T<n>} taken down n hours before it: one open mark of the listing.
+     */
+    private void mark(int n) {
+        String earlier = "01EARLIER" + String.format("%017d", n);
+        Instant created = CREATED.minusSeconds(7_200L * n);
+        listings.put(Listing.load(earlier, ListingCode.of("TD-2345-67" + "ABCDEFGHJK".charAt(n) + "A"), UNIT,
+                TransactionType.LONG_TERM_RENT, "01AGREEMENT" + String.format("%015d", 100 + n), ListingState.ARCHIVED,
+                SALE, created, created, 3L, List.of(RevisionFixtures.withStatus(1, RevisionStatus.CANCELLED))));
+        listings.putTakedown(TakedownRecord.opened("T" + n, earlier, TakedownReasonGroup.COMPLAINT,
+                StopNote.of("Có khiếu nại"), SALE, CREATED.minusSeconds(3_600L * n), ListingState.PUBLISHED));
+    }
+
+    /** The handlings written as "takedown listing revision note handler". */
+    private List<String> handlings() {
+        return listings.handlings().stream().map(handling -> handling.takedownId() + " " + handling.listingId() + " "
+                + handling.revisionNo() + " " + handling.note().text() + " " + handling.handledBy()).toList();
+    }
+
+    private static List<String> marksReads(List<String> calls) {
+        return calls.stream().filter(call -> call.startsWith("findOpenTakedownMarks")).toList();
+    }
+
+    private static RevisionDecisionCommand approveHandling(String handlingNote) {
+        return new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.APPROVED, ReviewCheck.VERSION_1, List.of(),
+                null, null, handlingNote);
     }
 
     /** A 403 REVIEWER_NOT_INDEPENDENT of an approval by the reviewer. */

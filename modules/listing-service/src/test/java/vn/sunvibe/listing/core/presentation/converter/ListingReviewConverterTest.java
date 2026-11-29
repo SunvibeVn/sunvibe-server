@@ -84,9 +84,9 @@ class ListingReviewConverterTest {
     void toReviewQueue_unitSnapshotAndReasons() {
         ReviewQueueView view = new ReviewQueueView(List.of(
                 new ReviewQueueView.Item(LISTING, "TD-7K3M-Q9TX", 2, SUBMITTED, "Phòng trọ", RevisionFixtures.unitSnapshot(),
-                        false, List.of(ReviewIneligibility.AUTHOR, ReviewIneligibility.ASSIGNED_SALE)),
+                        false, List.of(ReviewIneligibility.AUTHOR, ReviewIneligibility.ASSIGNED_SALE), false),
                 new ReviewQueueView.Item("01LISTING00000000000000002", "TD-AAAA-BBBB", 1, SUBMITTED.plusSeconds(1),
-                        "Căn hộ", RevisionFixtures.unitSnapshot(), true, List.of())), true);
+                        "Căn hộ", RevisionFixtures.unitSnapshot(), true, List.of(), false)), true);
 
         ListingReviewQueueResponse response = responses.toReviewQueue(view);
 

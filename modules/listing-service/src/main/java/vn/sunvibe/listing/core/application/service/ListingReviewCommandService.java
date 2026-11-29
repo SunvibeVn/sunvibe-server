@@ -31,6 +31,8 @@ import vn.sunvibe.listing.core.domain.model.listing.ReviewOutcome;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
+import vn.sunvibe.listing.core.domain.model.listing.StopNote;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
 import vn.sunvibe.listing.core.domain.model.listing.TermsMatch;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingReviewPolicy;
@@ -56,8 +58,9 @@ import java.util.regex.Pattern;
  * {@code now}. The decision checks, in this order (E06S4-D5; the body and the role were checked at the edge): the
  * listing; archived, stored or because its agreement ended (a standing E05 no longer returns reads as ended); the data
  * version; the revision; its status; the reviewer's independence from its authors and from the assigned Sale read from
- * E05 now; for an approval only, the terms check against E05's versions read without a lock. The first failing check
- * answers. The location runs the same checks without a data version, then property's address and one access log row.
+ * E05 now; for an approval only, the terms check against E05's versions read without a lock, then the open takedown
+ * marks against the handling reason (listing-publish E06-S9 spec E06S9-D11). The first failing check answers; an
+ * approval with marks writes one handling per mark with the decision. The location runs the same checks without a data version, then property's address and one access log row.
  * An approval then tries the put live (E06S6-D7): the listing row lock, E05's share lock and terms, property's
  * availability, and, when the revision goes live, the listing's state and the listing event. Nothing else: no row of
  * another module, and no log line holds a note, a reason, the terms, a display fact or the location.
@@ -126,8 +129,18 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
                 throw ListingRefusedException.termsMismatch();
             }
         }
+        // E06S9-D11: the handling reason read once, for an approval only; blank is none
+        StopNote handling = command.outcome() == ReviewOutcome.APPROVED
+                ? StopNote.ofOrNull(command.handlingNoteOrNull())
+                : null;
+        List<TakedownMark> marks = command.outcome() == ReviewOutcome.APPROVED
+                ? openMarks(row.listingId(), handling)
+                : List.of();
         RevisionDecision decision = decisionOf(command, target, viewer.userId(), now);
         listing.decide(revisionNo, decision, ids.generateId(), ids.generateId(), now);
+        if (!marks.isEmpty()) {
+            listing.handleTakedownMarks(revisionNo, marks, handling, viewer.userId(), ids.generateId(), now);
+        }
         boolean wentLive = command.outcome() == ReviewOutcome.APPROVED && tryPutLive(listing, row, revisionNo,
                 command.dataVersion(), now);
         listings.update(listing);
@@ -137,6 +150,26 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
         }
         return new RevisionCommandResult(row.listingId(), revisionNo,
                 wentLive ? RevisionStatus.LIVE : command.outcome().status(), listing.rowVersion() + 1);
+    }
+
+    /**
+     * listing-publish BR-12 (E06-S9 spec E06S9-D10, D11), for an approval only, after the terms check: the listing's open
+     * takedown marks in one statement, on the version the steps compared. Marks need a handling reason and a handling
+     * reason needs marks; the caller read a blank reason as none ("blank is none"), so it never reaches
+     * {@code StopNote.of}'s refusal.
+     *
+     * @throws ListingRefusedException TAKEDOWN_HANDLING_MISMATCH, REQUIRED or NOT_EXPECTED; nothing is written
+     */
+    private List<TakedownMark> openMarks(String listingId, StopNote handlingOrNull) {
+        boolean handled = handlingOrNull != null;
+        List<TakedownMark> marks = listings.findOpenTakedownMarks(listingId);
+        if (!marks.isEmpty() && !handled) {
+            throw ListingRefusedException.takedownHandlingMismatch(ListingRefusedException.HandlingEntry.REQUIRED);
+        }
+        if (marks.isEmpty() && handled) {
+            throw ListingRefusedException.takedownHandlingMismatch(ListingRefusedException.HandlingEntry.NOT_EXPECTED);
+        }
+        return marks;
     }
 
     /**

@@ -76,7 +76,8 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
      * archived, oldest submission first, by keyset in chunks of {@value #QUEUE_CHUNK}, each chunk evaluated with one E05
      * standings read and one authors statement. A row whose agreement ended, or whose standing E05 no longer returns, is
      * left out; every other row carries the viewer's reasons. Stops at the 51st kept row, at a short chunk or after
-     * {@value #QUEUE_CHUNKS} chunks; one snapshot for every chunk.
+     * {@value #QUEUE_CHUNKS} chunks; one snapshot for every chunk. Then one statement flags the rows answered whose
+     * listing holds an open takedown mark (E06-S9 spec E06S9-D12).
      */
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -85,7 +86,7 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
         if (!ListingAccessPolicy.mayReadReviews(viewer.expandedAuthorities())) {
             return new ReviewQueueView(List.of(), false);
         }
-        List<ReviewQueueView.Item> kept = new ArrayList<>();
+        List<Kept> kept = new ArrayList<>();
         ReviewCandidate cursor = null;
         boolean hasMore = false;
         for (int chunk = 1; chunk <= QUEUE_CHUNKS; chunk++) {
@@ -107,12 +108,12 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
                 if (standing == null || standing.ended()) {
                     continue;
                 }
-                kept.add(itemOf(candidate, ListingReviewPolicy.ineligibility(viewer.expandedAuthorities(),
+                kept.add(new Kept(candidate, ListingReviewPolicy.ineligibility(viewer.expandedAuthorities(),
                         viewer.userId(), standing.basisLeadAssigneeIdOrNull(),
                         authors.getOrDefault(candidate.revisionId(), Set.of()), RevisionStatus.PENDING_REVIEW,
                         false)));
                 if (kept.size() > QUEUE_SHOWN) {
-                    return new ReviewQueueView(kept.subList(0, QUEUE_SHOWN), true);
+                    return answered(kept.subList(0, QUEUE_SHOWN), true);
                 }
             }
             if (candidates.size() < QUEUE_CHUNK) {
@@ -121,7 +122,26 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
             cursor = candidates.getLast();
             hasMore = chunk == QUEUE_CHUNKS;
         }
-        return new ReviewQueueView(kept, hasMore);
+        return answered(kept, hasMore);
+    }
+
+    /**
+     * listing-publish US-4 AC-1 (E06-S9 spec E06S9-D12): the rows answered, each with whether its listing holds an open
+     * takedown mark, read in one statement over their listing ids; none when no row is answered.
+     */
+    private ReviewQueueView answered(List<Kept> rows, boolean hasMore) {
+        if (rows.isEmpty()) {
+            return new ReviewQueueView(List.of(), hasMore);
+        }
+        Set<String> marked = listings.findMarkedListingIds(rows.stream().map(row -> row.candidate().listingId())
+                .toList());
+        return new ReviewQueueView(rows.stream()
+                .map(row -> itemOf(row.candidate(), row.reasons(), marked.contains(row.candidate().listingId())))
+                .toList(), hasMore);
+    }
+
+    /** A candidate kept for the queue with the viewer's reasons. */
+    private record Kept(ReviewCandidate candidate, List<ReviewIneligibility> reasons) {
     }
 
     /**
@@ -182,9 +202,11 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
                 decision.noteOrNull() == null ? null : decision.noteOrNull().text());
     }
 
-    private static ReviewQueueView.Item itemOf(ReviewCandidate candidate, List<ReviewIneligibility> reasons) {
+    private static ReviewQueueView.Item itemOf(ReviewCandidate candidate, List<ReviewIneligibility> reasons,
+                                               boolean takedownMarked) {
         return new ReviewQueueView.Item(candidate.listingId(), candidate.code(), candidate.revisionNo(),
-                candidate.submittedAt(), candidate.title(), candidate.unitOrNull(), reasons.isEmpty(), reasons);
+                candidate.submittedAt(), candidate.title(), candidate.unitOrNull(), reasons.isEmpty(), reasons,
+                takedownMarked);
     }
 
     /**
