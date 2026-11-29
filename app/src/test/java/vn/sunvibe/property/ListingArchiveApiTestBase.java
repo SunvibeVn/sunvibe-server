@@ -267,6 +267,16 @@ abstract class ListingArchiveApiTestBase extends ListingStopApiTestBase {
 		return body;
 	}
 
+	/** The revisions table held ACCESS EXCLUSIVE: every reader of a working set waits at its revisions statement. */
+	Hold holdListingRevisions() throws Exception {
+		return new Hold(() -> jdbc.execute("lock table listing_revisions in access exclusive mode"));
+	}
+
+	/** The history table held in SHARE mode: a listing writer waits at its history insert, its guarded update done. */
+	Hold holdListingHistory() throws Exception {
+		return new Hold(() -> jdbc.execute("lock table listing_history in share mode"));
+	}
+
 	/** The display name auth answers for the user, its full name. */
 	String displayNameOf(TestUser user) {
 		return jdbc.queryForObject("select full_name from users where id = ?", String.class, user.userId());
