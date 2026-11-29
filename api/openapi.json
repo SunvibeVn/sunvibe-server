@@ -4765,6 +4765,103 @@
         "tags" : [ "Listing" ]
       }
     },
+    "/api/v1/staff/listings/{listingId}/pause" : {
+      "post" : {
+        "operationId" : "pauseListing",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingPauseRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingStateChange"
+                }
+              }
+            },
+            "description" : "Paused: state PAUSED and the listing's new data version; the listing leaves the public read at once"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry per field: dataVersion missing or negative, reasonGroup missing or outside its list, note missing, blank or breaking its rule) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller is outside the command's scope: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR; nothing is written"
+          }
+        },
+        "summary" : "Pause a Published listing with a reason group and a note",
+        "tags" : [ "Listing" ]
+      }
+    },
     "/api/v1/staff/listings/{listingId}/publication" : {
       "get" : {
         "operationId" : "getListingPublication",
@@ -4829,6 +4926,200 @@
           }
         },
         "summary" : "The live revision and the Approved revision waiting, each with whether its display conditions hold now, and what the caller may do",
+        "tags" : [ "Listing" ]
+      }
+    },
+    "/api/v1/staff/listings/{listingId}/reinstatement" : {
+      "post" : {
+        "operationId" : "reinstateListing",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingReinstatementRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingStateChange"
+                }
+              }
+            },
+            "description" : "Reinstated: state UNPUBLISHED, PUBLISHED or PAUSED (a return to Unpublished whose try put a revision live answers PUBLISHED), the listing's new data version and the revision the try put live, or null"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry per field: dataVersion missing or negative, note missing, blank or breaking its rule) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds neither LISTING_REVIEWER nor ADMIN, the same for every id; or REVIEWER_NOT_INDEPENDENT with one entry per reason, in the order reasons.AUTHOR (an author of the live revision), reasons.ASSIGNED_SALE (the agreement's assigned Sale, whatever roles); nothing is written"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller is outside the command's scope: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR (also for an E05 group or an availability code this server does not know, read for the try of the waiting Approved revision); nothing is written"
+          }
+        },
+        "summary" : "Reinstate an urgently unpublished listing to the state it left, with a note",
+        "tags" : [ "Listing" ]
+      }
+    },
+    "/api/v1/staff/listings/{listingId}/resumption" : {
+      "post" : {
+        "operationId" : "resumeListing",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingResumptionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingStateChange"
+                }
+              }
+            },
+            "description" : "Resumed: state PUBLISHED, the listing's new data version and the revision the try put live, or null; shown again at the first read where every display condition holds"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry per field: dataVersion missing or negative) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller is outside the command's scope: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR (also for an E05 group or an availability code this server does not know, read for the try of the waiting Approved revision); nothing is written"
+          }
+        },
+        "summary" : "Resume a Paused listing; the waiting Approved revision is tried",
         "tags" : [ "Listing" ]
       }
     },
@@ -6066,6 +6357,170 @@
           }
         },
         "summary" : "Withdraw a Pending review revision before a decision; its content is kept",
+        "tags" : [ "Listing" ]
+      }
+    },
+    "/api/v1/staff/listings/{listingId}/stops" : {
+      "get" : {
+        "operationId" : "getListingStops",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingStops"
+                }
+              }
+            },
+            "description" : "The stops; a listing read as archived has no record, no revision number and permits nothing"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller may not read it: one answer for all three"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "What stops a listing (its open pause and urgent unpublish) and what the caller may do about it",
+        "tags" : [ "Listing" ]
+      }
+    },
+    "/api/v1/staff/listings/{listingId}/takedown" : {
+      "post" : {
+        "operationId" : "takeDownListing",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingTakedownRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingStateChange"
+                }
+              }
+            },
+            "description" : "Urgently unpublished: state URGENTLY_UNPUBLISHED and the listing's new data version; the listing leaves the public read at once"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry per field: dataVersion missing or negative, reasonGroup missing or outside its list, note missing, blank or breaking its rule) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller is outside the command's scope: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR; nothing is written"
+          }
+        },
+        "summary" : "Urgently unpublish a listing with a safety reason group and a note",
         "tags" : [ "Listing" ]
       }
     },
@@ -20403,6 +20858,29 @@
         },
         "required" : [ "description", "features", "revisionNo", "terms", "title", "wentLiveAt" ]
       },
+      "ListingPauseRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The listing's data version the caller read (listing BR-3)",
+            "minimum" : 0
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Private. 1 to 1,000 characters (code points after NFC, trimmed), line feeds allowed, no other control or format character; blank is none, and none is refused",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "reasonGroup" : {
+            "type" : "string",
+            "enum" : [ "OWNER_DEFERRAL", "CONTENT_EDIT", "OTHER" ],
+            "pattern" : "OWNER_DEFERRAL|CONTENT_EDIT|OTHER"
+          }
+        },
+        "required" : [ "dataVersion", "note", "reasonGroup" ]
+      },
       "ListingPendingTerms" : {
         "type" : "object",
         "properties" : {
@@ -20695,6 +21173,24 @@
         },
         "required" : [ "hasMore", "items" ]
       },
+      "ListingReinstatementRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The listing's data version the caller read (listing BR-3)",
+            "minimum" : 0
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Private. 1 to 1,000 characters (code points after NFC, trimmed), line feeds allowed, no other control or format character; blank is none, and none is refused",
+            "maxLength" : 4000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "dataVersion", "note" ]
+      },
       "ListingRent" : {
         "type" : "object",
         "properties" : {
@@ -20714,6 +21210,18 @@
           }
         },
         "required" : [ "amount", "currency", "unit" ]
+      },
+      "ListingResumptionRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The listing's data version the caller read (listing BR-3)",
+            "minimum" : 0
+          }
+        },
+        "required" : [ "dataVersion" ]
       },
       "ListingReviewAdvertising" : {
         "type" : "object",
@@ -21176,6 +21684,163 @@
           }
         },
         "required" : [ "advertising", "checklist", "code", "dataVersion", "freshness", "listingId", "notEligibleReasons", "revisionNo", "status", "termsMatch", "unit", "viewerMayReview" ]
+      },
+      "ListingStateChange" : {
+        "type" : "object",
+        "properties" : {
+          "dataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The listing's new data version"
+          },
+          "listingId" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "The listing's state after the command; a return to Unpublished whose try put a revision live answers PUBLISHED",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED" ]
+          },
+          "wentLiveRevisionNo" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "The revision the resume's or the reinstatement's try put live; null when none went live"
+          }
+        },
+        "required" : [ "dataVersion", "listingId", "state", "wentLiveRevisionNo" ]
+      },
+      "ListingStops" : {
+        "type" : "object",
+        "properties" : {
+          "approvedRevisionNo" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "The Approved revision waiting; null when none waits or the listing is archived"
+          },
+          "dataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The listing's data version a command sends back"
+          },
+          "listingId" : {
+            "type" : "string"
+          },
+          "liveRevisionNo" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "The live revision; null when none is live or the listing is archived"
+          },
+          "pause" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ListingStopsPause"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The open pause; null when none is open or the listing is archived"
+          },
+          "reinstateNotEligibleReasons" : {
+            "type" : "array",
+            "description" : "Why the caller may not reinstate, in this order; empty unless the listing is urgently unpublished",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "NOT_A_REVIEWER", "AUTHOR", "ASSIGNED_SALE" ]
+            }
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "ARCHIVED also when the listing's agreement has ended",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED", "ARCHIVED" ]
+          },
+          "takedown" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ListingStopsTakedown"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The open urgent unpublish; null when none is open or the listing is archived"
+          },
+          "viewerMayPause" : {
+            "type" : "boolean",
+            "description" : "Published and the caller is a manager or the assigned Sale"
+          },
+          "viewerMayReinstate" : {
+            "type" : "boolean",
+            "description" : "Urgently unpublished and no reason below"
+          },
+          "viewerMayResume" : {
+            "type" : "boolean",
+            "description" : "Paused and the caller is a manager or the assigned Sale"
+          },
+          "viewerMayTakeDown" : {
+            "type" : "boolean",
+            "description" : "Unpublished, Published or Paused and the caller is a manager, the assigned Sale or a listing reviewer"
+          }
+        },
+        "required" : [ "approvedRevisionNo", "dataVersion", "listingId", "liveRevisionNo", "pause", "reinstateNotEligibleReasons", "state", "takedown", "viewerMayPause", "viewerMayReinstate", "viewerMayResume", "viewerMayTakeDown" ]
+      },
+      "ListingStopsPause" : {
+        "type" : "object",
+        "properties" : {
+          "note" : {
+            "type" : "string",
+            "description" : "Private (listing BR-2)"
+          },
+          "pausedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "reasonGroup" : {
+            "type" : "string",
+            "enum" : [ "OWNER_DEFERRAL", "CONTENT_EDIT", "OTHER" ]
+          }
+        },
+        "required" : [ "note", "pausedAt", "reasonGroup" ]
+      },
+      "ListingStopsTakedown" : {
+        "type" : "object",
+        "properties" : {
+          "note" : {
+            "type" : "string",
+            "description" : "Private (listing BR-2)"
+          },
+          "reasonGroup" : {
+            "type" : "string",
+            "enum" : [ "SUSPECTED_FRAUD", "COMPLAINT", "SERIOUS_DATA_ERROR", "OWNER_URGENT_REPORT" ]
+          },
+          "stateBefore" : {
+            "type" : "string",
+            "description" : "The state a reinstatement returns the listing to",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED" ]
+          },
+          "takenDownAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "note", "reasonGroup", "stateBefore", "takenDownAt" ]
+      },
+      "ListingTakedownRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The listing's data version the caller read (listing BR-3)",
+            "minimum" : 0
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Private. 1 to 1,000 characters (code points after NFC, trimmed), line feeds allowed, no other control or format character; blank is none, and none is refused",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "reasonGroup" : {
+            "type" : "string",
+            "enum" : [ "SUSPECTED_FRAUD", "COMPLAINT", "SERIOUS_DATA_ERROR", "OWNER_URGENT_REPORT" ],
+            "pattern" : "SUSPECTED_FRAUD|COMPLAINT|SERIOUS_DATA_ERROR|OWNER_URGENT_REPORT"
+          }
+        },
+        "required" : [ "dataVersion", "note", "reasonGroup" ]
       },
       "ListingTerms" : {
         "type" : "object",

@@ -66,10 +66,12 @@ public interface ListingDomainRepository {
      * Writes a revision command (listing-publish E06-S2 spec E06S2-D19): the listing row's guarded version update
      * first, with the stored state when the command changed it (E06-S6 spec E06S6-D6), then only the revision rows the
      * commands changed in their order (fee rows replaced only with the terms, written with a copy), then the pending
-     * decisions (E06-S4 spec E06S4-D8), then the pending history; no entity stays managed.
+     * decisions (E06-S4 spec E06S4-D8), then the pending stop record change (E06-S8 spec E06S8-D4: an insert, or a guarded
+     * close of the open record), then the pending history; no entity stays managed.
      *
-     * @throws ListingChangedException another command moved the row version since the load, or a revision index or the
-     *                                 decision's key refused a row as the backstop
+     * @throws ListingChangedException another command moved the row version since the load, or a revision index, the
+     *                                 decision's key or an open stop record index refused a row as the backstop, or the
+     *                                 stop record to close was no longer open
      */
     void update(Listing listing);
 
@@ -89,6 +91,14 @@ public interface ListingDomainRepository {
      * listing; a target the listing lacks is not in the set.
      */
     Optional<Listing> findForPutLive(String listingId, Integer targetRevisionNoOrNull);
+
+    /**
+     * The open stop records of a listing (listing-publish E06-S8 spec E06S8-D4, D5 step (4)): its open pause and its open
+     * takedown, each possibly none, in one statement over the two tables, unlocked. A stop command reads them first,
+     * before the row and the working set: every writer of the two tables moves the listing's row version, so when the row
+     * and the working set read after them both hold the caller's version, the records belong to that version.
+     */
+    OpenStops findOpenStops(String listingId);
 
     /**
      * Writes a valid freshness record that put the approved revision live (listing-publish E06-S6 spec E06S6-D6, D7):

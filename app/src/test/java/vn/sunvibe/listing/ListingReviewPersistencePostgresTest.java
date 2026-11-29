@@ -138,6 +138,28 @@ class ListingReviewPersistencePostgresTest {
 		assertEquals(Set.of(a, b, c, d, e, f, g), tx(() -> listings.findAuthors(List.of(second))).get(second));
 	}
 
+	/**
+	 * Listing-publish E06-S8 ST-30 (pin, E06S8-D11, D12): the six history actions of the stop commands and of the put
+	 * live on resume or reinstatement add no author, even written with the revision's number and an actor each (the
+	 * worst case: E06-S8 writes the four listing rows without a number and the two put-live rows without an actor).
+	 */
+	@Test
+	void findAuthors_stopAndPutLiveActions_noNewAuthor() {
+		String listing = insertListingRow("UNPUBLISHED");
+		String a = ids.generateId();
+		String b = ids.generateId();
+		String revisionId = insertRevision(listing, 1, "DRAFT", a, null);
+		history(listing, "REVISION_SAVED", 1, b);
+		Map<String, Set<String>> before = tx(() -> listings.findAuthors(List.of(revisionId)));
+		for (String action : List.of("LISTING_PAUSED", "LISTING_RESUMED", "LISTING_TAKEN_DOWN", "LISTING_REINSTATED",
+				"REVISION_PUT_LIVE_ON_RESUME", "REVISION_PUT_LIVE_ON_REINSTATEMENT")) {
+			history(listing, action, 1, ids.generateId());
+		}
+
+		assertEquals(before, tx(() -> listings.findAuthors(List.of(revisionId))));
+		assertEquals(Set.of(a, b), before.get(revisionId));
+	}
+
 	/** An empty set answers an empty map and sends no statement: the transaction is aborted, so any would fail. */
 	@Test
 	void findAuthors_emptySet_emptyNoStatement() {

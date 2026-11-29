@@ -41,4 +41,26 @@ public final class ListingReviewPolicy {
         }
         return List.copyOf(reasons);
     }
+
+    /**
+     * The reasons the viewer may not reinstate an urgently unpublished listing (listing-publish BR-12, US-8 AC-4, E-14;
+     * listing BR-16; E06-S8 spec E06S8-D12), in contract order; empty when they may: not a listing reviewer, an author of
+     * the Live revision ({@code liveAuthors}, empty when none is live), the agreement's current assigned Sale whatever
+     * roles they hold. The urgent unpublisher and the authors of the waiting Approved revision are not excluded.
+     */
+    public static List<ReviewIneligibility> reinstatementIneligibility(Set<String> authorities, String viewerId,
+                                                                       String assigneeIdOrNull,
+                                                                       Set<String> liveAuthors) {
+        List<ReviewIneligibility> reasons = new ArrayList<>();
+        if (!ListingAccessPolicy.holdsReviewerRole(authorities)) {
+            reasons.add(ReviewIneligibility.NOT_A_REVIEWER);
+        }
+        if (viewerId != null && liveAuthors != null && liveAuthors.contains(viewerId)) {
+            reasons.add(ReviewIneligibility.AUTHOR);
+        }
+        if (viewerId != null && viewerId.equals(assigneeIdOrNull)) {
+            reasons.add(ReviewIneligibility.ASSIGNED_SALE);
+        }
+        return List.copyOf(reasons);
+    }
 }

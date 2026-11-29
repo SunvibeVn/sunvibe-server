@@ -203,6 +203,10 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
   nothing.
+- **Pause and urgent unpublish after a rollback** (listing-publish E06-S8 spec section 5.5): code older than E06-S8 has
+  no command that leaves Paused or Urgently unpublished (its put live answers `reasons.LISTING_STATE`); resume or
+  reinstate such listings before the rollback, or archive them after it (E06-S9). The two tables `listing_pauses` and
+  `listing_takedowns` stay; nothing reads them in the older code.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)
 
