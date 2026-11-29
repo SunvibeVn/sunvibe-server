@@ -6,6 +6,7 @@ paths:
   - "modules/*/src/main/java/**/presentation/**"
   - "modules/*/src/main/java/**/core/application/**"
   - "modules/*/src/main/java/**/core/infrastructure/**"
+  - "modules/media-library/src/main/java/**"
   - "app/src/main/resources/application*.yml"
 ---
 # Security rules
@@ -54,7 +55,9 @@ paths:
 - A new path filter matches like MVC and Security (PathPattern on RequestPath): UrlPathHelper decodes with the
   request's charset, which depends on Boot forcing UTF-8 (SV-019; not exploitable with the current config). Check a new
   filter's order against CORS, rate limit and JWT.
-- Uploads follow ADR-011: type and size checked on the server, no path from user input, no public listing.
+- Uploads follow ADR-011: type and size checked on the server, no path from user input, no public listing. Listing
+  photo uploads also follow ADR-013 (`listing-media.md`): survey media stay private, and a listing photo becomes
+  public only as the copy ADR-013 decision 4 describes, never by opening a private bucket.
 - The server never fetches a URL taken from a request (SSRF). A new outbound call has a fixed or allow-listed host and
   a timeout, and its response is untrusted input.
 - No actuator dependency is on the classpath: SecurityConfig permits /actuator/health, but the path does not exist and
