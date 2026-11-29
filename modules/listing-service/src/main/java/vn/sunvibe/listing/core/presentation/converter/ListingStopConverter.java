@@ -1,16 +1,20 @@
 package vn.sunvibe.listing.core.presentation.converter;
 
 import org.springframework.stereotype.Component;
+import vn.sunvibe.listing.core.application.command.ListingArchiveCommand;
 import vn.sunvibe.listing.core.application.command.ListingPauseCommand;
 import vn.sunvibe.listing.core.application.command.ListingReinstateCommand;
 import vn.sunvibe.listing.core.application.command.ListingResumeCommand;
 import vn.sunvibe.listing.core.application.command.ListingTakedownCommand;
+import vn.sunvibe.listing.core.application.query.ListingArchiveView;
 import vn.sunvibe.listing.core.application.query.ListingStateChangeResult;
 import vn.sunvibe.listing.core.application.query.ListingStopsView;
+import vn.sunvibe.listing.core.presentation.dto.request.ListingArchiveRequest;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingPauseRequest;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingReinstatementRequest;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingResumptionRequest;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingTakedownRequest;
+import vn.sunvibe.listing.core.presentation.dto.response.ListingArchiveResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingStateChangeResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingStopsPauseResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingStopsResponse;
@@ -38,6 +42,17 @@ public class ListingStopConverter {
 
     public ListingReinstateCommand toReinstateCommand(String listingId, ListingReinstatementRequest request) {
         return new ListingReinstateCommand(listingId, request.dataVersion(), request.note());
+    }
+
+    public ListingArchiveCommand toArchiveCommand(String listingId, ListingArchiveRequest request) {
+        return new ListingArchiveCommand(listingId, request.dataVersion(), request.reasonGroup(), request.note());
+    }
+
+    public ListingArchiveResponse toResponse(ListingArchiveView view) {
+        return new ListingArchiveResponse(view.archived(),
+                view.reasonGroupOrNull() == null ? null : view.reasonGroupOrNull().name(), view.noteOrNull(),
+                view.archivedAtOrNull(), view.bySystemOrNull(),
+                view.stateBeforeOrNull() == null ? null : view.stateBeforeOrNull().name(), view.viewerMayArchive());
     }
 
     public ListingStateChangeResponse toResponse(ListingStateChangeResult result) {

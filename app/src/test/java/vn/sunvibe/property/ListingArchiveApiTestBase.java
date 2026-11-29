@@ -124,6 +124,27 @@ abstract class ListingArchiveApiTestBase extends ListingStopApiTestBase {
 				+ " order by revision_no", String.class, listingId);
 	}
 
+	// ==================== nothing archived ====================
+
+	/**
+	 * What a refused archive must leave as it is: the listing's state and version, its revisions' status, its publication
+	 * and fingerprint rows, its archive row, its history and its outbox rows.
+	 */
+	record ArchiveRows(String listing, List<String> revisions, List<Map<String, Object>> publications,
+			String fingerprint, Map<String, Object> archive, List<String> history, List<String> outbox) {
+	}
+
+	ArchiveRows archiveRows(String listingId) {
+		return new ArchiveRows(stateAndVersion(listingId), revisionStatuses(listingId),
+				jdbc.queryForList("select listing_id, row_version, went_live_at from listing_publications"
+						+ " where listing_id = ?", listingId),
+				fingerprintOf(listingId), archiveRow(listingId), history(listingId), listingEventRows(listingId));
+	}
+
+	void assertNothingArchived(ArchiveRows before, String listingId) {
+		assertEquals(before, archiveRows(listingId));
+	}
+
 	// ==================== the fixtures ====================
 
 	/** One run of the listing job: the listing stored visible at its data version, then its event rows cleared. */

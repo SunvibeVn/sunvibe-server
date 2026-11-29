@@ -209,7 +209,8 @@ class ListingStopOpenApiTest {
 		Map<String, List<String>> closed = new LinkedHashMap<>();
 		closed.put("ListingPauseRequest.reasonGroup", PAUSE_GROUPS);
 		closed.put("ListingTakedownRequest.reasonGroup", TAKEDOWN_GROUPS);
-		closed.put("ListingStateChange.state", List.of("UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED"));
+		closed.put("ListingStateChange.state", List.of("UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED",
+				"ARCHIVED"));
 		closed.put("ListingStops.state", List.of("UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED",
 				"ARCHIVED"));
 		closed.put("ListingStops.reinstateNotEligibleReasons[]", List.of("NOT_A_REVIEWER", "AUTHOR", "ASSIGNED_SALE"));

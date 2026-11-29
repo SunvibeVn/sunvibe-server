@@ -55,6 +55,23 @@ class ListingStopOpenInViewTest {
 		}
 	}
 
+	/** listing-publish E06-S9 spec ST-15, ADR-012 decision 8: the archive command and the archive read, as the stop paths. */
+	@Test
+	void archivePaths_withoutOpenInView() throws Exception {
+		String listing = "/api/v1/staff/listings/01JGLISTING000000000000000";
+		Map<String, String> handlers = Map.of(
+				"POST " + listing + "/archive", "archive",
+				"GET " + listing + "/archive", "archiveRead");
+		for (Map.Entry<String, String> expected : handlers.entrySet()) {
+			String[] request = expected.getKey().split(" ");
+			HandlerExecutionChain chain = chain(request[0], request[1]);
+			HandlerMethod handler = assertInstanceOf(HandlerMethod.class, chain.getHandler());
+			assertEquals(ListingStopController.class, handler.getBeanType(), expected.getKey());
+			assertEquals(expected.getValue(), handler.getMethod().getName(), expected.getKey());
+			assertEquals(0, openInViewInterceptors(chain), expected.getKey());
+		}
+	}
+
 	private HandlerExecutionChain chain(String method, String path) throws Exception {
 		MockHttpServletRequest request = new MockHttpServletRequest(method, path);
 		request.setRequestURI(path);

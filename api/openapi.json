@@ -4601,6 +4601,168 @@
         "tags" : [ "Listing" ]
       }
     },
+    "/api/v1/staff/listings/{listingId}/archive" : {
+      "get" : {
+        "operationId" : "getListingArchive",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingArchive"
+                }
+              }
+            },
+            "description" : "The archive: its reason group, private note, the time it was stored, whether the system archived it and the state it left, each null when not known; a hint whether the caller may archive an unarchived listing"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller may not read it: one answer for all three"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "Whether and why a listing is archived",
+        "tags" : [ "Listing" ]
+      },
+      "post" : {
+        "operationId" : "archiveListing",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingArchiveRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingStateChange"
+                }
+              }
+            },
+            "description" : "Archived: state ARCHIVED and the listing's new data version; its Draft, Pending review and Approved revisions are cancelled, a Live one keeps its status, an open urgent unpublish stays open, and the listing leaves the public read at once"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry per field: dataVersion missing or negative, reasonGroup missing or outside the four a person gives, note breaking its rule) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller is outside the command's scope: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LISTING_ARCHIVED (stored, or read as archived because its agreement ended) or CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads); nothing is written"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR; nothing is written"
+          }
+        },
+        "summary" : "Archive a listing with a reason group and an optional note",
+        "tags" : [ "Listing" ]
+      }
+    },
     "/api/v1/staff/listings/{listingId}/freshness" : {
       "get" : {
         "operationId" : "getListingFreshness",
@@ -20347,6 +20509,66 @@
         },
         "required" : [ "expectedVersion", "leadId" ]
       },
+      "ListingArchive" : {
+        "type" : "object",
+        "properties" : {
+          "archived" : {
+            "type" : "boolean",
+            "description" : "Stored archived, or read as archived because its agreement ended or E05 no longer answers it"
+          },
+          "archivedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "The time the archive was stored; null until it is stored"
+          },
+          "bySystem" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "True when the system archived it because its agreement ended; null when nobody recorded who"
+          },
+          "note" : {
+            "type" : [ "string", "null" ],
+            "description" : "Private (listing BR-2): the person's note; null when none was given"
+          },
+          "reasonGroup" : {
+            "type" : [ "string", "null" ],
+            "description" : "The archive's reason group; null when the listing is not archived or nobody recorded why",
+            "enum" : [ "UNIT_LET", "CREATED_IN_ERROR", "ADVERTISING_ENDED", "OTHER", "AGREEMENT_ENDED", null ]
+          },
+          "stateBefore" : {
+            "type" : [ "string", "null" ],
+            "description" : "The state the stored archive left; null until it is stored",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED", null ]
+          },
+          "viewerMayArchive" : {
+            "type" : "boolean",
+            "description" : "A hint for an unarchived listing: the caller may archive it; the command decides"
+          }
+        },
+        "required" : [ "archived", "archivedAt", "bySystem", "note", "reasonGroup", "stateBefore", "viewerMayArchive" ]
+      },
+      "ListingArchiveRequest" : {
+        "type" : "object",
+        "properties" : {
+          "dataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The listing's data version the caller read (listing BR-3)",
+            "minimum" : 0
+          },
+          "note" : {
+            "type" : [ "string", "null" ],
+            "description" : "Private. Optional: at most 1,000 characters (code points after NFC, trimmed), line feeds allowed, no other control or format character; blank is none",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "reasonGroup" : {
+            "type" : "string",
+            "enum" : [ "UNIT_LET", "CREATED_IN_ERROR", "ADVERTISING_ENDED", "OTHER" ],
+            "pattern" : "UNIT_LET|CREATED_IN_ERROR|ADVERTISING_ENDED|OTHER"
+          }
+        },
+        "required" : [ "dataVersion", "reasonGroup" ]
+      },
       "ListingCreateRequest" : {
         "type" : "object",
         "properties" : {
@@ -21698,8 +21920,8 @@
           },
           "state" : {
             "type" : "string",
-            "description" : "The listing's state after the command; a return to Unpublished whose try put a revision live answers PUBLISHED",
-            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED" ]
+            "description" : "The listing's state after the command; a return to Unpublished whose try put a revision live answers PUBLISHED; an archive answers ARCHIVED",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED", "ARCHIVED" ]
           },
           "wentLiveRevisionNo" : {
             "type" : [ "integer", "null" ],
