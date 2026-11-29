@@ -111,7 +111,10 @@ class ListingArchiveApiPostgresTest extends ListingArchiveApiTestBase {
 	/**
 	 * ST-3: from each of the four unarchived states, by the assigned SALE: 200 with ARCHIVED and the new version; the
 	 * stored row, the archive row with group, note, actor, time and state left; the waiting revisions cancelled, Live
-	 * kept; no publication row; the public read 404 from the commit; the history entry and one listing event.
+	 * kept; no publication row; the public read 404 from the commit; the history entries the archive adds and one listing
+	 * event. The entries are compared without their order: the rows of one command share their time and their ids are
+	 * ULIDs drawn at random within the millisecond, so the history read's order among them is not defined (about one run
+	 * in two read the cancelled revision's row after LISTING_ARCHIVED).
 	 */
 	@Test
 	void archive_eachState_archivedRecordedHiddenOneEvent() throws Exception {
@@ -122,6 +125,11 @@ class ListingArchiveApiPostgresTest extends ListingArchiveApiTestBase {
 		listings.put("URGENTLY_UNPUBLISHED", takenDownFrom("PUBLISHED"));
 		Map<String, List<String>> revisions = Map.of("UNPUBLISHED", List.of("1 CANCELLED"), "PUBLISHED",
 				List.of("1 LIVE"), "PAUSED", List.of("1 LIVE"), "URGENTLY_UNPUBLISHED", List.of("1 LIVE"));
+		String archived = "LISTING_ARCHIVED - " + sale.userId();
+		// sorted, as the added rows are compared
+		Map<String, List<String>> addedHistory = Map.of("UNPUBLISHED", List.of(archived,
+				"REVISION_CANCELLED_ON_ARCHIVE 1 " + sale.userId()), "PUBLISHED", List.of(archived), "PAUSED",
+				List.of(archived), "URGENTLY_UNPUBLISHED", List.of(archived));
 		for (Map.Entry<String, Drafting> entry : listings.entrySet()) {
 			String state = entry.getKey();
 			String listingId = entry.getValue().listingId();
@@ -133,6 +141,7 @@ class ListingArchiveApiPostgresTest extends ListingArchiveApiTestBase {
 			}
 			long version = versionOf(listingId);
 			clearListingEventRows(listingId);
+			List<String> historyBefore = history(listingId);
 
 			Result answer = archive(sale, listingId, archiveBody(version, "UNIT_LET", ARCHIVE_NOTE));
 
@@ -150,7 +159,9 @@ class ListingArchiveApiPostgresTest extends ListingArchiveApiTestBase {
 			assertEquals(revisions.get(state), revisionStatuses(listingId), state);
 			assertEquals(0, publicationRows(listingId), state);
 			assertCode(404, "NOT_FOUND", publicRead(code));
-			assertEquals("LISTING_ARCHIVED - " + sale.userId(), history(listingId).getLast(), state);
+			List<String> added = new ArrayList<>(history(listingId));
+			historyBefore.forEach(added::remove);
+			assertEquals(addedHistory.get(state), added.stream().sorted().toList(), state);
 			assertEquals(List.of(eventRow(listingId)), listingEventRows(listingId), state);
 		}
 	}
