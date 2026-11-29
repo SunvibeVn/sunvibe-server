@@ -53,7 +53,8 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
  * is that the application itself reads the fixtures: the staff API, called as the seeded leader, sale and admin,
  * shows the fifteen leads, their history, the duplicate link, the staff names and the one territory. Passwords are
  * random per run and never printed. Pinned before listing-publish E06-S8 (spec section 8.1), which keeps these tests as
- * they are and adds the test of the stop rows' cascade (ST-27).
+ * they are and adds the test of the stop rows' cascade (ST-27). Pinned before listing-publish E06-S9 (spec section 8.1),
+ * which keeps these tests as they are but for the edits its section 8.3 lists.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,

@@ -39,7 +39,9 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * The controls read of a listing's stops over the in-memory listings and E05's stub (listing-publish US-8 AC-1 to AC-4,
  * BR-17; E06-S8 spec E06S8-D2, D10, D12; ST-14 unit half): the scope of the listing read, the open records with their
  * notes and no user id, the live and approved numbers, the hints by state and role, and the reasons a viewer may not
- * reinstate, answered only for an urgently unpublished listing; an archived listing answers nothing more.
+ * reinstate, answered only for an urgently unpublished listing; an archived listing answers nothing more. Pinned before
+ * listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its section 8.3
+ * lists.
  */
 class ListingStopQueryServiceTest {
 

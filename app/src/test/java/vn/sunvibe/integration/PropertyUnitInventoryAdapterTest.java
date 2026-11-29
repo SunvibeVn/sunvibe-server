@@ -21,6 +21,8 @@ import vn.sunvibe.property.core.application.usecase.intake.UnitLocationView;
  * The adapter only translates property-service's published unit reads into listing's port (listing-publish E06-S4 spec
  * E06S4-D13, ADR-009; RV-15): the availability as stored, whether any intake entry of the unit lists
  * {@code AVAILABILITY_DIFFERS}, the 250 bound before any call, and the real location of one unit, none named by its text.
+ * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
+ * section 8.3 lists.
  */
 class PropertyUnitInventoryAdapterTest {
 

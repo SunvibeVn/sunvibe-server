@@ -45,7 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 /**
  * The review's request and response converters (listing-publish E06-S4 spec section 4, E06S4-D6, D10, D11, D15): the
  * request's codes as domain values, the views' values as codes, the existing schemas reused for the unit snapshot and
- * the terms, every nullable part null where the view has none; the location prints nothing.
+ * the terms, every nullable part null where the view has none; the location prints nothing. Pinned before
+ * listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its section 8.3
+ * lists.
  */
 class ListingReviewConverterTest {
 

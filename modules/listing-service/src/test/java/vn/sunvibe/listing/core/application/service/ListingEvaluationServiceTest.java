@@ -69,7 +69,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * LJ-23, LJ-24; plan E06S7c-P3 to P6, Review Focus 1 to 3) over the in-memory fakes and a transaction manager with no
  * database: one lease claimed, the listings with a publication row walked in id-ordered chunks, each listing's verdict
  * decided as the public read decides it, a signal appended with each changed fingerprint, a failed chunk counted and
- * skipped, the lease released, and log lines of fixed codes with counts only.
+ * skipped, the lease released, and log lines of fixed codes with counts only. Pinned before listing-publish E06-S9 (spec
+ * section 8.1), which keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingEvaluationServiceTest {
 

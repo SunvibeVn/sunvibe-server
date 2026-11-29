@@ -56,7 +56,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * The review's reads over the in-memory listings and E05's and property's stubs (listing-publish US-4 AC-1, AC-2, AC-4 to
  * AC-6; E06-S4 spec sections 3.1, 3.2, 3.5, E06S4-D2, D10, D11, D15; plan E06S4-P3, P5, P6, P7; RV-1, RV-4, RV-9 service
  * half): the queue's chunks, order, cap and reasons; the review read's every field and never the location; the decision
- * read for the listing's readers only; nothing written.
+ * read for the listing's readers only; nothing written. Pinned before listing-publish E06-S9 (spec section 8.1), which
+ * keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingReviewQueryServiceTest {
 

@@ -62,6 +62,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * BR-12; E06-S8 spec E06S8-D2, D5, D6, D8 point 4, D9, D12; ST-4, ST-7, ST-11 unit halves, ST-19, ST-29): the records
  * read first, then the row, the standing and the working set on the caller's version, the invariant, the transition,
  * the independence, the lock and share lock of a return that may write a live row, the one write and the one event.
+ * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
+ * section 8.3 lists.
  */
 class ListingStopCommandServiceTest {
 

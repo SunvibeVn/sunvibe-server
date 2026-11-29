@@ -59,7 +59,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * E06-S4 spec sections 3.3, 3.4, E06S4-D3 to D9, D12, D20; plan E06S4-P1, P3, P6, P8; RV-2, RV-5, RV-7, RV-11 service
  * half): the checks of E06S4-D5 in order, the first failing one answering; the authors and the assigned Sale refusing a
  * reviewer whatever roles; the terms check of an approval only; the location answered and logged only to an eligible
- * reviewer; nothing written outside listing.
+ * reviewer; nothing written outside listing. Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these
+ * tests as they are but for the edits its section 8.3 lists.
  */
 class ListingReviewCommandServiceTest {
 

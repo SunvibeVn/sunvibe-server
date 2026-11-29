@@ -18,7 +18,8 @@ import vn.sunvibe.listing.core.application.usecase.ListingEvaluationUseCase;
  * criterion LJ-6): for each condition in turn on one listing, applied and then undone, a run after each change and each
  * undo stores a verdict that equals "the public read answers 200", for that listing and for a second one whose conditions
  * hold throughout. The one condition whose undo is not assumed, the basis lead on hold, is applied last. The class joins
- * the context of {@link ListingPublicReadApiTestBase}. Needs Docker.
+ * the context of {@link ListingPublicReadApiTestBase}. Needs Docker. Pinned before listing-publish E06-S9 (spec section
+ * 8.1), which keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingEvaluationParityPostgresTest extends ListingPublicReadApiTestBase {
 

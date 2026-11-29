@@ -25,7 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
  * The shape of a decision at the edge (listing-publish US-4 AC-3, BR-7; E06-S4 spec E06S4-D6, RV-6): every broken shape
  * answers the entries of E06S4-D6's table, read as {@code ListingExceptionHandler.handleInvalidBody} reads them (the
  * field names Spring derives from the violations, each once); a list above five elements answers its own entry and
- * nothing else; the note never reaches the request's text.
+ * nothing else; the note never reaches the request's text. Pinned before listing-publish E06-S9 (spec section 8.1),
+ * which keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingRevisionDecisionRequestTest {
 

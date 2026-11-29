@@ -21,7 +21,8 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
  * RV-12): the Pending review revisions of listings not archived, oldest submission first, each with whether the caller
  * may review it and why not; a Draft, a withdrawn, a decided revision and one whose agreement ended are left out; the
  * four queue roles read it, a SALE and a CUSTOMER get 403; four full chunks of left-out rows answer no row and
- * {@code hasMore}. Needs Docker.
+ * {@code hasMore}. Needs Docker. Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they
+ * are but for the edits its section 8.3 lists.
  */
 class ListingReviewQueueApiPostgresTest extends ListingReviewApiTestBase {
 

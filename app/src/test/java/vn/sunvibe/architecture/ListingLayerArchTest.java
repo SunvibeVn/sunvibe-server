@@ -23,7 +23,8 @@ import com.tngtech.archunit.core.importer.ImportOption;
  * E06-S1 spec E06S1-D14, LC-17), the same rules as {@link BrokerageLayerArchTest}: the domain depends on no other layer,
  * the port's records included, and on no framework (pure Java), the application only on the domain, and infrastructure
  * never on presentation; the anonymous controller's dependencies and the one caller of the signal use case
- * (listing-publish E06-S7).
+ * (listing-publish E06-S7). Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are
+ * but for the edits its section 8.3 lists.
  */
 class ListingLayerArchTest {
 

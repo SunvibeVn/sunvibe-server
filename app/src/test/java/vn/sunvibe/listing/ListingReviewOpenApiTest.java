@@ -32,6 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
  * names, the bodies by reference; every response property required, nullable exactly as section 4 says, each nullable
  * reference as {@code anyOf} of its reference and null, the closed lists and the list bounds listed, and no user id
  * anywhere. Read from {@code /v3/api-docs} with the annotations of {@link ListingOpenApiTest}, so its context is reused.
+ * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
+ * section 8.3 lists.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
