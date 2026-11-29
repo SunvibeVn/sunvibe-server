@@ -78,6 +78,24 @@ public final class ListingAccessPolicy {
     }
 
     /**
+     * Who pauses and resumes a listing (listing BR-16 "Tạm dừng: Sale phụ trách, quản lý"; listing-publish US-8 AC-1,
+     * AC-2; E06-S8 spec E06S8-D2): a manager (SALE_LEADER, SALES_MANAGER, ADMIN), or a SALE or SALE_LEADER who is the
+     * current assignee of the agreement's basis lead. A listing reviewer does not pause.
+     */
+    public static boolean mayPause(Set<String> authorities, String viewerId, String assigneeIdOrNull) {
+        return holdsAny(authorities, EVERY_AGREEMENT)
+                || (holdsAny(authorities, CREATORS) && isAssignee(viewerId, assigneeIdOrNull));
+    }
+
+    /**
+     * Who urgently unpublishes a listing (listing BR-16 "Gỡ khẩn: Sale phụ trách, quản lý, người duyệt tin";
+     * listing-publish US-8 AC-3; E06S8-D2): whoever may pause it, or a listing reviewer.
+     */
+    public static boolean mayTakeDown(Set<String> authorities, String viewerId, String assigneeIdOrNull) {
+        return mayPause(authorities, viewerId, assigneeIdOrNull) || holdsReviewerRole(authorities);
+    }
+
+    /**
      * Who sees every listing to reconfirm (listing-publish E06-S3 spec E06S3-D2): the managers of E05's agreement scope;
      * a SALE sees only the listings whose basis lead they hold.
      */
