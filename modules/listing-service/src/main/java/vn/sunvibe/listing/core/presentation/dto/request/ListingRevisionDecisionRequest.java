@@ -20,7 +20,8 @@ import java.util.List;
  * checked against its closed list, so an unknown code is a field entry, never an unreadable body. The two lists are
  * bounded first, alone ({@link ListBounds}, the request's redefined default group sequence): a list above five elements
  * answers its own entry and nothing else. No actor and no time: the server sets both. Unknown properties are ignored.
- * Its text names no note, reason or group.
+ * An approval may carry the handling note of the open takedown marks (listing-publish E06-S9 spec E06S9-D11). Its text
+ * names no note, reason or group.
  */
 @Schema(name = "ListingRevisionDecisionRequest")
 @GroupSequence({ListingRevisionDecisionRequest.ListBounds.class, ListingRevisionDecisionRequest.class})
@@ -57,7 +58,13 @@ public record ListingRevisionDecisionRequest(
                 description = "Private. NEEDS_CHANGES and REJECTED: 1 to 1,000 characters (code points after NFC,"
                         + " trimmed), line feeds allowed, no other control or format character; APPROVED: absent;"
                         + " blank is none")
-        String note) {
+        String note,
+        @Size(max = ReviewNote.EDGE_UNITS) @StorableReviewNote
+        @Schema(nullable = true, maxLength = ReviewNote.EDGE_UNITS,
+                description = "Private. APPROVED of a listing whose unit and mode hold an open takedown mark: 1 to 1,000"
+                        + " characters (code points after NFC, trimmed), line feeds allowed; otherwise absent; blank is"
+                        + " none")
+        String handlingNote) {
 
     /** E06S4-D6: at most five elements in either list, checked first and alone (the bound of the header's lists). */
     public static final int MAX_ELEMENTS = 5;
@@ -80,8 +87,9 @@ public record ListingRevisionDecisionRequest(
             case "APPROVED" -> checks != null && checks.size() == MAX_ELEMENTS && distinct(checks)
                     && isEmpty(changeReasons) && rejectionGroup == null && !hasNote();
             case "NEEDS_CHANGES" -> !isEmpty(changeReasons) && distinct(changeReasons) && isEmpty(checks)
-                    && rejectionGroup == null && hasNote();
-            case "REJECTED" -> rejectionGroup != null && isEmpty(checks) && isEmpty(changeReasons) && hasNote();
+                    && rejectionGroup == null && hasNote() && !hasHandlingNote();
+            case "REJECTED" -> rejectionGroup != null && isEmpty(checks) && isEmpty(changeReasons) && hasNote()
+                    && !hasHandlingNote();
             default -> true;
         };
     }
@@ -89,6 +97,15 @@ public record ListingRevisionDecisionRequest(
     /** A note above the edge bound is present (its own entry answers it) and is never normalized. */
     private boolean hasNote() {
         return note != null && (note.length() > ReviewNote.EDGE_UNITS || ReviewNote.normalized(note) != null);
+    }
+
+    /**
+     * listing-publish E06-S9 spec E06S9-D11: the handling note by the note's rule; a return or a rejection takes none
+     * (only an approval handles takedown marks).
+     */
+    private boolean hasHandlingNote() {
+        return handlingNote != null && (handlingNote.length() > ReviewNote.EDGE_UNITS
+                || ReviewNote.normalized(handlingNote) != null);
     }
 
     private static boolean isEmpty(List<String> valuesOrNull) {

@@ -24,7 +24,8 @@ import vn.sunvibe.listing.core.presentation.controller.ListingStopController;
 /**
  * The five stop paths run without open-in-view (listing-publish E06-S8 spec E06S8-D16, ST-18; PLAN3-D7 (1); ADR-012
  * decision 8): asked of the handler mapping of the running context. The annotations of
- * {@link ListingPublicationOpenInViewTest}, so its context is reused.
+ * {@link ListingPublicationOpenInViewTest}, so its context is reused. Pinned before listing-publish E06-S9 (spec section
+ * 8.1), which keeps these tests as they are but for the edits its section 8.3 lists.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -44,6 +45,23 @@ class ListingStopOpenInViewTest {
 				"POST " + listing + "/takedown", "takeDown",
 				"POST " + listing + "/reinstatement", "reinstate",
 				"GET " + listing + "/stops", "stops");
+		for (Map.Entry<String, String> expected : handlers.entrySet()) {
+			String[] request = expected.getKey().split(" ");
+			HandlerExecutionChain chain = chain(request[0], request[1]);
+			HandlerMethod handler = assertInstanceOf(HandlerMethod.class, chain.getHandler());
+			assertEquals(ListingStopController.class, handler.getBeanType(), expected.getKey());
+			assertEquals(expected.getValue(), handler.getMethod().getName(), expected.getKey());
+			assertEquals(0, openInViewInterceptors(chain), expected.getKey());
+		}
+	}
+
+	/** listing-publish E06-S9 spec ST-15, ADR-012 decision 8: the archive command and the archive read, as the stop paths. */
+	@Test
+	void archivePaths_withoutOpenInView() throws Exception {
+		String listing = "/api/v1/staff/listings/01JGLISTING000000000000000";
+		Map<String, String> handlers = Map.of(
+				"POST " + listing + "/archive", "archive",
+				"GET " + listing + "/archive", "archiveRead");
 		for (Map.Entry<String, String> expected : handlers.entrySet()) {
 			String[] request = expected.getKey().split(" ");
 			HandlerExecutionChain chain = chain(request[0], request[1]);

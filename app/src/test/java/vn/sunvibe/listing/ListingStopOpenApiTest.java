@@ -29,6 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
  * reference as {@code anyOf} of its reference and null, every closed list listed, the note's edge bound. The operations
  * declare no security of their own, as every staff operation of the module (the chain requires the Bearer token). Read
  * from {@code /v3/api-docs} with the annotations of {@link ListingPublicationOpenApiTest}, so its context is reused.
+ * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
+ * section 8.3 lists.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -207,7 +209,8 @@ class ListingStopOpenApiTest {
 		Map<String, List<String>> closed = new LinkedHashMap<>();
 		closed.put("ListingPauseRequest.reasonGroup", PAUSE_GROUPS);
 		closed.put("ListingTakedownRequest.reasonGroup", TAKEDOWN_GROUPS);
-		closed.put("ListingStateChange.state", List.of("UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED"));
+		closed.put("ListingStateChange.state", List.of("UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED",
+				"ARCHIVED"));
 		closed.put("ListingStops.state", List.of("UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED",
 				"ARCHIVED"));
 		closed.put("ListingStops.reinstateNotEligibleReasons[]", List.of("NOT_A_REVIEWER", "AUTHOR", "ASSIGNED_SALE"));

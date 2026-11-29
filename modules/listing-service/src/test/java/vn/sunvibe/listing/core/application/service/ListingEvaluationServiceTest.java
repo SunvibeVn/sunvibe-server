@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTe
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
+import vn.sunvibe.listing.core.application.usecase.EndedListingsPage;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
@@ -32,6 +33,7 @@ import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.NoDatabaseTransactions;
+import vn.sunvibe.listing.core.testsupport.RecordingAgreementEndUseCase;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -69,12 +71,14 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * LJ-23, LJ-24; plan E06S7c-P3 to P6, Review Focus 1 to 3) over the in-memory fakes and a transaction manager with no
  * database: one lease claimed, the listings with a publication row walked in id-ordered chunks, each listing's verdict
  * decided as the public read decides it, a signal appended with each changed fingerprint, a failed chunk counted and
- * skipped, the lease released, and log lines of fixed codes with counts only.
+ * skipped, the lease released, and log lines of fixed codes with counts only. Pinned before listing-publish E06-S9 (spec
+ * section 8.1), which keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingEvaluationServiceTest {
 
     private static final String RUN = "LISTING_EVALUATION_RUN";
     private static final String FAILED = "LISTING_EVALUATION_CHUNK_FAILED";
+    private static final String ARCHIVE_RUN = "LISTING_ARCHIVE_RUN";
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
     private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
@@ -415,7 +419,7 @@ class ListingEvaluationServiceTest {
     void runOnceAt_twoRunsOfTheBean_pagesOf250LeaseOfOneMinuteNewToken() {
         firstSight(1);
         ListingEvaluationService bean = new ListingEvaluationService(listings,
-                new DisplayConditionsAssembler(rights, units, listings), outbox,
+                new DisplayConditionsAssembler(rights, units, listings), new RecordingAgreementEndUseCase(), outbox,
                 new TransactionTemplate(new NoDatabaseTransactions()));
 
         bean.runOnceAt(now);
@@ -506,6 +510,192 @@ class ListingEvaluationServiceTest {
                         lines()));
     }
 
+    /**
+     * listing-publish E06-S9 spec E06S9-D9: under the lease and before the walk, the pass reads pages of the ended
+     * listings by the chunk size, from no cursor, then after each full page's last id, archives each ended id of a page
+     * and stops at the page that is not full; then the walk reads its first page.
+     */
+    @Test
+    void archivePass_beforeWalk_pagesUntilNotFull() {
+        firstSight(1);
+        List<String> order = new ArrayList<>();
+        RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase() {
+            @Override
+            public EndedListingsPage endedAfter(String afterIdOrNull, int limit) {
+                order.add("endedAfter " + afterIdOrNull + " " + limit);
+                return super.endedAfter(afterIdOrNull, limit);
+            }
+
+            @Override
+            public boolean archiveIfEnded(String listingId, Instant at) {
+                order.add("archiveIfEnded " + listingId);
+                return super.archiveIfEnded(listingId, at);
+            }
+        }.answerPages(new EndedListingsPage(List.of(id(7)), id(8), true),
+                new EndedListingsPage(List.of(id(9)), id(9), false));
+        InMemoryListingRepository repository = new InMemoryListingRepository() {
+            @Override
+            public List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit) {
+                order.add("findPublishedListingIdsAfter " + afterListingIdOrNull + " " + limit);
+                return super.findPublishedListingIdsAfter(afterListingIdOrNull, limit);
+            }
+        };
+        moveWorldTo(repository, List.of(id(1)));
+
+        service(ends, repository, 2).runOnceAt(now);
+
+        List<String> pass = List.of("endedAfter null 2", "archiveIfEnded " + id(7), "endedAfter " + id(8) + " 2",
+                "archiveIfEnded " + id(9));
+        assertAll(
+                () -> assertEquals(pass, ends.calls()),
+                () -> assertEquals(pass, order.subList(0, Math.min(4, order.size())), "the pass first"),
+                () -> assertEquals(List.of("findPublishedListingIdsAfter null 2"),
+                        order.subList(Math.min(4, order.size()), order.size()), "then the walk"),
+                () -> assertEquals(List.of(ListingChangedEvent.now(id(1))), outbox.events(), "the walk ran"),
+                () -> assertEquals(List.of("INFO " + ARCHIVE_RUN + " archived=2 failed=0"), archiveLines()));
+    }
+
+    /** E06S9-D9: an archive that fails is counted and the pass goes on: the page's next listing is still archived. */
+    @Test
+    void archivePass_oneArchiveFails_countedNextStillArchived() {
+        firstSight(1);
+        RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase()
+                .answerPages(new EndedListingsPage(List.of(id(7), id(8)), id(8), true))
+                .failArchive(id(7));
+
+        RuntimeException escaped = escapedFrom(() -> service(ends, listings, 2).runOnceAt(now));
+
+        assertAll(
+                () -> assertNull(escaped, "nothing escaped the run"),
+                () -> assertEquals(List.of("endedAfter null 2", "archiveIfEnded " + id(7), "archiveIfEnded " + id(8),
+                        "endedAfter " + id(8) + " 2"), ends.calls()),
+                () -> assertEquals(List.of("INFO " + ARCHIVE_RUN + " archived=1 failed=1"), archiveLines()),
+                () -> assertEquals(List.of(ListingChangedEvent.now(id(1))), outbox.events(), "the walk ran"),
+                () -> assertEquals(now, listings.leaseUntil(), "the lease released"));
+    }
+
+    /**
+     * E06S9-D9: a page read that fails is counted and ends the pass for this run; the walk still runs, and the next run
+     * starts the pass again from no cursor.
+     */
+    @Test
+    void archivePass_pageFails_countedPassEndsWalkRuns() {
+        firstSight(1);
+        RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase()
+                .answerPages(new EndedListingsPage(List.of(id(7)), id(8), true),
+                        new EndedListingsPage(List.of(id(9)), id(9), false))
+                .failPage(1);
+        ListingEvaluationService service = service(ends, listings, 2);
+
+        RuntimeException escaped = escapedFrom(() -> service.runOnceAt(now));
+        List<String> firstRun = ends.calls();
+        List<String> firstLines = archiveLines();
+        List<OutboxEvent> firstEvents = outbox.events();
+        service.runOnceAt(now);
+
+        assertAll(
+                () -> assertNull(escaped, "nothing escaped the run"),
+                () -> assertEquals(List.of("endedAfter null 2", "archiveIfEnded " + id(7), "endedAfter " + id(8) + " 2"),
+                        firstRun),
+                () -> assertEquals(List.of("INFO " + ARCHIVE_RUN + " archived=1 failed=1"), firstLines),
+                () -> assertEquals(List.of(ListingChangedEvent.now(id(1))), firstEvents, "the walk ran"),
+                () -> assertEquals(now, listings.leaseUntil(), "the lease released"),
+                () -> assertEquals(List.of("endedAfter null 2"), ends.calls().subList(firstRun.size(),
+                        ends.calls().size()), "the next run's pass from no cursor"));
+    }
+
+    /**
+     * Review Focus 4, E06S9-D9: the last listing of a full page fails to archive: the next page starts after its id (the
+     * cursor is the page's last id read, not the last archived), so each listing is tried once and the rest archived.
+     */
+    @Test
+    void archivePass_lastOfFullPageFails_nextPageAfterIt() {
+        RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase()
+                .answerPages(new EndedListingsPage(List.of(id(7), id(8)), id(8), true),
+                        new EndedListingsPage(List.of(id(9)), id(9), false))
+                .failArchive(id(8));
+
+        service(ends, listings, 2).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of("endedAfter null 2", "archiveIfEnded " + id(7), "archiveIfEnded " + id(8),
+                        "endedAfter " + id(8) + " 2", "archiveIfEnded " + id(9)), ends.calls()),
+                () -> assertEquals(List.of("INFO " + ARCHIVE_RUN + " archived=2 failed=1"), archiveLines()));
+    }
+
+    /**
+     * E06S9-D9: the pass's line only when a count is not zero (an ended listing found archived already counts nothing),
+     * with counts only: no line holds a listing id.
+     */
+    @Test
+    void archivePass_counts_logLineOnlyWhenNotZero() {
+        RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase() {
+            @Override
+            public boolean archiveIfEnded(String listingId, Instant at) {
+                return super.archiveIfEnded(listingId, at) && !listingId.equals(id(7));
+            }
+        }.answerPages(new EndedListingsPage(List.of(id(7)), id(7), false),
+                new EndedListingsPage(List.of(), null, false),
+                new EndedListingsPage(List.of(id(8)), id(8), false));
+        ListingEvaluationService service = service(ends, listings, 2);
+
+        service.runOnceAt(now);
+        List<String> afterFirst = archiveLines();
+        service.runOnceAt(now);
+        List<String> afterSecond = archiveLines();
+        service.runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(), afterFirst, "nothing archived, nothing failed: no line"),
+                () -> assertEquals(List.of(), afterSecond, "an empty page: no line"),
+                () -> assertEquals(List.of("INFO " + ARCHIVE_RUN + " archived=1 failed=0"), archiveLines()),
+                () -> assertEquals(List.of(), logs.list.stream().map(ILoggingEvent::getFormattedMessage)
+                        .filter(line -> line.contains(id(7)) || line.contains(id(8))).toList(),
+                        "no line holds an id"));
+    }
+
+    /** E06S9-D9: another run holds the lease: the pass reads and archives nothing. */
+    @Test
+    void archivePass_leaseTaken_nothingArchived() {
+        listings.holdLease("other", now.plusSeconds(30));
+        RecordingAgreementEndUseCase ends = new RecordingAgreementEndUseCase()
+                .answerPages(new EndedListingsPage(List.of(id(7)), id(7), false));
+
+        service(ends, listings, 250).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(), ends.calls(), "no page read, no archive"),
+                () -> assertEquals(List.of(), archiveLines()));
+    }
+
+    /**
+     * ST-17 (E06S9-D15, SV-340 item 4): the walk fails and the release fails too: the walk's exception is thrown, with the
+     * release's added to it as suppressed.
+     */
+    @Test
+    void runOnceAt_walkAndReleaseFail_releaseSuppressed() {
+        IllegalStateException walkDown = new IllegalStateException("the page read failed");
+        IllegalStateException releaseDown = new IllegalStateException("the release failed");
+        InMemoryListingRepository failing = new InMemoryListingRepository() {
+            @Override
+            public List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit) {
+                throw walkDown;
+            }
+
+            @Override
+            public void releaseEvaluationLease(String token, Instant at) {
+                throw releaseDown;
+            }
+        };
+
+        RuntimeException escaped = escapedFrom(() -> service(failing, rights, units, new NoDatabaseTransactions(),
+                outbox, 250).runOnceAt(now));
+
+        assertAll(
+                () -> assertSame(walkDown, escaped),
+                () -> assertEquals(List.of(releaseDown), List.of(walkDown.getSuppressed())));
+    }
+
     // ---- the world: published listings in the fakes, as ListingPublicQueryServiceTest builds them
 
     private static final String READ_WRITE = "read-write " + TransactionDefinition.ISOLATION_READ_COMMITTED;
@@ -519,7 +709,19 @@ class ListingEvaluationServiceTest {
                                                     UnitInventoryPort unitPort, PlatformTransactionManager manager,
                                                     RecordingEventOutboxPort events, int chunkSize) {
         return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rightPort, unitPort, repository),
-                events, new TransactionTemplate(manager), chunkSize);
+                new RecordingAgreementEndUseCase(), events, new TransactionTemplate(manager), chunkSize);
+    }
+
+    /** The service over the class's stubs and outbox, the repository and the archive pass's double given. */
+    private ListingEvaluationService service(RecordingAgreementEndUseCase ends, InMemoryListingRepository repository,
+                                             int chunkSize) {
+        return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rights, units, repository), ends,
+                outbox, new TransactionTemplate(new NoDatabaseTransactions()), chunkSize);
+    }
+
+    /** The lines of the archive pass. */
+    private List<String> archiveLines() {
+        return lines().stream().filter(line -> line.contains(ARCHIVE_RUN)).toList();
     }
 
     /** Listings 1 to {@code count}, Published, never evaluated (no stored fingerprint), every condition holding. */

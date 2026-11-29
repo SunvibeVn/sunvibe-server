@@ -28,6 +28,17 @@ public record StopNote(String text) {
         return new StopNote(text);
     }
 
+    /**
+     * The optional note of an archive (listing-publish E06-S9 spec E06S9-D3): none for no text or a text that normalizes
+     * to none, else {@link #of}, so a text that breaks the stored bounds is refused.
+     */
+    public static StopNote ofOrNull(String rawOrNull) {
+        if (ReviewNote.normalized(rawOrNull) == null) {
+            return null;
+        }
+        return of(rawOrNull);
+    }
+
     /** listing BR-2: the note never reaches a log through this text. */
     @Override
     public String toString() {

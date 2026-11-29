@@ -2,6 +2,8 @@ package vn.sunvibe.listing.core.application.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.springframework.security.access.AccessDeniedException;
+import vn.sunvibe.listing.core.application.command.ListingArchiveCommand;
 import vn.sunvibe.listing.core.application.command.ListingPauseCommand;
 import vn.sunvibe.listing.core.application.command.ListingReinstateCommand;
 import vn.sunvibe.listing.core.application.command.ListingResumeCommand;
@@ -17,6 +19,8 @@ import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabi
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingStateException;
+import vn.sunvibe.listing.core.domain.model.listing.ArchiveReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.ArchiveRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
@@ -62,6 +66,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * BR-12; E06-S8 spec E06S8-D2, D5, D6, D8 point 4, D9, D12; ST-4, ST-7, ST-11 unit halves, ST-19, ST-29): the records
  * read first, then the row, the standing and the working set on the caller's version, the invariant, the transition,
  * the independence, the lock and share lock of a return that may write a live row, the one write and the one event.
+ * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
+ * section 8.3 lists.
  */
 class ListingStopCommandServiceTest {
 
@@ -235,8 +241,8 @@ class ListingStopCommandServiceTest {
 
         world(ListingState.URGENTLY_UNPUBLISHED, new OpenStops(null, openTakedown(ListingState.PUBLISHED)), live(1),
                 approved(2));
-        assertEquals(List.of(ReviewIneligibility.ASSIGNED_SALE), assertThrows(ReviewerNotIndependentException.class,
-                () -> service().reinstate(reinstate(VERSION), SALE_VIEWER)).reasons());
+        assertThrows(AccessDeniedException.class, () -> service().reinstate(reinstate(VERSION), SALE_VIEWER));
+        assertEquals(List.of(), listings.calls());
         assertNothingWritten("the assigned SALE without the reviewer role");
 
         world(ListingState.URGENTLY_UNPUBLISHED, new OpenStops(null, openTakedown(ListingState.PUBLISHED)), live(1),
@@ -305,7 +311,9 @@ class ListingStopCommandServiceTest {
         for (Command command : Command.values()) {
             cases.put(command + " scope before archived", () -> {
                 world(ListingState.ARCHIVED, OpenStops.NONE, live(1));
-                assertThrows(ListingNotFoundException.class, () -> command.run(this, VERSION, OTHER_SALE_VIEWER));
+                Class<? extends RuntimeException> expected = command == Command.REINSTATEMENT
+                        ? AccessDeniedException.class : ListingNotFoundException.class;
+                assertThrows(expected, () -> command.run(this, VERSION, OTHER_SALE_VIEWER));
             });
             cases.put(command + " archived before version", () -> {
                 world(ListingState.ARCHIVED, OpenStops.NONE, live(1));
@@ -336,6 +344,196 @@ class ListingStopCommandServiceTest {
         assertThrows(ListingNotFoundException.class,
                 () -> service().pause(new ListingPauseCommand("not-an-id", VERSION, "OTHER", NOTE), SALE_VIEWER));
         assertEquals(List.of(), listings.calls(), "a malformed id reads nothing");
+    }
+
+    /** ST-2 (unit), E06S9-D5, D6: the assigned SALE archives from each unarchived state, in one write and one event. */
+    @Test
+    void archive_eachUnarchivedState_archivedOneWriteOneEvent() {
+        Map<ListingState, OpenStops> states = new LinkedHashMap<>();
+        states.put(ListingState.UNPUBLISHED, OpenStops.NONE);
+        states.put(ListingState.PUBLISHED, OpenStops.NONE);
+        states.put(ListingState.PAUSED, new OpenStops(openPause(), null));
+        states.put(ListingState.URGENTLY_UNPUBLISHED, new OpenStops(null, openTakedown(ListingState.PUBLISHED)));
+
+        for (Map.Entry<ListingState, OpenStops> state : states.entrySet()) {
+            world(state.getKey(), state.getValue(), live(1));
+
+            ListingStateChangeResult result = service().archive(archive(VERSION), SALE_VIEWER);
+
+            ArchiveRecord record = ((StopChange.Archived) listings.stopWrites().getLast()).archive();
+            assertAll(state.getKey().name(),
+                    () -> assertEquals(new ListingStateChangeResult(LISTING, ListingState.ARCHIVED, VERSION + 1, null),
+                            result),
+                    () -> assertEquals(ListingState.ARCHIVED, listings.stored(LISTING).orElseThrow().state()),
+                    () -> assertEquals(1, count("update ")),
+                    () -> assertEquals(1, listings.stopWrites().size()),
+                    () -> assertEquals(List.of(ArchiveReasonGroup.UNIT_LET.name(), NOTE, SALE, state.getKey().name()),
+                            List.of(record.reasonGroup().name(), record.noteOrNull().text(), record.archivedByOrNull(),
+                                    record.stateBefore().name())),
+                    () -> assertEquals(record, listings.archives().get(LISTING)),
+                    () -> assertEquals(List.of(ListingHistoryAction.LISTING_ARCHIVED + " null " + SALE), history()),
+                    () -> assertEquals(List.of(ListingChangedEvent.now(LISTING)), events.events()),
+                    () -> assertFalse(listings.calls().contains("lockRow " + LISTING)));
+        }
+    }
+
+    /** E06S9-D2: a manager archives a listing whose basis lead another SALE holds. */
+    @Test
+    void archive_managerOnAnotherListing_archived() {
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1), approved(2));
+
+        ListingStateChangeResult result = service().archive(archive(VERSION), MANAGER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(ListingState.ARCHIVED, result.state()),
+                () -> assertEquals(MANAGER, listings.archives().get(LISTING).archivedByOrNull()),
+                () -> assertEquals(List.of(RevisionStatus.LIVE, RevisionStatus.CANCELLED), statuses()));
+    }
+
+    /** ST-3 (unit), listing BR-5: another SALE, an unknown and a malformed id answer the one "not found". */
+    @Test
+    void archive_otherSaleUnknownOrMalformedId_oneNotFound() {
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+        assertThrows(ListingNotFoundException.class, () -> service().archive(archive(VERSION), OTHER_SALE_VIEWER));
+        assertNothingWritten("another SALE");
+
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+        assertThrows(ListingNotFoundException.class, () -> service().archive(
+                new ListingArchiveCommand(UNKNOWN, VERSION, "UNIT_LET", null), MANAGER_VIEWER));
+        assertNothingWritten("an unknown id");
+
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+        assertThrows(ListingNotFoundException.class, () -> service().archive(
+                new ListingArchiveCommand("not-an-id", VERSION, "UNIT_LET", null), MANAGER_VIEWER));
+        assertEquals(List.of(), listings.calls(), "a malformed id reads nothing");
+    }
+
+    /** ST-7 (unit), E06S9-D2: a standing E05 no longer returns reads as ended with no assignee. */
+    @Test
+    void archive_noStanding_managerArchivedSaleNotFound() {
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+        rights = new StubAdvertisingRightPort();
+        assertEquals(ListingRefusedException.Reason.LISTING_ARCHIVED, assertThrows(ListingRefusedException.class,
+                () -> service().archive(archive(VERSION), MANAGER_VIEWER)).reason());
+        assertNothingWritten("the manager's archive");
+
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+        rights = new StubAdvertisingRightPort();
+        assertThrows(ListingNotFoundException.class, () -> service().archive(archive(VERSION), SALE_VIEWER));
+        assertNothingWritten("the assigned SALE's archive");
+    }
+
+    /** listing-publish US-9 AC-3: an archive stored or effective takes no second archive. */
+    @Test
+    void archive_archivedStoredOrEnded_listingArchivedNothingWritten() {
+        world(ListingState.ARCHIVED, OpenStops.NONE, live(1));
+        assertEquals(ListingRefusedException.Reason.LISTING_ARCHIVED, assertThrows(ListingRefusedException.class,
+                () -> service().archive(archive(VERSION), SALE_VIEWER)).reason());
+        assertNothingWritten("stored");
+
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+        rights.standing(new AgreementStandingFacts(AGREEMENT, UNIT, "LONG_TERM_RENT", true, SALE));
+        assertEquals(ListingRefusedException.Reason.LISTING_ARCHIVED, assertThrows(ListingRefusedException.class,
+                () -> service().archive(archive(VERSION), SALE_VIEWER)).reason());
+        assertNothingWritten("ended");
+        assertEquals(Map.of(), listings.archives());
+    }
+
+    @Test
+    void archive_staleVersion_concurrentNothingWritten() {
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+
+        assertThrows(ListingChangedException.class, () -> service().archive(archive(VERSION + 1), SALE_VIEWER));
+
+        assertNothingWritten("stale");
+        assertEquals(0, count("findForArchive "));
+    }
+
+    /** E06S9-D7: a pause commits after the row was read: the working set's version refuses the archive. */
+    @Test
+    void archive_versionMovedBetweenReads_concurrent() {
+        listings = new RacingStopsRepository(RacingStopsRepository.After.ROW,
+                () -> service().pause(pause(VERSION), MANAGER_VIEWER));
+        rights = new StubAdvertisingRightPort();
+        units = new StubUnitInventoryPort();
+        events = new RecordingEventOutboxPort();
+        store(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+        seedConditions();
+
+        assertThrows(ListingChangedException.class, () -> service().archive(archive(VERSION), SALE_VIEWER));
+
+        assertAll(
+                () -> assertTrue(((RacingStopsRepository) listings).raced()),
+                () -> assertEquals(ListingState.PAUSED, listings.stored(LISTING).orElseThrow().state()),
+                () -> assertEquals(1, listings.stopWrites().size()),
+                () -> assertTrue(listings.stopWrites().getFirst() instanceof StopChange.PauseOpened),
+                () -> assertEquals(Map.of(), listings.archives()),
+                () -> assertEquals(List.of(ListingChangedEvent.now(LISTING)), events.events()));
+    }
+
+    /** E06S8-D4: an open takedown beside a Published listing read on the caller's version is a defect: 500. */
+    @Test
+    void archive_inconsistentRecords_defectNothingWritten() {
+        world(ListingState.PUBLISHED, new OpenStops(null, openTakedown(ListingState.PUBLISHED)), live(1));
+
+        assertThrows(IllegalStateException.class, () -> service().archive(archive(VERSION), SALE_VIEWER));
+
+        assertNothingWritten("broken invariant");
+    }
+
+    /** E06S9-D6: the open records, the row, the archive's working set, then the one write; no lock. */
+    @Test
+    void archive_readOrder_openStopsRowWorkingSet() {
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1), approved(2));
+
+        service().archive(archive(VERSION), SALE_VIEWER);
+
+        assertEquals(List.of("findOpenStops " + LISTING, "findRow " + LISTING, "findForArchive " + LISTING,
+                "update " + LISTING), listings.calls());
+    }
+
+    /** E06S9-D5, D10: the archive of an urgently unpublished listing keeps its takedown open, the unit's mark. */
+    @Test
+    void archive_takenDown_takedownKeptOpen() {
+        TakedownRecord takedown = openTakedown(ListingState.PAUSED);
+        PauseRecord pause = openPause();
+        world(ListingState.URGENTLY_UNPUBLISHED, new OpenStops(pause, takedown), live(1));
+
+        service().archive(archive(VERSION), MANAGER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(new OpenStops(pause, takedown), listings.openStops(LISTING)),
+                () -> assertEquals(ListingState.URGENTLY_UNPUBLISHED,
+                        listings.archives().get(LISTING).stateBefore()));
+    }
+
+    /** E06S9-D3: a note of white space only is stored as none. */
+    @Test
+    void archive_blankNote_noneInTheRecord() {
+        world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
+
+        service().archive(new ListingArchiveCommand(LISTING, VERSION, "OTHER", " \n "), SALE_VIEWER);
+
+        assertEquals(null, listings.archives().get(LISTING).noteOrNull());
+    }
+
+    /** E06S9-D15: the reinstatement checks the reviewer role first: 403 before any read, whatever the id. */
+    @Test
+    void reinstate_withoutReviewerRole_accessDeniedNothingRead() {
+        for (String listingId : List.of(LISTING, "not-an-id", UNKNOWN)) {
+            world(ListingState.URGENTLY_UNPUBLISHED, new OpenStops(null, openTakedown(ListingState.PUBLISHED)),
+                    live(1));
+
+            assertThrows(AccessDeniedException.class, () -> service().reinstate(
+                    new ListingReinstateCommand(listingId, VERSION, NOTE), SALE_VIEWER), listingId);
+
+            assertEquals(List.of(), listings.calls(), listingId);
+            assertEquals(List.of(), rights.calls(), listingId);
+        }
+    }
+
+    private static ListingArchiveCommand archive(long version) {
+        return new ListingArchiveCommand(LISTING, version, "UNIT_LET", NOTE);
     }
 
     /** A manager who also holds the reviewer role: inside the scope of every command. */

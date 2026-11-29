@@ -23,7 +23,8 @@ import com.tngtech.archunit.core.importer.ImportOption;
  * E06-S1 spec E06S1-D14, LC-17), the same rules as {@link BrokerageLayerArchTest}: the domain depends on no other layer,
  * the port's records included, and on no framework (pure Java), the application only on the domain, and infrastructure
  * never on presentation; the anonymous controller's dependencies and the one caller of the signal use case
- * (listing-publish E06-S7).
+ * (listing-publish E06-S7). Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are
+ * but for the edits its section 8.3 lists.
  */
 class ListingLayerArchTest {
 
@@ -136,6 +137,24 @@ class ListingLayerArchTest {
 				() -> classes().that().haveSimpleName("ListingEvaluationJob")
 						.should().resideInAPackage(ROOT + ".infrastructure.scheduling")
 						.check(all));
+	}
+
+	/**
+	 * listing-publish E06-S9 spec E06S9-D8, ST-16: the system archive (no actor) is used only by E05's consumer, the
+	 * listing job's service and its own service, so no controller can reach it over HTTP.
+	 */
+	@Test
+	void agreementEndUseCase_dependedOnOnlyBySignalEvaluationAndItsService() {
+		String useCase = ROOT + ".application.usecase.ListingAgreementEndUseCase";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(useCase)).isTrue();
+
+		noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingSignalService")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingEvaluationService")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingAgreementEndService")
+				.and().doNotHaveFullyQualifiedName(useCase)
+				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+				.check(all);
 	}
 
 	/**

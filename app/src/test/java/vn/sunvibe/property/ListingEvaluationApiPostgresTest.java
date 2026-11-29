@@ -22,7 +22,8 @@ import vn.sunvibe.listing.core.application.usecase.ListingSignalUseCase;
  * one at the run after; a first run signals only the listings with a publication row; a listing command's new data version
  * is signalled; E05's signal clears the fingerprint so the next run signals again; a lease another run holds stops the
  * run. Each run is the use case's {@code runOnce()} (the job is off in the test profile). The class joins the context of
- * {@link ListingPublicReadApiTestBase}. Needs Docker.
+ * {@link ListingPublicReadApiTestBase}. Needs Docker. Pinned before listing-publish E06-S9 (spec section 8.1), which
+ * keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingEvaluationApiPostgresTest extends ListingPublicReadApiTestBase {
 
@@ -142,7 +143,7 @@ class ListingEvaluationApiPostgresTest extends ListingPublicReadApiTestBase {
 				() -> assertEquals(0, pendingForUnit, "no due event of E05 for the unit"),
 				() -> assertEquals(404, publicAnswer),
 				() -> assertEquals(List.of(eventRow(listingId)), listingEventRows(listingId)),
-				() -> assertEquals("false " + version, storedFingerprint(listingId)));
+				() -> assertEquals(null, storedFingerprint(listingId)));
 	}
 
 	/** LJ-5, E06S7c-D9: a freshness deadline whose due event has no row: the job is the signal. */

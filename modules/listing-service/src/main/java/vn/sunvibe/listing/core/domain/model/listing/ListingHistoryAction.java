@@ -53,5 +53,11 @@ public enum ListingHistoryAction {
     /** listing-publish US-5 AC-3, E06S8-D11: an approved revision put live by the resume's try; no actor (E06S8-D6). */
     REVISION_PUT_LIVE_ON_RESUME,
     /** listing-publish US-5 AC-3, E06S8-D11: an approved revision put live by a reinstatement's try; no actor. */
-    REVISION_PUT_LIVE_ON_REINSTATEMENT
+    REVISION_PUT_LIVE_ON_REINSTATEMENT,
+    /** listing-publish US-9 AC-1, AC-2 (E06S9-D16): a listing archived; the actor, none for the system; no revision. */
+    LISTING_ARCHIVED,
+    /** listing-publish US-9 AC-2 (E06S9-D5): a revision not yet live cancelled by the archive; the archive's actor. */
+    REVISION_CANCELLED_ON_ARCHIVE,
+    /** listing-publish BR-12 (E06S9-D11): an approval handled the open takedown marks; the reviewer and the revision. */
+    TAKEDOWN_MARKS_HANDLED
 }

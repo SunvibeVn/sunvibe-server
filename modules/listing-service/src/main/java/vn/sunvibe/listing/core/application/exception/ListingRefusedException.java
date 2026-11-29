@@ -31,7 +31,12 @@ public final class ListingRefusedException extends RuntimeException {
          * listing BR-4, listing-publish BR-11 (E06-S6 spec E06S6-D5, D19): a display condition does not hold, so the
          * Approved revision does not go live and nothing is written.
          */
-        PUT_LIVE_REFUSED(409, "The revision cannot go live now.");
+        PUT_LIVE_REFUSED(409, "The revision cannot go live now."),
+        /**
+         * listing-publish BR-12 (E06-S9 spec E06S9-D11): an approval with open takedown marks and no handling reason, or
+         * a handling reason and no mark; nothing is written.
+         */
+        TAKEDOWN_HANDLING_MISMATCH(409, "The handling reason does not match the open takedown marks.");
 
         private final int status;
         private final String message;
@@ -50,16 +55,31 @@ public final class ListingRefusedException extends RuntimeException {
         }
     }
 
+    /** E06S9-D11: which side of the handling reason does not match the marks (the error entry). */
+    public enum HandlingEntry {
+        /** Open marks and no handling reason. */
+        REQUIRED,
+        /** A handling reason and no open mark. */
+        NOT_EXPECTED
+    }
+
     private final Reason reason;
     private final List<AgreementReasonGroup> groups;
     private final List<DisplayReason> displayReasons;
+    private final HandlingEntry handlingEntryOrNull;
 
     private ListingRefusedException(Reason reason, List<AgreementReasonGroup> groups,
                                     List<DisplayReason> displayReasons) {
+        this(reason, groups, displayReasons, null);
+    }
+
+    private ListingRefusedException(Reason reason, List<AgreementReasonGroup> groups,
+                                    List<DisplayReason> displayReasons, HandlingEntry handlingEntryOrNull) {
         super(reason.message());
         this.reason = reason;
         this.groups = List.copyOf(groups);
         this.displayReasons = List.copyOf(displayReasons);
+        this.handlingEntryOrNull = handlingEntryOrNull;
     }
 
     /** listing-publish BR-1: refused with E05's reason groups, in E05's order. */
@@ -101,8 +121,26 @@ public final class ListingRefusedException extends RuntimeException {
         return new ListingRefusedException(Reason.PUT_LIVE_REFUSED, groups, reasons);
     }
 
+    /**
+     * listing-publish BR-12 (E06-S9 spec E06S9-D11): the approval's handling reason does not match the open takedown
+     * marks, on the side given.
+     *
+     * @throws IllegalArgumentException for no side
+     */
+    public static ListingRefusedException takedownHandlingMismatch(HandlingEntry entry) {
+        if (entry == null) {
+            throw new IllegalArgumentException("a handling mismatch names its side");
+        }
+        return new ListingRefusedException(Reason.TAKEDOWN_HANDLING_MISMATCH, List.of(), List.of(), entry);
+    }
+
     public Reason reason() {
         return reason;
+    }
+
+    /** The side of a handling mismatch; null for every other refusal. */
+    public HandlingEntry handlingEntryOrNull() {
+        return handlingEntryOrNull;
     }
 
     public List<AgreementReasonGroup> groups() {

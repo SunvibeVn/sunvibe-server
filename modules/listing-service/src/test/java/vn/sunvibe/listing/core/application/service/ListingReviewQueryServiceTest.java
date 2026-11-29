@@ -56,7 +56,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
  * The review's reads over the in-memory listings and E05's and property's stubs (listing-publish US-4 AC-1, AC-2, AC-4 to
  * AC-6; E06-S4 spec sections 3.1, 3.2, 3.5, E06S4-D2, D10, D11, D15; plan E06S4-P3, P5, P6, P7; RV-1, RV-4, RV-9 service
  * half): the queue's chunks, order, cap and reasons; the review read's every field and never the location; the decision
- * read for the listing's readers only; nothing written.
+ * read for the listing's readers only; nothing written. Pinned before listing-publish E06-S9 (spec section 8.1), which
+ * keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingReviewQueryServiceTest {
 
@@ -122,6 +123,78 @@ class ListingReviewQueryServiceTest {
                 () -> assertEquals("Title 3", first.title()),
                 () -> assertEquals(RevisionFixtures.unitSnapshot(), first.unitOrNull()),
                 () -> assertEquals("Item[" + listingId(3) + ", 1]", first.toString()));
+    }
+
+    /**
+     * listing-publish US-4 AC-1 (E06-S9 spec E06S9-D12): a row whose listing holds an open mark is flagged; one marks
+     * statement over the answered rows' listing ids; the item's text unchanged.
+     */
+    @Test
+    void queue_markedListing_rowFlaggedOneMarksRead() {
+        List<List<String>> markReads = new ArrayList<>();
+        listings = marked(Set.of(listingId(2)), markReads);
+        standings();
+        for (int index = 1; index <= 3; index++) {
+            putCandidate(index, A_OPEN, SUBMITTED.plusSeconds(index), Set.of(SALE));
+        }
+
+        ReviewQueueView view = service().queue(REVIEWER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(List.of(false, true, false),
+                        view.items().stream().map(ReviewQueueView.Item::takedownMarked).toList()),
+                () -> assertEquals(List.of(List.of(listingId(1), listingId(2), listingId(3))), markReads),
+                () -> assertEquals("Item[" + listingId(2) + ", 1]", view.items().get(1).toString()));
+    }
+
+    /** E06S9-D12: no row answered (every agreement ended, or a viewer outside the readers): no marks statement. */
+    @Test
+    void queue_noRowAnswered_noMarksRead() {
+        List<List<String>> markReads = new ArrayList<>();
+        listings = marked(Set.of(listingId(1)), markReads);
+        standings();
+        putCandidate(1, A_ENDED, SUBMITTED.plusSeconds(1), Set.of(SALE));
+        putCandidate(2, A_GONE, SUBMITTED.plusSeconds(2), Set.of(SALE));
+
+        ReviewQueueView view = service().queue(REVIEWER_VIEWER);
+        ReviewQueueView outside = service().queue(SALE_VIEWER);
+
+        assertAll(
+                () -> assertEquals(List.of(), view.items()),
+                () -> assertEquals(List.of(), outside.items()),
+                () -> assertEquals(List.of(), markReads));
+    }
+
+    /** E06S9-D12: 51 rows kept: the marks are read once over the 50 answered, the 51st left out of the question. */
+    @Test
+    void queue_fiftyOneRows_marksReadOverTheFiftyAnswered() {
+        List<List<String>> markReads = new ArrayList<>();
+        listings = marked(Set.of(listingId(50), listingId(51)), markReads);
+        standings();
+        for (int index = 1; index <= 51; index++) {
+            putCandidate(index, A_OPEN, SUBMITTED.plusSeconds(index), Set.of(SALE));
+        }
+
+        ReviewQueueView view = service().queue(REVIEWER_VIEWER);
+
+        assertAll(
+                () -> assertEquals(1, markReads.size()),
+                () -> assertEquals(java.util.stream.IntStream.rangeClosed(1, 50).mapToObj(index -> listingId(index))
+                        .toList(), markReads.getFirst()),
+                () -> assertTrue(view.items().getLast().takedownMarked()),
+                () -> assertEquals(1, view.items().stream().filter(ReviewQueueView.Item::takedownMarked).count()),
+                () -> assertTrue(view.hasMore()));
+    }
+
+    /** A fake whose marked-listing read answers the set given and records every call, an empty one included. */
+    private static InMemoryListingRepository marked(Set<String> markedIds, List<List<String>> reads) {
+        return new InMemoryListingRepository() {
+            @Override
+            public Set<String> findMarkedListingIds(java.util.Collection<String> listingIds) {
+                reads.add(List.copyOf(listingIds));
+                return markedIds.stream().filter(listingIds::contains).collect(java.util.stream.Collectors.toSet());
+            }
+        };
     }
 
     @Test

@@ -20,10 +20,14 @@ public record ReviewQueueView(List<Item> items, boolean hasMore) {
     /**
      * One revision waiting for review.
      *
-     * @param reasons why the viewer may not review it, in contract order; empty exactly when {@code viewerMayReview}
+     * @param reasons        why the viewer may not review it, in contract order; empty exactly when
+     *                       {@code viewerMayReview}
+     * @param takedownMarked whether its listing holds an open takedown mark (listing-publish US-4 AC-1; E06-S9 spec
+     *                       E06S9-D12)
      */
     public record Item(String listingId, String code, int revisionNo, Instant submittedAt, String title,
-                       UnitSnapshot unitOrNull, boolean viewerMayReview, List<ReviewIneligibility> reasons) {
+                       UnitSnapshot unitOrNull, boolean viewerMayReview, List<ReviewIneligibility> reasons,
+                       boolean takedownMarked) {
 
         public Item {
             reasons = List.copyOf(reasons);

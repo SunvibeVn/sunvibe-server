@@ -88,6 +88,16 @@ public final class ListingAccessPolicy {
     }
 
     /**
+     * Who archives a listing (listing BR-16 "Lưu trữ: Sale phụ trách, quản lý"; listing-publish US-9 AC-2; E06-S9 spec
+     * E06S9-D2): the rule of {@link #mayPause}, a manager (SALE_LEADER, SALES_MANAGER, ADMIN) or a SALE or SALE_LEADER
+     * who is the current assignee of the agreement's basis lead. A listing reviewer does not archive.
+     */
+    public static boolean mayArchive(Set<String> authorities, String viewerId, String assigneeIdOrNull) {
+        return holdsAny(authorities, EVERY_AGREEMENT)
+                || (holdsAny(authorities, CREATORS) && isAssignee(viewerId, assigneeIdOrNull));
+    }
+
+    /**
      * Who urgently unpublishes a listing (listing BR-16 "Gỡ khẩn: Sale phụ trách, quản lý, người duyệt tin";
      * listing-publish US-8 AC-3; E06S8-D2): whoever may pause it, or a listing reviewer.
      */

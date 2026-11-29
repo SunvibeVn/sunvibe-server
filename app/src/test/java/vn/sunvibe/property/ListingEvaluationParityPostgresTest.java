@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,8 +18,10 @@ import vn.sunvibe.listing.core.application.usecase.ListingEvaluationUseCase;
  * The listing job's verdict equals the public read's answer on PostgreSQL (listing-publish E06-S7c spec E06S7c-D3;
  * criterion LJ-6): for each condition in turn on one listing, applied and then undone, a run after each change and each
  * undo stores a verdict that equals "the public read answers 200", for that listing and for a second one whose conditions
- * hold throughout. The one condition whose undo is not assumed, the basis lead on hold, is applied last. The class joins
- * the context of {@link ListingPublicReadApiTestBase}. Needs Docker.
+ * hold throughout. The one condition whose undo is not assumed, the basis lead on hold, is applied last but one; the
+ * agreement's end, which stores the listing archived (listing-publish E06-S9), comes after it. The class joins
+ * the context of {@link ListingPublicReadApiTestBase}. Needs Docker. Pinned before listing-publish E06-S9 (spec section
+ * 8.1), which keeps these tests as they are but for the edits its section 8.3 lists.
  */
 class ListingEvaluationParityPostgresTest extends ListingPublicReadApiTestBase {
 
@@ -55,11 +58,6 @@ class ListingEvaluationParityPostgresTest extends ListingPublicReadApiTestBase {
 		assertEquals(204, released.status(), released.rawBody());
 		check("released", first, listing, verdicts, mismatches);
 
-		movePeriod(chain.agreementId(), 1, today().minusDays(1).minusMonths(1), today().minusDays(1));
-		check("ended yesterday", first, listing, verdicts, mismatches);
-		movePeriod(chain.agreementId(), 1, today(), today().plusMonths(6));
-		check("end back", first, listing, verdicts, mismatches);
-
 		unitAvailability(chain.unitId(), "OCCUPIED");
 		check("occupied", first, listing, verdicts, mismatches);
 		unitAvailability(chain.unitId(), "AVAILABLE");
@@ -90,13 +88,26 @@ class ListingEvaluationParityPostgresTest extends ListingPublicReadApiTestBase {
 		hold(chain.leadId());
 		check("basis lead on hold", first, listing, verdicts, mismatches);
 
+		// listing-publish E06-S9 spec E06S9-D9: an ended agreement's listing is stored archived by the run, which no later
+		// step can undo, so this step comes last and is checked outside check(...)
+		movePeriod(chain.agreementId(), 1, today().minusDays(1).minusMonths(1), today().minusDays(1));
+		evaluation.runOnce();
+		String endedState = state(listing);
+		Boolean endedFingerprint = storedVisible(listing);
+		int endedAnswer = publicRead(publicCodeOf(listing)).status();
+		int firstAnswer = publicRead(publicCodeOf(first)).status();
+
 		assertAll(
 				() -> assertEquals(List.of(), mismatches, "every stored verdict equals the public read"),
-				() -> assertEquals(List.of("baseline shown", "suspended hidden", "released shown", "ended yesterday hidden",
-						"end back shown", "occupied hidden", "available shown", "confirmed 15 days ago hidden",
+				() -> assertEquals(List.of("baseline shown", "suspended hidden", "released shown",
+						"occupied hidden", "available shown", "confirmed 15 days ago hidden",
 						"confirmed today shown", "owner locked hidden", "owner eligible again shown", "paused hidden",
 						"published shown", "invalid record hidden", "valid record shown", "basis lead on hold hidden"),
-						verdicts, "the second listing's verdicts"));
+						verdicts, "the second listing's verdicts"),
+				() -> assertEquals("ARCHIVED", endedState, "ended yesterday: the second listing stored archived"),
+				() -> assertNull(endedFingerprint, "ended yesterday: no stored fingerprint"),
+				() -> assertEquals(404, endedAnswer, "ended yesterday: the second listing's public read"),
+				() -> assertEquals(200, firstAnswer, "ended yesterday: the first listing still shown"));
 	}
 
 	/**

@@ -45,7 +45,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 /**
  * The review's request and response converters (listing-publish E06-S4 spec section 4, E06S4-D6, D10, D11, D15): the
  * request's codes as domain values, the views' values as codes, the existing schemas reused for the unit snapshot and
- * the terms, every nullable part null where the view has none; the location prints nothing.
+ * the terms, every nullable part null where the view has none; the location prints nothing. Pinned before
+ * listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its section 8.3
+ * lists.
  */
 class ListingReviewConverterTest {
 
@@ -60,11 +62,11 @@ class ListingReviewConverterTest {
     void toDecisionCommand_codesToEnums() {
         RevisionDecisionCommand approved = requests.toDecisionCommand(LISTING, 2, new ListingRevisionDecisionRequest(5L,
                 "APPROVED", List.of("NO_FRAUD_SIGNS", "CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES",
-                "TERMS_MATCH_AGREEMENT", "AGREEMENT_END_AND_RIGHT"), null, null, null));
+                "TERMS_MATCH_AGREEMENT", "AGREEMENT_END_AND_RIGHT"), null, null, null, null));
         RevisionDecisionCommand returned = requests.toDecisionCommand(LISTING, null, new ListingRevisionDecisionRequest(
-                5L, "NEEDS_CHANGES", null, List.of("TERMS_MISMATCH", "OTHER"), null, " Ghi chú "));
+                5L, "NEEDS_CHANGES", null, List.of("TERMS_MISMATCH", "OTHER"), null, " Ghi chú ", null));
         RevisionDecisionCommand rejected = requests.toDecisionCommand(LISTING, 2, new ListingRevisionDecisionRequest(5L,
-                "REJECTED", null, null, "SERIOUS_VIOLATION", "Ghi chú"));
+                "REJECTED", null, null, "SERIOUS_VIOLATION", "Ghi chú", null));
 
         assertEquals(new RevisionDecisionCommand(LISTING, 2, 5L, ReviewOutcome.APPROVED, List.of(
                 ReviewCheck.NO_FRAUD_SIGNS, ReviewCheck.CONTENT_MATCHES_UNIT, ReviewCheck.TEXT_FOLLOWS_RULES,
@@ -82,17 +84,17 @@ class ListingReviewConverterTest {
     void toReviewQueue_unitSnapshotAndReasons() {
         ReviewQueueView view = new ReviewQueueView(List.of(
                 new ReviewQueueView.Item(LISTING, "TD-7K3M-Q9TX", 2, SUBMITTED, "Phòng trọ", RevisionFixtures.unitSnapshot(),
-                        false, List.of(ReviewIneligibility.AUTHOR, ReviewIneligibility.ASSIGNED_SALE)),
+                        false, List.of(ReviewIneligibility.AUTHOR, ReviewIneligibility.ASSIGNED_SALE), false),
                 new ReviewQueueView.Item("01LISTING00000000000000002", "TD-AAAA-BBBB", 1, SUBMITTED.plusSeconds(1),
-                        "Căn hộ", RevisionFixtures.unitSnapshot(), true, List.of())), true);
+                        "Căn hộ", RevisionFixtures.unitSnapshot(), true, List.of(), false)), true);
 
         ListingReviewQueueResponse response = responses.toReviewQueue(view);
 
         assertEquals(new ListingReviewQueueResponse(List.of(
                 new ListingReviewQueueItemResponse(LISTING, "TD-7K3M-Q9TX", 2, SUBMITTED, "Phòng trọ", unitSnapshot(),
-                        false, List.of("AUTHOR", "ASSIGNED_SALE")),
+                        false, List.of("AUTHOR", "ASSIGNED_SALE"), false),
                 new ListingReviewQueueItemResponse("01LISTING00000000000000002", "TD-AAAA-BBBB", 1,
-                        SUBMITTED.plusSeconds(1), "Căn hộ", unitSnapshot(), true, List.of())), true), response);
+                        SUBMITTED.plusSeconds(1), "Căn hộ", unitSnapshot(), true, List.of(), false)), true), response);
         assertFalse(response.items().getFirst().toString().contains("Phòng trọ"));
     }
 

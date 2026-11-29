@@ -27,9 +27,11 @@ class ListingEvaluationStatementsPostgresTest extends ListingPublicationApiTestB
 
 	/**
 	 * Spec A-2: a run whose fingerprints are unchanged, measured on the first green run (plan E06S7c-P11, 2026-11-29):
-	 * the claim, the pages, the candidates and their fees, E05's and property's set reads, the release.
+	 * the claim, the pages, the candidates and their fees, E05's and property's set reads, the release; plus the archive
+	 * pass of listing-publish E06-S9 (spec E06S9-D9, measured on its first green run, 2026-11-29): its page statement and
+	 * E05's standings read, six statements together.
 	 */
-	private static final long MEASURED = 50;
+	private static final long MEASURED = 56;
 	/** Spec A-2: the statements one changed listing adds, its write and its append, measured on the first green run. */
 	private static final long PER_CHANGED = 2;
 
@@ -96,7 +98,7 @@ class ListingEvaluationStatementsPostgresTest extends ListingPublicationApiTestB
 		assertAll(
 				() -> assertEquals(0, delete, "the delete of no fingerprint"),
 				() -> assertEquals(0, candidates, "the candidates of no listing"),
-				() -> assertEquals(1, signal, "the signal of a unit without a listing with a row"));
+				() -> assertEquals(2, signal, "the signal of a unit without a listing with a row"));
 	}
 
 	/** A listing put live while every condition holds, as ListingPublicReadApiTestBase builds one; answers its id. */

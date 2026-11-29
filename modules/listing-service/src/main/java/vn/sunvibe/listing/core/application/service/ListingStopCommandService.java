@@ -1,7 +1,9 @@
 package vn.sunvibe.listing.core.application.service;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.sunvibe.listing.core.application.command.ListingArchiveCommand;
 import vn.sunvibe.listing.core.application.command.ListingPauseCommand;
 import vn.sunvibe.listing.core.application.command.ListingReinstateCommand;
 import vn.sunvibe.listing.core.application.command.ListingResumeCommand;
@@ -15,6 +17,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementSt
 import vn.sunvibe.listing.core.application.usecase.ListingStopCommandUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
+import vn.sunvibe.listing.core.domain.model.listing.ArchiveReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayConditions;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
@@ -55,7 +58,9 @@ import java.util.regex.Pattern;
  * reinstatement only: the independence; (12) resume, and a reinstatement to Unpublished or Published: the listing row
  * locked and its version compared again, then E05's share lock, then the try of the waiting Approved revision; (13) the
  * one guarded write, then the listing's event. Pause, urgent unpublish and a reinstatement to Paused take no lock and
- * read no E05 answer. No log line holds a note, a reason or a fact of E05.
+ * read no E05 answer. No log line holds a note, a reason or a fact of E05. The archive (listing-publish E06-S9 spec
+ * E06S9-D6) is a fifth command of the same steps, in its own scope and working set, without a lock; the reinstatement
+ * checks the reviewer role first, step (2), before any statement (E06S9-D15).
  */
 @Service
 @Transactional
@@ -114,6 +119,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     @Override
     public ListingStateChangeResult reinstate(ListingReinstateCommand command, ListingViewer viewer) {
+        // step (2), listing-publish E06-S9 spec E06S9-D15: the reviewer role, before any statement; the chain answers 403
+        if (!ListingAccessPolicy.holdsReviewerRole(viewer.expandedAuthorities())) {
+            throw new AccessDeniedException("A reinstatement is for a listing reviewer.");
+        }
         Instant now = now();
         StopNote note = StopNote.of(command.note());
         Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.REINSTATEMENT);
@@ -121,11 +130,9 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         // transition is made before the independence (plan E06S8-P10), and a refusal below throws before the write
         loaded.listing().reinstate(loaded.stops().takedownOrNull(), note, ids.generateId(), viewer.userId(), now);
         // step (11), listing-publish BR-12, E-14 (E06S8-D12): neither an author of the Live revision nor the assigned
-        // Sale, whatever roles; the role gate at the edge answered NOT_A_REVIEWER already
+        // Sale, whatever roles; step (2) refused a caller without the reviewer role already
         List<ReviewIneligibility> reasons = ListingReviewPolicy.reinstatementIneligibility(viewer.expandedAuthorities(),
-                viewer.userId(), loaded.assigneeOrNull(), liveAuthors(loaded.listing())).stream()
-                .filter(reason -> reason != ReviewIneligibility.NOT_A_REVIEWER)
-                .toList();
+                viewer.userId(), loaded.assigneeOrNull(), liveAuthors(loaded.listing()));
         if (!reasons.isEmpty()) {
             throw new ReviewerNotIndependentException(reasons);
         }
@@ -135,6 +142,22 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
                 ? tryWaitingRevision(loaded, command.dataVersion(), PutLiveMoment.REINSTATEMENT, now)
                 : null;
         return written(loaded.listing(), command.dataVersion(), wentLive);
+    }
+
+    /**
+     * listing-publish US-9 AC-2 (E06-S9 spec E06S9-D2 to D7): steps (3) to (9) in the archive's scope and working set, then
+     * the archive from any unarchived state, no lock, the one guarded write and the listing's event. An archive sent on a
+     * version another command moved is refused as stale and sent again (E06S9-D7).
+     */
+    @Override
+    public ListingStateChangeResult archive(ListingArchiveCommand command, ListingViewer viewer) {
+        Instant now = now();
+        ArchiveReasonGroup group = ArchiveReasonGroup.valueOf(command.reasonGroup());
+        StopNote noteOrNull = StopNote.ofOrNull(command.noteOrNull());
+        Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.ARCHIVE);
+        // step (10), E06S9-D5: from Unpublished, Published, Paused or Urgently unpublished; the open records stay
+        loaded.listing().archive(group, noteOrNull, viewer.userId(), ids::generateId, now);
+        return written(loaded.listing(), command.dataVersion(), null);
     }
 
     /** Steps (3) to (9): the reads in their order and the checks between them. */
@@ -164,8 +187,9 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         if (row.rowVersion() != dataVersion) {
             throw new ListingChangedException();
         }
-        // step (8): the Approved and the Live revisions, read on that version too
-        Listing listing = listings.findForPutLive(listingId, null).orElseThrow(ListingNotFoundException::new);
+        // step (8): the command's working set (the Approved and the Live revisions; an archive's adds the open one), read
+        // on that version too
+        Listing listing = scope.workingSet(listings, listingId).orElseThrow(ListingNotFoundException::new);
         if (listing.rowVersion() != dataVersion) {
             throw new ListingChangedException();
         }
@@ -232,7 +256,9 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         /** As a pause, or a listing reviewer. */
         TAKEDOWN,
         /** Every listing for the roles the edge admits (LISTING_REVIEWER, ADMIN); the independence comes later. */
-        REINSTATEMENT;
+        REINSTATEMENT,
+        /** listing-publish E06-S9 spec E06S9-D2: the rule of a pause. */
+        ARCHIVE;
 
         boolean allows(ListingViewer viewer, String assigneeOrNull) {
             return switch (this) {
@@ -241,7 +267,17 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
                         assigneeOrNull);
                 case REINSTATEMENT -> ListingAccessPolicy.mayReadListing(viewer.expandedAuthorities(), viewer.userId(),
                         assigneeOrNull);
+                case ARCHIVE -> ListingAccessPolicy.mayArchive(viewer.expandedAuthorities(), viewer.userId(),
+                        assigneeOrNull);
             };
+        }
+
+        /**
+         * Step (8)'s read (plan E06S9-P6): an archive's working set holds the open revision too, since an archive cancels
+         * it (E06S9-D5); the other commands read the Approved and the Live revisions as before.
+         */
+        Optional<Listing> workingSet(ListingDomainRepository listings, String listingId) {
+            return this == ARCHIVE ? listings.findForArchive(listingId) : listings.findForPutLive(listingId, null);
         }
     }
 

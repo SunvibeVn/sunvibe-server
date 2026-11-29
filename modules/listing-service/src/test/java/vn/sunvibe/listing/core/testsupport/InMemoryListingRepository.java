@@ -2,6 +2,7 @@ package vn.sunvibe.listing.core.testsupport;
 
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.OpenListingExistsException;
+import vn.sunvibe.listing.core.domain.model.listing.ArchiveRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
@@ -13,6 +14,10 @@ import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.StopChange;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownHandling;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
+import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
@@ -21,6 +26,7 @@ import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
+import vn.sunvibe.listing.core.domain.repository.TakedownEntry;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -42,6 +48,10 @@ import java.util.TreeMap;
  */
 public class InMemoryListingRepository implements ListingDomainRepository {
 
+    /** The order of a unit's listings by creation: created time, then id (E06S9-D10). */
+    private static final Comparator<Listing> EARLIER_ORDER = Comparator.comparing(Listing::createdAt)
+            .thenComparing(Listing::id);
+
     private final List<Listing> stored = new ArrayList<>();
     private final List<Listing> inserted = new ArrayList<>();
     private final Set<String> takenCodes = new HashSet<>();
@@ -59,6 +69,9 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final List<Map.Entry<String, Instant>> claims = new ArrayList<>();
     private final Map<String, OpenStops> openStops = new HashMap<>();
     private final List<StopChange> stopWrites = new ArrayList<>();
+    private final Map<String, ArchiveRecord> archives = new HashMap<>();
+    private final List<TakedownRecord> takedowns = new ArrayList<>();
+    private final Map<String, TakedownHandling> handlings = new java.util.LinkedHashMap<>();
     private boolean refuseNextInsertAsOpen;
     private boolean loseFingerprintWrites;
     private String leaseToken;
@@ -181,12 +194,210 @@ public class InMemoryListingRepository implements ListingDomainRepository {
             throw new ListingChangedException();
         }
         OpenStops nextStops = afterStopChange(listing);
+        // E06S9-P7: the primary keys of the archive and handling tables refuse a second row, as a concurrent change
+        if (listing.pendingStopChange().orElse(null) instanceof StopChange.Archived && archives.containsKey(listing.id())) {
+            throw new ListingChangedException();
+        }
+        if (listing.pendingHandlings().stream().anyMatch(handling -> handlings.containsKey(handling.takedownId()))) {
+            throw new ListingChangedException();
+        }
         store(current, listing, listing.updatedAt());
         writePublication(listing);
         writtenHistory.addAll(listing.pendingHistory());
         writtenDecisions.addAll(listing.pendingDecisions());
         openStops.put(listing.id(), nextStops);
         listing.pendingStopChange().ifPresent(stopWrites::add);
+        listing.pendingStopChange().ifPresent(this::keepTakedowns);
+        if (listing.pendingStopChange().orElse(null) instanceof StopChange.Archived archived) {
+            archives.put(listing.id(), archived.archive());
+            fingerprints.remove(listing.id());
+        }
+        listing.pendingHandlings().forEach(handling -> handlings.put(handling.takedownId(), handling));
+    }
+
+    /** The takedowns a stop change opened or closed, kept beside those {@link #putTakedown} put. */
+    private void keepTakedowns(StopChange change) {
+        if (change instanceof StopChange.TakedownOpened opened) {
+            takedowns.add(opened.takedown());
+        }
+        if (change instanceof StopChange.TakedownClosed closed) {
+            takedowns.removeIf(takedown -> takedown.id().equals(closed.takedown().id()));
+            takedowns.add(closed.takedown());
+        }
+    }
+
+    /** E06S9-P7: the working set of an archive: every Draft, Pending review, Approved and Live revision. */
+    @Override
+    public Optional<Listing> findForArchive(String listingId) {
+        calls.add("findForArchive " + listingId);
+        return stored(listingId).map(listing -> Listing.loadForCommand(listing.id(), listing.code(), listing.unitId(),
+                listing.transactionType(), listing.agreementId(), listing.state(), listing.createdBy(),
+                listing.createdAt(), listing.updatedAt(), listing.rowVersion(),
+                listing.revisions().stream().mapToInt(ListingRevision::revisionNo).max().orElse(0),
+                listing.revisions().stream()
+                        .filter(revision -> revision.status() == RevisionStatus.DRAFT
+                                || revision.status() == RevisionStatus.PENDING_REVIEW
+                                || revision.status() == RevisionStatus.APPROVED
+                                || revision.status() == RevisionStatus.LIVE)
+                        .toList()));
+    }
+
+    @Override
+    public Optional<ArchiveRecord> findArchive(String listingId) {
+        calls.add("findArchive " + listingId);
+        return Optional.ofNullable(archives.get(listingId));
+    }
+
+    @Override
+    public List<ListingRow> findUnarchivedOfUnit(String unitId) {
+        calls.add("findUnarchivedOfUnit " + unitId);
+        return stored.stream()
+                .filter(listing -> listing.unitId().equals(unitId) && listing.state() != ListingState.ARCHIVED)
+                .map(InMemoryListingRepository::toRow)
+                .sorted(Comparator.comparing(ListingRow::listingId))
+                .toList();
+    }
+
+    @Override
+    public List<ListingRow> findUnarchivedAfter(String afterListingIdOrNull, int limit) {
+        calls.add("findUnarchivedAfter " + afterListingIdOrNull + " " + limit);
+        return stored.stream()
+                .filter(listing -> listing.state() != ListingState.ARCHIVED)
+                .filter(listing -> afterListingIdOrNull == null || listing.id().compareTo(afterListingIdOrNull) > 0)
+                .map(InMemoryListingRepository::toRow)
+                .sorted(Comparator.comparing(ListingRow::listingId))
+                .limit(limit)
+                .toList();
+    }
+
+    @Override
+    public List<TakedownMark> findOpenTakedownMarks(String listingId) {
+        calls.add("findOpenTakedownMarks " + listingId);
+        return marksOf(listingId);
+    }
+
+    /** No call is recorded for no id, as the adapter sends no statement. */
+    @Override
+    public Set<String> findMarkedListingIds(Collection<String> listingIds) {
+        if (listingIds.isEmpty()) {
+            return Set.of();
+        }
+        calls.add("findMarkedListingIds " + List.copyOf(listingIds));
+        Set<String> marked = new HashSet<>();
+        listingIds.stream().filter(id -> !marksOf(id).isEmpty()).forEach(marked::add);
+        return marked;
+    }
+
+    @Override
+    public List<EarlierListing> findEarlierListings(String listingId, int limit) {
+        calls.add("findEarlierListings " + listingId + " " + limit);
+        return earlierThan(listingId).stream()
+                .sorted(EARLIER_ORDER.reversed())
+                .limit(limit)
+                .map(listing -> new EarlierListing(toRow(listing), archives.get(listing.id())))
+                .toList();
+    }
+
+    /** No call is recorded for no id, as the adapter sends no statement. */
+    @Override
+    public Map<String, List<TakedownEntry>> findTakedowns(Collection<String> listingIds, int perListing) {
+        if (listingIds.isEmpty()) {
+            return Map.of();
+        }
+        calls.add("findTakedowns " + List.copyOf(listingIds) + " " + perListing);
+        Map<String, List<TakedownEntry>> answer = new HashMap<>();
+        for (String listingId : listingIds) {
+            List<TakedownEntry> entries = allTakedowns().stream()
+                    .filter(takedown -> takedown.listingId().equals(listingId))
+                    .sorted(Comparator.comparing(TakedownRecord::takenDownAt).thenComparing(TakedownRecord::id).reversed())
+                    .limit(perListing)
+                    .map(takedown -> new TakedownEntry(takedown, handlings.containsKey(takedown.id())))
+                    .toList();
+            if (!entries.isEmpty()) {
+                answer.put(listingId, entries);
+            }
+        }
+        return answer;
+    }
+
+    @Override
+    public List<ListingRow> findOpenTakedownListings(String beforeListingIdOrNull, int limit) {
+        calls.add("findOpenTakedownListings " + beforeListingIdOrNull + " " + limit);
+        Set<String> open = new HashSet<>();
+        allTakedowns().stream().filter(TakedownRecord::open)
+                .filter(takedown -> !handlings.containsKey(takedown.id()))
+                .forEach(takedown -> open.add(takedown.listingId()));
+        return stored.stream()
+                .filter(listing -> open.contains(listing.id()))
+                .filter(listing -> beforeListingIdOrNull == null || listing.id().compareTo(beforeListingIdOrNull) < 0)
+                .map(InMemoryListingRepository::toRow)
+                .sorted(Comparator.comparing(ListingRow::listingId).reversed())
+                .limit(limit)
+                .toList();
+    }
+
+    /** An archive record as if an earlier archive had stored it; nothing is recorded. */
+    public void putArchive(String listingId, ArchiveRecord record) {
+        archives.put(listingId, record);
+    }
+
+    /** A takedown of any listing, open or closed, as the stop commands or SQL left it; nothing is recorded. */
+    public void putTakedown(TakedownRecord record) {
+        takedowns.removeIf(takedown -> takedown.id().equals(record.id()));
+        takedowns.add(record);
+    }
+
+    /** A handling row as if an earlier approval had written it; nothing is recorded. */
+    public void putHandling(TakedownHandling handling) {
+        handlings.put(handling.takedownId(), handling);
+    }
+
+    /** The archive records stored, by listing id. */
+    public Map<String, ArchiveRecord> archives() {
+        return Map.copyOf(archives);
+    }
+
+    /** The handlings stored, in the order they were written. */
+    public List<TakedownHandling> handlings() {
+        return List.copyOf(handlings.values());
+    }
+
+    /** E06S9-D10: the open, unhandled takedowns of the earlier listings of the unit and mode, by (time, id). */
+    private List<TakedownMark> marksOf(String listingId) {
+        Map<String, Listing> earlier = new HashMap<>();
+        earlierThan(listingId).forEach(listing -> earlier.put(listing.id(), listing));
+        return allTakedowns().stream()
+                .filter(TakedownRecord::open)
+                .filter(takedown -> earlier.containsKey(takedown.listingId()))
+                .filter(takedown -> !handlings.containsKey(takedown.id()))
+                .sorted(Comparator.comparing(TakedownRecord::takenDownAt).thenComparing(TakedownRecord::id))
+                .map(takedown -> new TakedownMark(takedown.id(), takedown.listingId(),
+                        earlier.get(takedown.listingId()).code(), takedown.reasonGroup(), takedown.note(),
+                        takedown.takenDownBy(), takedown.takenDownAt()))
+                .toList();
+    }
+
+    /** The other stored listings of the listing's unit and mode created before it, by (created time, id). */
+    private List<Listing> earlierThan(String listingId) {
+        Optional<Listing> listing = stored(listingId);
+        if (listing.isEmpty()) {
+            return List.of();
+        }
+        Listing self = listing.get();
+        return stored.stream()
+                .filter(other -> other.unitId().equals(self.unitId())
+                        && other.transactionType() == self.transactionType()
+                        && EARLIER_ORDER.compare(other, self) < 0)
+                .toList();
+    }
+
+    /** The takedowns {@link #putTakedown} put or the updates wrote, and the open ones {@link #putOpenStops} holds. */
+    private List<TakedownRecord> allTakedowns() {
+        Map<String, TakedownRecord> byId = new java.util.LinkedHashMap<>();
+        takedowns.forEach(takedown -> byId.put(takedown.id(), takedown));
+        openStops.values().stream().map(OpenStops::takedownOrNull).filter(Objects::nonNull)
+                .forEach(takedown -> byId.putIfAbsent(takedown.id(), takedown));
+        return List.copyOf(byId.values());
     }
 
     /** The listing row's version as the lock answers it; a test subclass may answer another (E06S6-D5 step (8)). */
@@ -283,6 +494,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                 }
                 yield new OpenStops(current.pauseOrNull(), null);
             }
+            case StopChange.Archived archived -> current;
         };
     }
 

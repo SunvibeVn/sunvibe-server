@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAddressFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
+import vn.sunvibe.listing.core.application.shared.external.property.UnitPlacementFacts;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitLocationView;
 
@@ -21,6 +22,8 @@ import vn.sunvibe.property.core.application.usecase.intake.UnitLocationView;
  * The adapter only translates property-service's published unit reads into listing's port (listing-publish E06-S4 spec
  * E06S4-D13, ADR-009; RV-15): the availability as stored, whether any intake entry of the unit lists
  * {@code AVAILABILITY_DIFFERS}, the 250 bound before any call, and the real location of one unit, none named by its text.
+ * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
+ * section 8.3 lists.
  */
 class PropertyUnitInventoryAdapterTest {
 
@@ -99,5 +102,31 @@ class PropertyUnitInventoryAdapterTest {
 
 		assertEquals(Optional.empty(), adapter.address("01UNIT1"));
 		assertEquals(List.of(List.of("01UNIT1")), locationCalls);
+	}
+
+	/** listing-publish E06-S9 spec E06S9-D13: each known unit's code and property, from property's intake view. */
+	@Test
+	void placements_fieldsCopied_propertyIdFromIntakeView() {
+		intakeViews = List.of(new UnitIntakeView("01UNIT1", "P101", "01PROP1", "OCCUPIED", List.of()),
+				new UnitIntakeView("01UNIT2", null, "01PROP2", "AVAILABLE", List.of()));
+
+		List<UnitPlacementFacts> placements = adapter.placements(List.of("01UNIT1", "01UNIT2", "01UNIT9"));
+
+		assertEquals(List.of(new UnitPlacementFacts("01UNIT1", "P101", "01PROP1"),
+				new UnitPlacementFacts("01UNIT2", null, "01PROP2")), placements);
+		assertEquals(List.of(List.of("01UNIT1", "01UNIT2", "01UNIT9")), intakeCalls);
+		assertEquals(List.of(), locationCalls);
+	}
+
+	/** E06S9-D13: the 250 bound of the port, before any read. */
+	@Test
+	void placements_aboveMaxUnits_refusedBeforeRead() {
+		List<String> ids = IntStream.rangeClosed(1, 251).mapToObj(index -> "01UNIT" + index).toList();
+
+		assertThrows(IllegalArgumentException.class, () -> adapter.placements(ids));
+
+		assertEquals(List.of(), intakeCalls);
+		adapter.placements(ids.subList(0, 250));
+		assertEquals(1, intakeCalls.size());
 	}
 }

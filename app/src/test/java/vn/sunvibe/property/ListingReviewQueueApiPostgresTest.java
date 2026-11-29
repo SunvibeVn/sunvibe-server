@@ -21,7 +21,8 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
  * RV-12): the Pending review revisions of listings not archived, oldest submission first, each with whether the caller
  * may review it and why not; a Draft, a withdrawn, a decided revision and one whose agreement ended are left out; the
  * four queue roles read it, a SALE and a CUSTOMER get 403; four full chunks of left-out rows answer no row and
- * {@code hasMore}. Needs Docker.
+ * {@code hasMore}. Needs Docker. Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they
+ * are but for the edits its section 8.3 lists.
  */
 class ListingReviewQueueApiPostgresTest extends ListingReviewApiTestBase {
 
@@ -108,8 +109,8 @@ class ListingReviewQueueApiPostgresTest extends ListingReviewApiTestBase {
 
 		List<String> names = new ArrayList<>();
 		row.properties().forEach(property -> names.add(property.getKey()));
-		assertEquals(List.of("code", "listingId", "notEligibleReasons", "revisionNo", "submittedAt", "title", "unit",
-				"viewerMayReview"), names.stream().sorted().toList());
+		assertEquals(List.of("code", "listingId", "notEligibleReasons", "revisionNo", "submittedAt", "takedownMarked",
+				"title", "unit", "viewerMayReview"), names.stream().sorted().toList());
 		assertTrue(row.path("code").asString().matches(CODE_FORM), row.toString());
 		assertEquals(jdbc.queryForObject("select code from listings where id = ?", String.class, listingId),
 				row.path("code").asString());
@@ -118,7 +119,38 @@ class ListingReviewQueueApiPostgresTest extends ListingReviewApiTestBase {
 				.asString()));
 		assertEquals(TITLE, row.path("title").asString());
 		assertEquals(revision.path("unitSnapshot"), row.path("unit"));
+		assertFalse(row.path("takedownMarked").asBoolean());
 		assertFalse(row.toString().contains(sale.userId()), row.toString());
+	}
+
+	/**
+	 * listing-publish E06-S9 spec ST-9 (US-4 AC-1): a listing whose unit and mode hold an open takedown mark has its row
+	 * {@code takedownMarked}; another listing's row does not. The mark is made over HTTP: the assigned Sale's urgent
+	 * unpublish and archive of a listing, then a new listing on the same agreement, completed and submitted.
+	 */
+	@Test
+	void queue_markedListing_rowsTakedownMarked() throws Exception {
+		Drafting old = listingInEffect();
+		Map<String, Object> takedown = new LinkedHashMap<>();
+		takedown.put("dataVersion", dataVersion(old.listingId()));
+		takedown.put("reasonGroup", "SUSPECTED_FRAUD");
+		takedown.put("note", NOTE);
+		Result takenDown = api.post(sale, LISTINGS + "/" + old.listingId() + "/takedown", takedown);
+		assertEquals(200, takenDown.status(), takenDown.rawBody());
+		Map<String, Object> archive = new LinkedHashMap<>();
+		archive.put("dataVersion", dataVersion(old.listingId()));
+		archive.put("reasonGroup", "OTHER");
+		Result archived = api.post(sale, LISTINGS + "/" + old.listingId() + "/archive", archive);
+		assertEquals(200, archived.status(), archived.rawBody());
+		String marked = newListing(sale, old.chain().agreementId());
+		submitted(new Drafting(old.chain(), marked));
+		Drafting other = pendingDrafting();
+
+		Result answer = queue(reviewer);
+
+		assertEquals(200, answer.status(), answer.rawBody());
+		assertEquals(List.of(true, false), List.of(row(answer, marked).path("takedownMarked").asBoolean(),
+				row(answer, other.listingId()).path("takedownMarked").asBoolean()), answer.rawBody());
 	}
 
 	/**

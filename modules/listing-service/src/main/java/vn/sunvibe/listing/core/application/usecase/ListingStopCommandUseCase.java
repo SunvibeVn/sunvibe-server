@@ -1,5 +1,6 @@
 package vn.sunvibe.listing.core.application.usecase;
 
+import vn.sunvibe.listing.core.application.command.ListingArchiveCommand;
 import vn.sunvibe.listing.core.application.command.ListingPauseCommand;
 import vn.sunvibe.listing.core.application.command.ListingReinstateCommand;
 import vn.sunvibe.listing.core.application.command.ListingResumeCommand;
@@ -36,7 +37,16 @@ public interface ListingStopCommandUseCase {
     /**
      * An urgently unpublished listing reinstated to the state it left by an independent listing reviewer (US-8 AC-4).
      *
+     * @throws org.springframework.security.access.AccessDeniedException the caller holds no listing reviewer role, before
+     *                                         any read (E06-S9 spec E06S9-D15)
      * @throws ReviewerNotIndependentException the caller is an author of the Live revision or the assigned Sale
      */
     ListingStateChangeResult reinstate(ListingReinstateCommand command, ListingViewer viewer);
+
+    /**
+     * A listing in any unarchived state archived by its assigned Sale or a manager with a reason group and an optional
+     * note (US-9 AC-2; E06-S9 spec E06S9-D2 to D7): its revisions not yet live cancelled, its public row deleted, its open
+     * pause and takedown kept.
+     */
+    ListingStateChangeResult archive(ListingArchiveCommand command, ListingViewer viewer);
 }
