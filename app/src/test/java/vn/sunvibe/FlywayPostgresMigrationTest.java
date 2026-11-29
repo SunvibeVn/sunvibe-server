@@ -151,8 +151,11 @@ class FlywayPostgresMigrationTest {
 						"V202611281001__create_listing_evaluation_leases.sql",
 						"V202611291000__create_listing_pauses.sql",
 						"V202611291001__create_listing_takedowns.sql",
+						"V202611301000__create_listing_archives.sql",
+						"V202611301001__create_listing_takedown_handlings.sql",
+						"V202611301002__index_listings_unarchived.sql",
 						"R__property_master_data.sql"),
-				applied.subList(applied.size() - 106, applied.size()));
+				applied.subList(applied.size() - 109, applied.size()));
 	}
 
 	/** property-units spec section 4, W8-14: units, ownerships and properties.version come from Flyway. */

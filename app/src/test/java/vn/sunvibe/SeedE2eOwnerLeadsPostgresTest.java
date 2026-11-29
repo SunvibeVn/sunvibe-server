@@ -1102,6 +1102,65 @@ class SeedE2eOwnerLeadsPostgresTest {
 	}
 
 	/**
+	 * listing-publish E06-S9 spec ST-14, E06S9-D4, D11: the archive row of a listing the seed deletes, and the handling of
+	 * its takedown, go with it (ON DELETE CASCADE), so the archive and mark E2E steps can run again on a reseeded database.
+	 */
+	@Test
+	void seed_rerun_removesArchiveAndHandlingRowsOfFixtureListings() throws Exception {
+		String agreement = "01JE2ESTOPAGREEMENT0000015";
+		String version = "01JE2ESTOPAGRVERSION000015";
+		String listing = "01JE2ESTOPLISTING000000015";
+		try {
+			seedAccounts();
+			assertEquals(0, runLeads("local").getExitCode());
+			String l15 = LEAD_IDS.get(14);
+			Timestamp now = Timestamp.from(Instant.now());
+			// The agreement and version of seed_rerun_removesStopRowsOfFixtureListings, the listing archived from Urgently
+			// unpublished, its archive row, its open takedown and that takedown's handling.
+			jdbc.update("INSERT INTO brokerage_agreements (id, unit_id, unit_code, property_id, transaction_type,"
+					+ " owner_user_id, basis_lead_id, status, created_by_user_id, created_at, updated_at, version) VALUES (?, ?,"
+					+ " 'SV-HOU-999915', 'e2e00000-0000-0000-0000-000000000015', 'LONG_TERM_RENT', ?, ?, 'DRAFTING', ?, ?, ?, 0)",
+					agreement, "01JE2EAGRUNIT0000000000115", CUSTOMER_ID, l15, SALE_ID, now, now);
+			jdbc.update("INSERT INTO brokerage_agreement_versions (id, agreement_id, version_no, status, start_date, end_date,"
+					+ " basis_lead_id, basis_intake_id, created_by_user_id, created_at, updated_at) VALUES (?, ?, 1, 'DRAFT',"
+					+ " DATE '2027-01-01', DATE '2027-12-31', ?, '01JE2EINTAKE00000000000015', ?, ?, ?)", version, agreement,
+					l15, SALE_ID, now, now);
+			jdbc.update("INSERT INTO listings (id, code, unit_id, transaction_type, agreement_id, state, created_by,"
+					+ " created_at, updated_at) VALUES (?, 'TD-E2ES-TPRW', '01JE2EAGRUNIT0000000000115', 'LONG_TERM_RENT', ?,"
+					+ " 'ARCHIVED', ?, ?, ?)", listing, agreement, SALE_ID, now, now);
+			jdbc.update("INSERT INTO listing_revisions (id, listing_id, revision_no, status, created_by, created_at,"
+					+ " updated_at) VALUES ('01JE2ESTOPLISTREV000000015', ?, 1, 'CANCELLED', ?, ?, ?)", listing, SALE_ID, now,
+					now);
+			jdbc.update("INSERT INTO listing_takedowns (id, listing_id, reason_group, note, taken_down_by, taken_down_at,"
+					+ " state_before) VALUES ('01JE2ESTOPTAKEDOWN00000015', ?, 'COMPLAINT', 'Gỡ khẩn', ?, ?, 'PUBLISHED')",
+					listing, ADMIN_ID, now);
+			jdbc.update("INSERT INTO listing_archives (listing_id, reason_group, note, archived_by, archived_at,"
+					+ " state_before) VALUES (?, 'UNIT_LET', 'Đã cho thuê', ?, ?, 'URGENTLY_UNPUBLISHED')", listing, SALE_ID,
+					now);
+			jdbc.update("INSERT INTO listing_takedown_handlings (takedown_id, listing_id, revision_no, note, handled_by,"
+					+ " handled_at) VALUES ('01JE2ESTOPTAKEDOWN00000015', ?, 1, 'Đã xử lý', ?, ?)", listing, ADMIN_ID, now);
+
+			ExecResult again = runLeads("local");
+
+			assertEquals(0, again.getExitCode(), "re-run after an archive failed: " + again.getStderr());
+			assertEquals(List.of(0, 0, 0), List.of(
+					count("SELECT count(*) FROM listings WHERE id = '" + listing + "'"),
+					count("SELECT count(*) FROM listing_archives WHERE listing_id = '" + listing + "'"),
+					count("SELECT count(*) FROM listing_takedown_handlings WHERE takedown_id = '01JE2ESTOPTAKEDOWN00000015'")));
+		} finally {
+			jdbc.update("DELETE FROM listing_takedown_handlings WHERE listing_id = ?", listing);
+			jdbc.update("DELETE FROM listing_archives WHERE listing_id = ?", listing);
+			jdbc.update("DELETE FROM listing_takedowns WHERE listing_id = ?", listing);
+			jdbc.update("DELETE FROM listing_history WHERE listing_id = ?", listing);
+			jdbc.update("DELETE FROM listing_revisions WHERE listing_id = ?", listing);
+			jdbc.update("DELETE FROM listings WHERE id = ?", listing);
+			jdbc.update("DELETE FROM brokerage_agreement_events WHERE agreement_id = ?", agreement);
+			jdbc.update("DELETE FROM brokerage_agreement_versions WHERE agreement_id = ?", agreement);
+			jdbc.update("DELETE FROM brokerage_agreements WHERE id = ?", agreement);
+		}
+	}
+
+	/**
 	 * brokerage-agreement E05-S3 spec S3-D9, section 10: the fee rows of an agreement's version on L15 go with their
 	 * version by the cascade, so the seed clears an edited draft unchanged.
 	 */
