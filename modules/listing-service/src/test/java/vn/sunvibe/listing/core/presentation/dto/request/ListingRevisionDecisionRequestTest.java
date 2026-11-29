@@ -45,20 +45,20 @@ class ListingRevisionDecisionRequestTest {
     static Stream<Arguments> brokenShapes() {
         return Stream.of(
                 Arguments.of("dataVersion missing", new ListingRevisionDecisionRequest(null, "APPROVED", FIVE_CHECKS,
-                        null, null, null), List.of("dataVersion")),
+                        null, null, null, null), List.of("dataVersion")),
                 Arguments.of("dataVersion negative", new ListingRevisionDecisionRequest(-1L, "APPROVED", FIVE_CHECKS,
-                        null, null, null), List.of("dataVersion")),
+                        null, null, null, null), List.of("dataVersion")),
                 Arguments.of("outcome missing", new ListingRevisionDecisionRequest(3L, null, FIVE_CHECKS, null, null,
-                        null), List.of("outcome")),
-                Arguments.of("outcome PUBLISHED", new ListingRevisionDecisionRequest(3L, "PUBLISHED", FIVE_CHECKS, null,
                         null, null), List.of("outcome")),
+                Arguments.of("outcome PUBLISHED", new ListingRevisionDecisionRequest(3L, "PUBLISHED", FIVE_CHECKS, null,
+                        null, null, null), List.of("outcome")),
                 Arguments.of("approved four checks", approved(FIVE_CHECKS.subList(0, 4)), List.of(MATCH)),
                 Arguments.of("approved a check twice", approved(List.of("CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES",
                         "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "NO_FRAUD_SIGNS")), List.of(MATCH)),
                 Arguments.of("approved with a note", new ListingRevisionDecisionRequest(3L, "APPROVED", FIVE_CHECKS,
-                        null, null, NOTE), List.of(MATCH)),
+                        null, null, NOTE, null), List.of(MATCH)),
                 Arguments.of("approved with reasons", new ListingRevisionDecisionRequest(3L, "APPROVED", FIVE_CHECKS,
-                        List.of("OTHER"), null, null), List.of(MATCH)),
+                        List.of("OTHER"), null, null, null), List.of(MATCH)),
                 Arguments.of("approved an unknown third check", approved(List.of("CONTENT_MATCHES_UNIT",
                         "TEXT_FOLLOWS_RULES", "PHOTOS_OK", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT")),
                         List.of("checks[2]")),
@@ -95,14 +95,14 @@ class ListingRevisionDecisionRequestTest {
                 "TERMS_MISMATCH", "OTHER", "OTHER");
 
         assertEquals(List.of("checks"),
-                entries(new ListingRevisionDecisionRequest(null, "APPROVED", sixUnknown, null, null, null)));
+                entries(new ListingRevisionDecisionRequest(null, "APPROVED", sixUnknown, null, null, null, null)));
         assertEquals(List.of("changeReasons"),
-                entries(new ListingRevisionDecisionRequest(3L, "NEEDS_CHANGES", null, sixReasons, null, NOTE)));
+                entries(new ListingRevisionDecisionRequest(3L, "NEEDS_CHANGES", null, sixReasons, null, NOTE, null)));
         // both lists above five, every other rule broken too: the two bound entries and nothing else
         assertEquals(Set.of("checks", "changeReasons"), Set.copyOf(entries(new ListingRevisionDecisionRequest(null,
-                "PUBLISHED", sixUnknown, sixReasons, "SPAM", "\u0007"))));
+                "PUBLISHED", sixUnknown, sixReasons, "SPAM", "\u0007", null))));
         assertEquals(2, entries(new ListingRevisionDecisionRequest(null, "PUBLISHED", sixUnknown, sixReasons, "SPAM",
-                "\u0007")).size());
+                "\u0007", null)).size());
     }
 
     @Test
@@ -110,7 +110,7 @@ class ListingRevisionDecisionRequestTest {
         assertEquals(List.of(), entries(approved(FIVE_CHECKS)));
         assertEquals(List.of(), entries(approved(FIVE_CHECKS.reversed())));
         assertEquals(List.of(), entries(new ListingRevisionDecisionRequest(0L, "APPROVED", FIVE_CHECKS, List.of(),
-                null, "  ")));
+                null, "  ", null)));
         assertEquals(List.of(), entries(returned(List.of("TERMS_MISMATCH", "CONTENT_MISMATCH", "TEXT_RULE_VIOLATION",
                 "MISSING_INFORMATION", "OTHER"), NOTE)));
         assertEquals(List.of(), entries(returned(List.of("OTHER"), "a".repeat(1_000))));
@@ -127,15 +127,39 @@ class ListingRevisionDecisionRequestTest {
     }
 
     private static ListingRevisionDecisionRequest approved(List<String> checks) {
-        return new ListingRevisionDecisionRequest(3L, "APPROVED", checks, null, null, null);
+        return new ListingRevisionDecisionRequest(3L, "APPROVED", checks, null, null, null, null);
     }
 
     private static ListingRevisionDecisionRequest returned(List<String> reasons, String note) {
-        return new ListingRevisionDecisionRequest(3L, "NEEDS_CHANGES", null, reasons, null, note);
+        return new ListingRevisionDecisionRequest(3L, "NEEDS_CHANGES", null, reasons, null, note, null);
     }
 
     private static ListingRevisionDecisionRequest rejected(String group, List<String> checks, String note) {
-        return new ListingRevisionDecisionRequest(3L, "REJECTED", checks, null, group, note);
+        return new ListingRevisionDecisionRequest(3L, "REJECTED", checks, null, group, note, null);
+    }
+
+    /**
+     * listing-publish E06-S9 spec E06S9-D11: the handling note's bounds give its own entry; with a return or a rejection
+     * it breaks the outcome's fields; with an approval it is admitted; blank is none.
+     */
+    @Test
+    void validate_handlingNote_boundsAndOutcome() {
+        String smile = new String(Character.toChars(0x1F600));
+        assertEquals(List.of("handlingNote"), entries(approvedHandling("a".repeat(4_001))), "4,001 units");
+        assertEquals(List.of("handlingNote"), entries(approvedHandling(smile.repeat(1_001))), "1,001 code points");
+        assertEquals(List.of("handlingNote"), entries(approvedHandling("Đã\u0007xác minh")), "a control character");
+        assertEquals(List.of(MATCH), entries(new ListingRevisionDecisionRequest(3L, "NEEDS_CHANGES", null,
+                List.of("OTHER"), null, NOTE, "Đã xác minh")), "with a return");
+        assertEquals(List.of(MATCH), entries(new ListingRevisionDecisionRequest(3L, "REJECTED", null, null,
+                "WRONG_UNIT", NOTE, "Đã xác minh")), "with a rejection");
+        assertEquals(List.of(), entries(approvedHandling("Đã xác minh")), "with an approval");
+        assertEquals(List.of(), entries(approvedHandling(smile.repeat(1_000))), "1,000 code points");
+        assertEquals(List.of(), entries(new ListingRevisionDecisionRequest(3L, "NEEDS_CHANGES", null,
+                List.of("OTHER"), null, NOTE, " \r\n ")), "a blank one with a return is none");
+    }
+
+    private static ListingRevisionDecisionRequest approvedHandling(String handlingNote) {
+        return new ListingRevisionDecisionRequest(3L, "APPROVED", FIVE_CHECKS, null, null, null, handlingNote);
     }
 
     /**

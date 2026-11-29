@@ -216,6 +216,66 @@ abstract class ListingArchiveApiTestBase extends ListingStopApiTestBase {
 		return id;
 	}
 
+	/**
+	 * A second unit of the chain's property, a {@code units} row by SQL (property's read answers every known unit); the
+	 * base deletes it after the test, after its listings.
+	 */
+	String otherUnitOfProperty(Drafting drafting) {
+		String unitId = unit(drafting.chain().propertyId(), "U" + unitId().substring(20), "AVAILABLE");
+		sqlUnits.add(unitId);
+		return unitId;
+	}
+
+	/**
+	 * An open urgent unpublish of the listing by the actor, a {@code listing_takedowns} row by SQL that left Published,
+	 * and the listing row stored as urgently unpublished; its id.
+	 */
+	String takedownBySql(String listingId, TestUser actor, String note) {
+		String id = ids.generateId();
+		jdbc.update("insert into listing_takedowns (id, listing_id, reason_group, note, taken_down_by, taken_down_at,"
+				+ " state_before) values (?, ?, 'SERIOUS_DATA_ERROR', ?, ?, ?, 'PUBLISHED')", id, listingId, note,
+				actor.userId(), Timestamp.from(Instant.now().truncatedTo(ChronoUnit.MICROS)));
+		jdbc.update("update listings set state = 'URGENTLY_UNPUBLISHED' where id = ?", listingId);
+		return id;
+	}
+
+	/**
+	 * A listing urgently unpublished from Published by the manager, then archived by its assigned Sale: an open mark of
+	 * every later listing of its unit and mode; its drafting (its agreement stays unfinished, ST-4).
+	 */
+	Drafting markedEarlier() throws Exception {
+		Drafting old = takenDownFrom("PUBLISHED");
+		ok(archive(sale, old.listingId(), archiveBody(versionOf(old.listingId()), "OTHER", null)));
+		return old;
+	}
+
+	/** A new listing on the agreement given, its Draft revision 1 completed and submitted: Pending review; its id. */
+	String pendingOn(String agreementId) throws Exception {
+		String listingId = newListing(sale, agreementId);
+		ok(saveContent(sale, listingId, "1", completeContentBody(versionOf(listingId))));
+		ok(captureTerms(sale, listingId, "1", versionOf(listingId), "IN_EFFECT"));
+		ok(submit(sale, listingId, "1", versionOf(listingId)));
+		return listingId;
+	}
+
+	/** An approval body with the handling note given (left out when null). */
+	static Map<String, Object> approvalHandling(long dataVersion, String handlingNoteOrNull) {
+		Map<String, Object> body = new LinkedHashMap<>(approval(dataVersion));
+		if (handlingNoteOrNull != null) {
+			body.put("handlingNote", handlingNoteOrNull);
+		}
+		return body;
+	}
+
+	/** The display name auth answers for the user, its full name. */
+	String displayNameOf(TestUser user) {
+		return jdbc.queryForObject("select full_name from users where id = ?", String.class, user.userId());
+	}
+
+	private String unitId() {
+		return ids.generateId();
+	}
+
 	/** The listing row's state and data version, "state version". */
 	String stateAndVersion(String listingId) {
 		return jdbc.queryForObject("select state || ' ' || row_version from listings where id = ?", String.class,

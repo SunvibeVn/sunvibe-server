@@ -164,7 +164,8 @@ public class ListingResponseConverter {
                 view.items().stream()
                         .map(item -> new ListingReviewQueueItemResponse(item.listingId(), item.code(),
                                 item.revisionNo(), item.submittedAt(), item.title(), toUnitSnapshot(item.unitOrNull()),
-                                item.viewerMayReview(), item.reasons().stream().map(Enum::name).toList()))
+                                item.viewerMayReview(), item.reasons().stream().map(Enum::name).toList(),
+                                item.takedownMarked()))
                         .toList(),
                 view.hasMore());
     }

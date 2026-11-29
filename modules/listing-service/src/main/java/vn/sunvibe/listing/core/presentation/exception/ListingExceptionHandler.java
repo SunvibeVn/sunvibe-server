@@ -67,7 +67,8 @@ public class ListingExceptionHandler {
     /**
      * A refused listing command: the reason's status, code and message, and one entry per reason group in order; a
      * refused put live (E06-S6 spec E06S6-D19) has one entry per display reason in its fixed order, E05's groups right
-     * after {@code reasons.ADVERTISING_RIGHT}. Every other refusal's body is as before.
+     * after {@code reasons.ADVERTISING_RIGHT}; a handling mismatch (E06-S9 spec E06S9-D11) has the one entry
+     * {@code handlingNote.REQUIRED} or {@code handlingNote.NOT_EXPECTED}. Every other refusal's body is as before.
      */
     @ExceptionHandler(ListingRefusedException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleRefused(ListingRefusedException e) {
@@ -84,6 +85,10 @@ public class ListingExceptionHandler {
                     entries.addAll(groups);
                 }
             }
+        }
+        if (e.handlingEntryOrNull() != null) {
+            // listing-publish E06-S9 spec E06S9-D11 (plan E06S9-P4): the side of the handling reason that does not match
+            entries = List.of(ValidationError.of("handlingNote." + e.handlingEntryOrNull().name(), reason.message()));
         }
         return ResponseEntity.status(reason.status()).body(ErrorResponse.of(reason.name(), reason.message(), entries));
     }

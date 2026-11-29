@@ -4763,6 +4763,73 @@
         "tags" : [ "Listing" ]
       }
     },
+    "/api/v1/staff/listings/{listingId}/earlier-listings" : {
+      "get" : {
+        "operationId" : "getListingEarlierListings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingEarlierListings"
+                }
+              }
+            },
+            "description" : "At most 20 earlier listings, newest first, each with its state, archive and at most 10 takedowns; at most 20 listings of the property's other units"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist or the id is malformed: one answer for both"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "The earlier listings of a listing's unit and mode, and the property's other units' listings urgently unpublished or with an open mark",
+        "tags" : [ "Listing" ]
+      }
+    },
     "/api/v1/staff/listings/{listingId}/freshness" : {
       "get" : {
         "operationId" : "getListingFreshness",
@@ -5783,7 +5850,7 @@
                 }
               }
             },
-            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it meanwhile), REVISION_NOT_PENDING or REVISION_TERMS_MISMATCH (an approval of terms equal to no version of the agreement)"
+            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it meanwhile), REVISION_NOT_PENDING, REVISION_TERMS_MISMATCH (an approval of terms equal to no version of the agreement) or TAKEDOWN_HANDLING_MISMATCH with the entry handlingNote.REQUIRED (an approval of a listing with open takedown marks and no handling reason) or handlingNote.NOT_EXPECTED (a handling reason and no mark); nothing is written"
           },
           "500" : {
             "content" : {
@@ -6683,6 +6750,73 @@
           }
         },
         "summary" : "Urgently unpublish a listing with a safety reason group and a note",
+        "tags" : [ "Listing" ]
+      }
+    },
+    "/api/v1/staff/listings/{listingId}/takedown-marks" : {
+      "get" : {
+        "operationId" : "getListingTakedownMarks",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingTakedownMarks"
+                }
+              }
+            },
+            "description" : "The count, the one an approval checks; the marks' code, reason group, note, time and actor's name only for SALE_LEADER, SALES_MANAGER, ADMIN and LISTING_REVIEWER (detailsShown)"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller may not read it: one answer for all three"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "The open takedown marks of a listing: urgent unpublishes of earlier listings of its unit and mode that no approval has handled",
         "tags" : [ "Listing" ]
       }
     },
@@ -20726,6 +20860,116 @@
         },
         "required" : [ "holds", "reasonGroups", "reasons" ]
       },
+      "ListingEarlierArchive" : {
+        "type" : "object",
+        "properties" : {
+          "archivedAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "The time the archive was stored; null until it is stored"
+          },
+          "reasonGroup" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null when nobody recorded why",
+            "enum" : [ "UNIT_LET", "CREATED_IN_ERROR", "ADVERTISING_ENDED", "OTHER", "AGREEMENT_ENDED", null ]
+          }
+        },
+        "required" : [ "archivedAt", "reasonGroup" ]
+      },
+      "ListingEarlierListing" : {
+        "type" : "object",
+        "properties" : {
+          "archive" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ListingEarlierArchive"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Its archive; null unless it reads as archived"
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "The public code, TD-XXXX-XXXX"
+          },
+          "moreTakedowns" : {
+            "type" : "boolean",
+            "description" : "More takedowns than shown"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "The effective state",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED", "ARCHIVED" ]
+          },
+          "takedowns" : {
+            "type" : "array",
+            "description" : "Newest first, at most 10",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingEarlierTakedown"
+            }
+          },
+          "unitCode" : {
+            "type" : [ "string", "null" ],
+            "description" : "The unit's code; set for the property's other units, null for the listing's own unit"
+          }
+        },
+        "required" : [ "archive", "code", "moreTakedowns", "state", "takedowns", "unitCode" ]
+      },
+      "ListingEarlierListings" : {
+        "type" : "object",
+        "properties" : {
+          "earlier" : {
+            "type" : "array",
+            "description" : "Newest first, at most 20",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingEarlierListing"
+            }
+          },
+          "hasMoreEarlier" : {
+            "type" : "boolean"
+          },
+          "hasMoreOtherUnits" : {
+            "type" : "boolean"
+          },
+          "otherUnits" : {
+            "type" : "array",
+            "description" : "At most 20",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingEarlierListing"
+            }
+          }
+        },
+        "required" : [ "earlier", "hasMoreEarlier", "hasMoreOtherUnits", "otherUnits" ]
+      },
+      "ListingEarlierTakedown" : {
+        "type" : "object",
+        "properties" : {
+          "markHandled" : {
+            "type" : "boolean",
+            "description" : "An approval handled it as a mark"
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Private (listing BR-2)"
+          },
+          "reasonGroup" : {
+            "type" : "string",
+            "enum" : [ "SUSPECTED_FRAUD", "COMPLAINT", "SERIOUS_DATA_ERROR", "OWNER_URGENT_REPORT" ]
+          },
+          "reinstated" : {
+            "type" : "boolean",
+            "description" : "A reinstatement closed it"
+          },
+          "takenDownAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "takenDownByName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The display name of who took it down; null when the directory names nobody"
+          }
+        },
+        "required" : [ "markHandled", "note", "reasonGroup", "reinstated", "takenDownAt", "takenDownByName" ]
+      },
       "ListingFeatures" : {
         "type" : "object",
         "properties" : {
@@ -21559,6 +21803,10 @@
             "type" : "string",
             "format" : "date-time"
           },
+          "takedownMarked" : {
+            "type" : "boolean",
+            "description" : "The listing holds an open takedown mark: an earlier listing of its unit and mode was urgently unpublished and no approval has handled it (listing-publish US-4 AC-1, BR-12)"
+          },
           "title" : {
             "type" : "string"
           },
@@ -21570,7 +21818,7 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "code", "listingId", "notEligibleReasons", "revisionNo", "submittedAt", "title", "unit", "viewerMayReview" ]
+        "required" : [ "code", "listingId", "notEligibleReasons", "revisionNo", "submittedAt", "takedownMarked", "title", "unit", "viewerMayReview" ]
       },
       "ListingReviewUnit" : {
         "type" : "object",
@@ -21715,6 +21963,12 @@
             "format" : "int64",
             "description" : "The listing's data version the reviewer read (listing BR-3)",
             "minimum" : 0
+          },
+          "handlingNote" : {
+            "type" : [ "string", "null" ],
+            "description" : "Private. APPROVED of a listing whose unit and mode hold an open takedown mark: 1 to 1,000 characters (code points after NFC, trimmed), line feeds allowed; otherwise absent; blank is none",
+            "maxLength" : 4000,
+            "minLength" : 0
           },
           "note" : {
             "type" : [ "string", "null" ],
@@ -22040,6 +22294,54 @@
           }
         },
         "required" : [ "note", "reasonGroup", "stateBefore", "takenDownAt" ]
+      },
+      "ListingTakedownMark" : {
+        "type" : "object",
+        "properties" : {
+          "listingCode" : {
+            "type" : "string",
+            "description" : "The earlier listing's public code"
+          },
+          "note" : {
+            "type" : "string",
+            "description" : "Private (listing BR-2)"
+          },
+          "reasonGroup" : {
+            "type" : "string",
+            "enum" : [ "SUSPECTED_FRAUD", "COMPLAINT", "SERIOUS_DATA_ERROR", "OWNER_URGENT_REPORT" ]
+          },
+          "takenDownAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "takenDownByName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The display name of who took it down; null when the directory names nobody"
+          }
+        },
+        "required" : [ "listingCode", "note", "reasonGroup", "takenDownAt", "takenDownByName" ]
+      },
+      "ListingTakedownMarks" : {
+        "type" : "object",
+        "properties" : {
+          "count" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 0
+          },
+          "detailsShown" : {
+            "type" : "boolean",
+            "description" : "The caller may read the marks' reasons (SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER)"
+          },
+          "marks" : {
+            "type" : "array",
+            "description" : "Empty unless detailsShown; in taken-down time order",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingTakedownMark"
+            }
+          }
+        },
+        "required" : [ "count", "detailsShown", "marks" ]
       },
       "ListingTakedownRequest" : {
         "type" : "object",

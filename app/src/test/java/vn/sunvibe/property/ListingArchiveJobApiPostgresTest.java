@@ -76,6 +76,27 @@ class ListingArchiveJobApiPostgresTest extends ListingArchiveApiTestBase {
 	}
 
 	/**
+	 * ST-6 mark half: after the run stored the taken-down listing as archived, a new agreement on the unit and its new
+	 * listing: the listing reads the mark, count 1 and, for a manager, the old listing's code.
+	 */
+	@Test
+	void runOnce_takenDownArchived_newListingReadsTheMark() throws Exception {
+		Drafting drafting = takenDownFrom("PUBLISHED");
+		withoutPendingAdvertisingRows(drafting.chain().unitId());
+		expiredYesterday(drafting);
+		evaluation.runOnce();
+		assertEquals("ARCHIVED", state(drafting.listingId()), "the run's archive");
+
+		String listingId = newListing(sale, newAgreementOnUnit(drafting));
+
+		var answer = ok(marks(manager, listingId)).body();
+		assertAll(
+				() -> assertEquals(1, answer.path("count").asInt(), answer.toString()),
+				() -> assertEquals(publicCodeOf(drafting.listingId()), answer.path("marks").path(0).path("listingCode")
+						.asString()));
+	}
+
+	/**
 	 * ST-7 (ADR-012 decision 2): a live listing whose agreement was terminated over E05's API, the unit's pending rows
 	 * deleted, no consumer call and no run, then a new agreement of the fixture's terms on the unit: the public read
 	 * answers 404; after one run the listing is stored archived and still answers 404.

@@ -94,7 +94,7 @@ public class ListingRequestConverter {
                 request.changeReasons() == null ? List.of()
                         : request.changeReasons().stream().map(ChangeReason::valueOf).toList(),
                 request.rejectionGroup() == null ? null : RejectionGroup.valueOf(request.rejectionGroup()),
-                request.note());
+                request.note(), request.handlingNote());
     }
 
     public UnitLocationOpenCommand toLocationCommand(String listingId, Integer revisionNoOrNull) {

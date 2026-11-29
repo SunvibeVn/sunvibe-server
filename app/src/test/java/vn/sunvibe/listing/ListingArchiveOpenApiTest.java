@@ -39,6 +39,22 @@ class ListingArchiveOpenApiTest {
 	private static final String BASE = "/api/v1/staff/listings/{listingId}";
 	private static final List<String> ARCHIVE_FIELDS = List.of("archived", "archivedAt", "bySystem", "note",
 			"reasonGroup", "stateBefore", "viewerMayArchive");
+	/** Spec 4.3, 4.4: the six schemas of the takedown reads and their properties, sorted. */
+	private static final Map<String, List<String>> TAKEDOWN_FIELDS = takedownFields();
+
+	private static Map<String, List<String>> takedownFields() {
+		Map<String, List<String>> fields = new LinkedHashMap<>();
+		fields.put("ListingTakedownMarks", List.of("count", "detailsShown", "marks"));
+		fields.put("ListingTakedownMark", List.of("listingCode", "note", "reasonGroup", "takenDownAt",
+				"takenDownByName"));
+		fields.put("ListingEarlierListings", List.of("earlier", "hasMoreEarlier", "hasMoreOtherUnits", "otherUnits"));
+		fields.put("ListingEarlierListing", List.of("archive", "code", "moreTakedowns", "state", "takedowns",
+				"unitCode"));
+		fields.put("ListingEarlierArchive", List.of("archivedAt", "reasonGroup"));
+		fields.put("ListingEarlierTakedown", List.of("markHandled", "note", "reasonGroup", "reinstated", "takenDownAt",
+				"takenDownByName"));
+		return fields;
+	}
 
 	@Value("${local.server.port}")
 	private int port;
@@ -181,6 +197,125 @@ class ListingArchiveOpenApiTest {
 	void archiveAnswer_noUserListingOrAgreementId() {
 		assertEquals(ARCHIVE_FIELDS, names(contract.path("components").path("schemas").path("ListingArchive")
 				.path("properties")).stream().sorted().toList());
+	}
+
+	/** Spec 4.3, 4.4: the two takedown reads: ids, the tag, no security of their own, the statuses and the bodies. */
+	@Test
+	void takedownOperations_idsTagSecurityStatuses() {
+		Map<String, List<String>> found = new LinkedHashMap<>();
+		found.put("getListingTakedownMarks", operationsWithId("getListingTakedownMarks"));
+		found.put("getListingEarlierListings", operationsWithId("getListingEarlierListings"));
+		assertEquals(Map.of("getListingTakedownMarks", List.of("get " + BASE + "/takedown-marks"),
+				"getListingEarlierListings", List.of("get " + BASE + "/earlier-listings")), found);
+
+		Map<String, List<String>> statuses = new LinkedHashMap<>();
+		Map<String, String> successes = new LinkedHashMap<>();
+		List<String> wrong = new ArrayList<>();
+		for (String operationId : List.of("getListingTakedownMarks", "getListingEarlierListings")) {
+			JsonNode operation = operation(operationId);
+			if (!"[\"Listing\"]".equals(operation.path("tags").toString())) {
+				wrong.add(operationId + " tags " + operation.path("tags"));
+			}
+			if (operation.has("security")) {
+				wrong.add(operationId + " security " + operation.path("security"));
+			}
+			if (operation.has("requestBody")) {
+				wrong.add(operationId + " requestBody");
+			}
+			JsonNode responses = operation.path("responses");
+			statuses.put(operationId, names(responses).stream().sorted().toList());
+			for (String status : names(responses)) {
+				String schema = schemaRef(responses.path(status));
+				if (status.startsWith("2")) {
+					successes.put(operationId, schema);
+				} else if (!"#/components/schemas/ErrorResponse".equals(schema)) {
+					wrong.add(operationId + " " + status + " " + schema);
+				}
+			}
+		}
+		assertEquals(List.of(), wrong);
+		List<String> readStatuses = List.of("200", "401", "403", "404", "500");
+		assertEquals(Map.of("getListingTakedownMarks", readStatuses, "getListingEarlierListings", readStatuses),
+				statuses);
+		assertEquals(Map.of("getListingTakedownMarks", "#/components/schemas/ListingTakedownMarks",
+				"getListingEarlierListings", "#/components/schemas/ListingEarlierListings"), successes);
+		Map<String, List<String>> codes = new LinkedHashMap<>();
+		codes.put("getListingTakedownMarks 404", List.of("NOT_FOUND"));
+		codes.put("getListingTakedownMarks 500", List.of("INTERNAL_ERROR"));
+		codes.put("getListingEarlierListings 404", List.of("NOT_FOUND"));
+		codes.put("getListingEarlierListings 500", List.of("INTERNAL_ERROR"));
+		assertEquals(List.of(), missing(codes));
+	}
+
+	/** E06S9-D2: the marks read admits the five roles of the listing read; the earlier listings the four reviewers. */
+	@Test
+	void takedownOperations_403NamesRoles() {
+		Map<String, List<String>> codes = new LinkedHashMap<>();
+		codes.put("getListingTakedownMarks 403", List.of("FORBIDDEN", "SALE", "SALE_LEADER", "SALES_MANAGER", "ADMIN",
+				"LISTING_REVIEWER"));
+		codes.put("getListingEarlierListings 403", List.of("FORBIDDEN", "SALE_LEADER", "SALES_MANAGER", "ADMIN",
+				"LISTING_REVIEWER"));
+
+		assertEquals(List.of(), missing(codes));
+		assertEquals(false, operation("getListingEarlierListings").path("responses").path("403").path("description")
+				.asString().contains("SALE,"));
+	}
+
+	/** Spec 4.3, 4.4: every property required, the nullable ones, the closed lists with null where nullable. */
+	@Test
+	void takedownSchemas_requiredNullableClosedLists() {
+		JsonNode schemas = contract.path("components").path("schemas");
+		Map<String, List<String>> required = new LinkedHashMap<>();
+		Map<String, List<String>> nullable = new LinkedHashMap<>();
+		for (String name : TAKEDOWN_FIELDS.keySet()) {
+			List<String> requiredNow = new ArrayList<>();
+			schemas.path(name).path("required").forEach(field -> requiredNow.add(field.asString()));
+			required.put(name, requiredNow.stream().sorted().toList());
+			TreeSet<String> nullableNow = new TreeSet<>();
+			schemas.path(name).path("properties").properties().forEach(property -> {
+				if (isNullable(property.getValue())) {
+					nullableNow.add(property.getKey());
+				}
+			});
+			nullable.put(name, List.copyOf(nullableNow));
+		}
+		assertEquals(TAKEDOWN_FIELDS, required);
+		Map<String, List<String>> expectedNullable = new LinkedHashMap<>();
+		expectedNullable.put("ListingTakedownMarks", List.of());
+		expectedNullable.put("ListingTakedownMark", List.of("takenDownByName"));
+		expectedNullable.put("ListingEarlierListings", List.of());
+		expectedNullable.put("ListingEarlierListing", List.of("archive", "unitCode"));
+		expectedNullable.put("ListingEarlierArchive", List.of("archivedAt", "reasonGroup"));
+		expectedNullable.put("ListingEarlierTakedown", List.of("takenDownByName"));
+		assertEquals(expectedNullable, nullable);
+
+		List<String> takedownGroups = List.of("SUSPECTED_FRAUD", "COMPLAINT", "SERIOUS_DATA_ERROR",
+				"OWNER_URGENT_REPORT");
+		Map<String, List<String>> closed = new LinkedHashMap<>();
+		closed.put("ListingTakedownMark.reasonGroup", takedownGroups);
+		closed.put("ListingEarlierTakedown.reasonGroup", takedownGroups);
+		closed.put("ListingEarlierListing.state", List.of("UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED",
+				"ARCHIVED"));
+		closed.put("ListingEarlierArchive.reasonGroup", List.of("UNIT_LET", "CREATED_IN_ERROR", "ADVERTISING_ENDED",
+				"OTHER", "AGREEMENT_ENDED", "null"));
+		Map<String, List<String>> listed = new LinkedHashMap<>();
+		for (String key : closed.keySet()) {
+			List<String> values = new ArrayList<>();
+			property(schemas, key).path("enum").forEach(value -> values.add(value.isNull() ? "null" : value.asString()));
+			listed.put(key, values);
+		}
+		assertEquals(closed, listed);
+	}
+
+	/** Spec 4.3, 4.4: each of the six schemas holds its listed properties, so no id but the public codes. */
+	@Test
+	void takedownAnswers_noUserListingOrAgreementId() {
+		JsonNode schemas = contract.path("components").path("schemas");
+		Map<String, List<String>> properties = new LinkedHashMap<>();
+		TAKEDOWN_FIELDS.keySet().forEach(name -> properties.put(name, names(schemas.path(name).path("properties"))
+				.stream().sorted().toList()));
+
+		assertEquals(TAKEDOWN_FIELDS, properties);
 	}
 
 	/** The codes and roles a description does not name, as "operation status name". */
