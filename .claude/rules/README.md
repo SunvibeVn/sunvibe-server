@@ -20,8 +20,9 @@ tool through `AGENTS.md`).
 | `application-layer.md` | core/application, the integration adapters in app | use cases, ports, transaction boundaries |
 | `persistence.md` | core/infrastructure/persistence | mapping, queries, locks, conflicts, isolation |
 | `api-controller.md` | controllers, DTOs, converters, resolvers, exception handlers, api/openapi.json | endpoint shape, contract truth, error mapping |
-| `security.md` | config, security, auth, presentation, core/application, core/infrastructure, application yml | authentication, authorization, input, logs, rate limits |
+| `security.md` | config, security, auth, presentation, core/application, core/infrastructure, the media library, application yml | authentication, authorization, input, logs, rate limits |
 | `flyway.md` | db/migration | naming, compatibility, locks on populated tables |
+| `listing-media.md` | the media library, survey and listing media code | the library's limits, each consumer's buckets and tokens, listing uploads and public copies |
 | `testing.md` | test sources | test levels, time, races, real HTTP errors |
 
 The checklists in `../docs/setup/checklists/` say what to check; these files hold the detail behind each item. Accepted

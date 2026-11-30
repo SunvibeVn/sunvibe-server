@@ -59,6 +59,23 @@ not list stay as they are: `infrastructure/{config,security,email,sms,audit,medi
 In `vn.sunvibe.outbox` a `*Job` calls one run of `OutboxWorker`, which stands where a module's use case stands; the
 words `Adapter`, `Policy`, `Job` and `Port` keep their meaning.
 
+## The media library
+
+`modules/media-library`, package `vn.sunvibe.media`: the stateless library of ADR-013 decision 2 that survey-service
+and listing-service use (`listing-media.md` says what may live there). It has no `core` segment and no layers.
+ADR-013 leaves the path and package to this file; these names are [DEL-10] (hub session, 2026-11-30).
+
+| Package | Holds | New classes |
+|---|---|---|
+| `vn.sunvibe.media.store` | the object store interface, its implementations, the settings they take (`S3ClientSettings`), the client factory only they use (`S3ClientsConfig`) and the store's exceptions | `*MediaObjectStore`, `*Exception` |
+| `vn.sunvibe.media.scan` | the scanner interface, its implementations and exceptions, and what only they use (`ScannerProbe`) | `*Scanner`, `*Exception` |
+| `vn.sunvibe.media.processor` | the image processor interface, its client and exceptions, and what only they use | `*ProcessorClient`, `*Exception` |
+| `vn.sunvibe.media.common` | the generic media types, the JPEG check and the helpers that more than one package above uses (`ScanSamples`, `WriteDeadline`) | no suffix rule |
+
+A class moved out of survey-service keeps its name, whatever this table or the word table below would call a new one
+(`ImageNormalizer` calls a processor; `S3ClientsConfig` is no Spring configuration). The names in "Holds" say where
+such a class goes if it moves; `listing-media.md` says what may move. No other package without a row here.
+
 An exception that crosses a module boundary sits with its contract, in `application/usecase/` or
 `application/shared/external/<system>/`, not in `application/exception/`: `ModuleBoundaryArchTest` lets an integration
 adapter read only those two packages (ADR-009). No class sits directly in `domain/policy/`; survey-service uses its
