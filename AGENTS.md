@@ -57,6 +57,8 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
 - modules/survey-service: survey appointments of owner leads (booking, change, confirmation, cancellation, visit,
   re-survey, resume) and the staff survey list; it moves leads only through the use case acquisition publishes.
 - modules/brokerage-service, modules/listing-service, modules/notification-service: empty placeholders (target names, ADR-003). A new module must be added to settings.gradle.kts and app/build.gradle.kts.
+- modules/media-library (ADR-013): the stateless library of media clients for survey and listing, package
+  `vn.sunvibe.media` (.claude/rules/listing-media.md). It exists once the owner's build change registers it.
 
 ## Architecture
 - DDD + Hexagonal + CQRS. Package root per module: vn.sunvibe.<module>.core.{domain,application,infrastructure,presentation,shared}.
@@ -69,7 +71,8 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
 - Cross-module calls (../docs/decisions/ADR-009-cross-module-ports.md): the consumer declares a port in its
   core/application/shared/external/<topic>/, the provider publishes a use case, and the adapter lives in app
   (vn.sunvibe.integration.<Provider><Topic>Adapter, with a unit test). No Gradle dependency between feature modules:
-  only feature -> shared-service and app -> any module. ./gradlew checkModuleBoundaries (part of check/build) fails otherwise.
+  only feature -> shared-service and app -> any module, plus, once the build registers it, survey-service and
+  listing-service -> media-library -> shared-service (amendment of 2026-11-14). ./gradlew checkModuleBoundaries (part of check/build) fails otherwise.
 - Full guide: docs/architecture/backend-architecture.md (overview, package tree, dependency rules)
   and docs/architecture/layer-guide.md (per-layer rules with examples). Cross-repo: ../docs/architecture.md
 
