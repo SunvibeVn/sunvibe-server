@@ -44,21 +44,31 @@ subprojects {
 	}
 }
 
-// Module boundaries: a module may depend only on :modules:shared-service (ADR-009), and shared-service
-// depends on no module (ADR-003). Only :app may depend on any module (it wires the adapters).
+// Module boundaries (ADR-009 with its amendment A009-1, ADR-003 with A003-1): a feature module may depend only on
+// :modules:shared-service and the stateless media library :modules:media-library; the library depends only on
+// :modules:shared-service, and shared-service depends on no module. Only :app may depend on any module (it wires the
+// adapters). Which feature modules use the library (survey-service and listing-service only) is held by review
+// (.claude/rules/listing-media.md), not by checkModuleBoundaries.
 // Checks declared project dependencies only; source-level imports: app ModuleBoundaryArchTest (ADR-003/ADR-009).
 val boundaryCheckedProjects = subprojects.filter { it.path != ":app" }
 boundaryCheckedProjects.forEach { evaluationDependsOn(it.path) }
 
 val checkModuleBoundaries = tasks.register("checkModuleBoundaries") {
 	group = "verification"
-	description = "Fails if a module depends on another module except :modules:shared-service (ADR-009)."
+	description = "Fails if a module depends on another module, except a feature module on :modules:shared-service " +
+		"and :modules:media-library, and the library on :modules:shared-service (ADR-009, A009-1)."
 	val sharedPath = ":modules:shared-service"
+	val mediaLibraryPath = ":modules:media-library"
 	val violations = provider {
 		boundaryCheckedProjects.flatMap { module ->
+			val allowed = when (module.path) {
+				sharedPath -> emptySet()
+				mediaLibraryPath -> setOf(sharedPath)
+				else -> setOf(sharedPath, mediaLibraryPath)
+			}
 			module.configurations.flatMap { configuration ->
 				configuration.dependencies.withType<ProjectDependency>()
-					.filter { it.path != module.path && (it.path != sharedPath || module.path == sharedPath) }
+					.filter { it.path != module.path && it.path !in allowed }
 					.map { "${module.path} -> ${it.path} (${configuration.name})" }
 			}
 		}.distinct()
@@ -67,9 +77,12 @@ val checkModuleBoundaries = tasks.register("checkModuleBoundaries") {
 		val found = violations.get()
 		if (found.isNotEmpty()) {
 			throw GradleException(
-				"Module boundary violation (ADR-009, ../docs/decisions/ADR-009-cross-module-ports.md):\n" +
+				"Module boundary violation (ADR-009, ../docs/decisions/ADR-009-cross-module-ports.md, amendment A009-1):\n" +
 					found.joinToString("\n") { "  $it" } +
-					"\nDeclare a port in the consuming module and put the adapter in :app (vn.sunvibe.integration)."
+					"\nA feature module may depend only on :modules:shared-service and :modules:media-library, the " +
+					"library only on :modules:shared-service, shared-service on no module." +
+					"\nFor a call between feature modules, declare a port in the consuming module and put the adapter in " +
+					":app (vn.sunvibe.integration); otherwise remove the dependency."
 			)
 		}
 	}
