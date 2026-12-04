@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":modules:survey-service"))
     implementation(project(":modules:brokerage-service"))
     implementation(project(":modules:notification-service"))
+    implementation(project(":modules:media-library"))
 
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
