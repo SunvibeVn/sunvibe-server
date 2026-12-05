@@ -152,10 +152,40 @@ class RateLimitRulesConfigTest {
 	void publicListingReadRule_getSixtyPerMinute() throws IOException {
 		List<String> rules = rulesWithBucket(load("application.yml"));
 
-		assertEquals(List.of("GET /api/v1/public/listings/* 60 1m public-listing-read"),
+		assertEquals(List.of("GET /api/v1/public/listings 60 1m public-listing-list",
+						"GET /api/v1/public/listings/* 60 1m public-listing-read"),
 				rules.stream().filter(rule -> rule.contains("/api/v1/public/listings")).toList());
 		assertEquals(1, rules.stream().filter(rule -> rule.endsWith(" public-listing-read")).count(),
 				"bucket public-listing-read is used by its one path only");
+	}
+
+	/**
+	 * listing-search E07-S13 spec E07S13-D14: the list rule alone has a key limit, 1,200 a minute; every other rule has
+	 * none, and the list's bucket is used by its one path only.
+	 */
+	@Test
+	void publicListingListRule_keyLimitOnItsRuleOnly() throws IOException {
+		RateLimitProperties properties = new Binder(ConfigurationPropertySources.from(load("application.yml")))
+				.bind("app.security.rate-limit", RateLimitProperties.class)
+				.orElseThrow(() -> new AssertionError("rate-limit properties not bound"));
+
+		List<String> keyed = properties.rules().stream()
+				.filter(rule -> rule.keyLimit() != null)
+				.map(rule -> rule.method() + " " + rule.path() + " " + rule.keyLimit())
+				.toList();
+		assertEquals(List.of("GET /api/v1/public/listings 1200"), keyed);
+		assertEquals(1, rulesWithBucket(load("application.yml")).stream()
+				.filter(rule -> rule.endsWith(" public-listing-list")).count(),
+				"bucket public-listing-list is used by its one path only");
+	}
+
+	/** E07S13-D12: the service keys come from their variables only, empty by default (no key). */
+	@Test
+	void serviceKeys_fromTheirVariablesOnly() throws IOException {
+		List<PropertySource<?>> sources = load("application.yml");
+
+		assertEquals("${LISTING_READ_SERVICE_KEY:}", value(sources, "app.security.rate-limit.service-keys.current"));
+		assertEquals("${LISTING_READ_SERVICE_KEY_NEXT:}", value(sources, "app.security.rate-limit.service-keys.next"));
 	}
 
 	/** Each rule as "METHOD path limit window bucket", in file order; the bucket is "null" when absent. */
