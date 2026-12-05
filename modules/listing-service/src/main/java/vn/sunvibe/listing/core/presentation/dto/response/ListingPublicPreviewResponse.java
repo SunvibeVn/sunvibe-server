@@ -6,9 +6,10 @@ import java.time.LocalDate;
 
 /**
  * A revision's public data as it would be published, for the staff who read the listing (listing-publish E06-S7 spec
- * section 4.2, E06S7-D9; US-2 AC-3): the revision's number and status, the place names of its unit snapshot (a display
- * aid of the staff answer only), then the fields of {@link ListingPublicResponse}, absent where the revision holds none
- * yet. Data only: no display condition. Unpublished while not live: its text names no value.
+ * section 4.2, E06S7-D9; US-2 AC-3): the revision's number and status, the place names of its unit snapshot (the public
+ * answer carries the catalog's names under the same field names), then the other fields of {@link ListingPublicResponse}
+ * except its URL words and ward kind, absent where the revision holds none yet (listing-detail E07-S1 spec E07S1-D15).
+ * Data only: no display condition. Unpublished while not live: its text names no value.
  */
 @Schema(name = "ListingPublicPreview")
 public record ListingPublicPreviewResponse(

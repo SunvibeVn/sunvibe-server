@@ -26,8 +26,10 @@ import tools.jackson.databind.json.JsonMapper;
  * The anonymous public read in the contract (listing-publish E06-S7 spec section 4.1; criterion PB-27): one operation,
  * {@code getPublicListing}, GET, tag {@code Public listing}, no {@code security} entry; 200 {@code ListingPublic}, 404,
  * 429 and 500 as {@code ErrorResponse}, each with the {@code Cache-Control} header; every property of
- * {@code ListingPublic} required, nullable exactly {@code propertyType}, {@code provinceCode} and {@code wardCode}, the
- * two dates of format {@code date}, the terms and the features by reference to the staff schemas. Read from
+ * {@code ListingPublic} required, nullable exactly {@code propertyType}, {@code provinceCode} and {@code wardCode} and the
+ * catalog's {@code provinceName}, {@code wardName} and {@code wardType} (listing-detail E07-S1 spec E07S1-D2, its named
+ * departure from ADR-012 decision 1), {@code urlWords} with its pattern, the two dates of format {@code date}, the terms
+ * and the features by reference to the staff schemas. Read from
  * {@code /v3/api-docs} with the annotations of {@link ListingPublicationOpenApiTest}, so its context is reused. The staff
  * preview of spec 4.2 too: {@code getListingRevisionPublicPreview}, tag {@code Listing}, no {@code security} entry.
  */
@@ -38,8 +40,8 @@ class ListingPublicOpenApiTest {
 
 	private static final String PUBLIC_PATH = "/api/v1/public/listings/{code}";
 	private static final List<String> PUBLIC_PROPERTIES = List.of("areaSqm", "bathrooms", "bedrooms", "code",
-			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "terms", "title",
-			"transactionType", "wardCode");
+			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName",
+			"terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType");
 	private static final String PREVIEW_PATH =
 			"/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/public-preview";
 	private static final List<String> PREVIEW_PROPERTIES = List.of("areaSqm", "bathrooms", "bedrooms", "code",
@@ -94,7 +96,10 @@ class ListingPublicOpenApiTest {
 				parameter.path("in").asString(), parameter.path("required").asString()));
 	}
 
-	/** PB-27, E06S7-D6: every property required, nullable exactly the place codes and the type, the dates as dates. */
+	/**
+	 * PB-27, E06S7-D6: every property required, nullable exactly the place codes, the type and the catalog's place names
+	 * and ward kind (listing-detail E07-S1 spec E07S1-D2, its named departure from ADR-012 decision 1), the dates as dates.
+	 */
 	@Test
 	void listingPublic_everyPropertyRequiredNullableAsSaid() {
 		JsonNode schema = contract.path("components").path("schemas").path("ListingPublic");
@@ -108,7 +113,8 @@ class ListingPublicOpenApiTest {
 				nullable.add(property.getKey());
 			}
 		});
-		assertEquals(Set.of("propertyType", "provinceCode", "wardCode"), nullable);
+		assertEquals(Set.of("propertyType", "provinceCode", "wardCode", "provinceName", "wardName", "wardType"),
+				nullable);
 		assertEquals(List.of("date", "date"), List.of(properties.path("liveOn").path("format").asString(),
 				properties.path("lastConfirmedOn").path("format").asString()));
 		assertEquals(List.of("#/components/schemas/ListingTerms", "#/components/schemas/ListingFeatures"),
@@ -125,6 +131,20 @@ class ListingPublicOpenApiTest {
 		});
 		assertEquals(List.of("HOUSE", "WHOLE_BUILDING", "VILLA", "HOMESTAY", "CONDOTEL", "APARTMENT"), types);
 		assertEquals("[\"LONG_TERM_RENT\"]", properties.path("transactionType").path("enum").toString());
+	}
+
+	/**
+	 * listing-detail E07-S1 spec 4.1, A-5: {@code urlWords} carries the pattern of lower-case ASCII words and is never
+	 * null; {@code wardType} lists the catalog's three kinds and null.
+	 */
+	@Test
+	void listingPublic_urlWordsPatternAndWardTypeValues() {
+		JsonNode properties = contract.path("components").path("schemas").path("ListingPublic").path("properties");
+
+		assertEquals(List.of("^([a-z0-9]+(-[a-z0-9]+)*)?$", "false"), List.of(
+				properties.path("urlWords").path("pattern").asString(),
+				String.valueOf(isNullable(properties.path("urlWords")))));
+		assertEquals("[\"WARD\",\"COMMUNE\",\"SPECIAL_ZONE\",null]", properties.path("wardType").path("enum").toString());
 	}
 
 	/** PB-27, spec 4.2: the staff preview, one GET, its id, the tag Listing, no security entry, its five answers. */

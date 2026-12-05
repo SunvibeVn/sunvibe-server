@@ -17,6 +17,7 @@ import org.springframework.context.annotation.Primary;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.integration.BrokerageAdvertisingRightAdapter;
 import vn.sunvibe.integration.PropertyUnitInventoryAdapter;
+import vn.sunvibe.integration.PropertyWardCatalogAdapter;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
@@ -25,23 +26,26 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTe
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAddressFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
+import vn.sunvibe.listing.core.application.shared.external.property.WardCatalogPort;
+import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
 
 /**
  * The public read fails closed (listing-publish E06-S7 spec E06S7-D5; criterion PB-26; ADR-012 "an error of a port
  * answers 500, never visible"): for a listing whose conditions all hold, each cause in turn answers 500 INTERNAL_ERROR
  * with {@code Cache-Control: no-store} and the error envelope only, naming no code or value of the cause, never 200 or
  * 404: (a) E05's review answers an unknown reason group; (b) property answers an unknown availability; (c) E05's terms in
- * effect carry an unknown deposit basis, fee basis or charge unit; (d) a port throws. With the class's switch back off
- * the same listing answers 200. E05's and property's answers are the real ones, replaced only while the switch says so,
- * through primary ports that delegate every other call ({@code ListingPutLiveUnknownCodeApiPostgresTest}); a context of
- * its own, the rate limiter off. Needs Docker.
+ * effect carry an unknown deposit basis, fee basis or charge unit; (d) a port throws; (e) the catalog does not know the
+ * shown listing's ward, or places it in another province (listing-detail E07-S1 spec E07S1-D2). With the class's switch
+ * back off the same listing answers 200. E05's and property's answers are the real ones, replaced only while the switch
+ * says so, through primary ports that delegate every other call ({@code ListingPutLiveUnknownCodeApiPostgresTest}); a
+ * context of its own, the rate limiter off. Needs Docker.
  */
 @Import(ListingPublicReadUnknownCodeApiPostgresTest.ScratchAnswers.class)
 class ListingPublicReadUnknownCodeApiPostgresTest extends ListingPublicReadApiTestBase {
 
 	/** Which answer the primary ports replace now. */
 	enum Scratch {
-		NONE, GROUP, AVAILABILITY, DEPOSIT_BASIS, FEE_BASIS, CHARGE_UNIT, THROW
+		NONE, GROUP, AVAILABILITY, DEPOSIT_BASIS, FEE_BASIS, CHARGE_UNIT, THROW, WARD_UNKNOWN, WARD_OTHER_PROVINCE
 	}
 
 	static volatile Scratch scratch = Scratch.NONE;
@@ -78,6 +82,15 @@ class ListingPublicReadUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 	@Test
 	void publicRead_portThrows_internalError() throws Exception {
 		assertFailsClosed(List.of(Scratch.THROW));
+	}
+
+	/**
+	 * listing-detail E07-S1 spec E07S1-D2 (e): the catalog does not know the shown listing's ward, or places it in another
+	 * province: 500 each, the envelope only.
+	 */
+	@Test
+	void publicRead_wardUnknownOrOtherProvince_internalError() throws Exception {
+		assertFailsClosed(List.of(Scratch.WARD_UNKNOWN, Scratch.WARD_OTHER_PROVINCE));
 	}
 
 	/**
@@ -200,6 +213,20 @@ class ListingPublicReadUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 				public Optional<UnitAddressFacts> address(String unitId) {
 					return real.address(unitId);
 				}
+			};
+		}
+
+		/** The catalog's ward unknown, or placed in province "00", only while the switch says so; else the real one. */
+		@Bean
+		@Primary
+		WardCatalogPort scratchWardCatalog(PropertyWardCatalogAdapter real) {
+			return wardCode -> {
+				if (scratch == Scratch.WARD_UNKNOWN) {
+					return Optional.empty();
+				}
+				Optional<WardFacts> ward = real.ward(wardCode);
+				return scratch != Scratch.WARD_OTHER_PROVINCE ? ward : ward.map(facts -> new WardFacts(facts.wardCode(),
+						facts.wardName(), facts.wardType(), "00", facts.provinceName()));
 			};
 		}
 	}

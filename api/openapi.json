@@ -21403,6 +21403,10 @@
           "provinceCode" : {
             "type" : [ "string", "null" ]
           },
+          "provinceName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The catalog's name of the province; null exactly when provinceCode is"
+          },
           "terms" : {
             "$ref" : "#/components/schemas/ListingTerms"
           },
@@ -21413,12 +21417,26 @@
             "type" : "string",
             "enum" : [ "LONG_TERM_RENT" ]
           },
+          "urlWords" : {
+            "type" : "string",
+            "description" : "The URL words: type, bedrooms and ward, lower-case ASCII; empty when no part has a value",
+            "pattern" : "^([a-z0-9]+(-[a-z0-9]+)*)?$"
+          },
           "wardCode" : {
             "type" : [ "string", "null" ],
             "description" : "The province and ward codes are set together from the catalog, or both null"
+          },
+          "wardName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The catalog's name of the ward, without its kind word; null exactly when wardCode is"
+          },
+          "wardType" : {
+            "type" : [ "string", "null" ],
+            "description" : "The ward's kind; null exactly when wardCode is",
+            "enum" : [ "WARD", "COMMUNE", "SPECIAL_ZONE", null ]
           }
         },
-        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "terms", "title", "transactionType", "wardCode" ]
+        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName", "terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType" ]
       },
       "ListingPublicPreview" : {
         "type" : "object",

@@ -32,8 +32,8 @@ class ListingPublicPreviewApiPostgresTest extends ListingPublicationApiTestBase 
 			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName",
 			"revisionNo", "revisionStatus", "terms", "title", "transactionType", "wardCode", "wardName");
 	private static final List<String> COMMON_FIELDS = List.of("code", "transactionType", "propertyType",
-			"provinceCode", "wardCode", "bedrooms", "bathrooms", "areaSqm", "terms", "title", "description", "features",
-			"liveOn", "lastConfirmedOn");
+			"provinceCode", "provinceName", "wardCode", "wardName", "bedrooms", "bathrooms", "areaSqm", "terms", "title",
+			"description", "features", "liveOn", "lastConfirmedOn");
 
 	@Autowired
 	ListingPublicQueryUseCase publicReads;
@@ -100,7 +100,9 @@ class ListingPublicPreviewApiPostgresTest extends ListingPublicationApiTestBase 
 
 	/**
 	 * PB-19: the live revision of a visible listing: every field common with the public answer equal to it, the public
-	 * answer taken through the use case on the test thread.
+	 * answer taken through the use case on the test thread; the place names included: the snapshot's in the preview, the
+	 * catalog's in the public answer, equal while the catalog keeps the names the snapshot took (listing-detail E07-S1 spec
+	 * E07S1-D15).
 	 */
 	@Test
 	void publicPreview_liveRevision_commonFieldsEqualPublicAnswer() throws Exception {

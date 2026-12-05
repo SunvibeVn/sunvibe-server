@@ -20,7 +20,8 @@ public class ListingPublicResponseConverter {
 
     public ListingPublicResponse toResponse(ListingPublicView view) {
         return new ListingPublicResponse(view.code(), view.transactionType(), view.propertyTypeOrNull(),
-                view.provinceCodeOrNull(), view.wardCodeOrNull(), view.bedrooms(), view.bathrooms(), view.areaSqm(),
+                view.provinceCodeOrNull(), view.wardCodeOrNull(), view.urlWords(), view.provinceNameOrNull(),
+                view.wardNameOrNull(), view.wardTypeOrNull(), view.bedrooms(), view.bathrooms(), view.areaSqm(),
                 responses.toTerms(view.terms()), view.title(), view.description(),
                 ListingResponseConverter.toFeatures(view.features()), view.liveOn(), view.lastConfirmedOn());
     }
