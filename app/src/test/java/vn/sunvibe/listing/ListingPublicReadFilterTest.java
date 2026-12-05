@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockFilterChain;
@@ -36,6 +37,7 @@ class ListingPublicReadFilterTest {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 	private static final String PATH = "/api/v1/public/listings/";
 	private static final String CODE = "TD-2345-6789";
+	private static final String LIST_PATH = "/api/v1/public/listings";
 
 	/** A chain that fails the test when the filter calls it. */
 	private static final FilterChain NEVER = (request, response) -> {
@@ -108,13 +110,13 @@ class ListingPublicReadFilterTest {
 		assertEquals("no-store", response.getHeader("Cache-Control"));
 	}
 
-	/** PB-13: other paths, and another method on the path, pass untouched, the switch off. */
+	/** PB-13: other paths, and another method on either public path, pass untouched, the switch off. */
 	@Test
 	void doFilter_otherPathsAndMethods_untouched() throws Exception {
 		List<String> touched = new ArrayList<>();
 		for (MockHttpServletRequest request : new MockHttpServletRequest[] {
-				get("/api/v1/public/provinces"), get(PATH + CODE + "/photos"), get("/api/v1/public/listings"),
-				request("POST", PATH + CODE), request("PUT", PATH + CODE), request("HEAD", PATH + CODE) }) {
+				get("/api/v1/public/provinces"), get(PATH + CODE + "/photos"), request("POST", "/api/v1/public/listings"),
+				request("POST", PATH + CODE), request("PUT", PATH + CODE) }) {
 			MockHttpServletResponse response = new MockHttpServletResponse();
 			MockFilterChain chain = new MockFilterChain();
 
@@ -127,6 +129,52 @@ class ListingPublicReadFilterTest {
 		}
 
 		assertEquals(List.of(), touched);
+	}
+
+	/** listing-search E07-S13 spec E07S13-D11: the list GET with the switch off answers the one 404, the chain not called. */
+	@Test
+	void doFilter_listGetSwitchOff_notFoundNoStoreNoChain() throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		new ListingPublicReadFilter(JSON, false).doFilter(get(LIST_PATH), response, NEVER);
+
+		assertNotFound(response);
+	}
+
+	/** E07S13-D11: the list GET with the switch on reaches the chain with no-store already set. */
+	@Test
+	void doFilter_listGetSwitchOn_chainWithNoStore() throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		new ListingPublicReadFilter(JSON, true).doFilter(get(LIST_PATH), response, chain);
+
+		assertNotNull(chain.getRequest());
+		assertEquals("no-store", response.getHeader("Cache-Control"));
+		assertEquals(200, response.getStatus());
+	}
+
+	/**
+	 * E07S13-D11 (SV-338 (1)), Review Focus 5: HEAD of either public path, the switch on or off, a code of the code's form
+	 * or not: 405, {@code Allow: GET}, no-store, an empty body, the chain never called.
+	 */
+	@ParameterizedTest
+	@CsvSource({
+			"/api/v1/public/listings, false",
+			"/api/v1/public/listings, true",
+			"/api/v1/public/listings/TD-2345-6789, false",
+			"/api/v1/public/listings/TD-2345-6789, true",
+			"/api/v1/public/listings/td-abcd-efgh, true" })
+	void doFilter_headEitherPathEitherSwitch_methodNotAllowedNoBodyNoChain(String path, boolean enabled)
+			throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		new ListingPublicReadFilter(JSON, enabled).doFilter(request("HEAD", path), response, NEVER);
+
+		assertEquals(405, response.getStatus());
+		assertEquals("GET", response.getHeader("Allow"));
+		assertEquals("no-store", response.getHeader("Cache-Control"));
+		assertEquals(0, response.getContentAsByteArray().length);
 	}
 
 	private static void assertNotFound(MockHttpServletResponse response) throws Exception {

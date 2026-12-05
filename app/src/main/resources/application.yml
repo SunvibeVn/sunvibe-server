@@ -172,6 +172,11 @@ app:
       # Per client IP (in-memory: per application instance). Behind a reverse proxy,
       # set server.forward-headers-strategy so the real client IP is used.
       enabled: true
+      # The web server's service key and its next value (listing-search E07-S13 spec E07S13-D12): a rate budget of
+      # the web server, never a credential, honoured only on a rule with a key-limit. Empty means no key.
+      service-keys:
+        current: ${LISTING_READ_SERVICE_KEY:}
+        next: ${LISTING_READ_SERVICE_KEY_NEXT:}
       # Each auth rule names its bucket (auth-browser-session spec 3.8). Logout, logout-all and GET /api/v1/me
       # have no limit.
       rules:
@@ -198,6 +203,9 @@ app:
         - { method: POST, path: "/api/v1/staff/owner-leads/*/inventory-intake/owner-confirmation", limit: 30, window: 1h, bucket: owner-confirmation-request }
         # The owner's brokerage agreement confirmation (with the password) and rejection (brokerage-agreement E05-S5 spec S5-D4)
         - { method: POST, path: "/api/v1/me/brokerage-agreements/**", limit: 10, window: 15m, bucket: me-brokerage-agreement }
+        # The anonymous list of live listings (listing-search E07-S13 spec E07S13-D14, assumption): 60 a minute per
+        # address, or per visitor named by a valid service key, and 1,200 a minute for the key itself (E07S13-D13)
+        - { method: GET, path: /api/v1/public/listings, limit: 60, window: 1m, bucket: public-listing-list, key-limit: 1200 }
         # The anonymous listing read by its public code (listing-publish E06-S7 spec E06S7-D8, assumption A-1)
         - { method: GET, path: "/api/v1/public/listings/*", limit: 60, window: 1m, bucket: public-listing-read }
   sms:

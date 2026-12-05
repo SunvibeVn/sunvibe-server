@@ -200,6 +200,21 @@ public interface ListingDomainRepository {
     List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds);
 
     /**
+     * The public list's chunk (listing-search E07-S13 spec E07S13-D8): at most {@code limit} listings with a publication
+     * row, stored Published, whose latest record is a valid confirmation on or after the date, by confirmation date
+     * descending, put-live time descending, code ascending, after the cursor when one is given. Two statements (the rows,
+     * then the fee rows of all of them in fee number order). Its one caller is {@code ListingPublicQueryService}.
+     */
+    List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
+                                                       int limit);
+
+    /**
+     * The publication rows of those codes with their fee rows in fee number order, in any order (E07S13-D10); a code no
+     * row holds is left out. Two statements, none for no code.
+     */
+    List<ListingPublication> findPublications(Collection<String> codes);
+
+    /**
      * The listing job's guarded fingerprint write (E06S7c-D4): an update guarded by the values read when a fingerprint
      * was read, else an insert that does nothing on a conflict. One statement; true when it wrote. Its one caller is
      * {@code ListingEvaluationService}.

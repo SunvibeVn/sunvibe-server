@@ -23,6 +23,8 @@ import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
+import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
@@ -51,6 +53,11 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     /** The order of a unit's listings by creation: created time, then id (E06S9-D10). */
     private static final Comparator<Listing> EARLIER_ORDER = Comparator.comparing(Listing::createdAt)
             .thenComparing(Listing::id);
+    /** The public list's order (E07S13-D8): confirmation date descending, put-live time descending, code ascending. */
+    private static final Comparator<PublicListCandidate> PUBLIC_LIST_ORDER = Comparator
+            .comparing((PublicListCandidate candidate) -> candidate.freshness().confirmedOnOrNull()).reversed()
+            .thenComparing(Comparator.comparing(PublicListCandidate::wentLiveAt).reversed())
+            .thenComparing(PublicListCandidate::code);
 
     private final List<Listing> stored = new ArrayList<>();
     private final List<Listing> inserted = new ArrayList<>();
@@ -74,6 +81,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final Map<String, TakedownHandling> handlings = new java.util.LinkedHashMap<>();
     private boolean refuseNextInsertAsOpen;
     private boolean loseFingerprintWrites;
+    private int publicListCandidateReads;
     private String leaseToken;
     private Instant leaseUntil;
 
@@ -757,6 +765,62 @@ public class InMemoryListingRepository implements ListingDomainRepository {
             }
         }
         return answer;
+    }
+
+    /**
+     * The public list's chunk (E07S13-D8), filtered and ordered as the adapter's SQL: a stored listing with a publication
+     * row, stored Published, whose summary {@link #findFreshnessSummary} answers is valid and confirmed on or after the
+     * date, by confirmation date descending, put-live time descending, code ascending, after the cursor. Every call is
+     * recorded and counted.
+     */
+    @Override
+    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
+                                                              int limit) {
+        calls.add("findPublicListCandidates " + confirmedOnOrAfter + " " + afterOrNull + " " + limit);
+        publicListCandidateReads++;
+        List<PublicListCandidate> passing = new ArrayList<>();
+        for (ListingPublication publication : publications.values()) {
+            Optional<Listing> listing = stored(publication.listingId());
+            FreshnessSummary summary = summaries.getOrDefault(publication.listingId(), FreshnessSummary.none());
+            if (listing.isEmpty() || listing.get().state() != ListingState.PUBLISHED
+                    || !Boolean.TRUE.equals(summary.latestValidOrNull()) || summary.confirmedOnOrNull() == null
+                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter)) {
+                continue;
+            }
+            ListingRow row = toRow(listing.get());
+            passing.add(new PublicListCandidate(row, publication.terms(), summary, row.code().value(),
+                    publication.wentLiveAt()));
+        }
+        return passing.stream()
+                .filter(candidate -> afterOrNull == null || comesAfter(candidate, afterOrNull))
+                .sorted(PUBLIC_LIST_ORDER)
+                .limit(limit)
+                .toList();
+    }
+
+    /** How many times {@link #findPublicListCandidates} was called. */
+    public int publicListCandidateReads() {
+        return publicListCandidateReads;
+    }
+
+    /** True when the candidate comes after the cursor in the list's order (the adapter's keyset condition). */
+    private static boolean comesAfter(PublicListCandidate candidate, PublicListCursor cursor) {
+        int byDate = cursor.confirmedOn().compareTo(candidate.freshness().confirmedOnOrNull());
+        if (byDate != 0) {
+            return byDate > 0;
+        }
+        int byLive = cursor.wentLiveAt().compareTo(candidate.wentLiveAt());
+        if (byLive != 0) {
+            return byLive > 0;
+        }
+        return candidate.code().compareTo(cursor.code()) > 0;
+    }
+
+    /** The publication rows of those codes (E07S13-D10), in any order; a code no row holds is left out. */
+    @Override
+    public List<ListingPublication> findPublications(Collection<String> codes) {
+        calls.add("findPublications " + codes.stream().sorted().toList());
+        return publications.values().stream().filter(publication -> codes.contains(publication.code())).toList();
     }
 
     /** The guarded write (E06S7c-D4): stored only when the stored value equals the one read, unless writes are lost. */

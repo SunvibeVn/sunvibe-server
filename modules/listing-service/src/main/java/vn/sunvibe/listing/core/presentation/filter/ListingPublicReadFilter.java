@@ -29,21 +29,27 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * The edge of the anonymous public read (listing-publish E06-S7 spec E06S7-D7, D8; ADR-012 decision 4). For a GET of
- * {@link ListingPublicController#PATH} only, it sets {@code Cache-Control: no-store} before the chain runs, so every
- * answer of the path carries it, whoever writes it later; and while the switch {@code app.listing.public-read.enabled}
- * is off (the default), or the code is not of the code's form ({@link ListingCode#isWellFormed}), it writes the one 404
- * itself, the body of a hidden listing, and does not call the chain: no controller, transaction or connection is
- * reached. The switch is read once, at start-up.
+ * The edge of the anonymous public reads (ADR-012 decision 4): one listing by its code,
+ * {@link ListingPublicController#PATH} (listing-publish E06-S7 spec E06S7-D7, D8), and the list of shown listings,
+ * {@link ListingPublicController#LIST_PATH} (listing-search E07-S13 spec E07S13-D11). For a GET or a HEAD of either path
+ * only, it sets {@code Cache-Control: no-store} before anything else, so every answer of both paths carries it, whoever
+ * writes it later. A HEAD of either path is answered 405 with {@code Allow: GET} and no body, the switch on or off
+ * (SV-338 (1)); an anonymous HEAD never gets here, since the security chain answers it 401 first. While the switch
+ * {@code app.listing.public-read.enabled} is off (the default), a GET of either path, or a GET of a code not of the
+ * code's form ({@link ListingCode#isWellFormed}), gets the one 404 written here, the body of a hidden listing. In none of
+ * these cases is the chain called: no controller, transaction or connection is reached. The switch is read once, at
+ * start-up.
  * <p>
- * Runs after the correlation id filter, the rate limiter (which counts these requests, so a burst gets its 429) and
- * Spring Security, as {@code OwnerIntakeEnabledFilter} does, so the 404 carries the correlation id and the CORS headers.
+ * Runs after the correlation id filter, the rate limiter (which counts the GETs, so a burst gets its 429) and Spring
+ * Security, as {@code OwnerIntakeEnabledFilter} does, so the 404 carries the correlation id and the CORS headers.
  */
 @Component
 @Order(-1)
 public class ListingPublicReadFilter extends OncePerRequestFilter {
 
     private static final PathPattern PUBLIC_PATH = PathPatternParser.defaultInstance.parse(ListingPublicController.PATH);
+    private static final PathPattern LIST_PATH =
+            PathPatternParser.defaultInstance.parse(ListingPublicController.LIST_PATH);
     private static final String CODE = "code";
 
     private final ObjectMapper objectMapper;
@@ -55,17 +61,30 @@ public class ListingPublicReadFilter extends OncePerRequestFilter {
         this.enabled = enabled;
     }
 
-    /** GET only, and only the public path as MVC and Security match it. */
+    /** GET and HEAD only, and only the two public paths as MVC and Security match them. */
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
-        return !HttpMethod.GET.matches(request.getMethod()) || !PUBLIC_PATH.matches(pathOf(request));
+        String method = request.getMethod();
+        if (!HttpMethod.GET.matches(method) && !HttpMethod.HEAD.matches(method)) {
+            return true;
+        }
+        PathContainer path = pathOf(request);
+        return !PUBLIC_PATH.matches(path) && !LIST_PATH.matches(path);
     }
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request, @NonNull HttpServletResponse response,
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        if (enabled && ListingCode.isWellFormed(codeOf(request))) {
+        if (HttpMethod.HEAD.matches(request.getMethod())) {
+            // E07S13-D11 (SV-338 (1)): a HEAD would otherwise reach the controller and skip the GET rate rule
+            response.setStatus(HttpStatus.METHOD_NOT_ALLOWED.value());
+            response.setHeader(HttpHeaders.ALLOW, HttpMethod.GET.name());
+            return;
+        }
+        PathContainer path = pathOf(request);
+        boolean readable = LIST_PATH.matches(path) || ListingCode.isWellFormed(codeOf(path));
+        if (enabled && readable) {
             filterChain.doFilter(request, response);
             return;
         }
@@ -84,9 +103,9 @@ public class ListingPublicReadFilter extends OncePerRequestFilter {
         return RequestPath.parse(request.getRequestURI(), request.getContextPath()).pathWithinApplication();
     }
 
-    /** The code as the controller receives it: the decoded value of the matched segment. */
-    private static String codeOf(HttpServletRequest request) {
-        PathPattern.PathMatchInfo match = PUBLIC_PATH.matchAndExtract(pathOf(request));
+    /** The code as the controller receives it: the decoded value of the matched segment, or null for another path. */
+    private static String codeOf(PathContainer path) {
+        PathPattern.PathMatchInfo match = PUBLIC_PATH.matchAndExtract(path);
         return match == null ? null : match.getUriVariables().get(CODE);
     }
 }
