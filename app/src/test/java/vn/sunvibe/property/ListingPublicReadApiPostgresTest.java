@@ -39,8 +39,8 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 	private static final String NOT_FOUND = "NOT_FOUND|The resource was not found.|[]";
 	private static final String COPY_TITLE = "Phòng trọ mới sửa, sạch sẽ gần chợ Hàn";
 	private static final List<String> PUBLIC_FIELDS = List.of("areaSqm", "bathrooms", "bedrooms", "code",
-			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "terms", "title",
-			"transactionType", "wardCode");
+			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName",
+			"terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType");
 	/** The terms of AgreementDraftApiPostgresTest.example in the staff schema ListingTerms, the fees in E05's order. */
 	private static final String TERMS = "{\"monthlyRent\":{\"amount\":8000000,\"currency\":\"VND\",\"unit\":\"MONTH\"},"
 			+ "\"deposit\":{\"basis\":\"MONTHS\",\"months\":2,\"amount\":null,\"currency\":null},"
@@ -81,7 +81,9 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 		// one comparison, so a red names every part that differs
 		assertEquals(List.of("Cache-Control no-store", "fields " + PUBLIC_FIELDS, code, "LONG_TERM_RENT",
 						String.valueOf(revision.get("unit_asset_type")), String.valueOf(revision.get("unit_province_code")),
-						String.valueOf(revision.get("unit_ward_code")), String.valueOf(revision.get("unit_bedrooms")),
+						String.valueOf(revision.get("unit_ward_code")),
+						"urlWords nha-nguyen-can-1-phong-ngu-phuong-hai-chau", "provinceName Đà Nẵng", "wardName Hải Châu",
+						"wardType WARD", String.valueOf(revision.get("unit_bedrooms")),
 						String.valueOf(revision.get("unit_bathrooms")),
 						String.valueOf(((Number) revision.get("unit_area_sqm")).doubleValue()), TITLE, DESCRIPTION,
 						"terms " + terms, "features as saved", "liveOn " + liveOn,
@@ -89,6 +91,8 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 				List.of("Cache-Control " + answer.header("Cache-Control"), "fields " + names(body),
 						body.path("code").asString(), body.path("transactionType").asString(),
 						text(body.path("propertyType")), text(body.path("provinceCode")), text(body.path("wardCode")),
+						"urlWords " + text(body.path("urlWords")), "provinceName " + text(body.path("provinceName")),
+						"wardName " + text(body.path("wardName")), "wardType " + text(body.path("wardType")),
 						body.path("bedrooms").asString(), body.path("bathrooms").asString(),
 						String.valueOf(body.path("areaSqm").asDouble()), body.path("title").asString(),
 						body.path("description").asString(),
