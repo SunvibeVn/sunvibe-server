@@ -95,6 +95,9 @@ class ListingLayerArchTest {
 						.or(name(controller))
 						.or(name(ROOT + ".application.usecase.ListingPublicQueryUseCase"))
 						.or(name(ROOT + ".application.query.ListingPublicView"))
+						// listing-search E07-S13 spec E07S13-D6: the list's view and its cards' view
+						.or(name(ROOT + ".application.query.ListingPublicListView"))
+						.or(name(ROOT + ".application.query.ListingPublicCardView"))
 						.or(name(ROOT + ".presentation.converter.ListingPublicResponseConverter")))
 				.check(classes);
 	}

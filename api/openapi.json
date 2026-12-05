@@ -2581,6 +2581,127 @@
         "tags" : [ "property-controller" ]
       }
     },
+    "/api/v1/public/listings" : {
+      "get" : {
+        "operationId" : "listPublicListings",
+        "parameters" : [ {
+          "description" : "The web server's key for the list; a caller without it is limited per address",
+          "in" : "header",
+          "name" : "X-Sunvibe-Service-Key",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The visitor's address as the web server saw it; read only beside a valid key",
+          "in" : "header",
+          "name" : "X-Sunvibe-Visitor-Ip",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 1,
+            "maximum" : 50,
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingPublicList"
+                }
+              }
+            },
+            "description" : "Up to 20 cards of shown listings, newest confirmation first, with the count of shown listings up to 1,000 and whether a next page exists",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50; one entry names page, never the value",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the public list is switched off",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many reads from this address or with this key; the Retry-After header gives the seconds to wait"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR: a read failed, a listing's facts could not be read, or a ward is not in the catalog's province; no list is shown",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "summary" : "One page of the shown listings, newest confirmation first",
+        "tags" : [ "Public listing" ]
+      }
+    },
     "/api/v1/public/listings/{code}" : {
       "get" : {
         "operationId" : "getPublicListing",
@@ -21437,6 +21558,98 @@
           }
         },
         "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName", "terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType" ]
+      },
+      "ListingPublicCard" : {
+        "type" : "object",
+        "properties" : {
+          "areaSqm" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "bathrooms" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "bedrooms" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "The public code, TD- and two groups of four"
+          },
+          "lastConfirmedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The Vietnam-time date of the latest valid confirmation of the information"
+          },
+          "mandatoryFees" : {
+            "type" : "array",
+            "description" : "0 to 20 fees, E05's order",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingFee"
+            }
+          },
+          "monthlyRent" : {
+            "$ref" : "#/components/schemas/ListingRent"
+          },
+          "propertyType" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null on a legacy property",
+            "enum" : [ "HOUSE", "WHOLE_BUILDING", "VILLA", "HOMESTAY", "CONDOTEL", "APARTMENT", null ]
+          },
+          "provinceName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The catalog's name of the province; null only for a publication without a ward"
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "urlWords" : {
+            "type" : "string",
+            "description" : "The URL words: type, bedrooms and ward, lower-case ASCII; empty when no part has a value",
+            "pattern" : "^([a-z0-9]+(-[a-z0-9]+)*)?$"
+          },
+          "wardName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The catalog's name of the ward, without its kind word; null only for a publication without a ward"
+          },
+          "wardType" : {
+            "type" : [ "string", "null" ],
+            "description" : "The ward's kind; null only for a publication without a ward",
+            "enum" : [ "WARD", "COMMUNE", "SPECIAL_ZONE", null ]
+          }
+        },
+        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "lastConfirmedOn", "mandatoryFees", "monthlyRent", "propertyType", "provinceName", "title", "urlWords", "wardName", "wardType" ]
+      },
+      "ListingPublicList" : {
+        "type" : "object",
+        "properties" : {
+          "cards" : {
+            "type" : "array",
+            "description" : "The page's cards, 0 to 20, newest confirmation first",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingPublicCard"
+            },
+            "maxItems" : 20
+          },
+          "count" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The number of shown listings, counted up to 1,000",
+            "maximum" : 1000,
+            "minimum" : 0
+          },
+          "countCapped" : {
+            "type" : "boolean",
+            "description" : "True when more than 1,000 listings are shown, so count stopped at 1,000"
+          },
+          "hasNext" : {
+            "type" : "boolean",
+            "description" : "True when a page after this one holds cards; never on page 50"
+          }
+        },
+        "required" : [ "cards", "count", "countCapped", "hasNext" ]
       },
       "ListingPublicPreview" : {
         "type" : "object",

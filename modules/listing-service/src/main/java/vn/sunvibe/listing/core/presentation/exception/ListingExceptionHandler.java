@@ -1,6 +1,7 @@
 package vn.sunvibe.listing.core.presentation.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -11,9 +12,13 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
@@ -185,6 +190,31 @@ public class ListingExceptionHandler {
                 .body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED, "Validation failed.", entries));
     }
 
+    /**
+     * listing-search E07-S13 spec E07S13-D5: a request parameter whose value cannot be bound to its type (the public
+     * list's {@code page} that is not an integer, or does not fit one) answers 400 with one entry naming the parameter,
+     * never the value.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleParameterType(MethodArgumentTypeMismatchException e) {
+        return invalidParameters(List.of(e.getName()));
+    }
+
+    /**
+     * listing-search E07-S13 spec E07S13-D5: a request parameter that breaks its constraints in the built-in method
+     * validation (the public list's {@code page} outside 1 to 50) answers 400 with one entry per such parameter, named as
+     * its {@code @RequestParam} names it, never the value.
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleParameterConstraint(
+            HandlerMethodValidationException e) {
+        List<String> names = new ArrayList<>();
+        for (ParameterValidationResult result : e.getParameterValidationResults()) {
+            names.add(requestParameterName(result.getMethodParameter()));
+        }
+        return invalidParameters(names);
+    }
+
     /** A body that cannot be read; no entry, since its text is the caller's. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleUnreadable(HttpMessageNotReadableException e) {
@@ -211,6 +241,26 @@ public class ListingExceptionHandler {
         log.error("Unexpected error in listing: {} (correlationId={})", e.getClass().getName(), CorrelationId.current());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ErrorResponse.of(ErrorCode.INTERNAL_ERROR, "Unexpected server error.", List.of()));
+    }
+
+    /** 400 VALIDATION_FAILED with one entry per parameter name, in order, each once, with the fixed field message. */
+    private static ResponseEntity<ErrorResponse<ValidationError>> invalidParameters(List<String> names) {
+        List<ValidationError> entries = new ArrayList<>();
+        new LinkedHashSet<>(names).forEach(name -> entries.add(ValidationError.of(name, FIELD_MESSAGE)));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED, "Validation failed.", entries));
+    }
+
+    /** The name the parameter's {@code @RequestParam} gives it, else its name in the method. */
+    private static String requestParameterName(MethodParameter parameter) {
+        RequestParam requestParam = parameter.getParameterAnnotation(RequestParam.class);
+        if (requestParam != null && !requestParam.name().isEmpty()) {
+            return requestParam.name();
+        }
+        if (requestParam != null && !requestParam.value().isEmpty()) {
+            return requestParam.value();
+        }
+        return String.valueOf(parameter.getParameterName());
     }
 
     private static String fieldOf(RevisionViolation violation) {

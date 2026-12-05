@@ -1,20 +1,26 @@
 package vn.sunvibe.listing.core.presentation.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicQueryUseCase;
 import vn.sunvibe.listing.core.presentation.converter.ListingPublicResponseConverter;
+import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicListResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicResponse;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 
@@ -70,5 +76,52 @@ public class ListingPublicController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(responses.toResponse(queries.publicListing(code)));
+    }
+
+    /**
+     * One page of the shown listings (E07S13-D5 to D7). Only {@code page} is read; another query parameter is ignored. A
+     * page that is not an integer from 1 to 50 is refused by the binding and its method validation, which
+     * {@code ListingExceptionHandler} answers as 400 naming {@code page}, never the value. The two headers are read by
+     * the rate filter only (E07S13-D12, D13), documented here and not bound.
+     */
+    @GetMapping(LIST_PATH)
+    @Operation(operationId = "listPublicListings", summary = "One page of the shown listings, newest confirmation first",
+            parameters = {
+                    @Parameter(name = "X-Sunvibe-Service-Key", in = ParameterIn.HEADER, required = false,
+                            description = "The web server's key for the list; a caller without it is limited per"
+                                    + " address", schema = @Schema(type = "string")),
+                    @Parameter(name = "X-Sunvibe-Visitor-Ip", in = ParameterIn.HEADER, required = false,
+                            description = "The visitor's address as the web server saw it; read only beside a valid"
+                                    + " key", schema = @Schema(type = "string"))
+            })
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Up to 20 cards of shown listings, newest confirmation"
+                    + " first, with the count of shown listings up to 1,000 and whether a next page exists",
+                    headers = @Header(name = "Cache-Control", description = NO_STORE,
+                            schema = @Schema(type = "string")),
+                    content = @Content(schema = @Schema(implementation = ListingPublicListResponse.class))),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: the page is not an integer from 1 to"
+                    + " 50; one entry names page, never the value",
+                    headers = @Header(name = "Cache-Control", description = NO_STORE,
+                            schema = @Schema(type = "string")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: the public list is switched off",
+                    headers = @Header(name = "Cache-Control", description = NO_STORE,
+                            schema = @Schema(type = "string")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many reads from this address or with"
+                    + " this key; the Retry-After header gives the seconds to wait",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: a read failed, a listing's facts could"
+                    + " not be read, or a ward is not in the catalog's province; no list is shown",
+                    headers = @Header(name = "Cache-Control", description = NO_STORE,
+                            schema = @Schema(type = "string")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<ListingPublicListResponse> publicListings(
+            @RequestParam(name = "page", defaultValue = "1") @Min(1) @Max(50) int page) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(responses.toListResponse(queries.publicListings(page)));
     }
 }

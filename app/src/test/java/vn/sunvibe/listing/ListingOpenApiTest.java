@@ -171,7 +171,11 @@ class ListingOpenApiTest {
 		assertEquals("boolean", creation.path("advertisingNotStarted").path("type").asString());
 	}
 
-	/** listing-publish E06-S7 spec S-17, PB-27: of the public paths, only the anonymous listing read names a listing. */
+	/**
+	 * listing-publish E06-S7 spec S-17, PB-27; listing-search E07-S13 spec E07S13-D5: of the public paths, only the
+	 * anonymous listing read and the anonymous list name a listing, each a GET of the tag {@code Public listing} with no
+	 * security entry.
+	 */
 	@Test
 	void openApi_publicPaths_onlyThePublicListingRead() {
 		List<String> publicPaths = names(contract.path("paths")).stream()
@@ -181,13 +185,18 @@ class ListingOpenApiTest {
 		assertFalse(publicPaths.isEmpty(), "the contract has public paths to check");
 		List<String> listingPaths = publicPaths.stream()
 				.filter(path -> path.toLowerCase(Locale.ROOT).contains("listing"))
+				.sorted()
 				.toList();
-		assertEquals(List.of("/api/v1/public/listings/{code}"), listingPaths);
-		JsonNode publicRead = contract.path("paths").path("/api/v1/public/listings/{code}");
-		assertEquals(List.of("get"), names(publicRead));
-		assertEquals("getPublicListing", publicRead.path("get").path("operationId").asString());
-		assertEquals("[\"Public listing\"]", publicRead.path("get").path("tags").toString());
-		assertFalse(publicRead.path("get").has("security"), publicRead.toString());
+		assertEquals(List.of("/api/v1/public/listings", "/api/v1/public/listings/{code}"), listingPaths);
+		Map<String, String> operationIds = Map.of("/api/v1/public/listings", "listPublicListings",
+				"/api/v1/public/listings/{code}", "getPublicListing");
+		for (String listingPath : listingPaths) {
+			JsonNode publicRead = contract.path("paths").path(listingPath);
+			assertEquals(List.of("get"), names(publicRead), listingPath);
+			assertEquals(operationIds.get(listingPath), publicRead.path("get").path("operationId").asString());
+			assertEquals("[\"Public listing\"]", publicRead.path("get").path("tags").toString(), listingPath);
+			assertFalse(publicRead.path("get").has("security"), publicRead.toString());
+		}
 		for (String path : publicPaths) {
 			if (!listingPaths.contains(path)) {
 				assertFalse(path.toLowerCase(Locale.ROOT).contains("listing"), path);
