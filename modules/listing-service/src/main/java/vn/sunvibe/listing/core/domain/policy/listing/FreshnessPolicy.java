@@ -70,4 +70,13 @@ public final class FreshnessPolicy {
         return confirmedOn != null && Boolean.TRUE.equals(summary.latestValidOrNull())
                 && now.isBefore(deadline(confirmedOn));
     }
+
+    /**
+     * The earliest confirmation date for which {@link #holds} can be true at {@code now} (listing-search E07-S13 spec
+     * E07S13-D8, the public list's SQL prefilter): a confirmation of day d holds until the start of d+15 in Vietnam time,
+     * so d must be at least today minus 14 days.
+     */
+    public static LocalDate earliestHoldingConfirmedOn(Instant now) {
+        return today(now).minusDays(VALID_DAYS);
+    }
 }

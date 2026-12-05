@@ -5,6 +5,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingPublicationEntity;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -13,6 +14,9 @@ public interface ListingPublicationJpaRepository extends JpaRepository<ListingPu
 
     /** The row of that code; one statement on uq_listing_publications_code. */
     Optional<ListingPublicationEntity> findByCode(String code);
+
+    /** The rows of those codes, in any order (listing-search E07-S13 spec E07S13-D10); one statement. */
+    List<ListingPublicationEntity> findByCodeIn(Collection<String> codes);
 
     /**
      * The ids of the listings of a unit that have a publication row, in id order (E06S7-D13); one statement on

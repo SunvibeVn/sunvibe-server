@@ -45,6 +45,8 @@ import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
+import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
@@ -136,6 +138,26 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** E06S7c-D3: the fee rows of every candidate at once, in (listing, fee number) order. */
     private static final String CANDIDATE_FEES = "SELECT listing_id, fee_no, name, basis, amount, charge_unit"
             + " FROM listing_publication_fees WHERE listing_id IN (:ids) ORDER BY listing_id, fee_no";
+    /**
+     * listing-search E07-S13 spec E07S13-D8: the public list's candidates, the columns of {@link #CANDIDATES} without the
+     * fingerprint; the SQL prefilter keeps listings with a publication row, stored Published, whose latest record is a
+     * valid confirmation on or after the bound (conditions (a) and (e) of listing-publish BR-11, rechecked in Java).
+     */
+    private static final String PUBLIC_LIST_SELECT = "SELECT l.id, l.code, l.unit_id, l.transaction_type,"
+            + " l.agreement_id, l.state, l.created_by, l.created_at, l.row_version, l.freshness_confirmed_on,"
+            + " l.freshness_latest_valid, p.monthly_rent, p.deposit_basis, p.deposit_months, p.deposit_amount,"
+            + " p.minimum_term_months, p.payment_period_months, p.went_live_at"
+            + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
+            + " WHERE l.state = 'PUBLISHED' AND l.freshness_latest_valid AND l.freshness_confirmed_on >= :bound";
+    /** E07S13-D8: the list's order, total by the unique code. */
+    private static final String PUBLIC_LIST_ORDER =
+            " ORDER BY l.freshness_confirmed_on DESC, p.went_live_at DESC, l.code ASC LIMIT :limit";
+    /** E07S13-D8: the first chunk. */
+    private static final String PUBLIC_LIST_FIRST = PUBLIC_LIST_SELECT + PUBLIC_LIST_ORDER;
+    /** E07S13-D8: the chunk after the cursor, by the full sort tuple and its directions. */
+    private static final String PUBLIC_LIST_NEXT = PUBLIC_LIST_SELECT
+            + " AND (l.freshness_confirmed_on < :c OR (l.freshness_confirmed_on = :c AND p.went_live_at < :w)"
+            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at = :w AND l.code > :code))" + PUBLIC_LIST_ORDER;
     /** E06S7c-D4: a stored fingerprint was read; written only while the row still holds the values read. */
     private static final String UPDATE_FINGERPRINT = "UPDATE listing_public_fingerprints SET visible = :visible,"
             + " listing_row_version = :version, evaluated_at = :at"
@@ -793,6 +815,65 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         }
         List<Object[]> rows = resultRows(entityManager.createNativeQuery(CANDIDATES).setParameter("ids", listingIds)
                 .getResultList());
+        Map<String, List<RevisionTerms.Fee>> feesByListing = publishedFeesOf(listingIds);
+        return rows.stream().map(row -> candidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
+                .toList();
+    }
+
+    /**
+     * listing-search E07-S13 spec E07S13-D8: the first chunk or the chunk after the cursor, by the full sort tuple; then,
+     * when any row came, the fee rows of all of them in (listing, fee number) order. Native SQL with bound parameters
+     * only; each row is mapped by the column readers, which fail closed on a type they do not know.
+     */
+    @Override
+    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
+                                                              int limit) {
+        jakarta.persistence.Query query = afterOrNull == null
+                ? entityManager.createNativeQuery(PUBLIC_LIST_FIRST)
+                : entityManager.createNativeQuery(PUBLIC_LIST_NEXT)
+                        .setParameter("c", afterOrNull.confirmedOn())
+                        .setParameter("w", afterOrNull.wentLiveAt())
+                        .setParameter("code", afterOrNull.code());
+        List<Object[]> rows = resultRows(query.setParameter("bound", confirmedOnOrAfter)
+                .setParameter("limit", limit)
+                .getResultList());
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<String, List<RevisionTerms.Fee>> feesByListing = publishedFeesOf(
+                rows.stream().map(row -> (String) row[0]).toList());
+        return rows.stream()
+                .map(row -> publicListCandidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
+                .toList();
+    }
+
+    /**
+     * E07S13-D10: two statements, none for no code: the rows of the codes on uq_listing_publications_code, then, when any
+     * came, their fee rows in (listing, fee number) order on the primary key; every entity detached, each publication
+     * built as {@link #findPublication} builds it.
+     */
+    @Override
+    public List<ListingPublication> findPublications(Collection<String> codes) {
+        if (codes.isEmpty()) {
+            return List.of();
+        }
+        List<ListingPublicationEntity> rows = publications.findByCodeIn(codes);
+        rows.forEach(entityManager::detach);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        List<ListingPublicationFeeEntity> feeRows = publicationFees.findOfListings(
+                rows.stream().map(ListingPublicationEntity::getListingId).toList());
+        feeRows.forEach(entityManager::detach);
+        Map<String, List<ListingPublicationFeeEntity>> feesByListing = feeRows.stream()
+                .collect(Collectors.groupingBy(fee -> fee.getId().getListingId()));
+        return rows.stream()
+                .map(row -> mapper.toPublication(row, feesByListing.getOrDefault(row.getListingId(), List.of())))
+                .toList();
+    }
+
+    /** The fee rows of the publications of those listings, as published terms' fees in fee number order; one statement. */
+    private Map<String, List<RevisionTerms.Fee>> publishedFeesOf(Collection<String> listingIds) {
         List<Object[]> feeRows = resultRows(entityManager.createNativeQuery(CANDIDATE_FEES)
                 .setParameter("ids", listingIds).getResultList());
         Map<String, List<RevisionTerms.Fee>> feesByListing = new HashMap<>();
@@ -801,8 +882,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                     (String) fee[2], FeeBasis.valueOf((String) fee[3]), longOf(fee[4]),
                     fee[5] == null ? null : ChargeUnit.valueOf((String) fee[5])));
         }
-        return rows.stream().map(row -> candidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
-                .toList();
+        return feesByListing;
     }
 
     /** E06S7c-D4: one statement, the update guarded by the values read, or the insert that does nothing on a conflict. */
@@ -851,16 +931,31 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
 
     /** One candidate row of {@link #CANDIDATES}, its terms built as {@code ListingEntityMapper.toPublication} builds them. */
     private static PublicationCandidate candidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
-        ListingRow listing = new ListingRow((String) row[0], ListingCode.of((String) row[1]), (String) row[2],
-                TransactionType.valueOf((String) row[3]), (String) row[4], ListingState.valueOf((String) row[5]),
-                (String) row[6], instantOf(row[7]), longOf(row[8]));
-        FreshnessSummary freshness = new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]);
-        RevisionTerms terms = new RevisionTerms(TermsSource.IN_EFFECT, null, instantOf(row[17]), longOf(row[11]),
-                new RevisionTerms.Deposit(DepositBasis.valueOf((String) row[12]), intOrNull(row[13]), longOf(row[14])),
-                intOrNull(row[15]), intOrNull(row[16]), fees);
         PublicFingerprint stored = row[18] == null ? null
                 : new PublicFingerprint((Boolean) row[18], longOf(row[19]));
-        return new PublicationCandidate(listing, terms, freshness, stored);
+        return new PublicationCandidate(candidateRowOf(row), publishedTermsOf(row, fees),
+                new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), stored);
+    }
+
+    /** One row of {@link #PUBLIC_LIST_SELECT}, read as {@link #candidateOf} reads the same columns. */
+    private static PublicListCandidate publicListCandidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        ListingRow listing = candidateRowOf(row);
+        return new PublicListCandidate(listing, publishedTermsOf(row, fees),
+                new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), listing.code().value(), instantOf(row[17]));
+    }
+
+    /** The listing row from the first nine columns of a candidate. */
+    private static ListingRow candidateRowOf(Object[] row) {
+        return new ListingRow((String) row[0], ListingCode.of((String) row[1]), (String) row[2],
+                TransactionType.valueOf((String) row[3]), (String) row[4], ListingState.valueOf((String) row[5]),
+                (String) row[6], instantOf(row[7]), longOf(row[8]));
+    }
+
+    /** The publication row's terms from columns 11 to 17 of a candidate, taken at the put-live time. */
+    private static RevisionTerms publishedTermsOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        return new RevisionTerms(TermsSource.IN_EFFECT, null, instantOf(row[17]), longOf(row[11]),
+                new RevisionTerms.Deposit(DepositBasis.valueOf((String) row[12]), intOrNull(row[13]), longOf(row[14])),
+                intOrNull(row[15]), intOrNull(row[16]), fees);
     }
 
     @SuppressWarnings("unchecked")
