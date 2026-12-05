@@ -6,6 +6,7 @@ import vn.sunvibe.listing.core.application.query.ListingPublicView;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
+import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
@@ -13,14 +14,17 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
+import vn.sunvibe.listing.core.testsupport.StubWardCatalogPort;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -44,13 +48,20 @@ class ListingPublicQueryServiceTest {
     private static final String AGREEMENT = "01AGREEMENT000000000000001";
     private static final String UNIT = "01UNIT00000000000000000001";
 
+    /**
+     * The fixture's ward 20194 as the catalog holds it, under another name than the snapshot's "Phường Hải Châu", so a
+     * test sees which source answered (listing-detail E07-S1 spec 8.3 E-4).
+     */
+    private static final WardFacts HAI_VAN = new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng");
+
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
     private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final StubWardCatalogPort wards = new StubWardCatalogPort().ward(HAI_VAN);
     private final LocalDate confirmedOn = FreshnessPolicy.today(Instant.now()).minusDays(3);
 
     private ListingPublicQueryService service() {
-        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings));
+        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards);
     }
 
     /** PB-1 unit part: every condition holding answers the public data, the live date and the confirmation date. */
@@ -173,9 +184,92 @@ class ListingPublicQueryServiceTest {
             }
         };
         ListingPublicQueryService service = new ListingPublicQueryService(listings,
-                new DisplayConditionsAssembler(failing, units, listings));
+                new DisplayConditionsAssembler(failing, units, listings), wards);
 
         assertSame(down, assertThrows(IllegalArgumentException.class, () -> service.publicListing(CODE.value())));
+    }
+
+    /**
+     * listing-detail E07-S1 spec E07S1-D2, D3: a shown listing's answer carries the URL words built from its type, its
+     * bedrooms and the catalog's ward, and the catalog's province and ward names and ward kind, read once.
+     */
+    @Test
+    void publicListing_wardInCatalog_wordsAndNames() {
+        world(ListingState.PUBLISHED);
+
+        ListingPublicView view = service().publicListing(CODE.value());
+
+        assertAll(
+                () -> assertEquals("can-ho-chung-cu-2-phong-ngu-phuong-hai-van", view.urlWords()),
+                () -> assertEquals(List.of("Đà Nẵng", "Hải Vân", "WARD"), List.of(view.provinceNameOrNull(),
+                        view.wardNameOrNull(), view.wardTypeOrNull())),
+                () -> assertEquals(List.of("ward 20194"), wards.calls()));
+    }
+
+    /**
+     * E07S1-D2: the catalog is read only after every display check passed, so a hidden listing (stored in another state,
+     * or with no publication row) costs no catalog read and its 404 stays the same.
+     */
+    @Test
+    void publicListing_hidden_noCatalogRead() {
+        world(ListingState.PAUSED);
+
+        assertThrows(ListingNotFoundException.class, () -> service().publicListing(CODE.value()));
+        assertThrows(ListingNotFoundException.class, () -> service().publicListing("TD-2222-2222"));
+        assertEquals(List.of(), wards.calls());
+    }
+
+    /** E07S1-D2: a listing stored Published but hidden by a display condition costs no catalog read either. */
+    @Test
+    void publicListing_hiddenByDisplayCondition_noCatalogRead() {
+        world(ListingState.PUBLISHED);
+        rights.review(review(false, List.of("SUSPENDED"), DisplayConditionsAssemblerTest.snapshotTerms()));
+
+        assertThrows(ListingNotFoundException.class, () -> service().publicListing(CODE.value()));
+        assertEquals(List.of(), wards.calls());
+    }
+
+    /** E07S1-D2: a shown listing's ward the catalog does not know fails closed, its message naming no code. */
+    @Test
+    void publicListing_wardUnknown_failsClosed() {
+        world(ListingState.PUBLISHED);
+        ListingPublicQueryService service = new ListingPublicQueryService(listings,
+                new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort());
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> service.publicListing(CODE.value()));
+
+        assertEquals(List.of(false, false), List.of(failure.getMessage().contains("20194"),
+                failure.getMessage().contains(CODE.value())));
+    }
+
+    /** E07S1-D2: a catalog ward that lies in another province than the publication's fails closed. */
+    @Test
+    void publicListing_wardOfAnotherProvince_failsClosed() {
+        world(ListingState.PUBLISHED);
+        wards.ward(new WardFacts("20194", "Hải Vân", "WARD", "79", "Hồ Chí Minh"));
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> service().publicListing(CODE.value()));
+
+        assertEquals(List.of(false, false), List.of(failure.getMessage().contains("20194"),
+                failure.getMessage().contains(CODE.value())));
+    }
+
+    /**
+     * E07S1-D2, D4: a legacy unit without a ward reads no catalog: no names, and words of its recorded 0 bedrooms only.
+     */
+    @Test
+    void publicListing_noWardCode_noCatalogReadNullNames() {
+        world(ListingState.PUBLISHED, new UnitSnapshot(null, null, null, null, null, 0, 1, 32.5));
+
+        ListingPublicView view = service().publicListing(CODE.value());
+
+        assertAll(
+                () -> assertEquals("0-phong-ngu", view.urlWords()),
+                () -> assertEquals(Arrays.asList(null, null, null), Arrays.asList(view.provinceNameOrNull(),
+                        view.wardNameOrNull(), view.wardTypeOrNull())),
+                () -> assertEquals(List.of(), wards.calls()));
     }
 
     /**
@@ -183,8 +277,13 @@ class ListingPublicQueryServiceTest {
      * allowing with the snapshot's terms in effect, the unit available, a valid confirmation three days ago.
      */
     private ListingPublication world(ListingState state) {
+        return world(state, RevisionFixtures.unitSnapshot());
+    }
+
+    /** {@link #world(ListingState)} with the live revision's unit snapshot given. */
+    private ListingPublication world(ListingState state, UnitSnapshot snapshot) {
         ListingRevision live = ListingRevision.load("R1", 1, RevisionStatus.LIVE, "S1", CREATED, CREATED,
-                RevisionFixtures.completeContent(), RevisionFixtures.inEffectTerms(), RevisionFixtures.unitSnapshot(),
+                RevisionFixtures.completeContent(), RevisionFixtures.inEffectTerms(), snapshot,
                 CREATED, "S1", null, NOW, null, true);
         Listing listing = Listing.load(LISTING, CODE, UNIT, TransactionType.LONG_TERM_RENT, AGREEMENT, state, "S1",
                 CREATED, CREATED, 7L, List.of(live));

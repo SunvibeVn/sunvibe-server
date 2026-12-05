@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTe
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
+import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
 import vn.sunvibe.listing.core.application.usecase.EndedListingsPage;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
@@ -38,6 +39,7 @@ import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
+import vn.sunvibe.listing.core.testsupport.StubWardCatalogPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.outbox.OutboxEvent;
 import vn.sunvibe.shared.time.AppClock;
@@ -1007,7 +1009,8 @@ class ListingEvaluationServiceTest {
 
         boolean publicAnswersData() {
             try {
-                new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings))
+                new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings),
+                        new StubWardCatalogPort().ward(new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng")))
                         .publicListing(codeOf(1));
                 return true;
             } catch (ListingNotFoundException e) {

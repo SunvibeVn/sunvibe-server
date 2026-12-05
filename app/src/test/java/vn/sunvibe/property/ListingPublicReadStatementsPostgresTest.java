@@ -21,8 +21,11 @@ import vn.sunvibe.listing.core.application.usecase.ListingPublicationQueryUseCas
 @Import(StatementCounter.Config.class)
 class ListingPublicReadStatementsPostgresTest extends ListingPublicationApiTestBase {
 
-	/** A-2: the count measured on the first green run (plan Task A8 Step 2, 2026-11-28), listing's reads and E05's. */
-	private static final long MEASURED = 49;
+	/**
+	 * A-2: the count measured on the first green run (plan Task A3, listing-detail E07-S1 spec 8.3 E-6), listing's reads,
+	 * E05's and the catalog's.
+	 */
+	private static final long MEASURED = 51;
 
 	@Autowired
 	private StatementCounter counter;
