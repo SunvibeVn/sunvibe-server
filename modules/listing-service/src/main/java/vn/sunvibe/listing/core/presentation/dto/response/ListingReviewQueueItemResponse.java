@@ -31,7 +31,11 @@ public record ListingReviewQueueItemResponse(
         @ArraySchema(schema = @Schema(allowableValues = {"NOT_A_REVIEWER", "AUTHOR", "ASSIGNED_SALE"}),
                 arraySchema = @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Why the caller may"
                         + " not review it, in this order; empty exactly when viewerMayReview"))
-        List<String> notEligibleReasons) {
+        List<String> notEligibleReasons,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The listing holds an open takedown mark:"
+                + " an earlier listing of its unit and mode was urgently unpublished and no approval has handled it"
+                + " (listing-publish US-4 AC-1, BR-12)")
+        boolean takedownMarked) {
 
     @Override
     public String toString() {

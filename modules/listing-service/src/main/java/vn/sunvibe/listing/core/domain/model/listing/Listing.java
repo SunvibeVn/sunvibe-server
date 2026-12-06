@@ -1,5 +1,6 @@
 package vn.sunvibe.listing.core.domain.model.listing;
 
+import vn.sunvibe.listing.core.domain.exception.ListingStateException;
 import vn.sunvibe.listing.core.domain.exception.RevisionNotSubmittableException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
@@ -12,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Aggregate - a listing: a stable shell (code, unit, transaction type, agreement, state) whose revisions are its content
@@ -25,8 +27,13 @@ import java.util.Set;
  * and the live revision; and the greatest revision number. The aggregate checks the invariants it can see on that set,
  * and the unique revision indexes guard the rest of the table. Each command records one history entry with identifiers
  * only (listing BR-3) and one revision change per revision it changes (a put live: the replaced and the live revision),
- * which the repository writes after the listing row's versioned update. Only a put live changes the listing's state
- * (E06-S6 spec E06S6-D6); {@link #stateChanged()} tells the repository whether to write it.
+ * which the repository writes after the listing row's versioned update. A put live (E06-S6 spec E06S6-D6) and the four
+ * stop transitions (pause, resume, urgent unpublish, reinstatement: E06-S8 spec E06S8-D5) change the listing's state;
+ * {@link #stateChanged()} tells the repository whether to write it. A successful put live, a resume and a reinstatement
+ * to Published set the publication of the live revision (E06-S7 spec E06S7-D3, E06S8-D7), a pause and an urgent
+ * unpublish delete it; the repository writes it in the same write, with the one stop record change of the command.
+ * An archive (E06-S9 spec E06S9-D5) deletes it too, its archive record being that stop change; an approval may handle
+ * the open takedown marks of the unit and mode (E06S9-D11), written with its decision.
  */
 public final class Listing {
 
@@ -46,6 +53,14 @@ public final class Listing {
     private List<ListingHistoryEntry> pendingHistory;
     private List<RevisionChange> pendingRevisionChanges;
     private List<RevisionDecision> pendingDecisions;
+    private boolean publicationWriteDue;
+    private Optional<ListingPublication> pendingPublication = Optional.empty();
+    private StopChange pendingStopChangeOrNull;
+    private List<TakedownHandling> pendingHandlings = List.of();
+
+    /** listing-publish E06-S9 spec E06S9-D5: the revisions an archive cancels; the others keep their status. */
+    private static final Set<RevisionStatus> CANCELLED_ON_ARCHIVE = Set.of(RevisionStatus.DRAFT,
+            RevisionStatus.PENDING_REVIEW, RevisionStatus.APPROVED);
 
     private Listing(String id, ListingCode code, String unitId, TransactionType transactionType, String agreementId,
                     ListingState state, String createdBy, Instant createdAt, Instant updatedAt, long rowVersion,
@@ -349,7 +364,228 @@ public final class Listing {
         if (state == ListingState.UNPUBLISHED) {
             state = ListingState.PUBLISHED;
         }
+        // listing-publish E06-S7 spec E06S7-D3: the publication row of the new live revision, written with this put live
+        pendingPublication = ListingPublication.of(this, wentLive);
+        publicationWriteDue = true;
         return List.of();
+    }
+
+    /**
+     * listing-publish US-8 AC-1, BR-12 (E06-S8 spec E06S8-D5): a Published listing paused with its reason group and note:
+     * {@code PAUSED}, a new open pause, the publication row due for deletion with none written (ADR-012 decision 1), one
+     * history entry without a revision number.
+     *
+     * @throws ListingStateException from any state but Published
+     */
+    public void pause(PauseReasonGroup group, StopNote note, String pauseId, String historyId, String actorId,
+                      Instant now) {
+        if (state != ListingState.PUBLISHED) {
+            throw new ListingStateException();
+        }
+        requireNoStopChange();
+        PauseRecord pause = PauseRecord.opened(pauseId, id, group, note, actorId, now);
+        state = ListingState.PAUSED;
+        pendingStopChangeOrNull = new StopChange.PauseOpened(pause);
+        unpublish();
+        recordListing(ListingHistoryAction.LISTING_PAUSED, historyId, actorId, now);
+    }
+
+    /**
+     * listing-publish US-8 AC-2, BR-12 (E06-S8 spec E06S8-D5, D7): a Paused listing resumed, no review and no reason:
+     * {@code PUBLISHED}, its open pause closed, and the publication of the working set's Live revision written again with
+     * its put-live time (E06S7-D11's fee-name check holds through {@link ListingPublication#of}). A Paused listing was
+     * Published, so a missing Live revision is a defect.
+     *
+     * @throws ListingStateException from any state but Paused
+     */
+    public void resume(PauseRecord open, String historyId, String actorId, Instant now) {
+        if (state != ListingState.PAUSED) {
+            throw new ListingStateException();
+        }
+        if (open == null || !open.open() || !id.equals(open.listingId())) {
+            throw new IllegalArgumentException("a resume closes the open pause of this listing");
+        }
+        requireNoStopChange();
+        ListingRevision live = liveRevision()
+                .orElseThrow(() -> new IllegalStateException("a paused listing has a live revision"));
+        state = ListingState.PUBLISHED;
+        pendingStopChangeOrNull = new StopChange.PauseClosed(open.resumed(actorId, now));
+        republish(live);
+        recordListing(ListingHistoryAction.LISTING_RESUMED, historyId, actorId, now);
+    }
+
+    /**
+     * listing-publish US-8 AC-3, BR-12 (E06-S8 spec E06S8-D5, D13): an Unpublished, Published or Paused listing urgently
+     * unpublished with its safety reason group and note: {@code URGENTLY_UNPUBLISHED}, a new open takedown that keeps the
+     * state it left, the publication row due for deletion, one history entry without a revision number. An open pause
+     * stays open.
+     *
+     * @throws ListingStateException from Urgently unpublished or Archived
+     */
+    public void takeDown(TakedownReasonGroup group, StopNote note, String takedownId, String historyId, String actorId,
+                         Instant now) {
+        if (state != ListingState.UNPUBLISHED && state != ListingState.PUBLISHED && state != ListingState.PAUSED) {
+            throw new ListingStateException();
+        }
+        requireNoStopChange();
+        TakedownRecord takedown = TakedownRecord.opened(takedownId, id, group, note, actorId, now, state);
+        state = ListingState.URGENTLY_UNPUBLISHED;
+        pendingStopChangeOrNull = new StopChange.TakedownOpened(takedown);
+        unpublish();
+        recordListing(ListingHistoryAction.LISTING_TAKEN_DOWN, historyId, actorId, now);
+    }
+
+    /**
+     * listing-publish US-8 AC-4, BR-12 (E06-S8 spec E06S8-D5, D7, D13): an Urgently unpublished listing reinstated to the
+     * state its open takedown left, the takedown closed with the actor, time and note. Back to Published: the publication
+     * of the Live revision written again, as {@link #resume}. Back to Unpublished or Paused: no publication write (a
+     * Paused listing stays hidden until the resume, its open pause untouched).
+     *
+     * @throws ListingStateException from any state but Urgently unpublished
+     */
+    public void reinstate(TakedownRecord open, StopNote note, String historyId, String actorId, Instant now) {
+        if (state != ListingState.URGENTLY_UNPUBLISHED) {
+            throw new ListingStateException();
+        }
+        if (open == null || !open.open() || !id.equals(open.listingId())) {
+            throw new IllegalArgumentException("a reinstatement closes the open takedown of this listing");
+        }
+        requireNoStopChange();
+        ListingState back = open.stateBefore();
+        ListingRevision liveOrNull = back == ListingState.PUBLISHED
+                ? liveRevision().orElseThrow(() -> new IllegalStateException("a published listing has a live revision"))
+                : null;
+        state = back;
+        pendingStopChangeOrNull = new StopChange.TakedownClosed(open.reinstated(actorId, now, note));
+        if (liveOrNull != null) {
+            republish(liveOrNull);
+        }
+        recordListing(ListingHistoryAction.LISTING_REINSTATED, historyId, actorId, now);
+    }
+
+    /**
+     * listing-publish US-9 AC-1, AC-2, BR-12 (E06-S9 spec E06S9-D4, D5, D16): a listing in any unarchived state archived
+     * with its reason group, by a person with the actor and the note or none, or by the system with neither. Each Draft,
+     * Pending review and Approved revision of the working set, in number order, becomes Cancelled with one history entry
+     * {@code REVISION_CANCELLED_ON_ARCHIVE}; Live, Needs changes and Rejected revisions keep their status. The
+     * publication row is due for deletion with none written, the archive record of the state left is the command's one
+     * stop change, an open pause and an open takedown stay open (so the takedown is the unit's open mark, E06S9-D10), and
+     * one history entry {@code LISTING_ARCHIVED} without a revision number ends the command. The history ids come from
+     * {@code historyIds}, one per entry, because their number depends on the working set.
+     *
+     * @throws ListingStateException from Archived
+     * @throws IllegalArgumentException a person's group without an actor, or the system's with an actor or a note
+     */
+    public void archive(ArchiveReasonGroup group, StopNote noteOrNull, String actorIdOrNull,
+                        Supplier<String> historyIds, Instant now) {
+        if (state == ListingState.ARCHIVED) {
+            throw new ListingStateException();
+        }
+        if (group == null || historyIds == null || now == null) {
+            throw new IllegalArgumentException("an archive names its group, its history ids and its time");
+        }
+        boolean pairing = group.bySystem() ? actorIdOrNull == null && noteOrNull == null : actorIdOrNull != null;
+        if (!pairing) {
+            throw new IllegalArgumentException("a person's archive has its actor; the system's has no actor or note");
+        }
+        requireNoStopChange();
+        ArchiveRecord archive = new ArchiveRecord(id, group, noteOrNull, actorIdOrNull, now, state);
+        for (ListingRevision revision : revisions) {
+            if (CANCELLED_ON_ARCHIVE.contains(revision.status())) {
+                ListingRevision cancelled = revision.cancelled(now);
+                replace(cancelled);
+                record(ListingHistoryAction.REVISION_CANCELLED_ON_ARCHIVE, cancelled, RevisionChangeKind.UPDATED,
+                        historyIds.get(), actorIdOrNull, now);
+            }
+        }
+        unpublish();
+        pendingStopChangeOrNull = new StopChange.Archived(archive);
+        state = ListingState.ARCHIVED;
+        recordListing(ListingHistoryAction.LISTING_ARCHIVED, historyIds.get(), actorIdOrNull, now);
+    }
+
+    /**
+     * listing-publish BR-12 (E06-S9 spec E06S9-D11, D16): after this command approved the revision (and maybe put it
+     * live), the open takedown marks of other listings of the unit and mode handled by one note: one pending handling per
+     * mark in the marks' order, and one history entry {@code TAKEDOWN_MARKS_HANDLED} with the revision number and the
+     * reviewer; no revision change. The repository writes them with the decision.
+     *
+     * @throws IllegalArgumentException no mark, a mark of this listing, no note or actor, or a revision this command did
+     *                                  not approve
+     * @throws IllegalStateException    a second handling in one command
+     */
+    public void handleTakedownMarks(int revisionNo, List<TakedownMark> marks, StopNote note, String actorId,
+                                    String historyId, Instant now) {
+        if (marks == null || marks.isEmpty() || note == null || actorId == null || historyId == null || now == null) {
+            throw new IllegalArgumentException("a handling names its marks, note, actor, history id and time");
+        }
+        if (marks.stream().anyMatch(mark -> id.equals(mark.listingId()))) {
+            throw new IllegalArgumentException("a listing handles the marks of other listings");
+        }
+        RevisionStatus status = target(revisionNo).status();
+        if (status != RevisionStatus.APPROVED && status != RevisionStatus.LIVE) {
+            throw new IllegalArgumentException("marks are handled by the approval of the revision");
+        }
+        if (!pendingHandlings.isEmpty()) {
+            throw new IllegalStateException("a command handles the marks once");
+        }
+        pendingHandlings = marks.stream()
+                .map(mark -> new TakedownHandling(mark.takedownId(), id, revisionNo, note, actorId, now))
+                .toList();
+        updatedAt = now;
+        List<ListingHistoryEntry> history = new ArrayList<>(pendingHistory);
+        history.add(new ListingHistoryEntry(historyId, ListingHistoryAction.TAKEDOWN_MARKS_HANDLED, revisionNo, actorId,
+                now));
+        pendingHistory = List.copyOf(history);
+    }
+
+    /** The handlings of takedown marks the last command made and the repository has not written yet; unmodifiable. */
+    public List<TakedownHandling> pendingHandlings() {
+        return pendingHandlings;
+    }
+
+    /** The stop record the last command opened or closed and the repository has not written yet (E06S8-D4). */
+    public Optional<StopChange> pendingStopChange() {
+        return Optional.ofNullable(pendingStopChangeOrNull);
+    }
+
+    /** One stop change per command (E06S2-D19's one write): a second transition in one command is a defect. */
+    private void requireNoStopChange() {
+        if (pendingStopChangeOrNull != null) {
+            throw new IllegalStateException("a command makes at most one stop transition");
+        }
+    }
+
+    private Optional<ListingRevision> liveRevision() {
+        return revisions.stream().filter(revision -> revision.status() == RevisionStatus.LIVE).findFirst();
+    }
+
+    /** ADR-012 decision 1: the listing leaves the public read, its publication row deleted and none written. */
+    private void unpublish() {
+        pendingPublication = Optional.empty();
+        publicationWriteDue = true;
+    }
+
+    /** listing-publish E06-S8 spec E06S8-D7: the publication row of the Live revision written again. */
+    private void republish(ListingRevision live) {
+        pendingPublication = ListingPublication.of(this, live);
+        publicationWriteDue = true;
+    }
+
+    /**
+     * True when a put live succeeded since the load (listing-publish E06-S7 spec E06S7-D3): the repository then replaces
+     * the listing's publication row with {@link #pendingPublication()}, or deletes it and writes none when that is empty.
+     */
+    public boolean publicationWriteDue() {
+        return publicationWriteDue;
+    }
+
+    /**
+     * The publication of the revision the last successful put live put live (E06S7-D3); empty without one, or when the
+     * live revision's unchecked fee names break a rule (E06S7-D11).
+     */
+    public Optional<ListingPublication> pendingPublication() {
+        return pendingPublication;
     }
 
     /** True when a command changed the listing's state since it was loaded or created (E06-S6 spec E06S6-D6). */
@@ -362,6 +598,8 @@ public final class Listing {
             case SALE_COMMAND -> ListingHistoryAction.REVISION_PUT_LIVE;
             case APPROVAL -> ListingHistoryAction.REVISION_PUT_LIVE_ON_APPROVAL;
             case VALID_CONFIRMATION -> ListingHistoryAction.REVISION_PUT_LIVE_ON_CONFIRMATION;
+            case RESUME -> ListingHistoryAction.REVISION_PUT_LIVE_ON_RESUME;
+            case REINSTATEMENT -> ListingHistoryAction.REVISION_PUT_LIVE_ON_REINSTATEMENT;
         };
     }
 
@@ -388,6 +626,17 @@ public final class Listing {
         revisions = revisions.stream()
                 .map(revision -> revision.revisionNo() == changed.revisionNo() ? changed : revision)
                 .toList();
+    }
+
+    /**
+     * listing BR-3, listing-publish E06-S8 spec E06S8-D11: one history entry of an event on the listing itself, with its
+     * action, actor and time and no revision number; no revision change. Reasons and notes stay in the stop records.
+     */
+    private void recordListing(ListingHistoryAction action, String historyId, String actorId, Instant now) {
+        updatedAt = now;
+        List<ListingHistoryEntry> history = new ArrayList<>(pendingHistory);
+        history.add(new ListingHistoryEntry(historyId, action, null, actorId, now));
+        pendingHistory = List.copyOf(history);
     }
 
     /** listing BR-3: one history entry with action, revision number, actor and time; nothing else. */

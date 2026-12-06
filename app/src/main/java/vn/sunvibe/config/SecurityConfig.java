@@ -89,7 +89,13 @@ public class SecurityConfig {
             "/swagger-ui/**",
             // Administrative-area catalog for the owner intake form (acquisition-owner-intake): public data, no login
             "/api/v1/public/provinces",
-            "/api/v1/public/provinces/*/wards"
+            "/api/v1/public/provinces/*/wards",
+            // The anonymous listing reads (ADR-012 decision 4): the list of shown listings, by its exact path
+            // (listing-search E07-S13 spec E07S13-D11), and one listing by its public code (listing-publish E06-S7 spec
+            // E06S7-D8). A token, valid or not, changes nothing; ListingPublicReadFilter holds both paths' switch, the
+            // code's form and the 405 answer to HEAD, and each path has its own rate rule
+            "/api/v1/public/listings",
+            "/api/v1/public/listings/*"
     };
 
     private static final String ADMIN_FEATURE_PATH = "/features/admin/**";

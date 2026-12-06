@@ -28,4 +28,14 @@ public interface UnitInventoryPort {
      * caller; the values are private and never logged. Empty for a unit property does not know.
      */
     Optional<UnitAddressFacts> address(String unitId);
+
+    /**
+     * The code and property of each known unit (listing-publish E06-S9 spec E06S9-D12, D13), at most {@link #MAX_UNITS}
+     * ids; an unknown unit is left out. A port that has no such read refuses it.
+     *
+     * @throws IllegalArgumentException more than {@link #MAX_UNITS} ids, before any read
+     */
+    default List<UnitPlacementFacts> placements(Collection<String> unitIds) {
+        throw new UnsupportedOperationException("this port has no placement read");
+    }
 }

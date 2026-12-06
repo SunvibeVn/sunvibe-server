@@ -3,12 +3,16 @@ package vn.sunvibe.listing.core.domain.repository;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingCodeTakenException;
 import vn.sunvibe.listing.core.domain.exception.OpenListingExistsException;
+import vn.sunvibe.listing.core.domain.model.listing.ArchiveRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
+import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
+import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -64,10 +68,14 @@ public interface ListingDomainRepository {
      * Writes a revision command (listing-publish E06-S2 spec E06S2-D19): the listing row's guarded version update
      * first, with the stored state when the command changed it (E06-S6 spec E06S6-D6), then only the revision rows the
      * commands changed in their order (fee rows replaced only with the terms, written with a copy), then the pending
-     * decisions (E06-S4 spec E06S4-D8), then the pending history; no entity stays managed.
+     * decisions (E06-S4 spec E06S4-D8), then the pending handlings of takedown marks (E06-S9 spec E06S9-D11), then the
+     * pending stop record change (E06-S8 spec E06S8-D4: an insert, or a guarded close of the open record; E06S9-D4: the
+     * archive record, with the listing's stored public fingerprint deleted), then the pending history; no entity stays
+     * managed.
      *
-     * @throws ListingChangedException another command moved the row version since the load, or a revision index or the
-     *                                 decision's key refused a row as the backstop
+     * @throws ListingChangedException another command moved the row version since the load, or a revision index, the
+     *                                 decision's key, an open stop record index, the archive's or a handling's primary
+     *                                 key refused a row as the backstop, or the stop record to close was no longer open
      */
     void update(Listing listing);
 
@@ -87,6 +95,14 @@ public interface ListingDomainRepository {
      * listing; a target the listing lacks is not in the set.
      */
     Optional<Listing> findForPutLive(String listingId, Integer targetRevisionNoOrNull);
+
+    /**
+     * The open stop records of a listing (listing-publish E06-S8 spec E06S8-D4, D5 step (4)): its open pause and its open
+     * takedown, each possibly none, in one statement over the two tables, unlocked. A stop command reads them first,
+     * before the row and the working set: every writer of the two tables moves the listing's row version, so when the row
+     * and the working set read after them both hold the caller's version, the records belong to that version.
+     */
+    OpenStops findOpenStops(String listingId);
 
     /**
      * Writes a valid freshness record that put the approved revision live (listing-publish E06-S6 spec E06S6-D6, D7):
@@ -154,4 +170,124 @@ public interface ListingDomainRepository {
 
     /** The stored decision of the listing's revision of that number (E06-S4 spec E06S4-D15); one statement. */
     Optional<RevisionDecision> findDecision(String listingId, int revisionNo);
+
+    /**
+     * The publication row of that code with its fee rows in fee number order (listing-publish E06-S7 spec E06S7-D5 step
+     * (1)); empty for a code no row holds. Two statements. {@link #update} and {@link #recordFreshnessWithPutLive}
+     * replace a listing's row when a put live succeeds (E06S7-D3); nothing else writes it.
+     */
+    Optional<ListingPublication> findPublication(String code);
+
+    /**
+     * The ids of the listings of the unit that have a publication row, in id order (E06S7-D13). One statement, at most
+     * the listings of one unit.
+     */
+    List<String> findPublishedListingIds(String unitId);
+
+    /**
+     * The listing job's page (listing-publish E06-S7c spec E06S7c-D2 step 2): at most {@code limit} ids of listings that
+     * have a publication row, in id order, after the cursor when one is given. One statement on the publication table's
+     * primary key. Its one caller is {@code ListingEvaluationService}.
+     */
+    List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit);
+
+    /**
+     * What the listing job evaluates of the listings given (E06S7c-D3): each one's row, its publication row's terms with
+     * its fee rows in fee number order, its freshness summary and its stored fingerprint; a listing without a publication
+     * row is left out; in listing id order. Two statements (the candidates, then the fees of all of them), none for an
+     * empty set. Its one caller is {@code ListingEvaluationService}.
+     */
+    List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds);
+
+    /**
+     * The public list's chunk (listing-search E07-S13 spec E07S13-D8): at most {@code limit} listings with a publication
+     * row, stored Published, whose latest record is a valid confirmation on or after the date, by confirmation date
+     * descending, put-live time descending, code ascending, after the cursor when one is given. Two statements (the rows,
+     * then the fee rows of all of them in fee number order). Its one caller is {@code ListingPublicQueryService}.
+     */
+    List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
+                                                       int limit);
+
+    /**
+     * The publication rows of those codes with their fee rows in fee number order, in any order (E07S13-D10); a code no
+     * row holds is left out. Two statements, none for no code.
+     */
+    List<ListingPublication> findPublications(Collection<String> codes);
+
+    /**
+     * The listing job's guarded fingerprint write (E06S7c-D4): an update guarded by the values read when a fingerprint
+     * was read, else an insert that does nothing on a conflict. One statement; true when it wrote. Its one caller is
+     * {@code ListingEvaluationService}.
+     */
+    boolean saveFingerprint(String listingId, PublicFingerprint readOrNull, PublicFingerprint next, Instant evaluatedAt);
+
+    /**
+     * Deletes the stored fingerprints of the listings given, so the next run of the listing job signals each once more
+     * (E06S7c-D6). One statement, none for an empty set. Its one caller is {@code ListingSignalService}.
+     */
+    void deleteFingerprints(Collection<String> listingIds);
+
+    /**
+     * Claims the listing job's lease (E06S7c-D2 step 1): an upsert of its one row that takes it when it is free or its end
+     * is not after {@code now}, with the token and end given. One statement; true when this call took it. Its one caller
+     * is {@code ListingEvaluationService}.
+     */
+    boolean claimEvaluationLease(String token, Instant now, Instant until);
+
+    /**
+     * Releases the listing job's lease (E06S7c-D2 step 4): its end set to {@code now} where the token is the one given; a
+     * lease another run took over is left alone. One statement. Its one caller is {@code ListingEvaluationService}.
+     */
+    void releaseEvaluationLease(String token, Instant now);
+
+    /**
+     * A listing loaded for an archive (listing-publish E06-S9 spec E06S9-D5, D6): its working set is every Draft, Pending
+     * review, Approved and Live revision (at most three, one open, one approved and one live), with their fees and the
+     * greatest revision number, read as {@link #findForPutLive} reads its set; empty for an unknown listing.
+     */
+    Optional<Listing> findForArchive(String listingId);
+
+    /** The stored archive record of the listing (E06S9-D4); empty when none was stored. One statement. */
+    Optional<ArchiveRecord> findArchive(String listingId);
+
+    /**
+     * The listings of the unit not stored as archived, in id order (E06S9-D8: E05's consumer archives the ended ones). One
+     * statement on {@code idx_listings_unit}, at most the listings of one unit.
+     */
+    List<ListingRow> findUnarchivedOfUnit(String unitId);
+
+    /**
+     * The listing job's archive pass page (E06S9-D9): at most {@code limit} listings not stored as archived, in id order,
+     * after the cursor when one is given. One statement on {@code ix_listings_unarchived}.
+     */
+    List<ListingRow> findUnarchivedAfter(String afterListingIdOrNull, int limit);
+
+    /**
+     * The open takedown marks of a listing (listing-publish BR-12; E06S9-D10): the open takedowns that no handling row
+     * covers, of the other listings of its unit and transaction type created before it (by created time, then id), in
+     * (taken-down time, id) order, each with its listing's code. One statement; empty for an unknown listing. Unbounded on
+     * purpose: their number is bounded by how they arise.
+     */
+    List<TakedownMark> findOpenTakedownMarks(String listingId);
+
+    /** Which of the listings given hold at least one open takedown mark (E06S9-D12). One statement, none for no id. */
+    Set<String> findMarkedListingIds(Collection<String> listingIds);
+
+    /**
+     * The other listings of the listing's unit and transaction type created before it, newest first by (created time, id),
+     * at most {@code limit}, each with its stored archive record or none (E06S9-D12). One statement.
+     */
+    List<EarlierListing> findEarlierListings(String listingId, int limit);
+
+    /**
+     * The newest {@code perListing} takedowns of each listing given, by (taken-down time, id) descending, each with whether
+     * a handling row covers it (E06S9-D12); a listing without one is left out. One statement, none for no id.
+     */
+    Map<String, List<TakedownEntry>> findTakedowns(Collection<String> listingIds, int perListing);
+
+    /**
+     * The listings whose open takedown no handling row covers, by listing id descending, at most {@code limit}, before the
+     * cursor when one is given (E06S9-D12: the property's other units). One statement on {@code uq_listing_takedowns_open}.
+     */
+    List<ListingRow> findOpenTakedownListings(String beforeListingIdOrNull, int limit);
 }

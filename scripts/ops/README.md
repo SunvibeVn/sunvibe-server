@@ -199,6 +199,20 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 - **The spool** (`app.survey.media.spool-dir`, on tmpfs or a volume outside backups): each instance keeps its bodies
   in a subdirectory named by its instance id and locks it while it runs, so instances may share the directory; set
   `app.survey.media.instance-id` per instance when its logs should name it across restarts.
+- **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
+  before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
+  period are stale, and the next run then signals every listing with a publication row once. The lease table needs
+  nothing.
+- **Pause and urgent unpublish after a rollback** (listing-publish E06-S8 spec section 5.5): code older than E06-S8 has
+  no command that leaves Paused or Urgently unpublished (its put live answers `reasons.LISTING_STATE`); resume or
+  reinstate such listings before the rollback; code from E06-S9 on archives them with the agreement's end or by a
+  person. The two tables `listing_pauses` and `listing_takedowns` stay; nothing reads them in the older code.
+- **The archive and the takedown mark after a rollback** (listing-publish E06-S9 spec section 5.5): code older than
+  E06-S9 reads `ARCHIVED` as before and never reads `listing_archives` or `listing_takedown_handlings`, but it does not
+  refuse an approval of a marked listing. Before the rollback, list the open marks (the listings with an open takedown,
+  `listing_takedowns.reinstated_at IS NULL`, and no row in `listing_takedown_handlings`, whose listing is archived) and
+  hold the reviews of the later listings of those units until the slice is deployed again; rolling forward needs
+  nothing, and the job's next run stores the archives the older code left effective only.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)
 

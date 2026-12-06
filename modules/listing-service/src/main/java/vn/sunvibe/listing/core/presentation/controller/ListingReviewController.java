@@ -125,8 +125,11 @@ public class ListingReviewController {
             @ApiResponse(responseCode = "404", description = UNKNOWN,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data"
-                    + " version is stale, or another command moved it meanwhile), REVISION_NOT_PENDING or"
-                    + " REVISION_TERMS_MISMATCH (an approval of terms equal to no version of the agreement)",
+                    + " version is stale, or another command moved it meanwhile), REVISION_NOT_PENDING,"
+                    + " REVISION_TERMS_MISMATCH (an approval of terms equal to no version of the agreement) or"
+                    + " TAKEDOWN_HANDLING_MISMATCH with the entry handlingNote.REQUIRED (an approval of a listing with"
+                    + " open takedown marks and no handling reason) or handlingNote.NOT_EXPECTED (a handling reason"
+                    + " and no mark); nothing is written",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: the agreement's terms break the"
                     + " contract, or the put live meets an E05 group or availability code listing does not know;"

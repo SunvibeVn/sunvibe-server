@@ -10,26 +10,52 @@ import org.springframework.stereotype.Service;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingCodeTakenException;
 import vn.sunvibe.listing.core.domain.exception.OpenListingExistsException;
+import vn.sunvibe.listing.core.domain.model.listing.ArchiveReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.ArchiveRecord;
+import vn.sunvibe.listing.core.domain.model.listing.ChargeUnit;
+import vn.sunvibe.listing.core.domain.model.listing.DepositBasis;
+import vn.sunvibe.listing.core.domain.model.listing.FeeBasis;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
+import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
+import vn.sunvibe.listing.core.domain.model.listing.PauseReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.PauseRecord;
+import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChange;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChangeKind;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
+import vn.sunvibe.listing.core.domain.model.listing.StopChange;
+import vn.sunvibe.listing.core.domain.model.listing.StopNote;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownHandling;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
+import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
+import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
+import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
+import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
+import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
+import vn.sunvibe.listing.core.domain.repository.TakedownEntry;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingFreshnessRecordEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingHistoryEntity;
+import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingPublicationEntity;
+import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingPublicationFeeEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevisionEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevisionFeeEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevisionReviewEntity;
@@ -37,12 +63,17 @@ import vn.sunvibe.listing.core.infrastructure.persistence.mapper.manual.ListingE
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingFreshnessRecordJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingHistoryJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPublicationFeeJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPublicationJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionFeeJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionReviewJpaRepository;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -87,6 +118,165 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** E06-S6 spec E06S6-D5 step (6): a put live's working set is its target, the approved and the live revision. */
     private static final List<RevisionStatus> PUT_LIVE_STATUSES = List.of(RevisionStatus.APPROVED,
             RevisionStatus.LIVE);
+    /** E06S7-D3: the listing's publication row deleted, its fee rows by the cascade; the row version it held, if any. */
+    private static final String DELETE_PUBLICATION =
+            "DELETE FROM listing_publications WHERE listing_id = ?1 RETURNING row_version";
+    /** listing-publish E06-S7c spec E06S7c-D2 step 2: the listing job's first page, on the publication primary key. */
+    private static final String FIRST_PAGE =
+            "SELECT listing_id FROM listing_publications ORDER BY listing_id LIMIT :limit";
+    /** E06S7c-D2 step 2: the page after the cursor. */
+    private static final String NEXT_PAGE =
+            "SELECT listing_id FROM listing_publications WHERE listing_id > :after ORDER BY listing_id LIMIT :limit";
+    /** E06S7c-D3: each listing's row, its published terms and its stored fingerprint; no row without a publication. */
+    private static final String CANDIDATES = "SELECT l.id, l.code, l.unit_id, l.transaction_type, l.agreement_id,"
+            + " l.state, l.created_by, l.created_at, l.row_version, l.freshness_confirmed_on, l.freshness_latest_valid,"
+            + " p.monthly_rent, p.deposit_basis, p.deposit_months, p.deposit_amount, p.minimum_term_months,"
+            + " p.payment_period_months, p.went_live_at, f.visible, f.listing_row_version"
+            + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
+            + " LEFT JOIN listing_public_fingerprints f ON f.listing_id = p.listing_id"
+            + " WHERE p.listing_id IN (:ids) ORDER BY p.listing_id";
+    /** E06S7c-D3: the fee rows of every candidate at once, in (listing, fee number) order. */
+    private static final String CANDIDATE_FEES = "SELECT listing_id, fee_no, name, basis, amount, charge_unit"
+            + " FROM listing_publication_fees WHERE listing_id IN (:ids) ORDER BY listing_id, fee_no";
+    /**
+     * listing-search E07-S13 spec E07S13-D8: the public list's candidates, the columns of {@link #CANDIDATES} without the
+     * fingerprint; the SQL prefilter keeps listings with a publication row, stored Published, whose latest record is a
+     * valid confirmation on or after the bound (conditions (a) and (e) of listing-publish BR-11, rechecked in Java).
+     */
+    private static final String PUBLIC_LIST_SELECT = "SELECT l.id, l.code, l.unit_id, l.transaction_type,"
+            + " l.agreement_id, l.state, l.created_by, l.created_at, l.row_version, l.freshness_confirmed_on,"
+            + " l.freshness_latest_valid, p.monthly_rent, p.deposit_basis, p.deposit_months, p.deposit_amount,"
+            + " p.minimum_term_months, p.payment_period_months, p.went_live_at"
+            + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
+            + " WHERE l.state = 'PUBLISHED' AND l.freshness_latest_valid AND l.freshness_confirmed_on >= :bound";
+    /** E07S13-D8: the list's order, total by the unique code. */
+    private static final String PUBLIC_LIST_ORDER =
+            " ORDER BY l.freshness_confirmed_on DESC, p.went_live_at DESC, l.code ASC LIMIT :limit";
+    /** E07S13-D8: the first chunk. */
+    private static final String PUBLIC_LIST_FIRST = PUBLIC_LIST_SELECT + PUBLIC_LIST_ORDER;
+    /** E07S13-D8: the chunk after the cursor, by the full sort tuple and its directions. */
+    private static final String PUBLIC_LIST_NEXT = PUBLIC_LIST_SELECT
+            + " AND (l.freshness_confirmed_on < :c OR (l.freshness_confirmed_on = :c AND p.went_live_at < :w)"
+            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at = :w AND l.code > :code))" + PUBLIC_LIST_ORDER;
+    /** E06S7c-D4: a stored fingerprint was read; written only while the row still holds the values read. */
+    private static final String UPDATE_FINGERPRINT = "UPDATE listing_public_fingerprints SET visible = :visible,"
+            + " listing_row_version = :version, evaluated_at = :at"
+            + " WHERE listing_id = :id AND visible = :readVisible AND listing_row_version = :readVersion";
+    /** E06S7c-D4: none was read; a row written meanwhile wins. */
+    private static final String INSERT_FINGERPRINT = "INSERT INTO listing_public_fingerprints (listing_id, visible,"
+            + " listing_row_version, evaluated_at) VALUES (:id, :visible, :version, :at) ON CONFLICT (listing_id) DO NOTHING";
+    /** E06S7c-D6: the fingerprints of the listings E05's event signals. */
+    private static final String DELETE_FINGERPRINTS = "DELETE FROM listing_public_fingerprints WHERE listing_id IN (:ids)";
+    /**
+     * E06S7c-D2 step 1: the lease taken when free or ended; PostgreSQL rechecks the WHERE of DO UPDATE on the row it locks
+     * (persistence.md), so two claims never both take it.
+     */
+    private static final String CLAIM_LEASE = "INSERT INTO listing_evaluation_leases (name, lease_token, lease_until)"
+            + " VALUES ('LISTING_EVALUATION', :token, :until) ON CONFLICT (name) DO UPDATE"
+            + " SET lease_token = EXCLUDED.lease_token, lease_until = EXCLUDED.lease_until"
+            + " WHERE listing_evaluation_leases.lease_until <= :now RETURNING lease_token";
+    /** E06S7c-D2 step 4: released by its own token only. */
+    private static final String RELEASE_LEASE = "UPDATE listing_evaluation_leases SET lease_until = :now"
+            + " WHERE name = 'LISTING_EVALUATION' AND lease_token = :token";
+    /** listing-publish E06-S8 spec E06S8-D4: at most one open pause per listing. */
+    private static final String PAUSE_OPEN_INDEX = "uq_listing_pauses_open";
+    /** E06S8-D4: at most one open takedown per listing. */
+    private static final String TAKEDOWN_OPEN_INDEX = "uq_listing_takedowns_open";
+    /** E06S8-D5 step (4): the open records of a listing, one statement over both tables, the command's first read. */
+    private static final String FIND_OPEN_STOPS = "SELECT 'PAUSE' AS kind, p.id, p.reason_group, p.note,"
+            + " p.paused_by AS actor, p.paused_at AS at, CAST(NULL AS VARCHAR(30)) AS state_before"
+            + " FROM listing_pauses p WHERE p.listing_id = :listingId AND p.resumed_at IS NULL"
+            + " UNION ALL SELECT 'TAKEDOWN', t.id, t.reason_group, t.note, t.taken_down_by, t.taken_down_at,"
+            + " t.state_before FROM listing_takedowns t WHERE t.listing_id = :listingId AND t.reinstated_at IS NULL";
+    /** E06S8-D4: a new open pause. */
+    private static final String INSERT_PAUSE = "INSERT INTO listing_pauses (id, listing_id, reason_group, note,"
+            + " paused_by, paused_at) VALUES (:id, :listingId, :reasonGroup, :note, :pausedBy, :pausedAt)";
+    /** E06S8-D4: the open pause closed once, guarded by being open. */
+    private static final String CLOSE_PAUSE = "UPDATE listing_pauses SET resumed_by = :by, resumed_at = :at"
+            + " WHERE id = :id AND resumed_at IS NULL";
+    /** E06S8-D4: a new open takedown with the state it left. */
+    private static final String INSERT_TAKEDOWN = "INSERT INTO listing_takedowns (id, listing_id, reason_group, note,"
+            + " taken_down_by, taken_down_at, state_before) VALUES (:id, :listingId, :reasonGroup, :note, :takenDownBy,"
+            + " :takenDownAt, :stateBefore)";
+    /** E06S8-D4: the open takedown closed once with its note, guarded by being open. */
+    private static final String CLOSE_TAKEDOWN = "UPDATE listing_takedowns SET reinstated_by = :by,"
+            + " reinstated_at = :at, reinstatement_note = :note WHERE id = :id AND reinstated_at IS NULL";
+
+    /** listing-publish E06-S9 spec E06S9-D4: one archive record per listing. */
+    private static final String ARCHIVE_KEY = "pk_listing_archives";
+    /** E06S9-D11: one handling per takedown. */
+    private static final String HANDLING_KEY = "pk_listing_takedown_handlings";
+    /** E06S9-D5: an archive's working set is the open, the Approved and the Live revision. */
+    private static final List<RevisionStatus> ARCHIVE_STATUSES = List.of(RevisionStatus.DRAFT,
+            RevisionStatus.PENDING_REVIEW, RevisionStatus.APPROVED, RevisionStatus.LIVE);
+    /** The columns of a {@link ListingRow} as {@link #rowOf} reads them, from the alias {@code l}. */
+    private static final String ROW_COLUMNS = "l.id, l.code, l.unit_id, l.transaction_type, l.agreement_id, l.state,"
+            + " l.created_by, l.created_at, l.row_version";
+    /** E06S9-D4: the archive record, written once in the listing's guarded write. A null binds with its type. */
+    private static final String INSERT_ARCHIVE = "INSERT INTO listing_archives (listing_id, reason_group, note,"
+            + " archived_by, archived_at, state_before) VALUES (:listingId, :reasonGroup, CAST(:note AS VARCHAR),"
+            + " CAST(:archivedBy AS VARCHAR), :archivedAt, :stateBefore)";
+    /** E06S9-D5: the archived listing's stored public fingerprint, deleted with the archive. */
+    private static final String DELETE_FINGERPRINT = "DELETE FROM listing_public_fingerprints WHERE listing_id = ?1";
+    /** E06S9-D11: one handling of a takedown mark, written with the approval's decision. */
+    private static final String INSERT_HANDLING = "INSERT INTO listing_takedown_handlings (takedown_id, listing_id,"
+            + " revision_no, note, handled_by, handled_at) VALUES (:takedownId, :listingId, :revisionNo, :note,"
+            + " :handledBy, :handledAt)";
+    /** E06S9-D4: the stored archive record of a listing, on its primary key. */
+    private static final String FIND_ARCHIVE = "SELECT reason_group, note, archived_by, archived_at, state_before"
+            + " FROM listing_archives WHERE listing_id = :listingId";
+    /** E06S9-D8: the unit's listings not stored as archived, in id order, on idx_listings_unit. */
+    private static final String UNARCHIVED_OF_UNIT = "SELECT " + ROW_COLUMNS + " FROM listings l"
+            + " WHERE l.unit_id = :unitId AND l.state <> 'ARCHIVED' ORDER BY l.id";
+    /** E06S9-D9: the archive pass's first page, on ix_listings_unarchived. */
+    private static final String UNARCHIVED_FIRST = "SELECT " + ROW_COLUMNS + " FROM listings l"
+            + " WHERE l.state <> 'ARCHIVED' ORDER BY l.id LIMIT :limit";
+    /** E06S9-D9: the page after the cursor. */
+    private static final String UNARCHIVED_NEXT = "SELECT " + ROW_COLUMNS + " FROM listings l"
+            + " WHERE l.state <> 'ARCHIVED' AND l.id > :after ORDER BY l.id LIMIT :limit";
+    /**
+     * listing-publish BR-12, E06S9-D10: the open takedowns of the other listings of the unit and transaction type created
+     * before the listing (by created time, then id) that no handling row covers, in (taken-down time, id) order.
+     */
+    private static final String OPEN_MARKS = "SELECT t.id, t.listing_id, o.code, t.reason_group, t.note,"
+            + " t.taken_down_by, t.taken_down_at FROM listings l"
+            + " JOIN listings o ON o.unit_id = l.unit_id AND o.transaction_type = l.transaction_type"
+            + " AND (o.created_at, o.id) < (l.created_at, l.id)"
+            + " JOIN listing_takedowns t ON t.listing_id = o.id AND t.reinstated_at IS NULL"
+            + " WHERE l.id = :listingId"
+            + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
+            + " ORDER BY t.taken_down_at, t.id";
+    /** E06S9-D12: which of the listings given hold an open mark, by the predicate of {@link #OPEN_MARKS}. */
+    private static final String MARKED_IDS = "SELECT l.id FROM listings l WHERE l.id IN (:ids) AND EXISTS ("
+            + "SELECT 1 FROM listings o JOIN listing_takedowns t ON t.listing_id = o.id AND t.reinstated_at IS NULL"
+            + " WHERE o.unit_id = l.unit_id AND o.transaction_type = l.transaction_type"
+            + " AND (o.created_at, o.id) < (l.created_at, l.id)"
+            + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id))";
+    /** E06S9-D12: the unit and mode's listings created before, newest first, each with its archive record. */
+    private static final String EARLIER_LISTINGS = "SELECT o.id, o.code, o.unit_id, o.transaction_type,"
+            + " o.agreement_id, o.state, o.created_by, o.created_at, o.row_version, a.reason_group, a.note,"
+            + " a.archived_by, a.archived_at, a.state_before FROM listings l"
+            + " JOIN listings o ON o.unit_id = l.unit_id AND o.transaction_type = l.transaction_type"
+            + " AND (o.created_at, o.id) < (l.created_at, l.id)"
+            + " LEFT JOIN listing_archives a ON a.listing_id = o.id"
+            + " WHERE l.id = :listingId ORDER BY o.created_at DESC, o.id DESC LIMIT :limit";
+    /** E06S9-D12: each listing's newest takedowns, a window per listing, each with whether a handling covers it. */
+    private static final String TAKEDOWNS = "SELECT w.id, w.listing_id, w.reason_group, w.note, w.taken_down_by,"
+            + " w.taken_down_at, w.state_before, w.reinstated_by, w.reinstated_at, w.reinstatement_note, w.handled"
+            + " FROM (SELECT t.*, EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
+            + " AS handled, row_number() OVER (PARTITION BY t.listing_id ORDER BY t.taken_down_at DESC, t.id DESC)"
+            + " AS position FROM listing_takedowns t WHERE t.listing_id IN (:ids)) w"
+            + " WHERE w.position <= :perListing ORDER BY w.listing_id, w.taken_down_at DESC, w.id DESC";
+    /** E06S9-D12: the listings whose open takedown no handling covers, newest id first, on uq_listing_takedowns_open. */
+    private static final String OPEN_TAKEDOWN_LISTINGS_FIRST = "SELECT " + ROW_COLUMNS + " FROM listing_takedowns t"
+            + " JOIN listings l ON l.id = t.listing_id WHERE t.reinstated_at IS NULL"
+            + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
+            + " ORDER BY t.listing_id DESC LIMIT :limit";
+    /** E06S9-D12: the page before the cursor. */
+    private static final String OPEN_TAKEDOWN_LISTINGS_NEXT = "SELECT " + ROW_COLUMNS + " FROM listing_takedowns t"
+            + " JOIN listings l ON l.id = t.listing_id WHERE t.reinstated_at IS NULL AND t.listing_id < :before"
+            + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
+            + " ORDER BY t.listing_id DESC LIMIT :limit";
 
     private final ListingJpaRepository listings;
     private final ListingRevisionJpaRepository revisions;
@@ -94,6 +284,8 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     private final ListingHistoryJpaRepository history;
     private final ListingFreshnessRecordJpaRepository freshnessRecords;
     private final ListingRevisionReviewJpaRepository reviews;
+    private final ListingPublicationJpaRepository publications;
+    private final ListingPublicationFeeJpaRepository publicationFees;
     private final ListingEntityMapper mapper;
 
     @PersistenceContext
@@ -205,7 +397,9 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
      * one inserted), its fee rows replaced only when its terms were and written with a copy (E06-S4 spec E06S4-D14), then
      * each pending decision (E06S4-D8), then the pending history; every entity detached. A revision index or decision key
      * violation here means a row was written without moving the listing's version: the backstop answers it as a
-     * concurrent change. A command without a copy or a decision sends the statements it sent before E06-S4.
+     * concurrent change. A command without a copy or a decision sends the statements it sent before E06-S4. The pending
+     * stop record change of a stop command (E06-S8 spec E06S8-D4) is written after the decisions and before the history;
+     * a command without one sends no stop statement.
      */
     @Override
     public void update(Listing listing) {
@@ -217,9 +411,20 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             throw new ListingChangedException();
         }
         writeRevisionChanges(listing);
+        writePublication(listing);
         for (RevisionDecision decision : listing.pendingDecisions()) {
             insertDecision(listing.id(), decision);
         }
+        for (TakedownHandling handling : listing.pendingHandlings()) {
+            insertStopRecord(entityManager.createNativeQuery(INSERT_HANDLING)
+                    .setParameter("takedownId", handling.takedownId())
+                    .setParameter("listingId", handling.listingId())
+                    .setParameter("revisionNo", handling.revisionNo())
+                    .setParameter("note", handling.note().text())
+                    .setParameter("handledBy", handling.handledBy())
+                    .setParameter("handledAt", handling.handledAt()), HANDLING_KEY);
+        }
+        writeStopChange(listing);
         history.saveAllAndFlush(mapper.toHistoryEntities(listing)).forEach(entityManager::detach);
     }
 
@@ -253,6 +458,108 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     }
 
     /**
+     * One statement over the two stop tables on their open-record indexes (listing-publish E06-S8 spec E06S8-D4, D5 step
+     * (4)): the open pause and the open takedown of the listing, each possibly none. The record's listing is the id asked.
+     *
+     * @throws IllegalStateException two open records of one kind, which the open-record indexes forbid
+     */
+    @Override
+    public OpenStops findOpenStops(String listingId) {
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(FIND_OPEN_STOPS)
+                .setParameter("listingId", listingId).getResultList());
+        PauseRecord pause = null;
+        TakedownRecord takedown = null;
+        for (Object[] row : rows) {
+            if ("PAUSE".equals(row[0])) {
+                if (pause != null) {
+                    throw new IllegalStateException("a listing has at most one open pause");
+                }
+                pause = PauseRecord.opened((String) row[1], listingId, PauseReasonGroup.valueOf((String) row[2]),
+                        new StopNote((String) row[3]), (String) row[4], instantOf(row[5]));
+            } else {
+                if (takedown != null) {
+                    throw new IllegalStateException("a listing has at most one open takedown");
+                }
+                takedown = TakedownRecord.opened((String) row[1], listingId,
+                        TakedownReasonGroup.valueOf((String) row[2]), new StopNote((String) row[3]), (String) row[4],
+                        instantOf(row[5]), ListingState.valueOf((String) row[6]));
+            }
+        }
+        return new OpenStops(pause, takedown);
+    }
+
+    /**
+     * E06S8-D4: the command's one stop record change, inside its guarded write. An insert the open-record index refuses
+     * is a record written without moving the listing's version: answered as a concurrent change; a close must touch one
+     * open row, else another command closed it first. Any other failure is rethrown.
+     */
+    private void writeStopChange(Listing listing) {
+        Optional<StopChange> pending = listing.pendingStopChange();
+        if (pending.isEmpty()) {
+            return;
+        }
+        switch (pending.get()) {
+            case StopChange.PauseOpened opened -> insertStopRecord(entityManager.createNativeQuery(INSERT_PAUSE)
+                    .setParameter("id", opened.pause().id())
+                    .setParameter("listingId", listing.id())
+                    .setParameter("reasonGroup", opened.pause().reasonGroup().name())
+                    .setParameter("note", opened.pause().note().text())
+                    .setParameter("pausedBy", opened.pause().pausedBy())
+                    .setParameter("pausedAt", opened.pause().pausedAt()), PAUSE_OPEN_INDEX);
+            case StopChange.PauseClosed closed -> closeStopRecord(entityManager.createNativeQuery(CLOSE_PAUSE)
+                    .setParameter("id", closed.pause().id())
+                    .setParameter("by", closed.pause().resumedByOrNull())
+                    .setParameter("at", closed.pause().resumedAtOrNull()));
+            case StopChange.TakedownOpened opened -> insertStopRecord(entityManager.createNativeQuery(INSERT_TAKEDOWN)
+                    .setParameter("id", opened.takedown().id())
+                    .setParameter("listingId", listing.id())
+                    .setParameter("reasonGroup", opened.takedown().reasonGroup().name())
+                    .setParameter("note", opened.takedown().note().text())
+                    .setParameter("takenDownBy", opened.takedown().takenDownBy())
+                    .setParameter("takenDownAt", opened.takedown().takenDownAt())
+                    .setParameter("stateBefore", opened.takedown().stateBefore().name()), TAKEDOWN_OPEN_INDEX);
+            case StopChange.TakedownClosed closed -> closeStopRecord(entityManager.createNativeQuery(CLOSE_TAKEDOWN)
+                    .setParameter("id", closed.takedown().id())
+                    .setParameter("by", closed.takedown().reinstatedByOrNull())
+                    .setParameter("at", closed.takedown().reinstatedAtOrNull())
+                    .setParameter("note", closed.takedown().reinstatementNoteOrNull().text()));
+            case StopChange.Archived archived -> writeArchive(archived.archive());
+        }
+    }
+
+    /**
+     * E06S9-D4, D5: the archive record inserted (its primary key refuses a second archive as a concurrent change), then
+     * the listing's stored public fingerprint deleted, so the listing job never compares against a verdict of before.
+     */
+    private void writeArchive(ArchiveRecord archive) {
+        insertStopRecord(entityManager.createNativeQuery(INSERT_ARCHIVE)
+                .setParameter("listingId", archive.listingId())
+                .setParameter("reasonGroup", archive.reasonGroup().name())
+                .setParameter("note", archive.noteOrNull() == null ? null : archive.noteOrNull().text())
+                .setParameter("archivedBy", archive.archivedByOrNull())
+                .setParameter("archivedAt", archive.archivedAt())
+                .setParameter("stateBefore", archive.stateBefore().name()), ARCHIVE_KEY);
+        entityManager.createNativeQuery(DELETE_FINGERPRINT).setParameter(1, archive.listingId()).executeUpdate();
+    }
+
+    private void insertStopRecord(jakarta.persistence.Query insert, String openIndex) {
+        try {
+            insert.executeUpdate();
+        } catch (PersistenceException | DataIntegrityViolationException e) {
+            if (violates(e, openIndex)) {
+                throw new ListingChangedException();
+            }
+            throw e;
+        }
+    }
+
+    private static void closeStopRecord(jakarta.persistence.Query close) {
+        if (close.executeUpdate() != 1) {
+            throw new ListingChangedException();
+        }
+    }
+
+    /**
      * listing-publish E06-S6 spec E06S6-D6, D7: the two invariants of the caller first, nothing written when one fails;
      * then the listing row's guarded update with the summary and the state, then the listing's revision rows in the
      * aggregate's order, then the record, its history row and the listing's pending history by {@code persist}, one
@@ -269,6 +576,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             throw new ListingChangedException();
         }
         writeRevisionChanges(listing);
+        writePublication(listing);
         ListingFreshnessRecordEntity recordRow = mapper.toFreshnessRecordEntity(record);
         ListingHistoryEntity historyRow = ListingEntityMapper.toHistoryEntity(listing.id(), entry);
         List<ListingHistoryEntity> pendingHistory = mapper.toHistoryEntities(listing);
@@ -459,6 +767,389 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 revisionRows.stream().map(ListingRevisionEntity::getId).toList());
         rows.forEach(entityManager::detach);
         return rows.stream().collect(Collectors.groupingBy(row -> row.getId().getRevisionId()));
+    }
+
+    /**
+     * Two statements (listing-publish E06-S7 spec E06S7-D5 step (1)): the row on uq_listing_publications_code, then its
+     * fee rows in fee number order on the primary key; every entity detached.
+     */
+    @Override
+    public Optional<ListingPublication> findPublication(String code) {
+        Optional<ListingPublicationEntity> found = publications.findByCode(code);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        ListingPublicationEntity row = found.get();
+        entityManager.detach(row);
+        List<ListingPublicationFeeEntity> feeRows = publicationFees.findOfListing(row.getListingId());
+        feeRows.forEach(entityManager::detach);
+        return Optional.of(mapper.toPublication(row, feeRows));
+    }
+
+    /** One statement on ix_listing_publications_unit (E06S7-D13): at most the listings of one unit, in id order. */
+    @Override
+    public List<String> findPublishedListingIds(String unitId) {
+        return publications.findListingIdsOfUnit(unitId);
+    }
+
+    /** E06S7c-D2 step 2: one statement on listing_publications_pkey, the first page or the page after the cursor. */
+    @Override
+    @SuppressWarnings("unchecked")
+    public List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit) {
+        jakarta.persistence.Query query = afterListingIdOrNull == null
+                ? entityManager.createNativeQuery(FIRST_PAGE)
+                : entityManager.createNativeQuery(NEXT_PAGE).setParameter("after", afterListingIdOrNull);
+        return List.copyOf((List<String>) query.setParameter("limit", limit).getResultList());
+    }
+
+    /**
+     * E06S7c-D3: two statements, none for an empty set: the candidates (the listing row, the publication row's terms
+     * columns and the stored fingerprint by a left join), then the fee rows of all of them in (listing, fee number)
+     * order; a listing without a publication row is not joined. Each row is mapped by the column readers, which fail
+     * closed on a type they do not know.
+     */
+    @Override
+    public List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds) {
+        if (listingIds.isEmpty()) {
+            return List.of();
+        }
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(CANDIDATES).setParameter("ids", listingIds)
+                .getResultList());
+        Map<String, List<RevisionTerms.Fee>> feesByListing = publishedFeesOf(listingIds);
+        return rows.stream().map(row -> candidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
+                .toList();
+    }
+
+    /**
+     * listing-search E07-S13 spec E07S13-D8: the first chunk or the chunk after the cursor, by the full sort tuple; then,
+     * when any row came, the fee rows of all of them in (listing, fee number) order. Native SQL with bound parameters
+     * only; each row is mapped by the column readers, which fail closed on a type they do not know.
+     */
+    @Override
+    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
+                                                              int limit) {
+        jakarta.persistence.Query query = afterOrNull == null
+                ? entityManager.createNativeQuery(PUBLIC_LIST_FIRST)
+                : entityManager.createNativeQuery(PUBLIC_LIST_NEXT)
+                        .setParameter("c", afterOrNull.confirmedOn())
+                        .setParameter("w", afterOrNull.wentLiveAt())
+                        .setParameter("code", afterOrNull.code());
+        List<Object[]> rows = resultRows(query.setParameter("bound", confirmedOnOrAfter)
+                .setParameter("limit", limit)
+                .getResultList());
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<String, List<RevisionTerms.Fee>> feesByListing = publishedFeesOf(
+                rows.stream().map(row -> (String) row[0]).toList());
+        return rows.stream()
+                .map(row -> publicListCandidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
+                .toList();
+    }
+
+    /**
+     * E07S13-D10: two statements, none for no code: the rows of the codes on uq_listing_publications_code, then, when any
+     * came, their fee rows in (listing, fee number) order on the primary key; every entity detached, each publication
+     * built as {@link #findPublication} builds it.
+     */
+    @Override
+    public List<ListingPublication> findPublications(Collection<String> codes) {
+        if (codes.isEmpty()) {
+            return List.of();
+        }
+        List<ListingPublicationEntity> rows = publications.findByCodeIn(codes);
+        rows.forEach(entityManager::detach);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        List<ListingPublicationFeeEntity> feeRows = publicationFees.findOfListings(
+                rows.stream().map(ListingPublicationEntity::getListingId).toList());
+        feeRows.forEach(entityManager::detach);
+        Map<String, List<ListingPublicationFeeEntity>> feesByListing = feeRows.stream()
+                .collect(Collectors.groupingBy(fee -> fee.getId().getListingId()));
+        return rows.stream()
+                .map(row -> mapper.toPublication(row, feesByListing.getOrDefault(row.getListingId(), List.of())))
+                .toList();
+    }
+
+    /** The fee rows of the publications of those listings, as published terms' fees in fee number order; one statement. */
+    private Map<String, List<RevisionTerms.Fee>> publishedFeesOf(Collection<String> listingIds) {
+        List<Object[]> feeRows = resultRows(entityManager.createNativeQuery(CANDIDATE_FEES)
+                .setParameter("ids", listingIds).getResultList());
+        Map<String, List<RevisionTerms.Fee>> feesByListing = new HashMap<>();
+        for (Object[] fee : feeRows) {
+            feesByListing.computeIfAbsent((String) fee[0], id -> new ArrayList<>()).add(new RevisionTerms.Fee(
+                    (String) fee[2], FeeBasis.valueOf((String) fee[3]), longOf(fee[4]),
+                    fee[5] == null ? null : ChargeUnit.valueOf((String) fee[5])));
+        }
+        return feesByListing;
+    }
+
+    /** E06S7c-D4: one statement, the update guarded by the values read, or the insert that does nothing on a conflict. */
+    @Override
+    public boolean saveFingerprint(String listingId, PublicFingerprint readOrNull, PublicFingerprint next,
+                                   Instant evaluatedAt) {
+        jakarta.persistence.Query write = readOrNull == null
+                ? entityManager.createNativeQuery(INSERT_FINGERPRINT)
+                : entityManager.createNativeQuery(UPDATE_FINGERPRINT)
+                        .setParameter("readVisible", readOrNull.visible())
+                        .setParameter("readVersion", readOrNull.listingRowVersion());
+        return write.setParameter("id", listingId)
+                .setParameter("visible", next.visible())
+                .setParameter("version", next.listingRowVersion())
+                .setParameter("at", evaluatedAt)
+                .executeUpdate() == 1;
+    }
+
+    /** E06S7c-D6: one statement on the primary key, none for an empty set. */
+    @Override
+    public void deleteFingerprints(Collection<String> listingIds) {
+        if (listingIds.isEmpty()) {
+            return;
+        }
+        entityManager.createNativeQuery(DELETE_FINGERPRINTS).setParameter("ids", listingIds).executeUpdate();
+    }
+
+    /** E06S7c-D2 step 1: one upsert; a row returned means this call took the lease. */
+    @Override
+    public boolean claimEvaluationLease(String token, Instant now, Instant until) {
+        return !entityManager.createNativeQuery(CLAIM_LEASE)
+                .setParameter("token", token)
+                .setParameter("until", until)
+                .setParameter("now", now)
+                .getResultList().isEmpty();
+    }
+
+    /** E06S7c-D2 step 4: one statement on the primary key, guarded by the token. */
+    @Override
+    public void releaseEvaluationLease(String token, Instant now) {
+        entityManager.createNativeQuery(RELEASE_LEASE)
+                .setParameter("now", now)
+                .setParameter("token", token)
+                .executeUpdate();
+    }
+
+    /** One candidate row of {@link #CANDIDATES}, its terms built as {@code ListingEntityMapper.toPublication} builds them. */
+    private static PublicationCandidate candidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        PublicFingerprint stored = row[18] == null ? null
+                : new PublicFingerprint((Boolean) row[18], longOf(row[19]));
+        return new PublicationCandidate(candidateRowOf(row), publishedTermsOf(row, fees),
+                new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), stored);
+    }
+
+    /** One row of {@link #PUBLIC_LIST_SELECT}, read as {@link #candidateOf} reads the same columns. */
+    private static PublicListCandidate publicListCandidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        ListingRow listing = candidateRowOf(row);
+        return new PublicListCandidate(listing, publishedTermsOf(row, fees),
+                new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), listing.code().value(), instantOf(row[17]));
+    }
+
+    /** The listing row from the first nine columns of a candidate. */
+    private static ListingRow candidateRowOf(Object[] row) {
+        return new ListingRow((String) row[0], ListingCode.of((String) row[1]), (String) row[2],
+                TransactionType.valueOf((String) row[3]), (String) row[4], ListingState.valueOf((String) row[5]),
+                (String) row[6], instantOf(row[7]), longOf(row[8]));
+    }
+
+    /** The publication row's terms from columns 11 to 17 of a candidate, taken at the put-live time. */
+    private static RevisionTerms publishedTermsOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        return new RevisionTerms(TermsSource.IN_EFFECT, null, instantOf(row[17]), longOf(row[11]),
+                new RevisionTerms.Deposit(DepositBasis.valueOf((String) row[12]), intOrNull(row[13]), longOf(row[14])),
+                intOrNull(row[15]), intOrNull(row[16]), fees);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Object[]> resultRows(List<?> rows) {
+        return (List<Object[]>) rows;
+    }
+
+    private static Integer intOrNull(Object valueOrNull) {
+        Long value = longOf(valueOrNull);
+        return value == null ? null : Math.toIntExact(value);
+    }
+
+    /**
+     * A time column of a native result (E06S7c-P7): {@code Instant}, {@code OffsetDateTime} or {@code Timestamp}; null for
+     * null; any other type is a broken assumption and fails the caller.
+     */
+    static Instant instantOf(Object valueOrNull) {
+        return switch (valueOrNull) {
+            case null -> null;
+            case Instant instant -> instant;
+            case OffsetDateTime offset -> offset.toInstant();
+            case Timestamp timestamp -> timestamp.toInstant();
+            default -> throw new IllegalStateException("a time column of an unknown type");
+        };
+    }
+
+    /** A date column of a native result: {@code LocalDate} or {@code java.sql.Date}; null for null; else refused. */
+    static LocalDate dateOf(Object valueOrNull) {
+        return switch (valueOrNull) {
+            case null -> null;
+            case LocalDate date -> date;
+            case java.sql.Date date -> date.toLocalDate();
+            default -> throw new IllegalStateException("a date column of an unknown type");
+        };
+    }
+
+    /** A number column of a native result, through {@code Number}; null for null; else refused. */
+    static Long longOf(Object valueOrNull) {
+        return switch (valueOrNull) {
+            case null -> null;
+            case Number number -> number.longValue();
+            default -> throw new IllegalStateException("a number column of an unknown type");
+        };
+    }
+
+    /**
+     * listing-publish E06-S7 spec E06S7-D3: when a put live succeeded, the listing's publication row is deleted (its fee
+     * rows go by the cascade) and the pending one inserted with its fee rows by {@code persist}, its row version one
+     * above the deleted row's (0 for none), then flushed and detached; with no pending publication (E06S7-D11) none is
+     * written. Nothing else writes the two tables.
+     */
+    private void writePublication(Listing listing) {
+        if (!listing.publicationWriteDue()) {
+            return;
+        }
+        List<?> deleted = entityManager.createNativeQuery(DELETE_PUBLICATION).setParameter(1, listing.id())
+                .getResultList();
+        long rowVersion = deleted.isEmpty() ? 0L : ((Number) deleted.getFirst()).longValue() + 1;
+        Optional<ListingPublication> pending = listing.pendingPublication();
+        if (pending.isEmpty()) {
+            return;
+        }
+        ListingPublicationEntity row = mapper.toPublicationEntity(pending.get(), rowVersion);
+        List<ListingPublicationFeeEntity> feeRows = mapper.toPublicationFeeEntities(pending.get());
+        entityManager.persist(row);
+        feeRows.forEach(entityManager::persist);
+        entityManager.flush();
+        entityManager.detach(row);
+        feeRows.forEach(entityManager::detach);
+    }
+
+    /**
+     * Four statements, as {@link #findForPutLive} reads them (listing-publish E06-S9 spec E06S9-D5): the listing row, the
+     * Draft, Pending review, Approved and Live revisions (at most three rows), their fee rows, the greatest number.
+     */
+    @Override
+    public Optional<Listing> findForArchive(String listingId) {
+        Optional<ListingEntity> found = listings.findById(listingId);
+        if (found.isEmpty()) {
+            return Optional.empty();
+        }
+        ListingEntity row = found.get();
+        entityManager.detach(row);
+        // no revision is numbered below 1, so 0 selects the statuses only
+        return Optional.of(loaded(row, ARCHIVE_STATUSES, 0));
+    }
+
+    /** E06S9-D4: one statement on the primary key. */
+    @Override
+    public Optional<ArchiveRecord> findArchive(String listingId) {
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(FIND_ARCHIVE)
+                .setParameter("listingId", listingId).getResultList());
+        return rows.stream().findFirst().map(row -> archiveOf(listingId, row, 0));
+    }
+
+    /** E06S9-D8: one statement on idx_listings_unit. */
+    @Override
+    public List<ListingRow> findUnarchivedOfUnit(String unitId) {
+        return rowsOf(entityManager.createNativeQuery(UNARCHIVED_OF_UNIT).setParameter("unitId", unitId));
+    }
+
+    /** E06S9-D9: one statement on ix_listings_unarchived, the first page or the page after the cursor. */
+    @Override
+    public List<ListingRow> findUnarchivedAfter(String afterListingIdOrNull, int limit) {
+        jakarta.persistence.Query query = afterListingIdOrNull == null
+                ? entityManager.createNativeQuery(UNARCHIVED_FIRST)
+                : entityManager.createNativeQuery(UNARCHIVED_NEXT).setParameter("after", afterListingIdOrNull);
+        return rowsOf(query.setParameter("limit", limit));
+    }
+
+    /** listing-publish BR-12, E06S9-D10: one statement. */
+    @Override
+    public List<TakedownMark> findOpenTakedownMarks(String listingId) {
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(OPEN_MARKS)
+                .setParameter("listingId", listingId).getResultList());
+        return rows.stream()
+                .map(row -> new TakedownMark((String) row[0], (String) row[1], ListingCode.of((String) row[2]),
+                        TakedownReasonGroup.valueOf((String) row[3]), new StopNote((String) row[4]), (String) row[5],
+                        instantOf(row[6])))
+                .toList();
+    }
+
+    /** E06S9-D12: one statement, none for no id. */
+    @Override
+    @SuppressWarnings("unchecked")
+    public Set<String> findMarkedListingIds(Collection<String> listingIds) {
+        if (listingIds.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf((List<String>) entityManager.createNativeQuery(MARKED_IDS).setParameter("ids", listingIds)
+                .getResultList());
+    }
+
+    /** E06S9-D12: one statement. */
+    @Override
+    public List<EarlierListing> findEarlierListings(String listingId, int limit) {
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(EARLIER_LISTINGS)
+                .setParameter("listingId", listingId).setParameter("limit", limit).getResultList());
+        return rows.stream()
+                .map(row -> new EarlierListing(rowOf(row), row[9] == null ? null : archiveOf((String) row[0], row, 9)))
+                .toList();
+    }
+
+    /** E06S9-D12: one statement, none for no id; a listing without a takedown is left out. */
+    @Override
+    public Map<String, List<TakedownEntry>> findTakedowns(Collection<String> listingIds, int perListing) {
+        if (listingIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Object[]> rows = resultRows(entityManager.createNativeQuery(TAKEDOWNS)
+                .setParameter("ids", listingIds).setParameter("perListing", perListing).getResultList());
+        Map<String, List<TakedownEntry>> byListing = new HashMap<>();
+        for (Object[] row : rows) {
+            TakedownRecord takedown = new TakedownRecord((String) row[0], (String) row[1],
+                    TakedownReasonGroup.valueOf((String) row[2]), new StopNote((String) row[3]), (String) row[4],
+                    instantOf(row[5]), ListingState.valueOf((String) row[6]), (String) row[7], instantOf(row[8]),
+                    row[9] == null ? null : new StopNote((String) row[9]));
+            byListing.computeIfAbsent(takedown.listingId(), id -> new ArrayList<>())
+                    .add(new TakedownEntry(takedown, (Boolean) row[10]));
+        }
+        Map<String, List<TakedownEntry>> answer = new HashMap<>();
+        byListing.forEach((listingId, entries) -> answer.put(listingId, List.copyOf(entries)));
+        return Map.copyOf(answer);
+    }
+
+    /** E06S9-D12: one statement on uq_listing_takedowns_open, the first page or the page before the cursor. */
+    @Override
+    public List<ListingRow> findOpenTakedownListings(String beforeListingIdOrNull, int limit) {
+        jakarta.persistence.Query query = beforeListingIdOrNull == null
+                ? entityManager.createNativeQuery(OPEN_TAKEDOWN_LISTINGS_FIRST)
+                : entityManager.createNativeQuery(OPEN_TAKEDOWN_LISTINGS_NEXT).setParameter("before",
+                beforeListingIdOrNull);
+        return rowsOf(query.setParameter("limit", limit));
+    }
+
+    private List<ListingRow> rowsOf(jakarta.persistence.Query query) {
+        List<Object[]> rows = resultRows(query.getResultList());
+        return rows.stream().map(ListingRepositoryAdapter::rowOf).toList();
+    }
+
+    /** A listing row from the first nine columns of a native result, as {@link #ROW_COLUMNS} orders them. */
+    private static ListingRow rowOf(Object[] row) {
+        Long rowVersion = longOf(row[8]);
+        return new ListingRow((String) row[0], ListingCode.of((String) row[1]), (String) row[2],
+                TransactionType.valueOf((String) row[3]), (String) row[4], ListingState.valueOf((String) row[5]),
+                (String) row[6], instantOf(row[7]), rowVersion == null ? 0L : rowVersion);
+    }
+
+    /** An archive record from five columns (group, note, actor, time, state before) from {@code offset}. */
+    private static ArchiveRecord archiveOf(String listingId, Object[] row, int offset) {
+        String note = (String) row[offset + 1];
+        return new ArchiveRecord(listingId, ArchiveReasonGroup.valueOf((String) row[offset]),
+                note == null ? null : new StopNote(note), (String) row[offset + 2], instantOf(row[offset + 3]),
+                ListingState.valueOf((String) row[offset + 4]));
     }
 
     private static boolean violates(RuntimeException e, String constraintName) {

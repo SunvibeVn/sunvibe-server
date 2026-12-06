@@ -1,6 +1,7 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.adapter;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -102,8 +103,9 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
                                                         String wardCode, String addressKey,
                                                         Instant createdAtOrAfter) {
         return jpaRepository
-                .findFirstByPhoneNormalizedAndIntentAndWardCodeAndAddressKeyAndCreatedAtGreaterThanEqualOrderByCreatedAtDescIdDesc(
-                        phoneNormalized, intent, wardCode, addressKey, createdAtOrAfter)
+                .findBySubmission(phoneNormalized, intent, wardCode, addressKey, createdAtOrAfter, Limit.of(1))
+                .stream()
+                .findFirst()
                 .map(mapper::toDomain);
     }
 

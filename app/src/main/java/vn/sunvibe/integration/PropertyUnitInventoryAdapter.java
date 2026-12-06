@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAddressFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
+import vn.sunvibe.listing.core.application.shared.external.property.UnitPlacementFacts;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitLocationUseCase;
@@ -50,6 +51,17 @@ public class PropertyUnitInventoryAdapter implements UnitInventoryPort {
                 .findFirst()
                 .map(view -> new UnitAddressFacts(view.unitId(), view.unitCodeOrNull(), view.locationLabelOrNull(),
                         view.streetOrNull(), view.wardNameOrNull()));
+    }
+
+    /** listing-publish E06-S9 spec E06S9-D13: the unit's code and property, copied from property's intake read. */
+    @Override
+    public List<UnitPlacementFacts> placements(Collection<String> unitIds) {
+        if (unitIds.size() > MAX_UNITS) {
+            throw new IllegalArgumentException("At most 250 units a call.");
+        }
+        return intakes.forUnits(unitIds).stream()
+                .map(view -> new UnitPlacementFacts(view.unitId(), view.unitCodeOrNull(), view.propertyId()))
+                .toList();
     }
 
     private static boolean differs(UnitIntakeView view) {

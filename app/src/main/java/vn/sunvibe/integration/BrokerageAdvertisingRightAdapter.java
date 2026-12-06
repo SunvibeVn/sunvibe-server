@@ -11,6 +11,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 
 import java.util.Collection;
 import java.util.List;
@@ -66,10 +67,28 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
     public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
         return rights.answers(List.of(new AdvertisingPair(unitId, agreementId))).stream()
                 .findFirst()
-                .map(view -> new AdvertisingReviewFacts(view.unitId(), view.agreementId(), view.ended(), view.allowed(),
-                        view.reasonGroups(), view.endDateOrNull(), view.interiorPhotos(), view.exteriorPhotos(),
-                        toFacts(view.termsInEffectOrNull()), view.pendingStartDateOrNull(),
-                        toFacts(view.pendingTermsOrNull())));
+                .map(BrokerageAdvertisingRightAdapter::toReviewFacts);
+    }
+
+    /**
+     * listing-publish E06-S7c spec E06S7c-D7: E05's answers for the pairs in one {@code answers} call, each view copied as
+     * {@link #review} copies it; an empty set makes no call.
+     */
+    @Override
+    public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
+        if (pairs.isEmpty()) {
+            return List.of();
+        }
+        return rights.answers(pairs.stream().map(pair -> new AdvertisingPair(pair.unitId(), pair.agreementId()))
+                        .toList()).stream()
+                .map(BrokerageAdvertisingRightAdapter::toReviewFacts)
+                .toList();
+    }
+
+    private static AdvertisingReviewFacts toReviewFacts(AdvertisingRightView view) {
+        return new AdvertisingReviewFacts(view.unitId(), view.agreementId(), view.ended(), view.allowed(),
+                view.reasonGroups(), view.endDateOrNull(), view.interiorPhotos(), view.exteriorPhotos(),
+                toFacts(view.termsInEffectOrNull()), view.pendingStartDateOrNull(), toFacts(view.pendingTermsOrNull()));
     }
 
     private static AgreementTermsFacts.Terms toFacts(AdvertisingRightView.Terms termsOrNull) {

@@ -2,6 +2,8 @@ package vn.sunvibe.acquisition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.acquisition.AcquisitionApiTestSupport.fieldNames;
 import static vn.sunvibe.survey.SurveyApiTestSupport.appointmentOf;
@@ -9,6 +11,8 @@ import static vn.sunvibe.survey.SurveyApiTestSupport.assertError;
 import static vn.sunvibe.survey.SurveyApiTestSupport.ok;
 
 import java.math.BigDecimal;
+import java.net.http.HttpRequest;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -21,6 +25,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -79,6 +85,8 @@ class OwnerLeadIntentChangeApiPostgresTest {
 	private TestUser sale;
 	private TestUser otherSale;
 	private TestUser leader;
+	/** Leads made by sending the form again; {@link SurveyApiTestSupport} does not know them. */
+	private final List<String> resubmittedLeadIds = new ArrayList<>();
 
 	@BeforeAll
 	void setUp() throws Exception {
@@ -91,6 +99,7 @@ class OwnerLeadIntentChangeApiPostgresTest {
 
 	@AfterAll
 	void tearDown() {
+		AcquisitionApiTestSupport.deleteLeads(jdbc, resubmittedLeadIds);
 		survey.cleanUp();
 	}
 
@@ -328,9 +337,144 @@ class OwnerLeadIntentChangeApiPostgresTest {
 				.isBefore(Instant.parse(first.path("occurredAt").asString())));
 	}
 
+	// ==================== acquisition-owner-intake BR-10 after a requirement change (SV-006) ====================
+
+	/**
+	 * acquisition-owner-intake BR-10: "the same requirement" is the one the owner sent. After staff change it, the
+	 * same form sent again within 5 minutes is still the first submission, under a new key and then under that key.
+	 */
+	@ParameterizedTest(name = "sent {0}, changed to {2}")
+	@CsvSource({ "LONG_TERM_RENT, MONTH, SHORT_TERM_RENT, NIGHT", "SHORT_TERM_RENT, NIGHT, LONG_TERM_RENT, MONTH" })
+	void submitAgain_sentRequirementAfterAChange_replaysTheFirstCode(String sent, String sentUnit, String changed,
+			String changedUnit) throws Exception {
+		String leadId = survey.lead(leader, sale, "CONTACTED", sent, priceIn(sentUnit));
+		String code = requestCode(leadId);
+		String snapshot = snapshot(leadId);
+		Map<String, Object> sentAgain = sameForm(leadId, sent, sentUnit);
+		changeRequirement(leadId, changed, changedUnit);
+		String key = "resend-test-0000-" + sent;
+		int consents = jdbc.queryForObject("select count(*) from consent_records", Integer.class);
+		int activities = activitiesOf(leadId);
+
+		Result underNewKey = submit(sentAgain, key);
+		Result underSameKey = submit(sentAgain, key);
+
+		assertReplayOf(code, underNewKey);
+		assertReplayOf(code, underSameKey);
+		assertEquals(1, leadsOfPhone(leadId));
+		assertEquals(consents, jdbc.queryForObject("select count(*) from consent_records", Integer.class));
+		assertEquals(activities, activitiesOf(leadId));
+		assertEquals(leadId, jdbc.queryForObject(
+				"select lead_id from owner_intake_idempotency_keys where idempotency_key = ?", String.class, key));
+		assertEquals(snapshot, snapshot(leadId));
+		assertEquals(changed, intent(leadId));
+	}
+
+	/**
+	 * acquisition-owner-intake BR-10: the requirement staff recorded was never sent by the owner, so a form with it is
+	 * a new submission; each of the two forms then replays its own lead.
+	 */
+	@ParameterizedTest(name = "sent {0}, changed to {2}")
+	@CsvSource({ "LONG_TERM_RENT, MONTH, SHORT_TERM_RENT, NIGHT", "SHORT_TERM_RENT, NIGHT, LONG_TERM_RENT, MONTH" })
+	void submit_changedRequirementTheOwnerNeverSent_createsANewLead(String sent, String sentUnit, String changed,
+			String changedUnit) throws Exception {
+		String leadId = survey.lead(leader, sale, "CONTACTED", sent, priceIn(sentUnit));
+		String code = requestCode(leadId);
+		String snapshot = snapshot(leadId);
+		changeRequirement(leadId, changed, changedUnit);
+		Map<String, Object> withTheChange = sameForm(leadId, changed, changedUnit);
+
+		Result created = submit(withTheChange, null);
+
+		String newCode = newLeadCode(created);
+		assertNotEquals(code, newCode);
+		assertEquals(2, leadsOfPhone(leadId));
+		assertReplayOf(newCode, submit(withTheChange, null));
+		assertReplayOf(code, submit(sameForm(leadId, sent, sentUnit), null));
+		assertEquals(2, leadsOfPhone(leadId));
+		assertEquals(snapshot, snapshot(leadId));
+	}
+
+	/** After two changes the submission is still the first requirement, not the one before the latest change. */
+	@Test
+	void submitAgain_afterTwoChanges_matchesOnlyTheRequirementSentFirst() throws Exception {
+		String leadId = survey.lead(leader, sale, "CONTACTED", "LONG_TERM_RENT", priceIn("MONTH"));
+		String code = requestCode(leadId);
+		changeRequirement(leadId, "SHORT_TERM_RENT", "NIGHT");
+		changeRequirement(leadId, "LONG_TERM_RENT", "MONTH");
+
+		assertReplayOf(code, submit(sameForm(leadId, "LONG_TERM_RENT", "MONTH"), null));
+		String shortTermCode = newLeadCode(submit(sameForm(leadId, "SHORT_TERM_RENT", "NIGHT"), null));
+
+		assertNotEquals(code, shortTermCode);
+		assertEquals(2, leadsOfPhone(leadId));
+	}
+
 	// ==================== helpers ====================
 
 	private record Visited(String leadId, String id) {
+	}
+
+	/** The public form with the lead's phone and address, as its owner would send it. */
+	private Map<String, Object> sameForm(String leadId, String intent, String priceUnit) {
+		String address = jdbc.queryForObject("select address_detail from owner_leads where id = ?", String.class,
+				leadId);
+		return AcquisitionApiTestSupport.intakeBody(SurveyApiTestSupport.WARD, survey.phone(leadId), address, intent,
+				priceIn(priceUnit));
+	}
+
+	/** Sends the public intake form, with the idempotency key when one is given. */
+	private Result submit(Map<String, Object> form, String keyOrNull) throws Exception {
+		HttpRequest.Builder request = api.request(null, "/api/v1/public/owner-intake-requests")
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString(api.json().writeValueAsString(form), StandardCharsets.UTF_8));
+		if (keyOrNull != null) {
+			request.header("Idempotency-Key", keyOrNull);
+		}
+		return api.send(request.build());
+	}
+
+	/** The request code of a submission that made a lead; the lead is removed after the tests. */
+	private String newLeadCode(Result result) {
+		assertEquals(202, result.status(), result.rawBody());
+		assertNull(result.header("Idempotent-Replayed"), result.rawBody());
+		String code = result.body().path("requestCode").asString();
+		resubmittedLeadIds.add(AcquisitionApiTestSupport.leadId(jdbc, code));
+		return code;
+	}
+
+	private static void assertReplayOf(String code, Result result) {
+		assertEquals(202, result.status(), result.rawBody());
+		assertEquals(code, result.body().path("requestCode").asString(), result.rawBody());
+		assertEquals("true", result.header("Idempotent-Replayed"), result.rawBody());
+	}
+
+	private void changeRequirement(String leadId, String newIntent, String priceUnit) throws Exception {
+		ok(post(leadId, body(survey.version(leadId), newIntent, priceIn(priceUnit), "Owner changed plans", today(),
+				"Owner said so")));
+	}
+
+	private static Map<String, Object> priceIn(String unit) {
+		return AcquisitionApiTestSupport.price("NIGHT".equals(unit) ? 800_000 : 12_000_000, unit);
+	}
+
+	private String requestCode(String leadId) {
+		return jdbc.queryForObject("select request_code from owner_leads where id = ?", String.class, leadId);
+	}
+
+	private String intent(String leadId) {
+		return jdbc.queryForObject("select intent from owner_leads where id = ?", String.class, leadId);
+	}
+
+	/** The History entries of the lead (owner_lead_activities). */
+	private int activitiesOf(String leadId) {
+		return jdbc.queryForObject("select count(*) from owner_lead_activities where lead_id = ?", Integer.class,
+				leadId);
+	}
+
+	private int leadsOfPhone(String leadId) {
+		return jdbc.queryForObject("select count(*) from owner_leads where phone_normalized = "
+				+ "(select phone_normalized from owner_leads where id = ?)", Integer.class, leadId);
 	}
 
 	/** A long-term lead of the sale with one visited appointment (booked, moved two days back and recorded). */

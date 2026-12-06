@@ -1,6 +1,7 @@
 package vn.sunvibe.listing.core.presentation.exception;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -11,18 +12,25 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.FieldError;
+import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingCodeTakenException;
+import vn.sunvibe.listing.core.domain.exception.ListingStateException;
 import vn.sunvibe.listing.core.domain.exception.RevisionNotSubmittableException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionPart;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionViolation;
 import vn.sunvibe.listing.core.presentation.controller.ListingController;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
@@ -46,11 +54,17 @@ import java.util.Set;
 @Slf4j
 public class ListingExceptionHandler {
 
+    /**
+     * listing BR-5: the message of the one "not found" body, which the public path's filter writes too, so a hidden
+     * listing and a refused code answer alike (listing-publish E06-S7 spec E06S7-D8).
+     */
+    public static final String NOT_FOUND_MESSAGE = "The resource was not found.";
     static final String FIELD_MESSAGE = "This value is not accepted.";
     static final String GROUP_MESSAGE = "This group stops the listing.";
     static final String CONFLICT_MESSAGE = "Something changed at the same time. Try again.";
     static final String NOT_SUBMITTABLE = "REVISION_NOT_SUBMITTABLE";
     static final String NOT_INDEPENDENT = "REVIEWER_NOT_INDEPENDENT";
+    static final String STATE_CONFLICT = "LISTING_STATE_CONFLICT";
     static final String REASON_MESSAGE = "This reason stops the decision.";
     static final String DISPLAY_REASON_MESSAGE = "This reason stops the put live.";
     private static final HttpStatusCode UNPROCESSABLE = HttpStatusCode.valueOf(422);
@@ -58,7 +72,8 @@ public class ListingExceptionHandler {
     /**
      * A refused listing command: the reason's status, code and message, and one entry per reason group in order; a
      * refused put live (E06-S6 spec E06S6-D19) has one entry per display reason in its fixed order, E05's groups right
-     * after {@code reasons.ADVERTISING_RIGHT}. Every other refusal's body is as before.
+     * after {@code reasons.ADVERTISING_RIGHT}; a handling mismatch (E06-S9 spec E06S9-D11) has the one entry
+     * {@code handlingNote.REQUIRED} or {@code handlingNote.NOT_EXPECTED}. Every other refusal's body is as before.
      */
     @ExceptionHandler(ListingRefusedException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleRefused(ListingRefusedException e) {
@@ -76,6 +91,10 @@ public class ListingExceptionHandler {
                 }
             }
         }
+        if (e.handlingEntryOrNull() != null) {
+            // listing-publish E06-S9 spec E06S9-D11 (plan E06S9-P4): the side of the handling reason that does not match
+            entries = List.of(ValidationError.of("handlingNote." + e.handlingEntryOrNull().name(), reason.message()));
+        }
         return ResponseEntity.status(reason.status()).body(ErrorResponse.of(reason.name(), reason.message(), entries));
     }
 
@@ -83,7 +102,7 @@ public class ListingExceptionHandler {
     @ExceptionHandler(ListingNotFoundException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotFound(ListingNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ErrorResponse.of(ErrorCode.NOT_FOUND, "The resource was not found.", List.of()));
+                .body(ErrorResponse.of(ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE, List.of()));
     }
 
     /** listing-detail BR-15: a concurrent insert of the same code (one in 10^12) is a conflict the caller may retry. */
@@ -110,15 +129,24 @@ public class ListingExceptionHandler {
     }
 
     /**
+     * listing section 3.2, listing-publish US-8, BR-12 (E06-S8 spec E06S8-D11, plan E06S8-P4): a stop command does not
+     * apply to the listing's state; a stable code, a fixed message, no entry.
+     */
+    @ExceptionHandler(ListingStateException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleListingState(ListingStateException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(ErrorResponse.of(STATE_CONFLICT,
+                "The command does not apply to the listing's state.", List.of()));
+    }
+
+    /**
      * listing-publish US-2 AC-4, E-4 (E06-S2 spec E06S2-D7, plan E06S2-P8): 422 with one entry per violation, in order,
-     * its field {@code <part>.<rule>} and a fixed message per rule; never the text that broke a rule.
+     * its field {@code <part>.<rule>} and a fixed message per rule; never the text that broke a rule. A fee name's entry
+     * is {@code feeName.<position>.<rule>} (E06-S7 spec 4.3, E06S7-D10, E-20).
      */
     @ExceptionHandler(RevisionNotSubmittableException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotSubmittable(RevisionNotSubmittableException e) {
         List<ValidationError> entries = e.violations().stream()
-                .map(violation -> ValidationError.of(
-                        violation.part().name().toLowerCase(Locale.ROOT) + "." + violation.rule().name(),
-                        ruleMessage(violation.rule())))
+                .map(violation -> ValidationError.of(fieldOf(violation), ruleMessage(violation.rule())))
                 .toList();
         return ResponseEntity.status(UNPROCESSABLE)
                 .body(ErrorResponse.of(NOT_SUBMITTABLE, "The revision cannot be submitted.", entries));
@@ -162,6 +190,31 @@ public class ListingExceptionHandler {
                 .body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED, "Validation failed.", entries));
     }
 
+    /**
+     * listing-search E07-S13 spec E07S13-D5: a request parameter whose value cannot be bound to its type (the public
+     * list's {@code page} that is not an integer, or does not fit one) answers 400 with one entry naming the parameter,
+     * never the value.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleParameterType(MethodArgumentTypeMismatchException e) {
+        return invalidParameters(List.of(e.getName()));
+    }
+
+    /**
+     * listing-search E07-S13 spec E07S13-D5: a request parameter that breaks its constraints in the built-in method
+     * validation (the public list's {@code page} outside 1 to 50) answers 400 with one entry per such parameter, named as
+     * its {@code @RequestParam} names it, never the value.
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleParameterConstraint(
+            HandlerMethodValidationException e) {
+        List<String> names = new ArrayList<>();
+        for (ParameterValidationResult result : e.getParameterValidationResults()) {
+            names.add(requestParameterName(result.getMethodParameter()));
+        }
+        return invalidParameters(names);
+    }
+
     /** A body that cannot be read; no entry, since its text is the caller's. */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleUnreadable(HttpMessageNotReadableException e) {
@@ -188,6 +241,33 @@ public class ListingExceptionHandler {
         log.error("Unexpected error in listing: {} (correlationId={})", e.getClass().getName(), CorrelationId.current());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ErrorResponse.of(ErrorCode.INTERNAL_ERROR, "Unexpected server error.", List.of()));
+    }
+
+    /** 400 VALIDATION_FAILED with one entry per parameter name, in order, each once, with the fixed field message. */
+    private static ResponseEntity<ErrorResponse<ValidationError>> invalidParameters(List<String> names) {
+        List<ValidationError> entries = new ArrayList<>();
+        new LinkedHashSet<>(names).forEach(name -> entries.add(ValidationError.of(name, FIELD_MESSAGE)));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED, "Validation failed.", entries));
+    }
+
+    /** The name the parameter's {@code @RequestParam} gives it, else its name in the method. */
+    private static String requestParameterName(MethodParameter parameter) {
+        RequestParam requestParam = parameter.getParameterAnnotation(RequestParam.class);
+        if (requestParam != null && !requestParam.name().isEmpty()) {
+            return requestParam.name();
+        }
+        if (requestParam != null && !requestParam.value().isEmpty()) {
+            return requestParam.value();
+        }
+        return String.valueOf(parameter.getParameterName());
+    }
+
+    private static String fieldOf(RevisionViolation violation) {
+        if (violation.part() == RevisionPart.FEE_NAME) {
+            return "feeName." + violation.feePositionOrNull() + "." + violation.rule().name();
+        }
+        return violation.part().name().toLowerCase(Locale.ROOT) + "." + violation.rule().name();
     }
 
     /** One fixed message per submission rule (plan E06S2-P8). */

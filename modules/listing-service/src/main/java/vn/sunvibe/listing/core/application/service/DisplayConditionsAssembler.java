@@ -5,11 +5,13 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
 import vn.sunvibe.listing.core.domain.model.listing.AgreementReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayConditions;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
+import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.UnitAvailability;
@@ -17,8 +19,14 @@ import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Composes the display facts of a listing (listing-publish E06-S6 spec E06S6-D4; ADR-012 decision 2, read 1) from E05,
@@ -32,6 +40,9 @@ import java.util.Optional;
  */
 @Component
 public class DisplayConditionsAssembler {
+
+    /** listing-publish E06-S7c spec E06S7c-D3: the rows of one set read, E05's bound of pairs per call. */
+    static final int MAX_ROWS = AdvertisingRightPort.MAX_PAIRS;
 
     private final AdvertisingRightPort rights;
     private final UnitInventoryPort units;
@@ -74,13 +85,84 @@ public class DisplayConditionsAssembler {
      */
     public DisplayConditions withoutLock(ListingRow row, ListingState state, Instant now) {
         Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId());
-        Advertising advertising = review
-                .map(facts -> new Advertising(facts.ended(), facts.allowed(), groupsOf(facts.reasonGroups()),
-                        ListingCommandService.inEffectSnapshotOrNull(facts.inEffectOrNull(), now)))
-                .orElse(Advertising.NONE);
+        Advertising advertising = review.map(facts -> reviewed(facts, now)).orElse(Advertising.NONE);
         Unit unit = unitOf(row.unitId());
         FreshnessSummary freshness = listings.findFreshnessSummary(row.listingId());
         return conditions(state, advertising, unit, freshness);
+    }
+
+    /**
+     * The facts of a set of listings for the listing job (listing-publish E06-S7c spec E06S7c-D3; ADR-012 decision 2, set
+     * reads): one {@code reviews} call with each distinct (unit, agreement) pair and one {@code availability} call with
+     * each distinct unit, in first-seen order, without a lock; each answer then mapped to every row that holds its key,
+     * as {@link #withoutLock(ListingRow, ListingState, Instant)} maps it for one, with the row's stored state and the
+     * summary of the map. One entry per row, in the rows' order. A fact of a row listing does not know (an E05 group, an
+     * availability, terms outside their bounds) empties only that row's entry; a port's failure, or a key a port answers
+     * twice, fails the whole set.
+     *
+     * @throws IllegalArgumentException more than {@link #MAX_ROWS} rows, or a row whose listing is not a key of the map,
+     *                                  before any read
+     * @throws IllegalStateException    a port answered one pair or one unit twice
+     */
+    public List<ListingConditions> withoutLock(List<ListingRow> rows, Map<String, FreshnessSummary> freshnessByListing,
+                                               Instant now) {
+        if (rows.size() > MAX_ROWS) {
+            throw new IllegalArgumentException("at most " + MAX_ROWS + " listings a set read");
+        }
+        for (ListingRow row : rows) {
+            if (!freshnessByListing.containsKey(row.listingId())) {
+                throw new IllegalArgumentException("each listing of a set read comes with its freshness summary");
+            }
+        }
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Set<UnitAgreementPair> pairs = new LinkedHashSet<>();
+        Set<String> unitIds = new LinkedHashSet<>();
+        for (ListingRow row : rows) {
+            pairs.add(new UnitAgreementPair(row.unitId(), row.agreementId()));
+            unitIds.add(row.unitId());
+        }
+        Map<UnitAgreementPair, AdvertisingReviewFacts> reviews = indexed(rights.reviews(List.copyOf(pairs)),
+                facts -> new UnitAgreementPair(facts.unitId(), facts.agreementId()));
+        Map<String, UnitAvailabilityFacts> availability = indexed(units.availability(List.copyOf(unitIds)),
+                UnitAvailabilityFacts::unitId);
+        List<ListingConditions> entries = new ArrayList<>(rows.size());
+        for (ListingRow row : rows) {
+            entries.add(entryOf(row, reviews.get(new UnitAgreementPair(row.unitId(), row.agreementId())),
+                    availability.get(row.unitId()), freshnessByListing.get(row.listingId()), now));
+        }
+        return List.copyOf(entries);
+    }
+
+    /** One row's entry; a fact listing does not know leaves it without facts (fail closed, E06S1-D9). */
+    private static ListingConditions entryOf(ListingRow row, AdvertisingReviewFacts reviewOrNull,
+                                             UnitAvailabilityFacts unitOrNull, FreshnessSummary freshness,
+                                             Instant now) {
+        try {
+            Advertising advertising = reviewOrNull == null ? Advertising.NONE : reviewed(reviewOrNull, now);
+            Unit unit = unitOrNull == null ? Unit.UNKNOWN : unitOf(unitOrNull);
+            return new ListingConditions(row.listingId(), conditions(row.storedState(), advertising, unit, freshness));
+        } catch (IllegalStateException e) {
+            return new ListingConditions(row.listingId(), null);
+        }
+    }
+
+    /** A port's answers by their key; a key answered twice is a broken port (java-core.md: duplicates on purpose). */
+    private static <K, V> Map<K, V> indexed(List<V> answers, Function<V, K> keyOf) {
+        Map<K, V> byKey = new HashMap<>();
+        for (V answer : answers) {
+            if (byKey.putIfAbsent(keyOf.apply(answer), answer) != null) {
+                throw new IllegalStateException("a port answered one key twice");
+            }
+        }
+        return byKey;
+    }
+
+    /** E05's review answer as the display facts read it: groups by code, terms in effect through E06S6-D20. */
+    private static Advertising reviewed(AdvertisingReviewFacts facts, Instant now) {
+        return new Advertising(facts.ended(), facts.allowed(), groupsOf(facts.reasonGroups()),
+                ListingCommandService.inEffectSnapshotOrNull(facts.inEffectOrNull(), now));
     }
 
     private Advertising lockedAdvertising(ListingRow row, Instant now) {

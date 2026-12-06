@@ -32,6 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
  * names, the bodies by reference; every response property required, nullable exactly as section 4 says, each nullable
  * reference as {@code anyOf} of its reference and null, the closed lists and the list bounds listed, and no user id
  * anywhere. Read from {@code /v3/api-docs} with the annotations of {@link ListingOpenApiTest}, so its context is reused.
+ * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
+ * section 8.3 lists.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -132,7 +134,8 @@ class ListingReviewOpenApiTest {
 				"reasons.AUTHOR", "reasons.ASSIGNED_SALE"));
 		codes.put("decideListingRevision 404", List.of("NOT_FOUND"));
 		codes.put("decideListingRevision 409", List.of("LISTING_ARCHIVED", "CONCURRENT_MODIFICATION",
-				"REVISION_NOT_PENDING", "REVISION_TERMS_MISMATCH"));
+				"REVISION_NOT_PENDING", "REVISION_TERMS_MISMATCH", "TAKEDOWN_HANDLING_MISMATCH", "handlingNote.REQUIRED",
+				"handlingNote.NOT_EXPECTED"));
 		codes.put("getListingRevisionDecision 403", List.of("SALE", "SALE_LEADER", "SALES_MANAGER", "ADMIN",
 				"LISTING_REVIEWER"));
 		codes.put("getListingRevisionDecision 404", List.of("NOT_FOUND"));
@@ -176,7 +179,7 @@ class ListingReviewOpenApiTest {
 		Map<String, List<String>> expectedProperties = new LinkedHashMap<>();
 		expectedProperties.put("ListingReviewQueue", List.of("hasMore", "items"));
 		expectedProperties.put("ListingReviewQueueItem", List.of("code", "listingId", "notEligibleReasons",
-				"revisionNo", "submittedAt", "title", "unit", "viewerMayReview"));
+				"revisionNo", "submittedAt", "takedownMarked", "title", "unit", "viewerMayReview"));
 		expectedProperties.put("ListingRevisionReview", List.of("advertising", "checklist", "code", "dataVersion",
 				"freshness", "listingId", "notEligibleReasons", "revisionNo", "status", "termsMatch", "unit",
 				"viewerMayReview"));
@@ -186,7 +189,7 @@ class ListingReviewOpenApiTest {
 		expectedProperties.put("ListingReviewFreshness", List.of("confirmedOn", "deadlinePassed", "latestValid",
 				"validThrough"));
 		expectedProperties.put("ListingRevisionDecisionRequest", List.of("changeReasons", "checks", "dataVersion",
-				"note", "outcome", "rejectionGroup"));
+				"handlingNote", "note", "outcome", "rejectionGroup"));
 		expectedProperties.put("ListingRevisionDecision", List.of("changeReasons", "checklistVersion", "decidedAt",
 				"note", "outcome", "rejectionGroup"));
 		expectedProperties.put("ListingUnitLocation", List.of("locationLabel", "street", "unitCode", "wardName"));
@@ -201,7 +204,7 @@ class ListingReviewOpenApiTest {
 		expectedNullable.put("ListingReviewAdvertising", List.of("endDate", "pending", "termsInEffect"));
 		expectedNullable.put("ListingReviewUnit", List.of("availability", "unitCode"));
 		expectedNullable.put("ListingReviewFreshness", List.of("confirmedOn", "latestValid", "validThrough"));
-		expectedNullable.put("ListingRevisionDecisionRequest", List.of("changeReasons", "checks", "note",
+		expectedNullable.put("ListingRevisionDecisionRequest", List.of("changeReasons", "checks", "handlingNote", "note",
 				"rejectionGroup"));
 		expectedNullable.put("ListingRevisionDecision", List.of("checklistVersion", "note", "rejectionGroup"));
 		expectedNullable.put("ListingUnitLocation", List.of("locationLabel", "street", "unitCode", "wardName"));
@@ -262,6 +265,7 @@ class ListingReviewOpenApiTest {
 		assertEquals(5, request.path("changeReasons").path("maxItems").asInt(-1),
 				request.path("changeReasons").toString());
 		assertEquals(4000, request.path("note").path("maxLength").asInt(-1));
+		assertEquals(4000, request.path("handlingNote").path("maxLength").asInt(-1));
 		assertEquals("int64", request.path("dataVersion").path("format").asString());
 		assertEquals("int64", schemas.path("ListingRevisionReview").path("properties").path("dataVersion")
 				.path("format").asString());

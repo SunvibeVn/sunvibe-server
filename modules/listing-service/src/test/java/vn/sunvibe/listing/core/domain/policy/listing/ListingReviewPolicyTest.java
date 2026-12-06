@@ -12,7 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Who may decide a revision (listing-publish BR-7, US-4 AC-4, E-6; listing BR-16; E06-S4 spec E06S4-D2 to D5; RV-2
  * policy half): a reviewer role, none of the authors, not the assigned Sale whatever roles, a Pending review revision of
- * a listing not archived; every reason in contract order.
+ * a listing not archived; every reason in contract order. Pinned before listing-publish E06-S8 (spec section 8.1),
+ * which keeps these four tests as they are and adds the tests of {@code reinstatementIneligibility} (E06S8-D12).
  */
 class ListingReviewPolicyTest {
 
@@ -67,5 +68,36 @@ class ListingReviewPolicyTest {
         assertEquals(List.of(ReviewIneligibility.NOT_A_REVIEWER),
                 ListingReviewPolicy.ineligibility(Set.of(), "M1", null, Set.of(), RevisionStatus.PENDING_REVIEW,
                         false));
+    }
+
+    /** listing-publish E06-S8 spec E06S8-D12, ST-11: a reviewer neither the assignee nor an author of the Live revision. */
+    @Test
+    void reinstatementIneligibility_eligibleReviewer_empty() {
+        assertEquals(List.of(), ListingReviewPolicy.reinstatementIneligibility(REVIEWER, "R1", "S1", Set.of("S1", "S2")));
+        assertEquals(List.of(), ListingReviewPolicy.reinstatementIneligibility(ADMIN, "A1", null, Set.of("S1")));
+    }
+
+    /** E06S8-D12: NOT_A_REVIEWER, AUTHOR, ASSIGNED_SALE in that order; the assigned Sale whatever roles they hold. */
+    @Test
+    void reinstatementIneligibility_everyReason_contractOrder() {
+        assertEquals(List.of(ReviewIneligibility.NOT_A_REVIEWER, ReviewIneligibility.AUTHOR,
+                        ReviewIneligibility.ASSIGNED_SALE),
+                ListingReviewPolicy.reinstatementIneligibility(Set.of("ROLE_SALE"), "S1", "S1", Set.of("S1")));
+        assertEquals(List.of(ReviewIneligibility.ASSIGNED_SALE),
+                ListingReviewPolicy.reinstatementIneligibility(ADMIN, "A1", "A1", Set.of("S1")));
+        assertEquals(List.of(ReviewIneligibility.ASSIGNED_SALE), ListingReviewPolicy.reinstatementIneligibility(
+                Set.of("ROLE_ADMIN", "ROLE_LISTING_REVIEWER", "ROLE_SALE_LEADER", "ROLE_SALE"), "A1", "A1", Set.of()));
+        assertEquals(List.of(ReviewIneligibility.AUTHOR),
+                ListingReviewPolicy.reinstatementIneligibility(REVIEWER, "R1", "S1", Set.of("R1", "S1")));
+        assertEquals(List.of(ReviewIneligibility.NOT_A_REVIEWER),
+                ListingReviewPolicy.reinstatementIneligibility(MANAGER, "M1", "S1", Set.of("S1")));
+    }
+
+    /** E06S8-D12: with no Live revision (a return to Unpublished) the author set is empty; only the assignee is out. */
+    @Test
+    void reinstatementIneligibility_noLiveAuthors_onlyAssignee() {
+        assertEquals(List.of(), ListingReviewPolicy.reinstatementIneligibility(REVIEWER, "R1", "S1", Set.of()));
+        assertEquals(List.of(ReviewIneligibility.ASSIGNED_SALE),
+                ListingReviewPolicy.reinstatementIneligibility(REVIEWER, "R1", "R1", Set.of()));
     }
 }
