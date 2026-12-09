@@ -91,6 +91,9 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 	/** The anonymous list of shown listings (listing-search E07-S13 spec E07S13-D10). */
 	static final String PUBLIC_LISTINGS_PATTERN = "/api/v1/public/listings";
 
+	/** The anonymous listing report (listing-detail E07-S2 spec E07S2-D13). */
+	static final String PUBLIC_LISTING_REPORTS_PATTERN = "/api/v1/public/listing-reports";
+
 	private final EntityManagerFactory entityManagerFactory;
 
 	public OpenInViewExceptMediaContentConfig(EntityManagerFactory entityManagerFactory) {
@@ -114,6 +117,6 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 						BROKERAGE_AGREEMENT_SUSPENSION_RELEASE_PATTERN, BROKERAGE_AGREEMENT_TERMINATION_PATTERN,
 						BROKERAGE_AGREEMENT_CANCELLATION_PATTERN, LISTINGS_PATTERN, LISTING_PATTERN,
 						LISTINGS_BY_AGREEMENT_PATTERN, LISTING_SUBRESOURCES_PATTERN, PUBLIC_LISTING_PATTERN,
-						PUBLIC_LISTINGS_PATTERN);
+						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN);
 	}
 }

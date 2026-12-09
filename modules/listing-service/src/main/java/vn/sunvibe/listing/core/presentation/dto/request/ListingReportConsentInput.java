@@ -18,8 +18,8 @@ public record ListingReportConsentInput(
                 description = "true: the reporter agrees to be contacted about this report; false is refused")
         Boolean accepted,
         @NotBlank @Size(max = 40)
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minLength = 1, maxLength = 40,
-                description = "The version of the consent sentence the page showed; the current one is"
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 40,
+                description = "The version of the consent sentence the page showed, not blank; the current one is"
                         + " listing-report-2026-11-14")
         String noticeVersion) {
 

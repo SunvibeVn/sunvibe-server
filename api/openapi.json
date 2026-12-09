@@ -2581,6 +2581,111 @@
         "tags" : [ "property-controller" ]
       }
     },
+    "/api/v1/public/listing-reports" : {
+      "post" : {
+        "operationId" : "submitListingReport",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingReportRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingReportAccepted"
+                }
+              }
+            },
+            "description" : "Taken; nothing is promised and no report is named. The same answer whether the report was stored, absorbed as a repeat or dropped",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: a field breaks its rule, one entry naming it, never the value; or MALFORMED_REQUEST: the body cannot be read (unreadable JSON, an unknown category, a wrong JSON type), no entry",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is larger than 16 KB, or its length is not announced",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many reports from this address; the Retry-After header gives the seconds to wait"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR: the report could not be handled",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "summary" : "Report a listing without an account",
+        "tags" : [ "Public listing" ]
+      }
+    },
     "/api/v1/public/listings" : {
       "get" : {
         "operationId" : "listPublicListings",
@@ -21907,6 +22012,64 @@
           }
         },
         "required" : [ "amount", "currency", "unit" ]
+      },
+      "ListingReportAccepted" : {
+        "type" : "object",
+        "properties" : {
+          "companyChannel" : {
+            "type" : [ "string", "null" ],
+            "description" : "The company's contact channel, at most 40 characters, the same for every report; null when none is set"
+          }
+        },
+        "required" : [ "companyChannel" ]
+      },
+      "ListingReportConsentInput" : {
+        "type" : "object",
+        "properties" : {
+          "accepted" : {
+            "type" : "boolean",
+            "description" : "true: the reporter agrees to be contacted about this report; false is refused"
+          },
+          "noticeVersion" : {
+            "type" : "string",
+            "description" : "The version of the consent sentence the page showed, not blank; the current one is listing-report-2026-11-14",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "accepted", "noticeVersion" ]
+      },
+      "ListingReportRequest" : {
+        "type" : "object",
+        "properties" : {
+          "category" : {
+            "type" : "string",
+            "description" : "The reason of the report",
+            "enum" : [ "WRONG_INFORMATION", "ALREADY_RENTED", "SUSPECTED_SCAM", "MONEY_REQUESTED", "PRIVACY_EXPOSURE", "OTHER" ]
+          },
+          "consent" : {
+            "$ref" : "#/components/schemas/ListingReportConsentInput"
+          },
+          "contact" : {
+            "type" : "string",
+            "description" : "Private. Optional: a Vietnamese phone number or an e-mail address to be contacted at; it needs the consent",
+            "maxLength" : 254,
+            "minLength" : 0
+          },
+          "description" : {
+            "type" : "string",
+            "description" : "Private. Optional: at most 1,000 characters, trimmed, no U+0000; at least 20 when the category is OTHER, which needs one",
+            "maxLength" : 1000,
+            "minLength" : 0
+          },
+          "listingCode" : {
+            "type" : "string",
+            "description" : "The public code of the listing, as its page shows it; not blank",
+            "maxLength" : 32,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "category", "listingCode" ]
       },
       "ListingResumptionRequest" : {
         "type" : "object",

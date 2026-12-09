@@ -17,8 +17,8 @@ import vn.sunvibe.listing.core.domain.model.report.ListingReportCategory;
 @Schema(name = "ListingReportRequest")
 public record ListingReportRequest(
         @NotBlank @Size(max = 32)
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minLength = 1, maxLength = 32,
-                description = "The public code of the listing, as its page shows it")
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 32,
+                description = "The public code of the listing, as its page shows it; not blank")
         String listingCode,
         @NotNull
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The reason of the report")

@@ -208,6 +208,9 @@ app:
         - { method: GET, path: /api/v1/public/listings, limit: 60, window: 1m, bucket: public-listing-list, key-limit: 1200 }
         # The anonymous listing read by its public code (listing-publish E06-S7 spec E06S7-D8, assumption A-1)
         - { method: GET, path: "/api/v1/public/listings/*", limit: 60, window: 1m, bucket: public-listing-read }
+        # The anonymous report of a listing (listing-detail E07-S2 spec E07S2-D5): 5 an hour per address, and no key
+        # limit, so the web server's service key never lifts it; a refused or absorbed report counts too
+        - { method: POST, path: /api/v1/public/listing-reports, limit: 5, window: 1h, bucket: public-listing-report }
   sms:
     # SMS provider for OTPs: none (default; the phone channel must then not be on) or log, which prints OTPs to the
     # log and runs only in the dev, test and lan profiles. No real provider exists yet.
@@ -259,6 +262,11 @@ app:
       # base64 of at least 32 bytes, checked at start-up. Without LISTING_REPORT_HASH_KEY it is the acquisition key above,
       # which has no default, so no new secret is needed and the start-up still fails without a key.
       hash-key: ${LISTING_REPORT_HASH_KEY:${app.acquisition.hash-key}}
+    company-channel:
+      # The company's contact channel in the answer to a report (listing-detail E07-S2 spec E07S2-D2; its value is the
+      # owner's): trimmed, at most 40 characters without control characters, else the start-up stops. Empty (the
+      # default) means none, and the answer carries null.
+      value: ${LISTING_COMPANY_CHANNEL:}
   survey:
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
