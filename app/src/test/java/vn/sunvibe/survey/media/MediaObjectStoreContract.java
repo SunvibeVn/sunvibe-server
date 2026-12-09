@@ -25,14 +25,14 @@ import org.junit.jupiter.api.Test;
 
 import com.github.f4b6a3.ulid.UlidCreator;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.ListedObject;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.ObjectPage;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.PutOutcome;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.StoredObject;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreObjectNotFoundException;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.ListedObject;
+import vn.sunvibe.media.store.MediaObjectStore.ObjectPage;
+import vn.sunvibe.media.store.MediaObjectStore.PutOutcome;
+import vn.sunvibe.media.store.MediaObjectStore.StoredObject;
+import vn.sunvibe.media.store.StoreObjectNotFoundException;
+import vn.sunvibe.media.store.StoreUnavailableException;
 
 /**
  * The contract every media object store meets (survey-media spec 4.12, I-3, A-15; SM-18): create-only puts (a second

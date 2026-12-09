@@ -8,8 +8,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.StoreUnavailableException;
 
 /**
  * The media tests' store: the configured one behind a test-only spy (plan Global Constraints: switches vary at run

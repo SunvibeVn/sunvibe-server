@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.domain.model.media;
+package vn.sunvibe.media.common;
 
 /** The format detected from a source's bytes (survey-media spec 4.5). */
 public enum SourceFormat {

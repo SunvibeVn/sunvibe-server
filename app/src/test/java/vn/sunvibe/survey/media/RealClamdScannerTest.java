@@ -15,9 +15,9 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner.ScanVerdict;
-import vn.sunvibe.survey.core.infrastructure.media.scan.ClamAvScanner;
-import vn.sunvibe.survey.core.infrastructure.media.scan.ScanSamples;
+import vn.sunvibe.media.scan.MalwareScanner.ScanVerdict;
+import vn.sunvibe.media.scan.ClamAvScanner;
+import vn.sunvibe.media.common.ScanSamples;
 
 /**
  * The ClamAV adapter against a real {@code clamd} (survey-media spec A-15; plan PD-7): EICAR is FOUND, a clean JPEG is

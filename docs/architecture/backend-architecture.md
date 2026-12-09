@@ -14,6 +14,9 @@ This project follows a **Modular Monolith** architecture with **DDD + Hexagonal 
 - **Domain modules**: `modules/<name>-service`. With code today: `auth-service`, `property-service`,
   `acquisition-service`, `survey-service`, `brokerage-service` (E05, from the unit eligibility read on),
   `listing-service` (E06, from the listing create on). Empty placeholder: `notification-service`.
+- **Media library**: `modules/media-library`, package `vn.sunvibe.media` (ADR-013 decision 2): the stateless object
+  store, scanner and processor clients, the generic media types and the JPEG check, used by `survey-service` and
+  `listing-service` as a library. No `core` segment, no layers, no Spring state: each consumer builds its objects.
 
 Each module should follow the same architectural principles described in this document.
 
@@ -77,7 +80,7 @@ modules/{module-name}/src/main/java/vn/sunvibe/{module}/core/
 │   ├── scheduling/       # Scheduled triggers (*Job)
 │   ├── config/           # Infrastructure configuration
 │   ├── security/         # Security components
-│   ├── media/            # Media adapters and registration
+│   ├── media/            # Media client wiring (Media*Config), worker registration, spool; clients in modules/media-library
 │   ├── json/             # JSON helpers outside persistence
 │   ├── email/            # Email services
 │   ├── sms/              # SMS services
@@ -95,6 +98,16 @@ modules/{module-name}/src/main/java/vn/sunvibe/{module}/core/
 │   ├── validation/       # Custom validators
 │   └── openapi/          # OpenAPI documentation
 └── shared/               # Shared cross-cutting concerns
+```
+
+The media library has its own four packages (`naming-layout.md`, "The media library"):
+
+```
+modules/media-library/src/main/java/vn/sunvibe/media/
+├── store/        # Object store interface, its implementations, their settings, client factory and exceptions
+├── scan/         # Scanner interface, its implementations and exceptions, ScannerProbe
+├── processor/    # Image processor interface, its isolated client and exceptions
+└── common/       # Generic media types, the JPEG check, helpers of more than one package (ScanSamples, WriteDeadline)
 ```
 
 ## Dependency rules
@@ -123,18 +136,20 @@ Forbidden:
 
 ### Between modules (ADR-009)
 Full rule: `sunvibe-hub/docs/decisions/ADR-009-cross-module-ports.md`.
-- The only Gradle edges are `feature -> :modules:shared-service` and `app -> any module`; `shared-service` depends on
-  no module (ADR-003). `./gradlew checkModuleBoundaries` (run by `check`, so by `build` and CI) fails on any other
-  declared project dependency. Source imports are checked by the ArchUnit test
+- The only Gradle edges are `feature -> :modules:shared-service`, `app -> any module` and, for the media library,
+  `survey-service` and `listing-service` -> `:modules:media-library` -> `:modules:shared-service` (A003-1, A009-1);
+  `shared-service` depends on no module (ADR-003). `./gradlew checkModuleBoundaries` (run by `check`, so by `build`
+  and CI) fails on any other declared project dependency. Source imports are checked by the ArchUnit test
   `app/src/test/java/vn/sunvibe/architecture/ModuleBoundaryArchTest.java` (part of `test`, so of `build` and CI) on
   the compiled main classes of every module: feature cores `vn.sunvibe.<module>.core..` do not use each other;
-  `vn.sunvibe.shared..` uses no other `vn.sunvibe` class; no feature or shared class uses an app class
-  (`vn.sunvibe.config..`, `vn.sunvibe.integration..`, `vn.sunvibe.outbox..`, `SunvibeServerApplication`);
+  `vn.sunvibe.shared..` uses no other `vn.sunvibe` class, so not the library either; no feature or shared class uses
+  an app class (`vn.sunvibe.config..`, `vn.sunvibe.integration..`, `vn.sunvibe.outbox..`, `SunvibeServerApplication`);
   `vn.sunvibe.integration..` uses
   only feature classes in `..core.application.usecase..` and
-  `..core.application.shared.external..`; every class lives in one of these packages; other app classes
-  use no feature class except the named allowlist `SecurityConfig` -> `RoleName`, `JWTRequestFilter` (a new
-  exception needs an ADR-009 change).
+  `..core.application.shared.external..`; the media library `vn.sunvibe.media..` uses no feature, app or Spring
+  class, and of the feature cores only survey's and listing's use it; every class lives in one of these packages;
+  other app classes use no feature class except the named allowlist `SecurityConfig` -> `RoleName`,
+  `JWTRequestFilter` (a new exception needs an ADR-009 change).
 - The contract is checked the same way, in `test`: a filter in `app/src/test/java/vn/sunvibe/contract/` validates every
   `/api/**` answer of the API tests against `api/openapi.json`, and a fault fails the test class. Its exceptions are the
   four in `WireContract`; `app/build/reports/wire-contract/report.txt` shows what the tests reached (a CI artifact).
@@ -199,7 +214,8 @@ Full rule: `sunvibe-hub/docs/decisions/ADR-014-transactional-outbox.md`. Built w
 9. **Mappers** use factory methods, not reflection
 10. **No circular dependencies** between layers
 11. Register the module in `settings.gradle.kts` and as a dependency of `app/build.gradle.kts`
-12. **Depends only on `:modules:shared-service`**; calls to other modules go through a port and an adapter in `app` (ADR-009)
+12. **Depends only on `:modules:shared-service`** (survey-service and listing-service also on the media library
+    `:modules:media-library`, ADR-013 decision 2); calls to other modules go through a port and an adapter in `app` (ADR-009)
 
 ## Summary
 

@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.media.scan;
+package vn.sunvibe.media.common;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;

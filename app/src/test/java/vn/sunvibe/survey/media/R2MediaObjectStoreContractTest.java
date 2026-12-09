@@ -8,9 +8,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestInstance;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.infrastructure.media.store.S3ClientSettings;
-import vn.sunvibe.survey.core.infrastructure.media.store.S3MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.S3ClientSettings;
+import vn.sunvibe.media.store.S3MediaObjectStore;
 
 /**
  * The store contract against a Cloudflare R2 test bucket (survey-media spec 4.12, A-15; plan PD-7): MinIO is not R2,

@@ -1,9 +1,6 @@
-package vn.sunvibe.survey.core.infrastructure.media.store;
+package vn.sunvibe.media.store;
 
 import com.github.f4b6a3.ulid.UlidCreator;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreObjectNotFoundException;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
 
 import java.io.IOException;
 import java.io.InputStream;

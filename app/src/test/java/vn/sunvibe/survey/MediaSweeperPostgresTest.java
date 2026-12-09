@@ -31,7 +31,7 @@ import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
 import vn.sunvibe.survey.core.application.service.media.MediaContentDeletionJob;
 import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 
 /**
  * The sweep on PostgreSQL and the local store (survey-media spec 4.4 step 4, A-17, A-26; SM-13; plan Task A21):

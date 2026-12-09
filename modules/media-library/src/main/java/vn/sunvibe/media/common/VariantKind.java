@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.domain.model.media;
+package vn.sunvibe.media.common;
 
 /** The three processed JPEG variants and their bounds (survey-media spec A-4, A-28). */
 public enum VariantKind {

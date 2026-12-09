@@ -32,7 +32,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
 import vn.sunvibe.survey.core.application.service.media.MediaContentDeletionJob;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 
 /**
  * The holder's removal of a photo (survey-media spec 4.7, 5.4 removal order, A-10, A-17, A-23; SM-11, SM-16; plan

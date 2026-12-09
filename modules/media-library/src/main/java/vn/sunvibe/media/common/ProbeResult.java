@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.domain.model.media;
+package vn.sunvibe.media.common;
 
 /** How a health probe ended (survey-media spec A-18). */
 public enum ProbeResult {

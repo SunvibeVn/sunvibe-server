@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.media;
+package vn.sunvibe.media.common;
 
 import java.io.Closeable;
 import java.io.IOException;
