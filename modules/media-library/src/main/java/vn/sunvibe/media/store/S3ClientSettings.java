@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.media.store;
+package vn.sunvibe.media.store;
 
 import java.net.URI;
 import java.time.Duration;

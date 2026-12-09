@@ -1,9 +1,9 @@
-package vn.sunvibe.survey.core.application.shared.external.media;
+package vn.sunvibe.media.processor;
 
-import vn.sunvibe.survey.core.domain.model.media.MediaStatusReason;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
+import vn.sunvibe.media.common.MediaStatusReason;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.common.SourceFormat;
+import vn.sunvibe.media.common.VariantKind;
 
 import java.io.InputStream;
 import java.util.List;

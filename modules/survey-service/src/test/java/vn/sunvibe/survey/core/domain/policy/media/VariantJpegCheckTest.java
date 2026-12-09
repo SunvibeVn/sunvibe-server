@@ -1,7 +1,8 @@
 package vn.sunvibe.survey.core.domain.policy.media;
 
 import org.junit.jupiter.api.Test;
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
+import vn.sunvibe.media.common.VariantJpegCheck;
+import vn.sunvibe.media.common.VariantKind;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;

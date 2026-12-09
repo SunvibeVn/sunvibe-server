@@ -19,10 +19,10 @@ import org.slf4j.LoggerFactory;
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner.ScanVerdict;
-import vn.sunvibe.survey.core.application.shared.external.media.ScannerSilentException;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.infrastructure.media.scan.ClamAvScanner;
+import vn.sunvibe.media.scan.MalwareScanner.ScanVerdict;
+import vn.sunvibe.media.scan.ScannerSilentException;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.scan.ClamAvScanner;
 
 /**
  * The ClamAV adapter against a scripted clamd (survey-media spec 4.5 scan row, A-7, A-18; SM-3 adapter part): clean

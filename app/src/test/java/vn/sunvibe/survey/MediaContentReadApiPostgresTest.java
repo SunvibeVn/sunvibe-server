@@ -38,7 +38,7 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 
 /**
  * Content reads over HTTP (survey-media spec 5.4 content GET order, 7.1, ADR-011 decision 2, A-23, A-24, A-30; SM-14,

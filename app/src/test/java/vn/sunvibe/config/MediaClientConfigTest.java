@@ -11,11 +11,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.processor.ImageNormalizer;
+import vn.sunvibe.media.scan.MalwareScanner;
+import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
+import vn.sunvibe.media.common.ProbeResult;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 import vn.sunvibe.survey.core.infrastructure.media.processor.MediaProcessorConfig;
 import vn.sunvibe.survey.core.infrastructure.media.scan.MediaScannerConfig;

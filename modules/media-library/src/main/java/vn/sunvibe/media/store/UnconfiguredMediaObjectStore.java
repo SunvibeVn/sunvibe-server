@@ -1,7 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.media.store;
-
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+package vn.sunvibe.media.store;
 
 import java.io.InputStream;
 import java.util.List;

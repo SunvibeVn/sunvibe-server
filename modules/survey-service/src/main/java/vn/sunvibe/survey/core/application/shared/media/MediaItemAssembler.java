@@ -15,7 +15,7 @@ import vn.sunvibe.survey.core.domain.model.media.MediaRemoval;
 import vn.sunvibe.survey.core.domain.model.media.MediaUnavailableReason;
 import vn.sunvibe.survey.core.domain.model.media.MediaVariant;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
+import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.survey.core.domain.policy.media.MediaAvailability;
 
 /**

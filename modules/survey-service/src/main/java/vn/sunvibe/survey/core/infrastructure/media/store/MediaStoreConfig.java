@@ -2,7 +2,11 @@ package vn.sunvibe.survey.core.infrastructure.media.store;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.LocalMediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.S3ClientSettings;
+import vn.sunvibe.media.store.S3MediaObjectStore;
+import vn.sunvibe.media.store.UnconfiguredMediaObjectStore;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties.StoreKind;
 

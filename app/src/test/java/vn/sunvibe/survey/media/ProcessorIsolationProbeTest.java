@@ -24,7 +24,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-import vn.sunvibe.survey.core.infrastructure.media.scan.ScanSamples;
+import vn.sunvibe.media.common.ScanSamples;
 
 /**
  * The isolation boundary of the processing container (survey-media ADR-011 decision 4 form (a), spec I-7, A-27; plan

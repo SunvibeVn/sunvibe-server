@@ -9,9 +9,10 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.ObjectPage;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.ObjectPage;
+import vn.sunvibe.media.store.StoreUnavailableException;
+import vn.sunvibe.media.store.UnconfiguredMediaObjectStore;
 
 /**
  * The store while {@code app.survey.media.store=none} (survey-media spec A-1): every call answers unavailable with

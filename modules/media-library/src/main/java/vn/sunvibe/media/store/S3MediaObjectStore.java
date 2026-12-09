@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.media.store;
+package vn.sunvibe.media.store;
 
 import com.github.f4b6a3.ulid.UlidCreator;
 import software.amazon.awssdk.core.ResponseInputStream;
@@ -10,9 +10,6 @@ import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.S3Exception;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreObjectNotFoundException;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;

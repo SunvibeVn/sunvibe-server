@@ -12,8 +12,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer.NormalizeResult;
-import vn.sunvibe.survey.core.infrastructure.media.processor.IsolatedProcessorClient;
+import vn.sunvibe.media.processor.ImageNormalizer.NormalizeResult;
+import vn.sunvibe.media.processor.IsolatedProcessorClient;
 
 /**
  * The processor client's reason filter (survey-media spec 4.5, A-7, A-28): a REJECTED answer with one of the six content

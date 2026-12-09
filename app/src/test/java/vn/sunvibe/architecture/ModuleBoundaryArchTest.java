@@ -35,6 +35,8 @@ class ModuleBoundaryArchTest {
 	private static final String INTEGRATION = "vn.sunvibe.integration..";
 	// The transactional outbox of ADR-014 (decision 1): an app package that uses no feature class.
 	private static final String OUTBOX = "vn.sunvibe.outbox..";
+	// The stateless media library of ADR-013 decision 2 (A003-1, A009-1): used by survey's and listing's cores only.
+	private static final String MEDIA_LIBRARY = "vn.sunvibe.media..";
 
 	// The only feature classes an app class outside vn.sunvibe.integration may use (owner 2026-10-16).
 	// A new entry needs an ADR-009 change first (../docs/decisions/ADR-009-cross-module-ports.md).
@@ -63,13 +65,14 @@ class ModuleBoundaryArchTest {
 		assertThat(classes.that(resideInAPackage("vn.sunvibe.auth.core.."))).isNotEmpty();
 		assertThat(classes.that(resideInAPackage("vn.sunvibe.property.core.."))).isNotEmpty();
 		assertThat(classes.that(resideInAPackage(SHARED))).isNotEmpty();
+		assertThat(classes.contain("vn.sunvibe.media.store.MediaObjectStore")).isTrue();
 		assertThat(classes.contain("vn.sunvibe.architecture.ModuleBoundaryArchTest")).isFalse();
 	}
 
 	@Test
 	void importedClasses_outsideTheCheckedPackages_noneFound() {
-		// The rules below assume every class is shared, a feature core, or an app class in config/integration/outbox.
-		assertThat(classes.that(not(resideInAnyPackage(SHARED, FEATURE_CORE, "vn.sunvibe.config..", INTEGRATION, OUTBOX))
+		// The rules below assume every class is shared, a feature core, the media library, or an app class in config/integration/outbox.
+		assertThat(classes.that(not(resideInAnyPackage(SHARED, FEATURE_CORE, "vn.sunvibe.config..", INTEGRATION, OUTBOX, MEDIA_LIBRARY))
 				.and(not(belongToAnyOf(SunvibeServerApplication.class)))))
 				.extracting(JavaClass::getName)
 				.isEmpty();
@@ -127,6 +130,32 @@ class ModuleBoundaryArchTest {
 						.or(dependency(SECURITY_CONFIG, ALLOWED_JWT_FILTER))))
 				.because("ADR-009: app classes outside vn.sunvibe.integration use no feature class, except the "
 						+ "named SecurityConfig allowlist")
+				.check(classes);
+	}
+
+	@Test
+	void mediaLibrary_usesFeatureOrAppClasses_isForbidden() {
+		noClasses().that().resideInAPackage(MEDIA_LIBRARY)
+				.should().dependOnClassesThat(resideInAnyPackage(FEATURE_CORE, "vn.sunvibe.config..", INTEGRATION, OUTBOX)
+						.or(belongToAnyOf(SunvibeServerApplication.class)))
+				.because("ADR-013 decision 2, A009-1: the media library uses only shared-service")
+				.check(classes);
+	}
+
+	@Test
+	void mediaLibrary_usesSpring_isForbidden() {
+		noClasses().that().resideInAPackage(MEDIA_LIBRARY)
+				.should().dependOnClassesThat().resideInAPackage("org.springframework..")
+				.because("ADR-013 decision 2: the library has no Spring state; each consumer builds its objects")
+				.check(classes);
+	}
+
+	@Test
+	void otherFeatureModules_useMediaLibrary_isForbidden() {
+		noClasses().that().resideInAPackage(FEATURE_CORE)
+				.and().resideOutsideOfPackages("vn.sunvibe.survey.core..", "vn.sunvibe.listing.core..")
+				.should().dependOnClassesThat().resideInAPackage(MEDIA_LIBRARY)
+				.because("A003-1: of the feature modules only survey-service and listing-service use the media library")
 				.check(classes);
 	}
 }

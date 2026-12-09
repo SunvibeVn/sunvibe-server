@@ -36,7 +36,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.MediaApiTestSupport.RawUpload;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 
 /**
  * The takeover and the photos (survey-media spec 4.8, A-22, 5.4; SM-8; plan Task A19): the previous holder's open

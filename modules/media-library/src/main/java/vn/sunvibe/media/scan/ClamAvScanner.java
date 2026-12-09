@@ -1,9 +1,7 @@
-package vn.sunvibe.survey.core.infrastructure.media.scan;
+package vn.sunvibe.media.scan;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
-import vn.sunvibe.survey.core.application.shared.external.media.ScannerSilentException;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.infrastructure.media.WriteDeadline;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.common.WriteDeadline;
 
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;

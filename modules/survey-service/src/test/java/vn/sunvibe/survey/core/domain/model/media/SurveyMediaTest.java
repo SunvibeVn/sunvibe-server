@@ -1,6 +1,8 @@
 package vn.sunvibe.survey.core.domain.model.media;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.media.common.SourceFormat;
+import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.survey.core.domain.exception.media.IllegalMediaTransitionException;
 
 import java.time.Instant;

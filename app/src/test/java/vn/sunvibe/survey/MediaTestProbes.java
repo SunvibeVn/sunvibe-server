@@ -4,10 +4,10 @@ import java.io.InputStream;
 import java.time.Instant;
 import java.util.Optional;
 
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
+import vn.sunvibe.media.processor.ImageNormalizer;
+import vn.sunvibe.media.scan.MalwareScanner;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.common.SourceFormat;
 
 /**
  * The media tests' scanner and processor (survey-media spec A-18): the shared media context configures neither, so

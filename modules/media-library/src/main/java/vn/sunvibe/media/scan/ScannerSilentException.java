@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.application.shared.external.media;
+package vn.sunvibe.media.scan;
 
 import java.io.Serial;
 

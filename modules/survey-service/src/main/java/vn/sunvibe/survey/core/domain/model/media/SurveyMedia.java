@@ -1,5 +1,7 @@
 package vn.sunvibe.survey.core.domain.model.media;
 
+import vn.sunvibe.media.common.SourceFormat;
+import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.survey.core.domain.exception.media.IllegalMediaTransitionException;
 
 import java.time.Duration;

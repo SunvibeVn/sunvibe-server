@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.media.store;
+package vn.sunvibe.media.store;
 
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;

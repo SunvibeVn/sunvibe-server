@@ -30,7 +30,7 @@ import ch.qos.logback.core.read.ListAppender;
 
 import vn.sunvibe.survey.core.application.service.media.MediaFullListingJob;
 import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.survey.core.domain.model.media.ListingRun;
 import vn.sunvibe.survey.core.domain.model.media.PauseReason;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaListingRunDomainRepository;

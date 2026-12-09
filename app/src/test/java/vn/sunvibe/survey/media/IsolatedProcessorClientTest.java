@@ -15,13 +15,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer.NormalizeResult;
-import vn.sunvibe.survey.core.application.shared.external.media.ProcessorUnavailableException;
-import vn.sunvibe.survey.core.domain.model.media.MediaStatusReason;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
-import vn.sunvibe.survey.core.infrastructure.media.processor.IsolatedProcessorClient;
+import vn.sunvibe.media.processor.ImageNormalizer.NormalizeResult;
+import vn.sunvibe.media.processor.ProcessorUnavailableException;
+import vn.sunvibe.media.common.MediaStatusReason;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.common.SourceFormat;
+import vn.sunvibe.media.common.VariantKind;
+import vn.sunvibe.media.processor.IsolatedProcessorClient;
 
 /**
  * The processor client against a scripted processor (survey-media spec 4.5, A-28; SM-33): each variant read within

@@ -1,6 +1,4 @@
-package vn.sunvibe.survey.core.domain.policy.media;
-
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
+package vn.sunvibe.media.common;
 
 import java.util.Optional;
 
