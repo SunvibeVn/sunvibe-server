@@ -254,6 +254,11 @@ app:
       # fingerprint changed. On in every profile that does not turn it off; the test profile turns it off.
       enabled: true
       interval: 30s
+    report:
+      # The key of the HMAC-SHA256 hashes of a reporter's address and browser (listing-detail E07-S2 spec E07S2-D4):
+      # base64 of at least 32 bytes, checked at start-up. Without LISTING_REPORT_HASH_KEY it is the acquisition key above,
+      # which has no default, so no new secret is needed and the start-up still fails without a key.
+      hash-key: ${LISTING_REPORT_HASH_KEY:${app.acquisition.hash-key}}
   survey:
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
