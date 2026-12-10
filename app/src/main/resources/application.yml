@@ -245,6 +245,12 @@ app:
       # answers 409 AGREEMENT_SENDING_NOT_AVAILABLE and writes nothing; drafting and reading work as before. Turning it
       # on in an environment is the owner's act, with BROKERAGE_OWNER_SENDING_ENABLED=true.
       enabled: ${BROKERAGE_OWNER_SENDING_ENABLED:false}
+    owner-online-answers:
+      # The landlord's online answers (brokerage-agreement BR-10, E-19; E05-S11 spec S11-D16): the owner's list, the
+      # confirmation and the rejection, and the activation of a version confirmed online. Closed by default; the dev and
+      # test profiles open it for the end-to-end runs. RuntimeAgreementSwitches keeps it closed outside the dev, test and
+      # lan profiles whatever this value or an environment variable says, so every deployed environment refuses them.
+      enabled: false
   listing:
     public-read:
       # The anonymous listing read by its public code (listing-publish E06-S7 spec E06S7-D7; ADR-012 decision 4): off by
