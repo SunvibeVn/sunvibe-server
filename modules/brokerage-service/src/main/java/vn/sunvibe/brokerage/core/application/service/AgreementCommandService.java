@@ -24,7 +24,6 @@ import vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundExceptio
 import vn.sunvibe.brokerage.core.application.shared.AgreementSwitches;
 import vn.sunvibe.brokerage.core.application.shared.external.account.AccountPasswordPort;
 import vn.sunvibe.brokerage.core.application.shared.external.account.OwnerAccountPort;
-import vn.sunvibe.brokerage.core.application.shared.external.account.OwnerNoticePort;
 import vn.sunvibe.brokerage.core.application.shared.external.account.PasswordCheck;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadPort;
@@ -108,7 +107,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     private final AgreementDomainRepository agreements;
     private final AgreementTrailDomainRepository trail;
     private final IdGenerator<String> ids;
-    private final OwnerNoticePort notices;
     private final AgreementSwitches switches;
     private final AccountPasswordPort passwords;
     /** The owner's writes, and each agreement of the lapse job, in a transaction of their own (plan E05S5-P4). */
@@ -122,7 +120,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     public AgreementCommandService(BasisLeadPort leads, IntakeBasisPort bases, OwnerAccountPort accounts,
                                    AgreementDomainRepository agreements, AgreementTrailDomainRepository trail,
-                                   IdGenerator<String> ids, OwnerNoticePort notices, AgreementSwitches switches,
+                                   IdGenerator<String> ids, AgreementSwitches switches,
                                    AccountPasswordPort passwords, TransactionTemplate transactions,
                                    EventOutboxPort outbox, AgreementSuspensionDomainRepository suspensions) {
         this.leads = leads;
@@ -131,7 +129,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         this.agreements = agreements;
         this.trail = trail;
         this.ids = ids;
-        this.notices = notices;
         this.switches = switches;
         this.passwords = passwords;
         this.transactions = transactions;
@@ -246,10 +243,10 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     /**
      * Statements (E05-S4 spec 5.2): one agreement read with its versions, fee rows and tier rows, one locked lead read,
-     * one basis read, at most one owner standing read, then the guarded update of the agreement row and the draft's row,
-     * one history insert, and auth's notice (one user read and one notice insert, in this transaction). It appends no
-     * outbox event, writes no access log and changes no lead, intake or ownership row (brokerage-agreement BR-18; spec
-     * S4-D9). The agreement is read before the lead's lock, since it names the lead; a change committed in between fails
+     * one basis read, at most one owner standing read, then the guarded update of the agreement row and the draft's row
+     * and one history insert. The version is locked for signing on paper; no landlord notice is sent (E05-S11 spec
+     * S11-D10, D9-25). It appends no outbox event, writes no access log and changes no lead, intake or ownership row
+     * (brokerage-agreement BR-18; spec S4-D9). The agreement is read before the lead's lock, since it names the lead; a change committed in between fails
      * the guarded update, which answers 409 with nothing written. Two sends, or a send and an edit, of one agreement
      * serialize on the lead's row lock.
      */
@@ -293,8 +290,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         agreements.update(agreement.sendDraft(now));
         trail.recordEvent(agreement.getId(), draft.getVersionNo(), AgreementEventType.VERSION_SENT, actor.userId(), now);
-        // brokerage-agreement BR-10 and BR-17: the owner party's account gets a neutral notice by user id.
-        notices.agreementPending(agreement.getOwnerUserId());
     }
 
     /**
@@ -451,9 +446,10 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     /**
      * Statements (E05-S6 spec S6-D1, plan E05S6-P4): one agreement read with its versions and their fee and tier rows,
      * one locked lead read, one read of the version's authors, the basis and owner reads of the E05-S1 check; then the
-     * guarded update of the agreement row with the version's row, one history insert, the outbox appends and auth's
-     * notice, in this order, all in this transaction. The update comes first, so a lost race writes nothing at all. No
-     * access row, no lead, intake or ownership change (brokerage-agreement BR-17, BR-18).
+     * guarded update of the agreement row with the version's row, one history insert and the outbox appends, in this
+     * order, all in this transaction. The update comes first, so a lost race writes nothing at all. No landlord notice
+     * (E05-S11 spec S11-D10, D9-25), no access row, no lead, intake or ownership change (brokerage-agreement BR-17,
+     * BR-18).
      */
     @Override
     @Transactional
@@ -491,8 +487,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         for (OutboxEvent event : activationEvents(agreement.getUnitId(), now, version.startsAt(), version.endsAt())) {
             outbox.append(event);
         }
-        // brokerage-agreement US-3 AC-5, BR-17: the owner party's account gets a neutral notice by user id.
-        notices.agreementActivated(agreement.getOwnerUserId());
     }
 
     /**

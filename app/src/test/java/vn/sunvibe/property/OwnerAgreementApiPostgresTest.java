@@ -422,7 +422,7 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("AWAITING_CONFIRMATION", agreementRow(done.agreementId()).get("status"));
 		assertEquals(rowVersion + 1, rowVersion(done.agreementId()));
 		assertEquals("OWNER_CONFIRMED 1 " + done.owner().userId(), events(done.agreementId()).getLast());
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 		assertEquals(leadVersion, survey.version(done.leadId()));
 
 		Result detail = api.get(sale, AGREEMENTS + "/" + done.agreementId());
@@ -710,7 +710,7 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("DRAFTING", agreementRow(done.agreementId()).get("status"));
 		assertEquals("OWNER_REJECTED 1 " + done.owner().userId(), events(done.agreementId()).getLast());
 		assertEquals(failures, reauthFailures(done.owner()));
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 
 		Result detail = api.get(sale, AGREEMENTS + "/" + done.agreementId());
 		assertEquals("DRAFTING", detail.body().path("status").asString(), detail.rawBody());

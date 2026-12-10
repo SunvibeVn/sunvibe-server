@@ -635,7 +635,7 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 
 		Result other = refuse(manager, chain.agreementId(), dataVersion, 1, "OTHER", null);
 		assertError(other, 400, "VALIDATION_FAILED", "[{\"field\":\"reasonType\",\"message\":\"This value is not accepted.\","
-				+ "\"allowedValues\":[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\"]}]");
+				+ "\"allowedValues\":[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\",\"RECORD_WRONG\",\"OWNER_DENIED\"]}]");
 		assertBadField(refuse(manager, chain.agreementId(), dataVersion, 1, "DOCUMENT_DIFFERS", "n".repeat(501)), "note",
 				"n".repeat(501));
 		assertBadField(refuse(manager, chain.agreementId(), dataVersion, 1, "DOCUMENT_DIFFERS", "Rent‮differs"),
@@ -670,10 +670,10 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 
 	/** NT-1 (US-3 AC-5; BR-17; S6-D13): one neutral notice for the owner; none without a verified address; none on refusal. */
 	@Test
-	void activate_ownerNotice_oneNeutralRowNoneWithoutAddress() throws Exception {
+	void activate_anyOwner_noNoticeRow() throws Exception {
 		Chain chain = confirmed();
 		assertEquals(204, activate(manager, chain.agreementId()).status());
-		assertEquals(1, notices(chain.owner(), "AGREEMENT_ACTIVATED"));
+		assertEquals(0, notices(chain.owner(), "AGREEMENT_ACTIVATED"));
 
 		Chain withoutAddress = confirmed();
 		jdbc.update("update users set email_verified_at = null where id = ?", withoutAddress.owner().userId());

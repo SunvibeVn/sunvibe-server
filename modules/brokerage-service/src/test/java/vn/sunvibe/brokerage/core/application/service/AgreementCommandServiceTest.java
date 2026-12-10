@@ -66,7 +66,6 @@ import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
 import vn.sunvibe.brokerage.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerAccountPort;
-import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerNoticePort;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
 
@@ -113,13 +112,12 @@ class AgreementCommandServiceTest {
     private final InMemoryAgreementRepository agreements = new InMemoryAgreementRepository();
     private final RecordingAgreementTrail trail = new RecordingAgreementTrail();
     private final Iterator<String> ids = List.of("A1", "V1", "A2", "V2", "A3", "V3").iterator();
-    private final RecordingOwnerNoticePort notices = new RecordingOwnerNoticePort();
     private final RecordingAccountPasswordPort passwords = new RecordingAccountPasswordPort();
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
     private FixedAgreementSwitches switches = new FixedAgreementSwitches();
 
     private AgreementCommandService service() {
-        return new AgreementCommandService(leads, bases, accounts, agreements, trail, ids::next, notices, switches,
+        return new AgreementCommandService(leads, bases, accounts, agreements, trail, ids::next, switches,
                 passwords, new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 new InMemoryAgreementSuspensionRepository());
     }
@@ -193,7 +191,7 @@ class AgreementCommandServiceTest {
     void create_leadNotVisible_notFound() {
         InMemoryBasisLeadPort hidden = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, "M");
         AgreementCommandService service = new AgreementCommandService(hidden, bases, accounts, agreements, trail,
-                ids::next, notices, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
+                ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
 
         assertThrows(BrokerageNotFoundException.class, () -> service.create(command("U1"), VIEWER));
@@ -222,7 +220,7 @@ class AgreementCommandServiceTest {
     void create_noBasis_notEligibleBasisOnly() {
         InMemoryIntakeBasisPort none = new InMemoryIntakeBasisPort(calls);
         AgreementCommandService service = new AgreementCommandService(leads, none, accounts, agreements, trail,
-                ids::next, notices, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
+                ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
 
         AgreementRefusedException refused = assertThrows(AgreementRefusedException.class,
@@ -277,7 +275,7 @@ class AgreementCommandServiceTest {
         InMemoryAgreementRepository cancelled = new InMemoryAgreementRepository()
                 .store(stored("A8", "L9", AgreementStatus.CANCELLED, VersionStatus.CANCELLED));
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, cancelled, trail,
-                ids::next, notices, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
+                ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
         assertEquals(new AgreementCreateResult("A1"), service.create(command("U1"), VIEWER));
         assertEquals(2, cancelled.all().size());
@@ -431,7 +429,7 @@ class AgreementCommandServiceTest {
         storeDraft("U1", AgreementStatus.DRAFTING, VersionStatus.DRAFT);
         InMemoryIntakeBasisPort none = new InMemoryIntakeBasisPort(calls);
         assertEquals(List.of("reasonGroups.BASIS"), refusedDraftFields(
-                new AgreementCommandService(leads, none, accounts, agreements, trail, ids::next, notices, switches,
+                new AgreementCommandService(leads, none, accounts, agreements, trail, ids::next, switches,
                         passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                         new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository())));
 
@@ -524,7 +522,7 @@ class AgreementCommandServiceTest {
             "feePolicy.dueDays", "feePolicy.renewal", "feePolicy.earlyLeaseEnd", "feePolicy.protectionDays");
 
     @Test
-    void sendDraft_complete_sentNoticeAndOneEvent() {
+    void sendDraft_complete_lockedAndOneEvent() {
         BrokerageAgreement before = storeComplete("U1", BrokerageFeeOf.COMPLETE);
 
         service().sendDraft(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
@@ -551,7 +549,6 @@ class AgreementCommandServiceTest {
         assertEquals(event.at(), version.getUpdatedAt());
         assertEquals(event.at(), stored.getUpdatedAt());
         assertEquals(0, event.at().getNano() % 1_000);
-        assertEquals(List.of(OWNER), notices.agreementPending());
         assertEquals(List.of(), trail.accesses());
         assertEquals(List.of("findById", "update", "findById"), agreements.calls());
         assertEquals(List.of("forUpdate " + LEAD + " " + SALE, "basis " + LEAD, "account " + OWNER), calls);
@@ -675,7 +672,8 @@ class AgreementCommandServiceTest {
         bases.basis(LEAD, basis("USABLE", new Unit("U1", "P101", List.of("AVAILABILITY_DIFFERS"))));
         accounts.answer(OWNER, true);
         service().sendDraft(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
-        assertEquals(List.of(OWNER), notices.agreementPending());
+        assertEquals(VersionStatus.AWAITING_OWNER,
+                agreements.findById(AGREEMENT).orElseThrow().getVersions().get(0).getStatus());
     }
 
     /** brokerage-agreement BR-19 (spec S4-D8): the switch answers last, so every other refusal still tells the Sale. */
@@ -695,7 +693,7 @@ class AgreementCommandServiceTest {
     }
 
     @Test
-    void sendDraft_lostGuardedUpdate_propagatesNoEventNoNotice() {
+    void sendDraft_lostGuardedUpdate_propagatesNoEvent() {
         storeComplete("U1", BrokerageFeeOf.COMPLETE);
         agreements.moveAfterNextRead();
 
@@ -704,7 +702,6 @@ class AgreementCommandServiceTest {
 
         assertEquals(List.of("findById", "update"), agreements.calls());
         assertEquals(List.of(), trail.events());
-        assertEquals(List.of(), notices.agreementPending());
     }
 
     /**
@@ -737,7 +734,6 @@ class AgreementCommandServiceTest {
         assertEquals(VersionStatus.AWAITING_OWNER, sent.getStatus());
         assertEquals(event.at(), sent.getSentAtOrNull());
         assertEquals(event.at(), stored.getUpdatedAt());
-        assertEquals(List.of(OWNER), notices.agreementPending());
         AgreementVersion kept = stored.getVersions().get(0);
         assertEquals("V1", kept.getId());
         assertEquals(VersionStatus.OWNER_REJECTED, kept.getStatus());
@@ -782,7 +778,6 @@ class AgreementCommandServiceTest {
             assertEquals(FEE, version.getFee());
         }
         assertEquals(0, at.getNano() % 1_000);
-        assertEquals(List.of(), notices.agreementPending());
         assertEquals(List.of(), trail.accesses());
         assertEquals(List.of(new RecordingAccountPasswordPort.Check(OWNER, false)), passwords.checks());
     }
@@ -867,7 +862,7 @@ class AgreementCommandServiceTest {
         storeSent(AGREEMENT, "U1", clock().minus(1, ChronoUnit.HOURS));
         NoDatabaseTransactions transactions = new NoDatabaseTransactions();
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, agreements, trail,
-                ids::next, notices, switches, passwords, new TransactionTemplate(transactions),
+                ids::next, switches, passwords, new TransactionTemplate(transactions),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
 
         service.confirmByOwner(confirm(AGREEMENT), OWNER);
@@ -946,7 +941,6 @@ class AgreementCommandServiceTest {
         assertEquals(OwnerAnswer.rejected(OWNER, "The rent is too low.", at), version.getOwnerAnswerOrNull());
         assertEquals(TERMS, version.getTerms());
         assertEquals(List.of(), passwords.checks());
-        assertEquals(List.of(), notices.agreementPending());
         assertEquals(List.of(), trail.accesses());
 
         storeSent(AGREEMENT_2, "U1", clock().minus(1, ChronoUnit.HOURS));
@@ -1049,7 +1043,6 @@ class AgreementCommandServiceTest {
         assertEquals(event.at(), second.getCreatedAt());
         assertEquals(List.of("findById", "update", "findById"), agreements.calls());
         assertEquals(List.of("forUpdate " + LEAD + " " + SALE, "basis " + LEAD, "account " + OWNER), calls);
-        assertEquals(List.of(), notices.agreementPending());
     }
 
     /** ND-3, brokerage-agreement BR-16: only the lead's assigned Sale opens a draft; a lead not visible answers 404. */
@@ -1168,7 +1161,6 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(new RecordingAgreementTrail.Event(AGREEMENT, 1, AgreementEventType.VERSION_LAPSED, null,
                 sentAt.plus(Duration.ofDays(7)))), trail.events());
         assertEquals(List.of(), trail.accesses());
-        assertEquals(List.of(), notices.agreementPending());
         assertEquals(List.of(), calls);
     }
 
@@ -1254,7 +1246,6 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(new RecordingAgreementTrail.Event(AGREEMENT, 1, AgreementEventType.VERSION_LAPSED, null,
                 confirmedAt.plus(Duration.ofDays(14)))), trail.events());
         assertEquals(List.of(), outbox.events());
-        assertEquals(List.of(), notices.agreementActivated());
     }
 
     /** LP-2 (unit part): one run stores the due lapses of both branches, each row at its own deadline. */
@@ -1443,9 +1434,9 @@ class AgreementCommandServiceTest {
     private static final StaffViewer MANAGER_VIEWER = new StaffViewer(MANAGER, Set.of("ROLE_SALES_MANAGER"));
     private static final String DOCUMENT_NUMBER = "HDMG-2026/014";
 
-    /** AV-1 (unit part): a start of today activates the version EFFECTIVE, with its record, history, events and notice. */
+    /** AV-1 (unit part): a start of today activates the version EFFECTIVE, with its record, history and events. */
     @Test
-    void activate_independentManager_effectiveRecordHistoryEventsNotice() {
+    void activate_independentManager_effectiveRecordHistoryEvents() {
         LocalDate today = AgreementVersion.todayInVietnam(clock());
         storeConfirmed(AGREEMENT, new AgreementPeriod(today, today.plusMonths(6)), clock().minus(1, ChronoUnit.HOURS));
         basisOfUnit();
@@ -1465,9 +1456,7 @@ class AgreementCommandServiceTest {
                 new SignedDocument(DOCUMENT_NUMBER, today, "Nguyen Van A", "Director")), version.getActivationOrNull());
         assertEquals(List.of(UnitAdvertisingChangedEvent.now(UNIT), UnitAdvertisingChangedEvent.dueAt(UNIT,
                 version.endsAt())), outbox.events());
-        assertEquals(List.of(OWNER), notices.agreementActivated());
         assertEquals(List.of(), trail.accesses());
-        assertEquals(List.of(), notices.agreementPending());
     }
 
     /** AV-2 (unit part): a start ahead activates the version ACTIVATED, with events now, at the start and at the end. */
@@ -1486,7 +1475,6 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(UnitAdvertisingChangedEvent.now(UNIT),
                 UnitAdvertisingChangedEvent.dueAt(UNIT, version.startsAt()),
                 UnitAdvertisingChangedEvent.dueAt(UNIT, version.endsAt())), outbox.events());
-        assertEquals(List.of(OWNER), notices.agreementActivated());
     }
 
     /**
@@ -1708,8 +1696,6 @@ class AgreementCommandServiceTest {
         assertEquals(ActivationDecision.refused(MANAGER, now, ActivationRefusalType.DOCUMENT_DIFFERS, "Rent differs."),
                 version.getActivationOrNull());
         assertEquals(List.of(), outbox.events());
-        assertEquals(List.of(), notices.agreementActivated());
-        assertEquals(List.of(), notices.agreementPending());
         assertEquals(List.of(), trail.accesses());
     }
 
@@ -1833,11 +1819,10 @@ class AgreementCommandServiceTest {
                 HOLDINGS));
     }
 
-    /** A refused activation or refusal writes nothing: no update, no event, no notice. */
+    /** A refused activation or refusal writes nothing: no update, no event. */
     private void assertNothingActivated() {
         assertEquals(0, agreements.count("update"));
         assertEquals(List.of(), outbox.events());
-        assertEquals(List.of(), notices.agreementActivated());
     }
 
     /**
@@ -1938,11 +1923,10 @@ class AgreementCommandServiceTest {
         return refused.entries().stream().map(Entry::field).toList();
     }
 
-    /** A refused send writes nothing: no update, no history row, no notice. */
+    /** A refused send writes nothing: no update, no history row. */
     private void assertNothingSent() {
         assertEquals(0, agreements.count("update"));
         assertEquals(List.of(), trail.events());
-        assertEquals(List.of(), notices.agreementPending());
     }
 
     private List<String> refusedDraftFields(AgreementCommandService service) {
