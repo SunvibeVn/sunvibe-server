@@ -5,7 +5,9 @@ import vn.sunvibe.brokerage.core.application.command.AgreementCancelCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementConfirmCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementCreateCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -55,10 +57,10 @@ public interface AgreementCommandUseCase {
     void editDraft(AgreementDraftCommand command, StaffViewer actor);
 
     /**
-     * The basis lead's assigned Sale sends the agreement's draft to the owner (brokerage-agreement US-1 AC-5; E05-S4 spec
-     * 3.2, S4-D6): the version AWAITING_OWNER with its sending time and its content locked, the agreement
-     * AWAITING_CONFIRMATION, one history row, and one neutral notice to the owner's account. In one transaction, the
-     * first failing step answers: the agreement (404); its basis lead, locked and visible to the actor (404); the actor
+     * The basis lead's assigned Sale locks the agreement's draft for signing with the owner on paper
+     * (brokerage-agreement US-1 AC-5; E05-S4 spec 3.2, S4-D6; E05-S11 spec S11-D2, S11-D10): the version AWAITING_OWNER
+     * with its locking time and its content locked, the agreement AWAITING_CONFIRMATION, one history row; no landlord
+     * notice. In one transaction, the first failing step answers: the agreement (404); its basis lead, locked and visible to the actor (404); the actor
      * is its current assignee with SALE or SALE_LEADER (403); the draft (409 AGREEMENT_NOT_DRAFT); the data version (409
      * CONCURRENT_MODIFICATION); every part of the version present (409 AGREEMENT_VERSION_INCOMPLETE with the missing
      * parts); the unit's eligibility on the draft's own basis (409 with the groups); sending to owners open on this
@@ -80,9 +82,13 @@ public interface AgreementCommandUseCase {
      * currentPassword, 423 when locked), checked outside any transaction so its count stays; then in one transaction each
      * version still waits for the owner within its 7 days (409, an entry per failing item), the E05-S1 check on each
      * version's basis (409, entries per item), and the writes. A refusal writes nothing.
+     * <p>
+     * The old path behind the switch of E05-S11 spec S11-D16: where the landlord's online answers are switched off (every
+     * deployed environment), it answers 404 before any read.
      *
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
-     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  not the caller's sent version
+     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  not the caller's sent version,
+     *                                                                                     or online answers switched off
      * @throws org.springframework.dao.ConcurrencyFailureException                         an agreement changed between
      *                                                                                     its read and the write
      */
@@ -94,12 +100,57 @@ public interface AgreementCommandUseCase {
      * In one transaction, the first failing step answers: the reason's rule (400 on reason); the caller is an eligible
      * owner and the version is theirs and was sent (404, one answer for every case); the version still waits for them
      * within its 7 days (409). A refusal writes nothing.
+     * <p>
+     * The old path behind the switch of E05-S11 spec S11-D16: where the landlord's online answers are switched off (every
+     * deployed environment), it answers 404 before any read.
      *
      * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       the reason breaks its rule
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
-     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  not the caller's sent version
+     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  not the caller's sent version,
+     *                                                                                     or online answers switched off
      */
     void rejectByOwner(AgreementRejectCommand command, String ownerUserId);
+
+    /**
+     * The basis lead's assigned Sale records one signed paper document for 1 to 20 versions of one owner, all or nothing
+     * (brokerage-agreement US-2 AC-1, AC-4, AC-5, BR-10, BR-16, BR-17; E05-S11 spec S11-D3, S11-D4): each version
+     * OWNER_CONFIRMED with its own SIGNED record (the recorder, the time, the recording statement, the document) and one
+     * PAPER_RECORDED history row; no event, no notice. In one transaction, the first failing step answers: the
+     * document's values (400 on the field); every item's id and agreement, read in agreement-id order (404, one answer);
+     * the distinct basis leads, locked in lead-id order and visible to the actor (404); the actor is each lead's current
+     * assignee with SALE or SALE_LEADER (403 AGREEMENT_ASSIGNEE_ONLY); every version locked for signing within its 7
+     * days (409 AGREEMENT_NOT_AWAITING_PAPER_RECORD, an entry per failing item); every data version (409
+     * CONCURRENT_MODIFICATION, an entry per failing item); the recording statement (409 AGREEMENT_STATEMENT_OUTDATED);
+     * one owner (409 AGREEMENT_PAPER_OWNERS_DIFFER); the E05-S1 check on each version's basis (409, entries per item);
+     * then the writes in agreement-id order. A refusal writes nothing.
+     *
+     * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       a document value breaks its rule
+     * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
+     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  an agreement or its lead is not
+     *                                                                                     visible
+     * @throws org.springframework.dao.ConcurrencyFailureException                         an agreement changed between
+     *                                                                                     its read and the write
+     */
+    void recordPaper(AgreementPaperRecordCommand command, StaffViewer actor);
+
+    /**
+     * The basis lead's assigned Sale records that the owner did not sign the version locked for signing, with an
+     * optional private reason (brokerage-agreement US-2 AC-3, E-6, BR-10, BR-17; E05-S11 spec S11-D3, S11-D5): the
+     * version OWNER_REJECTED with its NOT_SIGNED record, the agreement drafting again, one OWNER_NOT_SIGNED history row;
+     * no statement, no E05-S1 recheck, no event, no notice. In one transaction, the first failing step answers: the
+     * reason's rule (400 on reason); the agreement (404); its basis lead, locked and visible to the actor (404); the
+     * actor is its current assignee with SALE or SALE_LEADER (403 AGREEMENT_ASSIGNEE_ONLY); the version locked for
+     * signing within its 7 days (409 AGREEMENT_NOT_AWAITING_PAPER_RECORD); the data version (409
+     * CONCURRENT_MODIFICATION). A refusal writes nothing.
+     *
+     * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       the reason breaks its rule
+     * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
+     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  the agreement or its lead is
+     *                                                                                     not visible
+     * @throws org.springframework.dao.ConcurrencyFailureException                         the agreement changed between
+     *                                                                                     its read and the write
+     */
+    void recordNotSigned(AgreementNotSignedCommand command, StaffViewer actor);
 
     /**
      * The basis lead's assigned Sale opens the next draft version after the owner's rejection or a lapse
@@ -121,9 +172,9 @@ public interface AgreementCommandUseCase {
     /**
      * An independent manager activates the version the owner confirmed (brokerage-agreement US-3 AC-1, AC-2, AC-4, AC-5;
      * BR-6, BR-11, BR-16; E05-S6 spec S6-D1): the version ACTIVATED (its start ahead) or EFFECTIVE with its activation
-     * record, the agreement ACTIVE, one history row, the outbox events of E05 (now, at the start when ahead, at the end,
-     * each within the outbox's horizon) and one neutral notice to the owner. In one transaction, the first failing step
-     * answers: the signed document's values (400 on the field); the role is the controller's method rule (403); the
+     * record, the agreement ACTIVE, one history row and the outbox events of E05 (now, at the start when ahead, at the
+     * end, each within the outbox's horizon); no landlord notice (E05-S11 spec S11-D10). In one transaction, the first
+     * failing step answers: the signed document's values (400 on the field); the role is the controller's method rule (403); the
      * agreement (404); its basis lead, locked and visible to the actor (404); the actor is neither the lead's current
      * assignee nor an author of versions 1 to n (403 AGREEMENT_ACTIVATOR_NOT_INDEPENDENT); the agreement, with its due
      * transitions applied, awaits confirmation with that version confirmed and within its 14 days (409

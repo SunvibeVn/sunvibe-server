@@ -11,7 +11,10 @@ import vn.sunvibe.brokerage.core.application.command.AgreementCancelCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementConfirmCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementCreateCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementPaperItemInput;
+import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -44,6 +47,9 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.DueTransition;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
@@ -72,6 +78,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
@@ -384,6 +391,150 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         // brokerage-agreement US-2 AC-3, E-6: the agreement is drafting again and the Sale may open a new draft.
         agreements.update(agreement.rejectByOwner(command.versionNo(), ownerUserId, command.reasonOrNull(), now));
         trail.recordEvent(agreement.getId(), command.versionNo(), AgreementEventType.OWNER_REJECTED, ownerUserId, now);
+    }
+
+    /**
+     * Statements (E05-S11 spec S11-D4): one agreement read per item with its versions and their fee and tier rows, in
+     * agreement-id order; one locked read per distinct basis lead, in lead-id order; the basis and owner reads of the
+     * E05-S1 check per item; then per item, in agreement-id order, the guarded update of the agreement row with its
+     * version row and one history insert. Lock order: every lead before any agreement row, leads by id, agreement rows by
+     * id (the guarded update takes the row lock, E05-S8 spec S8-D18), so a batch waits on no single command or job in the
+     * opposite order, and two batches take shared rows in one order. No outbox event (the answer changes only at an
+     * activation), no notice, no access row, no lead, intake or ownership change (brokerage-agreement BR-17, BR-18). A
+     * change committed between an item's read and its update fails that guarded update and rolls the whole batch back.
+     */
+    @Override
+    @Transactional
+    public void recordPaper(AgreementPaperRecordCommand command, StaffViewer actor) {
+        // Step 1, brokerage-agreement BR-10 (spec S11-D3): the document's values, a request error, before any read; a
+        // document is not signed after today in Vietnam.
+        PaperDocument document = PaperDocument.of(command.documentType(), command.documentNumber(), command.signedOn(),
+                command.ownerSignatoryName(), command.sunvibeSignatoryName(), command.sunvibeSignatoryTitle(),
+                AgreementVersion.todayInVietnam(AppClock.currentUTC()));
+        List<AgreementPaperItemInput> items = command.items();
+        for (AgreementPaperItemInput item : items) {
+            if (item.agreementId() == null
+                    || !AgreementQueryService.AGREEMENT_ID.matcher(item.agreementId()).matches()) {
+                throw new BrokerageNotFoundException();
+            }
+        }
+        // Step 2: every item's agreement, read in agreement-id order before any lock; one not-found for every item.
+        List<Integer> order = IntStream.range(0, items.size()).boxed()
+                .sorted(Comparator.comparing(index -> items.get(index).agreementId())).toList();
+        Map<Integer, BrokerageAgreement> read = new LinkedHashMap<>();
+        for (int index : order) {
+            read.put(index, agreements.findById(items.get(index).agreementId())
+                    .orElseThrow(BrokerageNotFoundException::new));
+        }
+        // Step 3: the distinct basis leads, each locked to the commit in lead-id order and visible to the actor (lock
+        // order of spec S11-D4: every lead before any agreement row).
+        Map<String, BasisLeadFacts> lockedLeads = new TreeMap<>();
+        List<String> leadIds = read.values().stream().map(BrokerageAgreement::getBasisLeadId).distinct().sorted()
+                .toList();
+        for (String leadId : leadIds) {
+            lockedLeads.put(leadId, leads.findVisibleForUpdate(leadId, actor.userId(), actor.expandedAuthorities())
+                    .orElseThrow(BrokerageNotFoundException::new));
+        }
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        // Step 4, brokerage-agreement BR-16 and E-10: only each lead's current assignee holding SALE or SALE_LEADER
+        // records the paper; the right moves with a reassignment.
+        for (BasisLeadFacts lead : lockedLeads.values()) {
+            if (!EligibilityPolicy.assignedSale(lead.assignedUserIdOrNull(), actor.userId(),
+                    actor.expandedAuthorities())) {
+                throw AgreementRefusedException.assigneeOnly();
+            }
+        }
+        // Step 5, brokerage-agreement BR-5, BR-10: only a version locked for signing, within its 7 days.
+        List<Integer> notAwaiting = new ArrayList<>();
+        read.forEach((index, agreement) -> {
+            if (versionOf(agreement, items.get(index).versionNo()).filter(version -> version.answerableAt(now))
+                    .isEmpty()) {
+                notAwaiting.add(index);
+            }
+        });
+        if (!notAwaiting.isEmpty()) {
+            throw AgreementRefusedException.notAwaitingPaperRecord(notAwaiting);
+        }
+        // Step 6, brokerage-agreement BR-5: each item checks the data version the caller read.
+        List<Integer> stale = new ArrayList<>();
+        read.forEach((index, agreement) -> {
+            if (agreement.getRowVersionOrNull() == null
+                    || agreement.getRowVersionOrNull() != items.get(index).expectedDataVersion()) {
+                stale.add(index);
+            }
+        });
+        if (!stale.isEmpty()) {
+            throw AgreementRefusedException.staleItems(stale);
+        }
+        // Step 7, brokerage-agreement BR-10: the Sale made the recording statement the server holds now.
+        if (!RecordingStatement.VERSION.equals(command.statementVersion())) {
+            throw AgreementRefusedException.statementOutdated();
+        }
+        // Step 8, brokerage-agreement US-2 AC-4: one document covers several units of the same owner only.
+        if (read.values().stream().map(BrokerageAgreement::getOwnerUserId).distinct().count() > 1) {
+            throw AgreementRefusedException.paperOwnersDiffer();
+        }
+        // Step 9, brokerage-agreement US-2 AC-5, E-2: the basis, the BR-3 stops and the owner are checked again for
+        // each item, on its version's own basis.
+        Map<Integer, List<ReasonGroup>> stopped = new LinkedHashMap<>();
+        read.forEach((index, agreement) -> {
+            AgreementVersion version = versionOf(agreement, items.get(index).versionNo()).orElseThrow();
+            List<ReasonGroup> groups = draftGroups(agreement, version, agreement.getBasisLeadId());
+            if (!groups.isEmpty()) {
+                stopped.put(index, groups);
+            }
+        });
+        if (!stopped.isEmpty()) {
+            throw AgreementRefusedException.notEligibleItems(stopped);
+        }
+        // Step 10, brokerage-agreement US-2 AC-1, AC-4: each version gets its own record and its own history row, in
+        // agreement-id order.
+        PaperRecord record = PaperRecord.signed(actor.userId(), now, RecordingStatement.VERSION, document);
+        read.forEach((index, agreement) -> {
+            int versionNo = items.get(index).versionNo();
+            agreements.update(agreement.recordSignedPaper(versionNo, record, now));
+            trail.recordEvent(agreement.getId(), versionNo, AgreementEventType.PAPER_RECORDED, actor.userId(), now);
+        });
+    }
+
+    /**
+     * Statements (E05-S11 spec S11-D5): one agreement read, one locked lead read (held to the end, lock order of E05-S2
+     * spec S2-D4), then the guarded update of the agreement row with its version row and one history insert. No
+     * statement and no E05-S1 recheck (refusing a "no" would keep the version pending for nothing, as E05-S5 and E05-S6
+     * spec S6-D4 decided), no outbox event, no notice, no access row, no lead change (brokerage-agreement BR-17, BR-18).
+     */
+    @Override
+    @Transactional
+    public void recordNotSigned(AgreementNotSignedCommand command, StaffViewer actor) {
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        // brokerage-agreement BR-17 (spec S11-D3, S11-D5): the reason's rule is part of the body's shape, so it answers
+        // first, before any read.
+        PaperRecord record = PaperRecord.notSigned(actor.userId(), now, command.reasonOrNull());
+        if (command.agreementId() == null
+                || !AgreementQueryService.AGREEMENT_ID.matcher(command.agreementId()).matches()) {
+            throw new BrokerageNotFoundException();
+        }
+        BrokerageAgreement agreement = agreements.findById(command.agreementId())
+                .orElseThrow(BrokerageNotFoundException::new);
+        // The basis lead's row stays locked to the commit (lock order of E05-S2 spec S2-D4: the lead, then the
+        // agreement's row through the guarded update). An agreement whose lead the actor may not see answers as an
+        // unknown one.
+        BasisLeadFacts lead = leads.findVisibleForUpdate(agreement.getBasisLeadId(), actor.userId(),
+                actor.expandedAuthorities()).orElseThrow(BrokerageNotFoundException::new);
+        // brokerage-agreement BR-16 and E-10: only the lead's current assignee holding SALE or SALE_LEADER records it.
+        if (!EligibilityPolicy.assignedSale(lead.assignedUserIdOrNull(), actor.userId(), actor.expandedAuthorities())) {
+            throw AgreementRefusedException.assigneeOnly();
+        }
+        // brokerage-agreement BR-5, BR-10: only the version locked for signing, within its 7 days.
+        if (versionOf(agreement, command.versionNo()).filter(version -> version.answerableAt(now)).isEmpty()) {
+            throw AgreementRefusedException.notAwaitingPaperRecord(List.of());
+        }
+        // brokerage-agreement BR-5: the change checks the data version the caller read.
+        requireDataVersion(agreement, command.expectedDataVersion());
+        // brokerage-agreement US-2 AC-3, E-6: the agreement is drafting again and the Sale opens a new draft.
+        agreements.update(agreement.recordNotSigned(command.versionNo(), record, now));
+        trail.recordEvent(agreement.getId(), command.versionNo(), AgreementEventType.OWNER_NOT_SIGNED, actor.userId(),
+                now);
     }
 
     /**
