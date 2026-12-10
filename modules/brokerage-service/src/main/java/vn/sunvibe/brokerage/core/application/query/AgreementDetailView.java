@@ -6,6 +6,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.AdvertisingScope;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageFee;
 import vn.sunvibe.brokerage.core.domain.model.agreement.IntroducedBySunvibe;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SuspensionReasonType;
@@ -41,6 +42,9 @@ import java.util.List;
  * @param moreSuspensions           older records exist; their events stay in the paged history
  * @param viewerStopActions         the stops this viewer may take on the effective state, in the order of
  *                                  {@link StopAction}; a hint from AgreementStopPolicy, the commands decide
+ * @param paperRecordStatementOrNull the statement the assigned Sale makes to record the signed paper of the latest
+ *                                  version while that version waits for its owner (E05-S11 spec S11-D12); null
+ *                                  otherwise. Every reader gets it: the text is not private
  */
 public record AgreementDetailView(String agreementId, AgreementStatus status, TransactionType transactionType,
                                   String unitId, String unitCodeOrNull, String basisLeadId, Instant createdAt,
@@ -48,7 +52,8 @@ public record AgreementDetailView(String agreementId, AgreementStatus status, Tr
                                   AdvertisingRightView advertising, boolean viewerMayDecideActivation,
                                   ActivationStatementView activationStatementOrNull, Instant endedAtOrNull,
                                   TerminationView terminationOrNull, List<SuspensionView> suspensions,
-                                  boolean moreSuspensions, List<StopAction> viewerStopActions) {
+                                  boolean moreSuspensions, List<StopAction> viewerStopActions,
+                                  PaperRecordStatementView paperRecordStatementOrNull) {
 
     public AgreementDetailView {
         versions = List.copyOf(versions);
@@ -82,30 +87,41 @@ public record AgreementDetailView(String agreementId, AgreementStatus status, Tr
         }
     }
 
-    /** The statement a manager makes to activate a version (E05-S6 spec S6-D3): its version and its text. */
+    /**
+     * The statement a manager makes to activate a version (E05-S6 spec S6-D3; E05-S11 spec S11-D6: the statement of the
+     * version's basis): its version and its text.
+     */
     public record ActivationStatementView(String version, String text) {
+    }
+
+    /** The statement the assigned Sale makes to record a signed paper (E05-S11 spec S11-D3): its version and its text. */
+    public record PaperRecordStatementView(String version, String text) {
     }
 
     /**
      * One version: its number, state, calendar dates and content (brokerage-agreement BR-7 to BR-9), when it was sent to
      * the owner (E05-S4 spec S4-D10), the owner's answer (E05-S5 spec S5-D13), its activation deadline and a manager's
-     * decision (E05-S6 spec S6-D21). The staff detail and the owner's read share it; the owner's read never fills the
-     * activation decision, which is staff data.
+     * decision (E05-S6 spec S6-D21), the record of its signed paper (E05-S11 spec S11-D12). The staff detail and the
+     * owner's read share it; the owner's read never fills the activation decision or the paper record, which are staff
+     * data.
      *
      * @param status                     the effective state: a version past its deadline reads LAPSED (spec S5-D8)
      * @param sentAtOrNull               null for a version never sent
      * @param answerByOrNull             the owner's deadline, 7 days after the sending; null for a version never sent
      * @param ownerAnsweredAtOrNull      when the owner confirmed or declined it; null otherwise
      * @param ownerRejectionReasonOrNull the owner's private reason for declining (brokerage-agreement BR-17)
-     * @param activateByOrNull           14 days after the owner's confirmation, whatever the status now; null when the
-     *                                   owner did not confirm it
+     * @param activateByOrNull           14 days after the owner's confirmation or the record of the signed paper
+     *                                   (E05-S11 spec S11-D8), whatever the status now; null when neither happened
      * @param activationOrNull           a manager's activation decision; private (BR-17), staff only
+     * @param paperRecordOrNull          the record of the signed paper or that the owner did not sign; private (BR-17),
+     *                                   staff only; its recorder's id is never answered (E05-S11 spec S11-D12)
      */
     public record VersionView(int versionNo, VersionStatus status, LocalDate startDate, LocalDate endDate,
                               Instant createdAt, AdvertisingScope advertisingScope, PhotoConsent photoConsent,
                               VersionTerms terms, BrokerageFee fee, Instant sentAtOrNull, Instant answerByOrNull,
                               Instant ownerAnsweredAtOrNull, String ownerRejectionReasonOrNull,
-                              Instant activateByOrNull, ActivationDecision activationOrNull) {
+                              Instant activateByOrNull, ActivationDecision activationOrNull,
+                              PaperRecord paperRecordOrNull) {
 
         @Override
         public String toString() {

@@ -9,6 +9,7 @@ import vn.sunvibe.brokerage.core.application.query.AgreementDetailView;
 import vn.sunvibe.brokerage.core.application.query.OwnerAgreementView;
 import vn.sunvibe.brokerage.core.application.query.OwnerAgreementsView;
 import vn.sunvibe.brokerage.core.application.query.SurveyTermsView;
+import vn.sunvibe.brokerage.core.application.shared.AgreementSwitches;
 import vn.sunvibe.brokerage.core.application.shared.external.account.OwnerAccountPort;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadPort;
@@ -28,6 +29,10 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementTermination;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperOutcomeType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.AgreementStopPolicy;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
@@ -86,6 +91,8 @@ public class AgreementQueryService implements AgreementQueryUseCase {
     private final AdvertisingRightAssembler assembler;
     /** The suspension records the detail answers (E05-S8 spec S8-D11). */
     private final AgreementSuspensionDomainRepository suspensions;
+    /** Whether the landlord's online answers are on (E05-S11 spec S11-D16). */
+    private final AgreementSwitches switches;
 
     @Override
     @Transactional
@@ -115,8 +122,7 @@ public class AgreementQueryService implements AgreementQueryUseCase {
                 assignedSale,
                 assembler.answers(List.of(agreement), now).getFirst(),
                 mayDecideActivation(agreement, awaiting, lead, viewer),
-                awaiting == null ? null : new AgreementDetailView.ActivationStatementView(ActivationStatement.VERSION,
-                        ActivationStatement.text(awaiting.getVersionNo())),
+                activationStatementOrNull(awaiting),
                 agreement.getEndedAtOrNull(),
                 terminationView(agreement.getTerminationOrNull()),
                 records.stream().limit(DETAIL_SUSPENSIONS).map(AgreementQueryService::suspensionView).toList(),
@@ -124,7 +130,48 @@ public class AgreementQueryService implements AgreementQueryUseCase {
                 // brokerage-agreement BR-14 to BR-16 (E05-S8 spec S8-D11): a hint from the rule the commands use
                 AgreementStopPolicy.allowedActions(agreement.getStatus(), assignedSale,
                         viewer.userId().equals(lead.assignedUserIdOrNull()),
-                        viewer.expandedAuthorities().stream().anyMatch(DECIDER_ROLES::contains)));
+                        viewer.expandedAuthorities().stream().anyMatch(DECIDER_ROLES::contains)),
+                paperRecordStatementOrNull(agreement, now));
+    }
+
+    /**
+     * E05-S11 spec S11-D6, plan S11-P2: the statement of the awaiting version's basis. The paper one on a SIGNED record;
+     * the old one on the owner's online confirmation where the landlord's online answers are on; none where they are
+     * off, since nothing can activate that version then (E-19).
+     */
+    private AgreementDetailView.ActivationStatementView activationStatementOrNull(AgreementVersion awaitingOrNull) {
+        if (awaitingOrNull == null) {
+            return null;
+        }
+        int versionNo = awaitingOrNull.getVersionNo();
+        if (signedPaper(awaitingOrNull)) {
+            return new AgreementDetailView.ActivationStatementView(PaperActivationStatement.VERSION,
+                    PaperActivationStatement.text(versionNo));
+        }
+        if (!switches.ownerOnlineAnswersEnabled()) {
+            return null;
+        }
+        return new AgreementDetailView.ActivationStatementView(ActivationStatement.VERSION,
+                ActivationStatement.text(versionNo));
+    }
+
+    private static boolean signedPaper(AgreementVersion version) {
+        PaperRecord record = version.getPaperRecordOrNull();
+        return record != null && record.outcome() == PaperOutcomeType.SIGNED;
+    }
+
+    /**
+     * E05-S11 spec S11-D12: the statement that records the signed paper of the latest version while that version waits
+     * for its owner within its 7 days, for every reader (the text is not private; the commands decide who records).
+     */
+    private static AgreementDetailView.PaperRecordStatementView paperRecordStatementOrNull(BrokerageAgreement agreement,
+                                                                                           Instant now) {
+        AgreementVersion latest = agreement.getVersions().getLast();
+        if (!latest.answerableAt(now)) {
+            return null;
+        }
+        return new AgreementDetailView.PaperRecordStatementView(RecordingStatement.VERSION,
+                RecordingStatement.text(latest.getVersionNo(), agreement.getUnitCodeOrNull()));
     }
 
     private static AgreementDetailView.TerminationView terminationView(AgreementTermination terminationOrNull) {
@@ -153,13 +200,18 @@ public class AgreementQueryService implements AgreementQueryUseCase {
 
     /**
      * The hint of E05-S6 spec S6-D8 (plan E05S6-P6): a viewer holding SALE_LEADER, SALES_MANAGER or ADMIN, while a
-     * version awaits activation, who is not the basis lead's current assignee and wrote no version from 1 to n
-     * (brokerage-agreement BR-11, BR-16; spec S6-D2). Any other viewer is answered false with no read of the authors.
+     * version awaits activation, who is not the basis lead's current assignee, did not record that version's paper
+     * (E05-S11 spec S11-D6) and wrote no version from 1 to n (brokerage-agreement BR-11, BR-16; spec S6-D2). Any other
+     * viewer is answered false with no read of the authors.
      */
     private boolean mayDecideActivation(BrokerageAgreement agreement, AgreementVersion awaitingOrNull,
                                         BasisLeadFacts lead, StaffViewer viewer) {
         if (awaitingOrNull == null || viewer.expandedAuthorities().stream().noneMatch(DECIDER_ROLES::contains)
                 || viewer.userId().equals(lead.assignedUserIdOrNull())) {
+            return false;
+        }
+        PaperRecord record = awaitingOrNull.getPaperRecordOrNull();
+        if (record != null && viewer.userId().equals(record.recordedByUserId())) {
             return false;
         }
         return !trail.versionAuthors(agreement.getId(), awaitingOrNull.getVersionNo()).contains(viewer.userId());
@@ -169,11 +221,16 @@ public class AgreementQueryService implements AgreementQueryUseCase {
      * One read-write transaction (E05-S5 plan E05S5-P5: it writes the access rows). Statements when the caller is an
      * eligible owner: auth's standing, the ids of at most 51 agreements and the three fetches of their versions, fee rows
      * and tier rows, one location read for the units of the 50 answered, one batch of access rows. When not: auth's
-     * standing only.
+     * standing only. Where the landlord's online answers are off: nothing (E05-S11 spec S11-D16).
      */
     @Override
     @Transactional
     public OwnerAgreementsView ownerAgreements(String ownerUserId) {
+        // brokerage-agreement US-2 AC-1 (E05-S11 spec S11-D16 item 6): where the landlord's online answers are off, the
+        // list is not found for anyone, before any read.
+        if (!switches.ownerOnlineAnswersEnabled()) {
+            throw new BrokerageNotFoundException();
+        }
         // brokerage-agreement US-2 AC-1: a staff account, a locked account or another non-owner gets the same answer as
         // an owner with nothing, and nothing of an agreement is read for it.
         if (!accounts.eligibleOwner(ownerUserId)) {
@@ -220,9 +277,9 @@ public class AgreementQueryService implements AgreementQueryUseCase {
     }
 
     /**
-     * One version as staff or its owner reads it. The activation decision is staff data (brokerage-agreement BR-17:
-     * the contract number, Sunvibe's signatory and the refusal note): the owner's read leaves it out (E05-S6 spec
-     * S6-D21), and answers its activateBy only.
+     * One version as staff or its owner reads it. The activation decision and the paper record are staff data
+     * (brokerage-agreement BR-17: the document values, Sunvibe's signatory, the refusal note and the staff's reason):
+     * the owner's read leaves them out (E05-S6 spec S6-D21, E05-S11 spec S11-D12), and answers its activateBy only.
      */
     private static AgreementDetailView.VersionView versionView(AgreementVersion version, boolean staff) {
         OwnerAnswer answer = version.getOwnerAnswerOrNull();
@@ -231,7 +288,7 @@ public class AgreementQueryService implements AgreementQueryUseCase {
                 version.getAdvertisingScope(), version.getPhotoConsent(), version.getTerms(), version.getFee(),
                 version.getSentAtOrNull(), version.answerByOrNull(), answer == null ? null : answer.answeredAt(),
                 answer == null ? null : answer.rejectionReasonOrNull(), version.activateByOrNull(),
-                staff ? version.getActivationOrNull() : null);
+                staff ? version.getActivationOrNull() : null, staff ? version.getPaperRecordOrNull() : null);
     }
 
     /**

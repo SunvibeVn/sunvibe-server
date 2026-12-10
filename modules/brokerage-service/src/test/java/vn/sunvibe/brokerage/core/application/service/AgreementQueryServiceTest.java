@@ -33,12 +33,18 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.EarlyLeaseEndType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormula;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormulaType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
@@ -96,7 +102,8 @@ class AgreementQueryServiceTest {
     private final InMemoryOwnerEligibilityPort eligibility = new InMemoryOwnerEligibilityPort();
     private final AdvertisingRightAssembler assembler = new AdvertisingRightAssembler(unitBases, eligibility);
     private final AgreementQueryService service = new AgreementQueryService(agreements, leads, trail, origins,
-            sourceTerms, accounts, locations, assembler, new InMemoryAgreementSuspensionRepository());
+            sourceTerms, accounts, locations, assembler, new InMemoryAgreementSuspensionRepository(),
+            new FixedAgreementSwitches());
 
     @Test
     void detail_visibleBasisLead_viewAndOneAccessRow() {
@@ -105,10 +112,11 @@ class AgreementQueryServiceTest {
         assertEquals(new AgreementDetailView(AGREEMENT, AgreementStatus.DRAFTING, TransactionType.LONG_TERM_RENT, "U1",
                 "P101", LEAD, CREATED, List.of(new VersionView(1, VersionStatus.DRAFT, PERIOD.startDate(),
                 PERIOD.endDate(), CREATED, AdvertisingScope.SUNVIBE_CHANNELS, PhotoConsent.NONE, VersionTerms.NONE,
-                BrokerageFee.NONE, null, null, null, null, null, null)),
+                BrokerageFee.NONE, null, null, null, null, null, null, null)),
                 0L, true, new AdvertisingRightView("U1", AGREEMENT, false, false, List.of("NOT_IN_EFFECT"), null, null,
                 false, false, null, null, null, null), false, null, null, null, List.of(), false,
-                List.of(StopAction.CANCEL, StopAction.TERMINATE_OWNER_WITHDREW, StopAction.TERMINATE_UNIT_LET)), view);
+                List.of(StopAction.CANCEL, StopAction.TERMINATE_OWNER_WITHDREW, StopAction.TERMINATE_UNIT_LET), null),
+                view);
         assertEquals(1, trail.accesses().size());
         RecordingAgreementTrail.Access access = trail.accesses().get(0);
         assertEquals(new RecordingAgreementTrail.Access(SALE, AGREEMENT, AgreementAccessType.DETAIL_READ, access.at()),
@@ -137,7 +145,7 @@ class AgreementQueryServiceTest {
 
         assertEquals(new VersionView(1, VersionStatus.AWAITING_OWNER, PERIOD.startDate(), PERIOD.endDate(), CREATED,
                 AdvertisingScope.SUNVIBE_CHANNELS, consent, terms, fee, sent, sent.plus(Duration.ofDays(7)), null, null,
-                null, null), version);
+                null, null, null), version);
     }
 
     @Test
@@ -170,7 +178,8 @@ class AgreementQueryServiceTest {
     @Test
     void detail_accessWriteFails_noViewAnswered() {
         AgreementQueryService failing = new AgreementQueryService(agreements, leads, trail.failAccess(), origins,
-                sourceTerms, accounts, locations, assembler, new InMemoryAgreementSuspensionRepository());
+                sourceTerms, accounts, locations, assembler, new InMemoryAgreementSuspensionRepository(),
+                new FixedAgreementSwitches());
 
         assertThrows(IllegalStateException.class, () -> failing.detail(AGREEMENT, VIEWER));
         assertEquals(List.of(), trail.accesses());
@@ -193,7 +202,7 @@ class AgreementQueryServiceTest {
                 "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, "O", LEAD, AgreementStatus.DRAFTING, SALE, CREATED,
                 CREATED, 3L, STORED.getVersions()));
         AgreementQueryService read = new AgreementQueryService(moved, seen, trail, origins, sourceTerms, accounts,
-                locations, assembler, new InMemoryAgreementSuspensionRepository());
+                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
 
         AgreementDetailView forSale = read.detail(AGREEMENT, VIEWER);
         AgreementDetailView forManager = read.detail(AGREEMENT, new StaffViewer("M", Set.of("ROLE_SALES_MANAGER")));
@@ -329,7 +338,7 @@ class AgreementQueryServiceTest {
                 TransactionType.LONG_TERM_RENT, "P101", "P101 · Floor 1", "12 Tran Phu", "Hai Chau",
                 List.of(new VersionView(1, VersionStatus.AWAITING_OWNER, PERIOD.startDate(), PERIOD.endDate(), CREATED,
                         AdvertisingScope.SUNVIBE_CHANNELS, OWNER_CONSENT, OWNER_TERMS, OWNER_FEE, firstSent,
-                        firstSent.plus(Duration.ofDays(7)), null, null, null, null)),
+                        firstSent.plus(Duration.ofDays(7)), null, null, null, null, null)),
                 new OwnerAgreementsView.StatementView(AgreementStatement.VERSION, AgreementStatement.text(1, "P101"))),
                 first);
         assertTrue(first.statementOrNull().text().contains("Version 1"));
@@ -491,7 +500,7 @@ class AgreementQueryServiceTest {
         storeAwaitingActivation(confirmedAt);
         InMemoryBasisLeadPort seen = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "M");
         AgreementQueryService read = new AgreementQueryService(agreements, seen, trail, origins, sourceTerms, accounts,
-                locations, assembler, new InMemoryAgreementSuspensionRepository());
+                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
 
         AgreementDetailView view = read.detail(AGREEMENT, new StaffViewer("M", Set.of("ROLE_SALES_MANAGER")));
 
@@ -510,7 +519,7 @@ class AgreementQueryServiceTest {
         storeAwaitingActivation(now().minus(1, ChronoUnit.HOURS));
         InMemoryBasisLeadPort seen = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "E1");
         AgreementQueryService read = new AgreementQueryService(agreements, seen, trail, origins, sourceTerms, accounts,
-                locations, assembler, new InMemoryAgreementSuspensionRepository());
+                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
 
         AgreementDetailView forSale = read.detail(AGREEMENT, VIEWER);
         AgreementDetailView forAssignee = read.detail(AGREEMENT, new StaffViewer(SALE, Set.of("ROLE_SALE_LEADER")));
@@ -561,6 +570,155 @@ class AgreementQueryServiceTest {
         assertEquals(List.of(), unitBases.calls());
     }
 
+    // ==================== E05-S11: the paper record, the statement by basis, the switch (S11-D6, S11-D12, S11-D16) =====
+
+    private static final String RECORDER = "LD";
+    private static final StaffViewer MANAGER = new StaffViewer("M", Set.of("ROLE_SALES_MANAGER"));
+    private static final PaperDocument PAPER = new PaperDocument(PaperDocumentType.CONTRACT, "HD-2026/031",
+            LocalDate.parse("2026-11-30"), "Tran Thi B", "Nguyen Van A", "Director");
+
+    /**
+     * AV-1 (read part), S11-D6, S11-D8, S11-D12: a version whose signed paper was recorded awaits activation with the
+     * paper statement, in both states of the switch; its activateBy runs 14 days from the record; staff read the record.
+     */
+    @Test
+    void detail_signedRecordAwaiting_paperStatementAndActivateBy() {
+        Instant recordedAt = now().minus(1, ChronoUnit.HOURS);
+        storeRecorded(recordedAt);
+
+        AgreementDetailView view = staffService(new FixedAgreementSwitches()).detail(AGREEMENT, MANAGER);
+        AgreementDetailView closed = staffService(FixedAgreementSwitches.onlineAnswersOff()).detail(AGREEMENT, MANAGER);
+
+        AgreementDetailView.ActivationStatementView paper = new AgreementDetailView.ActivationStatementView(
+                PaperActivationStatement.VERSION, PaperActivationStatement.text(1));
+        assertEquals(paper, view.activationStatementOrNull());
+        assertEquals(paper, closed.activationStatementOrNull());
+        assertTrue(view.viewerMayDecideActivation());
+        VersionView version = view.versions().getFirst();
+        assertEquals(VersionStatus.OWNER_CONFIRMED, version.status());
+        assertEquals(recordedAt.plus(Duration.ofDays(14)), version.activateByOrNull());
+        assertEquals(PaperRecord.signed(RECORDER, recordedAt, RecordingStatement.VERSION, PAPER),
+                version.paperRecordOrNull());
+        assertNull(version.ownerAnsweredAtOrNull());
+        assertNull(view.paperRecordStatementOrNull());
+    }
+
+    /** AV-2 (read part), S11-D6: the recorder of the version's paper may not decide it, and no authors are read. */
+    @Test
+    void detail_recorder_mayNotDecide() {
+        storeRecorded(now().minus(1, ChronoUnit.HOURS));
+
+        AgreementDetailView view = staffService(new FixedAgreementSwitches()).detail(AGREEMENT,
+                new StaffViewer(RECORDER, Set.of("ROLE_SALE_LEADER")));
+
+        assertEquals(false, view.viewerMayDecideActivation());
+        assertEquals(List.of(), trail.authorReads());
+    }
+
+    /**
+     * DT-1 (unit part), S11-D12: the recording statement of the latest version while it is answerable, for its unit;
+     * none once its paper is recorded, and none past its 7 days.
+     */
+    @Test
+    void detail_latestAnswerable_paperRecordStatement() {
+        Instant sentAt = now().minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(AGREEMENT, "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER,
+                LEAD, AgreementStatus.AWAITING_CONFIRMATION, SALE, CREATED, sentAt, 1L,
+                List.of(sent(1, VersionStatus.AWAITING_OWNER, sentAt, null))));
+
+        AgreementDetailView awaiting = service.detail(AGREEMENT, VIEWER);
+
+        assertEquals(new AgreementDetailView.PaperRecordStatementView(RecordingStatement.VERSION,
+                RecordingStatement.text(1, "P101")), awaiting.paperRecordStatementOrNull());
+        assertTrue(awaiting.paperRecordStatementOrNull().text().contains("P101"));
+
+        storeRecorded(now().minus(1, ChronoUnit.MINUTES));
+        assertNull(service.detail(AGREEMENT, VIEWER).paperRecordStatementOrNull());
+
+        Instant lateSent = now().minus(Duration.ofDays(7)).minusSeconds(1);
+        agreements.store(BrokerageAgreement.load(AGREEMENT, "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER,
+                LEAD, AgreementStatus.AWAITING_CONFIRMATION, SALE, CREATED, lateSent, 1L,
+                List.of(sent(1, VersionStatus.AWAITING_OWNER, lateSent, null))));
+        AgreementDetailView past = service.detail(AGREEMENT, VIEWER);
+
+        assertEquals(VersionStatus.LAPSED, past.versions().getFirst().status());
+        assertNull(past.paperRecordStatementOrNull());
+    }
+
+    /** OP-6 (query part), S11-D16 item 6: where online answers are off the landlord's list is not found, nothing read. */
+    @Test
+    void ownerAgreements_onlineAnswersOff_notFoundNoRead() {
+        InMemoryAgreementRepository owned = new InMemoryAgreementRepository()
+                .store(owned("01JAGREEMENTA0000000000001", "U1", "P101", AgreementStatus.AWAITING_CONFIRMATION,
+                        List.of(sent(1, VersionStatus.AWAITING_OWNER, now().minus(1, ChronoUnit.HOURS), null))));
+        AgreementQueryService closed = new AgreementQueryService(owned, leads, trail, origins, sourceTerms, accounts,
+                locations, assembler, new InMemoryAgreementSuspensionRepository(),
+                FixedAgreementSwitches.onlineAnswersOff());
+
+        assertThrows(BrokerageNotFoundException.class, () -> closed.ownerAgreements(OWNER));
+
+        assertEquals(List.of(), calls);
+        assertEquals(List.of(), owned.calls());
+        assertEquals(List.of(), locations.calls());
+        assertEquals(List.of(), trail.accesses());
+    }
+
+    /**
+     * OP-6 (detail part), S11-P2: an old-path version still awaits activation where online answers are off, so the hint
+     * is as with the switch open, but no statement is answered: nothing can activate it.
+     */
+    @Test
+    void detail_oldPathOnlineAnswersOff_noStatementMayDecide() {
+        storeAwaitingActivation(now().minus(1, ChronoUnit.HOURS));
+
+        AgreementDetailView closed = staffService(FixedAgreementSwitches.onlineAnswersOff()).detail(AGREEMENT, MANAGER);
+        AgreementDetailView open = staffService(new FixedAgreementSwitches()).detail(AGREEMENT, MANAGER);
+
+        assertNull(closed.activationStatementOrNull());
+        assertTrue(closed.viewerMayDecideActivation());
+        assertTrue(open.viewerMayDecideActivation());
+        assertEquals(new AgreementDetailView.ActivationStatementView(ActivationStatement.VERSION,
+                ActivationStatement.text(1)), open.activationStatementOrNull());
+    }
+
+    /** S11-D12 (BR-17): the landlord's list answers a recorded version without its record, as without the activation. */
+    @Test
+    void ownerAgreements_recordedVersion_noPaperRecord() {
+        Instant recordedAt = now().minus(1, ChronoUnit.HOURS);
+        InMemoryAgreementRepository owned = new InMemoryAgreementRepository()
+                .store(owned("01JAGREEMENTA0000000000001", "U1", "P101", AgreementStatus.AWAITING_CONFIRMATION,
+                        List.of(recorded(recordedAt))));
+
+        OwnerAgreementView item = ownerService(owned).ownerAgreements(OWNER).items().getFirst();
+
+        VersionView read = item.versions().getFirst();
+        assertEquals(VersionStatus.OWNER_CONFIRMED, read.status());
+        assertNull(read.paperRecordOrNull());
+        assertNull(read.activationOrNull());
+        assertNull(item.statementOrNull());
+    }
+
+    /** Version 1 OWNER_CONFIRMED by the paper {@link #RECORDER} recorded at {@code recordedAt}, sent an hour before. */
+    private static AgreementVersion recorded(Instant recordedAt) {
+        Instant sentAt = recordedAt.minus(1, ChronoUnit.HOURS);
+        return AgreementVersion.load("V1", 1, VersionStatus.OWNER_CONFIRMED, PERIOD, LEAD, "I1", SALE, CREATED,
+                recordedAt, OWNER_CONSENT, OWNER_TERMS, OWNER_FEE, sentAt, null, null,
+                PaperRecord.signed(RECORDER, recordedAt, RecordingStatement.VERSION, PAPER));
+    }
+
+    /** Stores {@link #AGREEMENT} awaiting confirmation, version 1 {@link #recorded}, row version 2. */
+    private void storeRecorded(Instant recordedAt) {
+        agreements.store(BrokerageAgreement.load(AGREEMENT, "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER,
+                LEAD, AgreementStatus.AWAITING_CONFIRMATION, SALE, CREATED, recordedAt, 2L, List.of(recorded(recordedAt))));
+    }
+
+    /** The staff reads over {@link #LEAD}, assigned to SALE and visible to SALE, the manager M and the recorder. */
+    private AgreementQueryService staffService(FixedAgreementSwitches switches) {
+        InMemoryBasisLeadPort seen = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "M", RECORDER);
+        return new AgreementQueryService(agreements, seen, trail, origins, sourceTerms, accounts, locations, assembler,
+                new InMemoryAgreementSuspensionRepository(), switches);
+    }
+
     /** Stores {@link #AGREEMENT} awaiting confirmation, version 1 confirmed at {@code confirmedAt}, row version 2. */
     private void storeAwaitingActivation(Instant confirmedAt) {
         Instant sentAt = confirmedAt.minus(1, ChronoUnit.HOURS);
@@ -592,7 +750,7 @@ class AgreementQueryServiceTest {
 
     private AgreementQueryService ownerService(InMemoryAgreementRepository owned) {
         return new AgreementQueryService(owned, leads, trail, origins, sourceTerms, accounts, locations, assembler,
-                new InMemoryAgreementSuspensionRepository());
+                new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
     }
 
     private static BrokerageAgreement owned(String id, String unitId, String unitCode, AgreementStatus status,
