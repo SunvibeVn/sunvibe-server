@@ -2,9 +2,11 @@ package vn.sunvibe.brokerage.core.application.service;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.sunvibe.brokerage.core.application.command.AgreementActivateCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperItemInput;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException;
 import vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException.Entry;
 import vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException.Reason;
@@ -14,8 +16,12 @@ import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasi
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts.Unit;
 import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
 import vn.sunvibe.brokerage.core.domain.exception.AgreementContentException;
+import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationDecision;
+import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationRefusalType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementEventType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementPeriod;
+import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
@@ -29,6 +35,8 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormula;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormulaType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeTier;
 import vn.sunvibe.brokerage.core.domain.model.agreement.MandatoryFee;
+import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
@@ -50,6 +58,7 @@ import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail.Event;
 import vn.sunvibe.brokerage.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerAccountPort;
+import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
@@ -102,6 +111,11 @@ class AgreementPaperCommandServiceTest {
     private static final LocalDate SIGNED_ON = AgreementVersion.todayInVietnam(clock()).minusDays(1);
     private static final PaperDocument DOCUMENT = new PaperDocument(PaperDocumentType.CONTRACT, "HD-2026/031",
             SIGNED_ON, "Tran Thi B", "Nguyen Van A", "Director");
+    /** A ULID: the outbox event of an activation refuses any other unit id. */
+    private static final String UNIT = "01JX" + "0".repeat(21) + "1";
+    private static final String RECORDER = "LD";
+    private static final StaffViewer MANAGER_VIEWER = new StaffViewer(MANAGER, Set.of("ROLE_SALES_MANAGER"));
+    private static final String DOCUMENT_NUMBER = "HDMG-2026/014";
 
     private final List<String> calls = new ArrayList<>();
     private final InMemoryBasisLeadPort leads = new InMemoryBasisLeadPort(calls)
@@ -116,10 +130,11 @@ class AgreementPaperCommandServiceTest {
     private final InMemoryAgreementRepository agreements = new InMemoryAgreementRepository();
     private final RecordingAgreementTrail trail = new RecordingAgreementTrail();
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
+    private FixedAgreementSwitches switches = new FixedAgreementSwitches();
 
     private AgreementCommandService service() {
         return new AgreementCommandService(leads, bases, accounts, new IdLoggingAgreementRepository(agreements, calls),
-                trail, () -> "01JUNUSEDID000000000000000", new FixedAgreementSwitches(),
+                trail, () -> "01JUNUSEDID000000000000000", switches,
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 new InMemoryAgreementSuspensionRepository());
     }
@@ -428,7 +443,304 @@ class AgreementPaperCommandServiceTest {
         assertNothingWritten();
     }
 
+    // ==================== the activation by basis (S11-D6) ====================
+
+    /**
+     * AV-1 (unit part): on the paper basis a call time activates the version: the decision holds the paper statement and
+     * the call time truncated to micros, no document; the record stays; the outbox events as E05-S6; no notice.
+     */
+    @Test
+    void activate_paperBasisWithCallTime_activatedOnPaper() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        Instant recordedAt = clock().minus(1, ChronoUnit.HOURS);
+        storeRecorded(SALE, recordedAt, new AgreementPeriod(today, today.plusMonths(6)));
+        Instant calledAt = clock().minus(10, ChronoUnit.MINUTES).plusNanos(789);
+
+        service().activate(paperActivation(PaperActivationStatement.VERSION, calledAt), MANAGER_VIEWER);
+
+        Instant now = trail.events().getFirst().at();
+        assertEquals(List.of(new Event(A1, 1, AgreementEventType.ACTIVATED, MANAGER, now)), trail.events());
+        BrokerageAgreement stored = read(A1);
+        assertEquals(AgreementStatus.ACTIVE, stored.getStatus());
+        assertEquals(1L, stored.getRowVersionOrNull());
+        AgreementVersion version = stored.getVersions().getFirst();
+        assertEquals(VersionStatus.EFFECTIVE, version.getStatus());
+        assertEquals(ActivationDecision.activatedOnPaper(MANAGER, now, PaperActivationStatement.VERSION,
+                calledAt.truncatedTo(ChronoUnit.MICROS)), version.getActivationOrNull());
+        assertNull(version.getActivationOrNull().signedDocumentOrNull());
+        assertEquals(PaperRecord.signed(SALE, recordedAt, RecordingStatement.VERSION, DOCUMENT),
+                version.getPaperRecordOrNull());
+        assertEquals(List.of(UnitAdvertisingChangedEvent.now(UNIT), UnitAdvertisingChangedEvent.dueAt(UNIT,
+                version.endsAt())), outbox.events());
+        assertEquals(List.of(), trail.accesses());
+    }
+
+    /**
+     * AV-4 (unit part), open state: valid document values without a call time pass the body's step, then answer 400 on
+     * ownerCalledAt on the paper basis, after the reads.
+     */
+    @Test
+    void activate_paperBasisWithoutCallTime_calledAtEntry() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeRecorded(SALE, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException refused = activationRefused(documentActivation(ActivationStatement.VERSION, today));
+
+        assertEquals(Reason.VALIDATION_FAILED, refused.reason());
+        assertEquals(List.of(new Entry("ownerCalledAt", null)), refused.entries());
+        assertEquals(List.of("findById " + A1, "forUpdate " + LEAD_1 + " " + MANAGER), calls.stream()
+                .filter(call -> call.startsWith("findById") || call.startsWith("forUpdate")).toList());
+        assertNothingWritten();
+    }
+
+    /**
+     * AV-4 (unit part), open state, spec 4.3's change on purpose: a body with neither a call time nor a document value
+     * answers the single entry documentNumber, before any read and whatever the version's basis.
+     */
+    @Test
+    void activate_noCallTimeNoDocument_documentNumberEntryNoRead() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeRecorded(SALE, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementContentException refused = assertThrows(AgreementContentException.class, () -> service().activate(
+                new AgreementActivateCommand(A1, 0L, 1, PaperActivationStatement.VERSION, null, null, null, null, null),
+                MANAGER_VIEWER));
+
+        assertEquals("documentNumber", refused.field());
+        assertEquals(List.of(), agreements.calls());
+        assertEquals(List.of(), calls);
+        assertNothingWritten();
+    }
+
+    /**
+     * AV-4 (unit part), plan S11-P5: with a call time, each document value sent beside it answers 400, one entry per
+     * field in the order documentNumber, signedOn, sunvibeSignatoryName, sunvibeSignatoryTitle, before any read.
+     */
+    @Test
+    void activate_documentFieldsBesideCallTime_entryPerField() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeRecorded(SALE, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+        Instant calledAt = clock().minus(10, ChronoUnit.MINUTES);
+
+        AgreementRefusedException all = activationRefused(new AgreementActivateCommand(A1, 0L, 1,
+                PaperActivationStatement.VERSION, DOCUMENT_NUMBER, today, "Nguyen Van A", "Director", calledAt));
+        AgreementRefusedException two = activationRefused(new AgreementActivateCommand(A1, 0L, 1,
+                PaperActivationStatement.VERSION, null, today, null, "  ", calledAt));
+
+        assertEquals(Reason.VALIDATION_FAILED, all.reason());
+        assertEquals(List.of(new Entry("documentNumber", null), new Entry("signedOn", null),
+                new Entry("sunvibeSignatoryName", null), new Entry("sunvibeSignatoryTitle", null)), all.entries());
+        assertEquals(List.of(new Entry("signedOn", null), new Entry("sunvibeSignatoryTitle", null)), two.entries());
+        assertEquals(List.of(), agreements.calls());
+        assertEquals(List.of(), calls);
+        assertNothingWritten();
+    }
+
+    /** AV-4 (unit part): a call time after the server's now answers 400 on ownerCalledAt before any read. */
+    @Test
+    void activate_callTimeAfterNow_calledAtEntryNoRead() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeRecorded(SALE, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException refused = activationRefused(paperActivation(PaperActivationStatement.VERSION,
+                clock().plus(5, ChronoUnit.MINUTES)));
+
+        assertEquals(Reason.VALIDATION_FAILED, refused.reason());
+        assertEquals(List.of(new Entry("ownerCalledAt", null)), refused.entries());
+        assertEquals(List.of(), agreements.calls());
+        assertEquals(List.of(), calls);
+        assertNothingWritten();
+    }
+
+    /** AV-4 (unit part): a call before the minute of the record answers 400 on ownerCalledAt, after the reads. */
+    @Test
+    void activate_callTimeBeforeRecordMinute_calledAtEntry() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        Instant recordedAt = clock().minus(1, ChronoUnit.HOURS);
+        storeRecorded(SALE, recordedAt, new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException refused = activationRefused(paperActivation(PaperActivationStatement.VERSION,
+                recordedAt.truncatedTo(ChronoUnit.MINUTES).minusNanos(1)));
+
+        assertEquals(Reason.VALIDATION_FAILED, refused.reason());
+        assertEquals(List.of(new Entry("ownerCalledAt", null)), refused.entries());
+        assertEquals(1, calls.stream().filter(call -> call.startsWith("forUpdate")).count());
+        assertNothingWritten();
+    }
+
+    /**
+     * Review Focus, date edges: a call at the record's minute itself is accepted; a call time near Instant.MAX answers
+     * 400 on ownerCalledAt, never an exception of the time arithmetic (SV-033).
+     */
+    @Test
+    void activate_callTimeEdges_minuteAcceptedFarFutureRefused() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        Instant recordedAt = clock().minus(1, ChronoUnit.HOURS);
+        storeRecorded(SALE, recordedAt, new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException far = activationRefused(paperActivation(PaperActivationStatement.VERSION,
+                Instant.MAX.minusSeconds(1)));
+        assertEquals(List.of(new Entry("ownerCalledAt", null)), far.entries());
+        assertNothingWritten();
+
+        Instant minute = recordedAt.truncatedTo(ChronoUnit.MINUTES);
+        service().activate(paperActivation(PaperActivationStatement.VERSION, minute), MANAGER_VIEWER);
+
+        assertEquals(minute, read(A1).getVersions().getFirst().getActivationOrNull().ownerCalledAtOrNull());
+    }
+
+    /**
+     * AV-4 (unit part), E-19: a call time on a version the owner confirmed online (the old path) answers 409
+     * AGREEMENT_PAPER_RECORD_REQUIRED, where online answers stay open and where they are switched off.
+     */
+    @Test
+    void activate_oldPathWithCallTime_paperRecordRequired() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeConfirmedOnline(clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        for (FixedAgreementSwitches state : List.of(new FixedAgreementSwitches(),
+                FixedAgreementSwitches.onlineAnswersOff())) {
+            switches = state;
+            AgreementRefusedException refused = activationRefused(paperActivation(PaperActivationStatement.VERSION,
+                    clock().minus(10, ChronoUnit.MINUTES)));
+
+            assertEquals(Reason.AGREEMENT_PAPER_RECORD_REQUIRED, refused.reason(),
+                    "online answers on: " + state.ownerOnlineAnswersEnabled());
+            assertEquals(List.of(), refused.entries());
+        }
+        assertNothingWritten();
+    }
+
+    /** AV-4 (unit part): each basis takes its own statement; the other basis's statement answers 409, nothing written. */
+    @Test
+    void activate_statementOfOtherBasis_outdated() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeRecorded(SALE, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException paper = activationRefused(paperActivation(ActivationStatement.VERSION,
+                clock().minus(10, ChronoUnit.MINUTES)));
+        storeConfirmedOnline(clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+        AgreementRefusedException online = activationRefused(documentActivation(PaperActivationStatement.VERSION,
+                today));
+
+        assertEquals(Reason.AGREEMENT_STATEMENT_OUTDATED, paper.reason());
+        assertEquals(Reason.AGREEMENT_STATEMENT_OUTDATED, online.reason());
+        assertNothingWritten();
+    }
+
+    /**
+     * AV-2 (unit part): the Sale leader who recorded the paper, no longer the lead's assignee since a reassignment, is
+     * not independent of the version: 403 AGREEMENT_ACTIVATOR_NOT_INDEPENDENT, nothing written.
+     */
+    @Test
+    void activate_recorder_notIndependent() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        leads.lead(LEAD_1, SALE, SALE, RECORDER, MANAGER);
+        storeRecorded(RECORDER, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException refused = assertThrows(AgreementRefusedException.class, () -> service().activate(
+                paperActivation(PaperActivationStatement.VERSION, clock().minus(10, ChronoUnit.MINUTES)),
+                new StaffViewer(RECORDER, Set.of("ROLE_SALE_LEADER", "ROLE_SALE"))));
+
+        assertEquals(Reason.AGREEMENT_ACTIVATOR_NOT_INDEPENDENT, refused.reason());
+        assertEquals(List.of(), refused.entries());
+        assertNothingWritten();
+    }
+
+    /** S11-P14 (unit part): the same recorder refusing the activation is refused alike, nothing written. */
+    @Test
+    void refuseActivation_recorder_notIndependent() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        leads.lead(LEAD_1, SALE, SALE, RECORDER, MANAGER);
+        storeRecorded(RECORDER, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException refused = assertThrows(AgreementRefusedException.class, () -> service()
+                .refuseActivation(new AgreementRefuseActivationCommand(A1, 0L, 1, ActivationRefusalType.RECORD_WRONG,
+                        null), new StaffViewer(RECORDER, Set.of("ROLE_SALE_LEADER", "ROLE_SALE"))));
+
+        assertEquals(Reason.AGREEMENT_ACTIVATOR_NOT_INDEPENDENT, refused.reason());
+        assertNothingWritten();
+    }
+
+    /**
+     * AV-6 (unit part), S11-D7: a version on either basis is refused with one of the new types: ACTIVATION_REFUSED with
+     * the refusal, its basis kept, the agreement drafting again, one row; no event.
+     */
+    @Test
+    void refuseActivation_oldPathAndPaper_refused() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        Instant recordedAt = clock().minus(1, ChronoUnit.HOURS);
+        storeRecorded(SALE, recordedAt, new AgreementPeriod(today, today.plusMonths(6)));
+
+        service().refuseActivation(new AgreementRefuseActivationCommand(A1, 0L, 1, ActivationRefusalType.RECORD_WRONG,
+                " The number differs. "), MANAGER_VIEWER);
+
+        Instant paperAt = trail.events().getFirst().at();
+        AgreementVersion paper = read(A1).getVersions().getFirst();
+        assertEquals(AgreementStatus.DRAFTING, read(A1).getStatus());
+        assertEquals(VersionStatus.ACTIVATION_REFUSED, paper.getStatus());
+        assertEquals(ActivationDecision.refused(MANAGER, paperAt, ActivationRefusalType.RECORD_WRONG,
+                "The number differs."), paper.getActivationOrNull());
+        assertEquals(recordedAt, paper.getPaperRecordOrNull().recordedAt());
+
+        Instant confirmedAt = clock().minus(1, ChronoUnit.HOURS);
+        storeConfirmedOnline(confirmedAt, new AgreementPeriod(today, today.plusMonths(6)));
+        service().refuseActivation(new AgreementRefuseActivationCommand(A1, 0L, 1, ActivationRefusalType.OWNER_DENIED,
+                null), MANAGER_VIEWER);
+
+        Instant onlineAt = trail.events().get(1).at();
+        AgreementVersion online = read(A1).getVersions().getFirst();
+        assertEquals(VersionStatus.ACTIVATION_REFUSED, online.getStatus());
+        assertEquals(ActivationDecision.refused(MANAGER, onlineAt, ActivationRefusalType.OWNER_DENIED, null),
+                online.getActivationOrNull());
+        assertEquals(confirmedAt, online.getOwnerAnswerOrNull().answeredAt());
+        assertEquals(List.of(new Event(A1, 1, AgreementEventType.ACTIVATION_REFUSED, MANAGER, paperAt),
+                new Event(A1, 1, AgreementEventType.ACTIVATION_REFUSED, MANAGER, onlineAt)), trail.events());
+        assertEquals(List.of(), outbox.events());
+    }
+
     // ==================== fixtures ====================
+
+    private AgreementRefusedException activationRefused(AgreementActivateCommand command) {
+        return assertThrows(AgreementRefusedException.class, () -> service().activate(command, MANAGER_VIEWER));
+    }
+
+    /** The paper body of {@link #A1}'s version 1: the statement and the call time, no document value. */
+    private static AgreementActivateCommand paperActivation(String statementVersion, Instant ownerCalledAt) {
+        return new AgreementActivateCommand(A1, 0L, 1, statementVersion, null, null, null, null, ownerCalledAt);
+    }
+
+    /** The old body of {@link #A1}'s version 1: the statement and the four document values, no call time. */
+    private static AgreementActivateCommand documentActivation(String statementVersion, LocalDate signedOn) {
+        return new AgreementActivateCommand(A1, 0L, 1, statementVersion, DOCUMENT_NUMBER, signedOn, "Nguyen Van A",
+                "Director", null);
+    }
+
+    /**
+     * Stores {@link #A1} on {@link #UNIT} and lead L1, AWAITING_CONFIRMATION, its version 1 OWNER_CONFIRMED by the paper
+     * that recorder recorded at {@code recordedAt} (locked an hour before), row version 0.
+     */
+    private void storeRecorded(String recorder, Instant recordedAt, AgreementPeriod period) {
+        Instant sentAt = recordedAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(A1, UNIT, "P104", "P1", TransactionType.LONG_TERM_RENT, OWNER, LEAD_1,
+                AgreementStatus.AWAITING_CONFIRMATION, "S9", sentAt, recordedAt, 0L, List.of(AgreementVersion.load(
+                        "V" + A1, 1, VersionStatus.OWNER_CONFIRMED, period, LEAD_1, "I1", "S9", sentAt, recordedAt,
+                        CONSENT, TERMS, FEE, sentAt, null, null,
+                        PaperRecord.signed(recorder, recordedAt, RecordingStatement.VERSION, DOCUMENT)))));
+    }
+
+    /**
+     * Stores {@link #A1} on {@link #UNIT} and lead L1, AWAITING_CONFIRMATION, its version 1 confirmed online by its owner
+     * at {@code confirmedAt} (the old path), row version 0.
+     */
+    private void storeConfirmedOnline(Instant confirmedAt, AgreementPeriod period) {
+        Instant sentAt = confirmedAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(A1, UNIT, "P104", "P1", TransactionType.LONG_TERM_RENT, OWNER, LEAD_1,
+                AgreementStatus.AWAITING_CONFIRMATION, "S9", sentAt, confirmedAt, 0L, List.of(AgreementVersion.load(
+                        "V" + A1, 1, VersionStatus.OWNER_CONFIRMED, period, LEAD_1, "I1", "S9", sentAt, confirmedAt,
+                        CONSENT, TERMS, FEE, sentAt,
+                        OwnerAnswer.confirmed(OWNER, AgreementStatement.VERSION, confirmedAt)))));
+    }
 
     private AgreementRefusedException recordRefused(AgreementPaperRecordCommand command, StaffViewer viewer) {
         return assertThrows(AgreementRefusedException.class, () -> service().recordPaper(command, viewer));
@@ -455,7 +767,8 @@ class AgreementPaperCommandServiceTest {
     /** A usable basis mapping U1 to U3 with no reason, declaring that owner. */
     private static IntakeBasisFacts basis(String declaredOwner, List<Holding> holdings) {
         return new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit("U1", "P101", List.of()),
-                new Unit("U2", "P102", List.of()), new Unit("U3", "P103", List.of())), declaredOwner, holdings);
+                new Unit("U2", "P102", List.of()), new Unit("U3", "P103", List.of()), new Unit(UNIT, "P104", List.of())),
+                declaredOwner, holdings);
     }
 
     /**

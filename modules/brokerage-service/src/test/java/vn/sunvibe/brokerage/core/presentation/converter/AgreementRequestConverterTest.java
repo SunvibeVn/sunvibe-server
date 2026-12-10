@@ -96,7 +96,7 @@ class AgreementRequestConverterTest {
     @Test
     void toActivateCommand_valuesAsSent() {
         assertEquals(new AgreementActivateCommand(AGREEMENT, 7L, 2, "brokerage-activation-2026-11", " HDMG-2026/014 ",
-                        LocalDate.parse("2026-11-16"), "Nguyen Van A", "Director"),
+                        LocalDate.parse("2026-11-16"), "Nguyen Van A", "Director", null),
                 converter.toActivateCommand(AGREEMENT, new BrokerageAgreementActivationRequest(7L, 2,
                         "brokerage-activation-2026-11", " HDMG-2026/014 ", LocalDate.parse("2026-11-16"),
                         "Nguyen Van A", "Director")));

@@ -141,7 +141,7 @@ public class AgreementRequestConverter {
     public AgreementActivateCommand toActivateCommand(String agreementId, BrokerageAgreementActivationRequest request) {
         return new AgreementActivateCommand(agreementId, request.expectedDataVersion(), request.versionNo(),
                 request.statementVersion(), request.documentNumber(), request.signedOn(),
-                request.sunvibeSignatoryName(), request.sunvibeSignatoryTitle());
+                request.sunvibeSignatoryName(), request.sunvibeSignatoryTitle(), null);
     }
 
     /**
