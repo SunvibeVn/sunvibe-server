@@ -183,13 +183,14 @@ class AgreementDraftAccessApiPostgresTest extends IntakeApiTestBase {
 
 		assertEquals(200, answer.status(), answer.rawBody());
 		assertEquals(List.of("activationStatement", "advertising", "agreementId", "basisLeadId", "createdAt", "dataVersion",
-				"endedAt", "moreSuspensions", "status", "suspensions", "termination", "transactionType", "unitCode", "unitId",
-				"versions", "viewerIsAssignedSale", "viewerMayDecideActivation", "viewerStopActions"),
+				"endedAt", "moreSuspensions", "paperRecordStatement", "status", "suspensions", "termination",
+				"transactionType", "unitCode", "unitId", "versions", "viewerIsAssignedSale", "viewerMayDecideActivation",
+				"viewerStopActions"),
 				sortedKeys(answer.body()));
 		tools.jackson.databind.JsonNode version = answer.body().path("versions").path(0);
 		assertEquals(List.of("activateBy", "activation", "advertisingScope", "answerBy", "createdAt", "endDate",
-				"exteriorPhotoConsent", "feePolicy", "ownerAnsweredAt", "ownerRejectionReason", "photoConsent", "sentAt",
-				"startDate", "status", "terms", "versionNo"), sortedKeys(version));
+				"exteriorPhotoConsent", "feePolicy", "ownerAnsweredAt", "ownerRejectionReason", "paperRecord",
+				"photoConsent", "sentAt", "startDate", "status", "terms", "versionNo"), sortedKeys(version));
 		assertEquals(List.of("deposit", "mandatoryFees", "minimumTermMonths", "monthlyRent", "paymentPeriodMonths"),
 				sortedKeys(version.path("terms")));
 	}

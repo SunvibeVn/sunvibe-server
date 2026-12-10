@@ -103,7 +103,10 @@ class BrokerageOpenInViewTest {
 		assertEquals(1, openInViewInterceptors(intakeBlock));
 	}
 
-	/** E05-S5 spec S5-D15, SD-1: the owner's three paths run without open-in-view. */
+	/**
+	 * E05-S5 spec S5-D15, SD-1: the owner's three paths run without open-in-view; so do the staff records of the owner's
+	 * paper answer (E05-S11 spec 5.6).
+	 */
 	@Test
 	void ownerPaths_noOpenInViewInterceptor() throws Exception {
 		Map<String, String> handlers = Map.of(
@@ -117,6 +120,17 @@ class BrokerageOpenInViewTest {
 			assertEquals(MeBrokerageAgreementController.class, handler.getBeanType());
 			assertEquals(expected.getValue(), handler.getMethod().getName());
 			assertEquals(0, openInViewInterceptors(owner), expected.getKey());
+		}
+		// E05-S11 spec 5.6: staff record the owner's paper answer on these two paths, also without open-in-view
+		Map<String, String> paperHandlers = Map.of(
+				"/api/v1/staff/brokerage-agreements/paper-records", "recordPaper",
+				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/owner-refusal", "recordNotSigned");
+		for (Map.Entry<String, String> expected : paperHandlers.entrySet()) {
+			HandlerExecutionChain paper = chain("POST", expected.getKey());
+			HandlerMethod handler = assertInstanceOf(HandlerMethod.class, paper.getHandler());
+			assertEquals(BrokerageAgreementController.class, handler.getBeanType());
+			assertEquals(expected.getValue(), handler.getMethod().getName());
+			assertEquals(0, openInViewInterceptors(paper), expected.getKey());
 		}
 
 		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");

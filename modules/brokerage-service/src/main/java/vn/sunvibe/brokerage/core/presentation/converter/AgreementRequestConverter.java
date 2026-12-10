@@ -6,7 +6,10 @@ import vn.sunvibe.brokerage.core.application.command.AgreementCancelCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementConfirmCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementCreateCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementPaperItemInput;
+import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -31,6 +34,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormulaType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeTier;
 import vn.sunvibe.brokerage.core.domain.model.agreement.IntroducedBySunvibe;
 import vn.sunvibe.brokerage.core.domain.model.agreement.MandatoryFee;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SuspensionReasonType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TerminationType;
@@ -50,6 +54,9 @@ import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementFeeI
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementFeePolicyInput;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementFeeTierInput;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNewDraftRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNotSignedRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPaperDocumentInput;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPaperRecordRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementRejectionRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionReleaseRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionRequest;
@@ -59,6 +66,7 @@ import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementTerm
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -72,6 +80,7 @@ public class AgreementRequestConverter {
 
     private static final String TERMS = "terms.";
     private static final String FEE_POLICY = "feePolicy.";
+    private static final String DOCUMENT_TYPE = "document.type";
     private static final List<String> REFUSAL_TYPES = Arrays.stream(ActivationRefusalType.values()).map(Enum::name)
             .toList();
     /** The seven agreement codes in their order (E05-S2 spec S2-D4), the allowed values of a refused state. */
@@ -135,19 +144,66 @@ public class AgreementRequestConverter {
     }
 
     /**
-     * The activation (E05-S6 spec S6-D1); the values as sent, the bean constraints have already held: the use case
-     * trims and checks the document with its own clock reading.
+     * The activation (E05-S6 spec S6-D1; E05-S11 spec S11-D6); the values as sent, the call time included, the bean
+     * constraints have already held: the use case decides which fields the version's basis takes, and trims and checks
+     * them with its own clock reading.
      */
     public AgreementActivateCommand toActivateCommand(String agreementId, BrokerageAgreementActivationRequest request) {
         return new AgreementActivateCommand(agreementId, request.expectedDataVersion(), request.versionNo(),
                 request.statementVersion(), request.documentNumber(), request.signedOn(),
-                request.sunvibeSignatoryName(), request.sunvibeSignatoryTitle(), null);
+                request.sunvibeSignatoryName(), request.sunvibeSignatoryTitle(), request.ownerCalledAt());
     }
 
     /**
-     * The refusal of an activation (E05-S6 spec S6-D4); the note as written, the use case trims and checks it.
+     * The record of a signed paper (E05-S11 spec 4.1, S11-D4); the document's values and the items as sent, in their
+     * order, the bean constraints have already held: the use case trims and checks the document with its own clock
+     * reading. Checked here in the body's order, before any read: the document's type, exactly one of its names; an
+     * annex never for a version 1 (an annex follows an agreement); no agreement named twice.
      *
-     * @throws AgreementRefusedException a refusal type that is not one of the two, with the allowed values
+     * @throws AgreementRefusedException on {@code document.type}, with the two allowed values for a missing or unknown
+     *                                   type and none for an annex beside a version 1; or one
+     *                                   {@code versions[i].agreementId} entry per item naming an agreement an earlier
+     *                                   item names
+     */
+    public AgreementPaperRecordCommand toPaperRecordCommand(BrokerageAgreementPaperRecordRequest request) {
+        BrokerageAgreementPaperDocumentInput document = request.document();
+        PaperDocumentType type = closed(PaperDocumentType.values(), document.type(), DOCUMENT_TYPE);
+        List<AgreementPaperItemInput> items = request.versions().stream()
+                .map(item -> new AgreementPaperItemInput(item.agreementId(), item.versionNo(), item.expectedDataVersion()))
+                .toList();
+        // brokerage-agreement BR-10 (E05-S11 spec S11-D3): an annex changes an agreement, so the first version is
+        // signed as the agreement itself
+        if (type == PaperDocumentType.ANNEX && items.stream().anyMatch(item -> item.versionNo() == 1)) {
+            throw AgreementRefusedException.invalid(DOCUMENT_TYPE, null);
+        }
+        Set<String> named = new HashSet<>();
+        List<String> repeated = new ArrayList<>();
+        for (int index = 0; index < items.size(); index++) {
+            if (!named.add(items.get(index).agreementId())) {
+                repeated.add("versions[" + index + "].agreementId");
+            }
+        }
+        if (!repeated.isEmpty()) {
+            throw AgreementRefusedException.invalidFields(repeated);
+        }
+        return new AgreementPaperRecordCommand(request.statementVersion(), type, document.number(), document.signedOn(),
+                document.ownerSignatoryName(), document.sunvibeSignatoryName(), document.sunvibeSignatoryTitle(), items);
+    }
+
+    /**
+     * The record that the owner did not sign (E05-S11 spec 4.2, S11-D5); a blank reason reads as none, any other as
+     * written: the use case trims and checks it.
+     */
+    public AgreementNotSignedCommand toNotSignedCommand(String agreementId, BrokerageAgreementNotSignedRequest request) {
+        String reason = request.reason() == null || request.reason().isBlank() ? null : request.reason();
+        return new AgreementNotSignedCommand(agreementId, request.expectedDataVersion(), request.versionNo(), reason);
+    }
+
+    /**
+     * The refusal of an activation (E05-S6 spec S6-D4; E05-S11 spec S11-D7); the note as written, the use case trims and
+     * checks it.
+     *
+     * @throws AgreementRefusedException a refusal type that is not one of the four, with the allowed values
      */
     public AgreementRefuseActivationCommand toRefuseActivationCommand(String agreementId,
                                                                       BrokerageAgreementActivationRefusalRequest request) {

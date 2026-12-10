@@ -1106,6 +1106,7 @@
     },
     "/api/v1/me/brokerage-agreements" : {
       "get" : {
+        "description" : "Refused with 404 where the landlord's online answers are switched off, which is every deployed environment (brokerage-agreement BR-10); answered only in the dev, test and lan profiles.",
         "operationId" : "listMyBrokerageAgreements",
         "responses" : {
           "200" : {
@@ -1138,6 +1139,16 @@
             },
             "description" : "Access denied (security chain)"
           },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the landlord's online answers are switched off on this server; nothing read"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -1158,6 +1169,7 @@
     },
     "/api/v1/me/brokerage-agreements/confirmations" : {
       "post" : {
+        "description" : "Refused with 404 where the landlord's online answers are switched off, which is every deployed environment (brokerage-agreement BR-10); answered only in the dev, test and lan profiles.",
         "operationId" : "confirmMyBrokerageAgreementVersions",
         "requestBody" : {
           "content" : {
@@ -1263,6 +1275,7 @@
     },
     "/api/v1/me/brokerage-agreements/{agreementId}/rejection" : {
       "post" : {
+        "description" : "Refused with 404 where the landlord's online answers are switched off, which is every deployed environment (brokerage-agreement BR-10); answered only in the dev, test and lan profiles.",
         "operationId" : "rejectMyBrokerageAgreementVersion",
         "parameters" : [ {
           "in" : "path",
@@ -3244,6 +3257,88 @@
         "tags" : [ "Brokerage agreement" ]
       }
     },
+    "/api/v1/staff/brokerage-agreements/paper-records" : {
+      "post" : {
+        "operationId" : "recordBrokerageAgreementPaper",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrokerageAgreementPaperRecordRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Every version was recorded: each awaits activation, within 14 days of the record; all or none; no body (read the detail again)"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry per field: statementVersion, document, document.type with its allowedValues, or without them for an ANNEX beside a version 1, document.number, document.signedOn (2000-01-01 to today in Vietnam), document.ownerSignatoryName, document.sunvibeSignatoryName, document.sunvibeSignatoryTitle, versions (1 to 20), versions[i].agreementId (also on an agreement named again), versions[i].versionNo, versions[i].expectedDataVersion) or MALFORMED_REQUEST (the body, the date or a number cannot be read)"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller is not staff; AGREEMENT_ASSIGNEE_ONLY: the caller is not the assigned Sale of every item's basis lead (no entry)"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: an agreement does not exist, its id is malformed or its basis lead is not visible: one answer for the whole request"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "AGREEMENT_NOT_AWAITING_PAPER_RECORD (one versions[i] entry per version not locked for signing or past its 7 days), CONCURRENT_MODIFICATION (one versions[i].expectedDataVersion entry per stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (the recording statement changed; no entry), AGREEMENT_PAPER_OWNERS_DIFFER (the versions are not for one owner; no entry) or AGREEMENT_NOT_ELIGIBLE (entries versions[i].reasonGroups.<GROUP>, in the order BASIS, PROPERTY, UNIT, OWNER)"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "Record the signed paper agreement for one or several versions of one owner locked for signing, against the recording statement and the data versions read",
+        "tags" : [ "Brokerage agreement" ]
+      }
+    },
     "/api/v1/staff/brokerage-agreements/{agreementId}" : {
       "get" : {
         "operationId" : "getBrokerageAgreement",
@@ -3303,6 +3398,7 @@
     },
     "/api/v1/staff/brokerage-agreements/{agreementId}/activation" : {
       "post" : {
+        "description" : "On the paper path the body holds ownerCalledAt and no document field. The old path, with the document fields and without ownerCalledAt, is answered only where the landlord's online answers stay open (dev, test, lan); where they are switched off, which is every deployed environment, a body without ownerCalledAt is refused before any read",
         "operationId" : "activateBrokerageAgreementVersion",
         "parameters" : [ {
           "in" : "path",
@@ -3334,7 +3430,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED (one entry per field: expectedDataVersion, versionNo, statementVersion, documentNumber, signedOn (2000-01-01 to today in Vietnam), sunvibeSignatoryName, sunvibeSignatoryTitle) or MALFORMED_REQUEST (the body, the date or a number cannot be read)"
+            "description" : "VALIDATION_FAILED, one entry per field of the body's own checks: expectedDataVersion, versionNo, statementVersion, the bounds of the document fields; then the entry ownerCalledAt: missing where online answers are switched off, after now, before the minute the signed paper was recorded, or missing on a paper basis; one entry per document field sent beside ownerCalledAt; without ownerCalledAt where online answers stay open, the entry of the first missing or refused document field in the order documentNumber, signedOn (2000-01-01 to today in Vietnam), sunvibeSignatoryName, sunvibeSignatoryTitle. Or MALFORMED_REQUEST (the body, a date, a time or a number cannot be read)"
           },
           "401" : {
             "content" : {
@@ -3354,7 +3450,7 @@
                 }
               }
             },
-            "description" : "FORBIDDEN: the caller is not a SALE_LEADER, SALES_MANAGER or ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee or an author of the version"
+            "description" : "FORBIDDEN: the caller is not a SALE_LEADER, SALES_MANAGER or ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee, an author of the version or the one who recorded its signed paper"
           },
           "404" : {
             "content" : {
@@ -3374,7 +3470,7 @@
                 }
               }
             },
-            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the confirmed one awaiting activation, or its 14 days have passed; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (the activation statement changed; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
+            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry), AGREEMENT_PAPER_RECORD_REQUIRED (an ownerCalledAt for a version of the old path, so, where online answers are switched off, every activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
           },
           "500" : {
             "content" : {
@@ -3387,7 +3483,7 @@
             "description" : "INTERNAL_ERROR"
           }
         },
-        "summary" : "Activate the version the owner confirmed, against the signed document, the activation statement and the data version read",
+        "summary" : "Activate the version awaiting activation, against the call to the owner (paper path) or the signed document (old path), the activation statement of its basis and the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
     },
@@ -3444,7 +3540,7 @@
                 }
               }
             },
-            "description" : "FORBIDDEN: the caller is not a SALE_LEADER, SALES_MANAGER or ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee or an author of the version"
+            "description" : "FORBIDDEN: the caller is not a SALE_LEADER, SALES_MANAGER or ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee, an author of the version or the one who recorded its signed paper"
           },
           "404" : {
             "content" : {
@@ -3464,7 +3560,7 @@
                 }
               }
             },
-            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the confirmed one awaiting activation, or its 14 days have passed; no entry) or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
+            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry) or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
           },
           "500" : {
             "content" : {
@@ -3477,7 +3573,7 @@
             "description" : "INTERNAL_ERROR"
           }
         },
-        "summary" : "Refuse to activate the version the owner confirmed, with a reason type and an optional note, against the data version read",
+        "summary" : "Refuse to activate the version awaiting activation, with a reason type and an optional note, against the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
     },
@@ -3751,6 +3847,7 @@
     },
     "/api/v1/staff/brokerage-agreements/{agreementId}/draft/submission" : {
       "post" : {
+        "description" : "Locks the agreement's complete draft against the data version read; the assigned Sale then records the signed paper agreement, or that the owner did not sign, within 7 days",
         "operationId" : "submitBrokerageAgreementDraft",
         "parameters" : [ {
           "in" : "path",
@@ -3772,7 +3869,7 @@
         },
         "responses" : {
           "204" : {
-            "description" : "The draft was sent: the version waits for the owner and its content is locked; no body (read the detail again)"
+            "description" : "The draft was locked for signing: the version waits for its signed paper agreement and its content is locked; no body (read the detail again)"
           },
           "400" : {
             "content" : {
@@ -3835,7 +3932,7 @@
             "description" : "INTERNAL_ERROR"
           }
         },
-        "summary" : "Send the agreement's complete draft to the owner, against the data version read",
+        "summary" : "Lock the draft for signing with the owner on paper",
         "tags" : [ "Brokerage agreement" ]
       }
     },
@@ -3937,6 +4034,96 @@
           }
         },
         "summary" : "The events of a brokerage agreement, newest first: what happened, the version, who acted and when; no reason; the read is not logged",
+        "tags" : [ "Brokerage agreement" ]
+      }
+    },
+    "/api/v1/staff/brokerage-agreements/{agreementId}/owner-refusal" : {
+      "post" : {
+        "operationId" : "recordBrokerageAgreementNotSigned",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "agreementId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrokerageAgreementNotSignedRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The version is OWNER_REJECTED and the agreement drafting again, so a new draft may be opened; no body (read the detail again)"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry per field: expectedDataVersion, versionNo, reason) or MALFORMED_REQUEST (the body or a number cannot be read)"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller is not staff; AGREEMENT_ASSIGNEE_ONLY: the caller is not the basis lead's assigned Sale (no entry)"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the agreement does not exist, the id is malformed or its basis lead is not visible: one answer for all three"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "AGREEMENT_NOT_AWAITING_PAPER_RECORD (the version is not locked for signing or its 7 days have passed; no entry) or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "Record that the owner did not sign the version locked for signing, with an optional private reason, against the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
     },
@@ -12994,8 +13181,8 @@
           },
           "reasonType" : {
             "type" : "string",
-            "description" : "DOCUMENT_DIFFERS: the signed document differs from the version; SIGNER_NOT_OWNER: the owner's side was not signed by the owner who confirmed it",
-            "enum" : [ "DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER" ]
+            "description" : "DOCUMENT_DIFFERS: the signed document differs from the version; SIGNER_NOT_OWNER: the owner's side was not signed by the owner; RECORD_WRONG: the record differs from the signed document; OWNER_DENIED: the owner says they did not sign it or agreed other terms",
+            "enum" : [ "DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER", "RECORD_WRONG", "OWNER_DENIED" ]
           },
           "versionNo" : {
             "type" : "integer",
@@ -13011,8 +13198,8 @@
         "type" : "object",
         "properties" : {
           "documentNumber" : {
-            "type" : "string",
-            "description" : "The signed document's number as written on it; private; 1 to 50 characters after trimming, no control or bidirectional formatting character",
+            "type" : [ "string", "null" ],
+            "description" : "Old path only, where online answers stay open (dev, test, lan); refused beside ownerCalledAt. The signed document's number as written on it; private; 1 to 50 characters after trimming, no control or bidirectional formatting character",
             "example" : "HDMG-2026/014",
             "maxLength" : 50,
             "minLength" : 1
@@ -13023,29 +13210,35 @@
             "description" : "The dataVersion of the detail the caller read",
             "minimum" : 0
           },
+          "ownerCalledAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "The time the manager called the owner; required where online answers are refused, which is every deployed environment, and on a paper basis everywhere; private; not after now, not before the minute the signed paper was recorded",
+            "example" : "2026-12-09T03:15:00Z"
+          },
           "signedOn" : {
-            "type" : "string",
+            "type" : [ "string", "null" ],
             "format" : "date",
-            "description" : "The date the document was signed, a calendar date in Vietnam from 2000-01-01 to today",
+            "description" : "Old path only, where online answers stay open (dev, test, lan); refused beside ownerCalledAt. The date the document was signed, a calendar date in Vietnam from 2000-01-01 to today",
             "example" : "2026-11-16"
           },
           "statementVersion" : {
             "type" : "string",
             "description" : "The activation statement version the manager made",
-            "example" : "brokerage-activation-2026-11",
+            "example" : "brokerage-activation-2026-12",
             "maxLength" : 40,
             "minLength" : 1
           },
           "sunvibeSignatoryName" : {
-            "type" : "string",
-            "description" : "Sunvibe's signatory's name as written on the document; private; 1 to 100 characters after trimming, no control or bidirectional formatting character",
+            "type" : [ "string", "null" ],
+            "description" : "Old path only, where online answers stay open (dev, test, lan); refused beside ownerCalledAt. Sunvibe's signatory's name as written on the document; private; 1 to 100 characters after trimming, no control or bidirectional formatting character",
             "example" : "Nguyen Van A",
             "maxLength" : 100,
             "minLength" : 1
           },
           "sunvibeSignatoryTitle" : {
-            "type" : "string",
-            "description" : "Sunvibe's signatory's title as written on the document; private; 1 to 100 characters after trimming, no control or bidirectional formatting character",
+            "type" : [ "string", "null" ],
+            "description" : "Old path only, where online answers stay open (dev, test, lan); refused beside ownerCalledAt. Sunvibe's signatory's title as written on the document; private; 1 to 100 characters after trimming, no control or bidirectional formatting character",
             "example" : "Director",
             "maxLength" : 100,
             "minLength" : 1
@@ -13058,7 +13251,7 @@
             "minimum" : 1
           }
         },
-        "required" : [ "documentNumber", "expectedDataVersion", "signedOn", "statementVersion", "sunvibeSignatoryName", "sunvibeSignatoryTitle", "versionNo" ]
+        "required" : [ "expectedDataVersion", "statementVersion", "versionNo" ]
       },
       "BrokerageAgreementAdvertising" : {
         "type" : "object",
@@ -13298,7 +13491,7 @@
             }, {
               "type" : "null"
             } ],
-            "description" : "The activation statement of the version awaiting activation now; null when none awaits activation"
+            "description" : "The activation statement of the version awaiting activation now, the one of its basis: the paper statement after a signed paper record; on the old path the old statement where the landlord's online answers stay open and null where they are switched off, which is every deployed environment; null when none awaits activation"
           },
           "advertising" : {
             "$ref" : "#/components/schemas/BrokerageAgreementAdvertising",
@@ -13328,6 +13521,14 @@
           "moreSuspensions" : {
             "type" : "boolean",
             "description" : "Whether older suspension records exist; their events stay in the paged history"
+          },
+          "paperRecordStatement" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/BrokerageAgreementStatement"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The statement the basis lead's assigned Sale makes to record the signed paper of the latest version, while that version is locked for signing within its 7 days; null otherwise. Sent to every reader: the text is not private"
           },
           "status" : {
             "type" : "string",
@@ -13786,7 +13987,7 @@
           "type" : {
             "type" : "string",
             "description" : "The event; OTHER for one this version of the server does not know",
-            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "OTHER" ]
+            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "PAPER_RECORDED", "OWNER_NOT_SIGNED", "OTHER" ]
           },
           "versionNo" : {
             "type" : [ "integer", "null" ],
@@ -13877,6 +14078,32 @@
         },
         "required" : [ "expectedDataVersion" ]
       },
+      "BrokerageAgreementNotSignedRequest" : {
+        "type" : "object",
+        "properties" : {
+          "expectedDataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The dataVersion of the detail the caller read",
+            "minimum" : 0
+          },
+          "reason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Optional and private; trimmed, and stored only when not blank; no control or bidirectional formatting character",
+            "example" : "The owner wants a higher rent.",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "versionNo" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The number of the version locked for signing",
+            "maximum" : 10000,
+            "minimum" : 1
+          }
+        },
+        "required" : [ "expectedDataVersion", "versionNo" ]
+      },
       "BrokerageAgreementOwnerItem" : {
         "type" : "object",
         "properties" : {
@@ -13966,6 +14193,148 @@
             "description" : "Every agreement in the caller's scope that matches"
           }
         }
+      },
+      "BrokerageAgreementPaperDocumentInput" : {
+        "type" : "object",
+        "properties" : {
+          "number" : {
+            "type" : "string",
+            "description" : "The document's number as written on it; private; 1 to 50 characters after trimming, no control or bidirectional formatting character",
+            "example" : "HDMG-2026/014",
+            "maxLength" : 50,
+            "minLength" : 1
+          },
+          "ownerSignatoryName" : {
+            "type" : "string",
+            "description" : "The owner's signatory's name as written on the document; private; 1 to 100 characters after trimming, no control or bidirectional formatting character",
+            "example" : "Tran Thi B",
+            "maxLength" : 100,
+            "minLength" : 1
+          },
+          "signedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date the document was signed, a calendar date in Vietnam from 2000-01-01 to today",
+            "example" : "2026-12-08"
+          },
+          "sunvibeSignatoryName" : {
+            "type" : "string",
+            "description" : "Sunvibe's signatory's name as written on the document; private; 1 to 100 characters after trimming, no control or bidirectional formatting character",
+            "example" : "Nguyen Van A",
+            "maxLength" : 100,
+            "minLength" : 1
+          },
+          "sunvibeSignatoryTitle" : {
+            "type" : "string",
+            "description" : "Sunvibe's signatory's title as written on the document; private; 1 to 100 characters after trimming, no control or bidirectional formatting character",
+            "example" : "Director",
+            "maxLength" : 100,
+            "minLength" : 1
+          },
+          "type" : {
+            "type" : "string",
+            "description" : "CONTRACT: the brokerage agreement itself; ANNEX: an annex for a later version, never for version 1",
+            "enum" : [ "CONTRACT", "ANNEX" ]
+          }
+        },
+        "required" : [ "number", "ownerSignatoryName", "signedOn", "sunvibeSignatoryName", "sunvibeSignatoryTitle", "type" ]
+      },
+      "BrokerageAgreementPaperItemInput" : {
+        "type" : "object",
+        "properties" : {
+          "agreementId" : {
+            "type" : "string",
+            "description" : "The agreement's id; no agreement twice in one request",
+            "example" : "01JAGREEMENT00000000000000",
+            "maxLength" : 26,
+            "minLength" : 1
+          },
+          "expectedDataVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The agreement's dataVersion the caller read",
+            "minimum" : 0
+          },
+          "versionNo" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "The number of the version locked for signing the caller compared",
+            "maximum" : 10000,
+            "minimum" : 1
+          }
+        },
+        "required" : [ "agreementId", "expectedDataVersion", "versionNo" ]
+      },
+      "BrokerageAgreementPaperRecord" : {
+        "type" : "object",
+        "properties" : {
+          "documentNumber" : {
+            "type" : [ "string", "null" ],
+            "description" : "The signed document's number as written on it; set for SIGNED"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "description" : "The signed document's kind; set for SIGNED",
+            "enum" : [ "CONTRACT", "ANNEX", null ]
+          },
+          "notSignedReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Staff's private reason; set for NOT_SIGNED when one was given"
+          },
+          "outcome" : {
+            "type" : "string",
+            "description" : "SIGNED: the owner signed the document below; NOT_SIGNED: the owner did not sign the version",
+            "enum" : [ "SIGNED", "NOT_SIGNED" ]
+          },
+          "ownerSignatoryName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The owner's signatory's name as written; set for SIGNED"
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff recorded it"
+          },
+          "signedOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "The signing date, a calendar date in Vietnam time; set for SIGNED"
+          },
+          "sunvibeSignatoryName" : {
+            "type" : [ "string", "null" ],
+            "description" : "Sunvibe's signatory's name as written; set for SIGNED"
+          },
+          "sunvibeSignatoryTitle" : {
+            "type" : [ "string", "null" ],
+            "description" : "Sunvibe's signatory's title as written; set for SIGNED"
+          }
+        }
+      },
+      "BrokerageAgreementPaperRecordRequest" : {
+        "type" : "object",
+        "properties" : {
+          "document" : {
+            "$ref" : "#/components/schemas/BrokerageAgreementPaperDocumentInput",
+            "description" : "The signed document as written on it"
+          },
+          "statementVersion" : {
+            "type" : "string",
+            "description" : "The recording statement version the Sale made",
+            "example" : "brokerage-paper-record-2026-12",
+            "maxLength" : 40,
+            "minLength" : 1
+          },
+          "versions" : {
+            "type" : "array",
+            "description" : "1 to 20 versions of one owner the document covers, no agreement twice; all recorded or none",
+            "items" : {
+              "$ref" : "#/components/schemas/BrokerageAgreementPaperItemInput"
+            },
+            "maxItems" : 20,
+            "minItems" : 1
+          }
+        },
+        "required" : [ "document", "statementVersion", "versions" ]
       },
       "BrokerageAgreementRejectionRequest" : {
         "type" : "object",
@@ -14288,7 +14657,7 @@
           "activateBy" : {
             "type" : [ "string", "null" ],
             "format" : "date-time",
-            "description" : "Until when a manager may activate the version: 14 days after the owner's confirmation, exclusive, whatever its status now; null when the owner did not confirm it"
+            "description" : "14 days after the paper record (old path: after the landlord's online confirmation), exclusive, whatever the status now: until when a manager may activate the version; null when neither happened"
           },
           "activation" : {
             "anyOf" : [ {
@@ -14306,7 +14675,7 @@
           "answerBy" : {
             "type" : [ "string", "null" ],
             "format" : "date-time",
-            "description" : "Until when the owner may answer: 7 days after the sending, exclusive; null for a version never sent"
+            "description" : "7 days after the lock: the paper record's deadline, exclusive; null for a version never locked"
           },
           "createdAt" : {
             "type" : "string",
@@ -14327,11 +14696,19 @@
           "ownerAnsweredAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time",
-            "description" : "When the owner confirmed or declined the version; null otherwise"
+            "description" : "Old path only: the landlord's online answer, when they confirmed or declined the version; null on the paper path"
           },
           "ownerRejectionReason" : {
             "type" : [ "string", "null" ],
-            "description" : "The owner's private reason for declining; null when none was given"
+            "description" : "Old path only: the landlord's online answer, their private reason for declining; null on the paper path or when none was given"
+          },
+          "paperRecord" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/BrokerageAgreementPaperRecord"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What staff recorded for the signed paper, or that the owner did not sign; staff only, always null in the owner's read; null when nothing was recorded"
           },
           "photoConsent" : {
             "type" : [ "boolean", "null" ],
@@ -14340,7 +14717,7 @@
           "sentAt" : {
             "type" : [ "string", "null" ],
             "format" : "date-time",
-            "description" : "When the version was sent to the owner; null for a version never sent"
+            "description" : "When the version was locked for signing; null for a version never locked"
           },
           "startDate" : {
             "type" : "string",
@@ -14373,7 +14750,12 @@
           },
           "documentNumber" : {
             "type" : [ "string", "null" ],
-            "description" : "The signed document's number; set for ACTIVATED"
+            "description" : "The signed document's number; set for an ACTIVATED version of the old path"
+          },
+          "ownerCalledAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "When the manager called the owner; set for an ACTIVATED version of the paper path"
           },
           "refusalNote" : {
             "type" : [ "string", "null" ],
@@ -14382,20 +14764,20 @@
           "refusalType" : {
             "type" : [ "string", "null" ],
             "description" : "Why the activation was refused; set for REFUSED",
-            "enum" : [ "DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER", null ]
+            "enum" : [ "DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER", "RECORD_WRONG", "OWNER_DENIED", null ]
           },
           "signedOn" : {
             "type" : [ "string", "null" ],
             "format" : "date",
-            "description" : "The signing date, a calendar date in Vietnam time; set for ACTIVATED"
+            "description" : "The signing date, a calendar date in Vietnam time; set for an ACTIVATED version of the old path"
           },
           "sunvibeSignatoryName" : {
             "type" : [ "string", "null" ],
-            "description" : "Sunvibe's signatory's name as written; set for ACTIVATED"
+            "description" : "Sunvibe's signatory's name as written; set for an ACTIVATED version of the old path"
           },
           "sunvibeSignatoryTitle" : {
             "type" : [ "string", "null" ],
-            "description" : "Sunvibe's signatory's title as written; set for ACTIVATED"
+            "description" : "Sunvibe's signatory's title as written; set for an ACTIVATED version of the old path"
           }
         }
       },
