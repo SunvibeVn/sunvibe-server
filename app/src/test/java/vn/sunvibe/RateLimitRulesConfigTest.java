@@ -179,6 +179,27 @@ class RateLimitRulesConfigTest {
 				"bucket public-listing-list is used by its one path only");
 	}
 
+	/**
+	 * listing-detail E07-S2 spec E07S2-D5: the anonymous report takes 5 POSTs an hour per address, declared once, in its
+	 * own bucket that serves no other path, and without a key limit, so the service key never lifts it.
+	 */
+	@Test
+	void publicListingReportRule_postFivePerHourOwnBucket() throws IOException {
+		List<String> rules = rulesWithBucket(load("application.yml"));
+
+		assertEquals(List.of("POST /api/v1/public/listing-reports 5 1h public-listing-report"),
+				rules.stream().filter(rule -> rule.contains("/api/v1/public/listing-reports")).toList());
+		assertEquals(1, rules.stream().filter(rule -> rule.endsWith(" public-listing-report")).count(),
+				"bucket public-listing-report is used by its one path only");
+		RateLimitProperties properties = new Binder(ConfigurationPropertySources.from(load("application.yml")))
+				.bind("app.security.rate-limit", RateLimitProperties.class)
+				.orElseThrow(() -> new AssertionError("rate-limit properties not bound"));
+		RateLimitProperties.Rule rule = properties.rules().stream()
+				.filter(each -> each.path().equals("/api/v1/public/listing-reports"))
+				.findFirst().orElseThrow();
+		assertNull(rule.keyLimit());
+	}
+
 	/** E07S13-D12: the service keys come from their variables only, empty by default (no key). */
 	@Test
 	void serviceKeys_fromTheirVariablesOnly() throws IOException {

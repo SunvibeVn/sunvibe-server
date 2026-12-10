@@ -24,6 +24,7 @@ import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingCodeTakenException;
+import vn.sunvibe.listing.core.domain.exception.ListingReportValueException;
 import vn.sunvibe.listing.core.domain.exception.ListingStateException;
 import vn.sunvibe.listing.core.domain.exception.RevisionNotSubmittableException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
@@ -213,6 +214,16 @@ public class ListingExceptionHandler {
             names.add(requestParameterName(result.getMethodParameter()));
         }
         return invalidParameters(names);
+    }
+
+    /**
+     * listing-detail E07-S2 spec 4.1, 5.4: a report value refused by a domain rule (the description, the contact, the
+     * consent or its version) answers as a bean rule does, one entry naming the field, never the value.
+     */
+    @ExceptionHandler(ListingReportValueException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleReportValue(ListingReportValueException e) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ErrorResponse.of(ErrorCode.VALIDATION_FAILED,
+                "Validation failed.", List.of(ValidationError.of(e.field(), FIELD_MESSAGE))));
     }
 
     /** A body that cannot be read; no entry, since its text is the caller's. */
