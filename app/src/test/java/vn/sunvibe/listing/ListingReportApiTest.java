@@ -28,11 +28,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.auth.core.application.shared.external.token.AccessTokenIssuerPort;
 import vn.sunvibe.auth.core.domain.model.user.aggregate.AppUser;
 import vn.sunvibe.auth.core.domain.model.user.enums.UserStatus;
@@ -45,17 +47,24 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
 
 /**
- * The anonymous report path over HTTP on H2 (listing-detail E07-S2 spec 4.1, 5.6; plan E07S2-P8): through the whole
- * filter chain and the wire check of the committed contract. Every request names a code that no listing has, or one not
- * of the code's form, so no answer reaches the PostgreSQL lock (the stored paths are the PostgreSQL tests'). A valid
- * request answers 202 with the channel and {@code no-store}, the same for an unknown and a malformed code and with or
- * without a token; a field that breaks its rule answers 400 naming it and never its value; an unreadable body, a body
- * that is not JSON and a body over 16 KB each get their own answer. The limiter is off, so the many POSTs of one address
- * never meet the rule of five an hour; no H2 API test turns it off, so this class has a context of its own.
+ * The anonymous report path over HTTP (listing-detail E07-S2 spec 4.1, 5.6; plan E07S2-P8): through the whole filter
+ * chain and the wire check of the committed contract. Every request names a code that no listing has, or one not of the
+ * code's form, so no answer reaches the repeat lock (the stored paths are the other PostgreSQL tests'). A valid request
+ * answers 202 with the channel and {@code no-store}, the same for an unknown and a malformed code and with or without a
+ * token; a field that breaks its rule answers 400 naming it and never its value; an unreadable body, a body that is not
+ * JSON and a body over 16 KB each get their own answer. The limiter is off, so the many POSTs of one address never meet
+ * the rule of five an hour. No H2 API test turns the limiter off, so the annotations are those of
+ * {@code SecurityErrorBodyApiTest}, copied as written: its PostgreSQL context is reused (testing.md) and the run starts
+ * no context for this class alone. Needs Docker.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-		properties = "app.security.rate-limit.enabled=false")
+@SpringBootTest(
+		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+		properties = {
+			"spring.flyway.enabled=true",
+			"spring.jpa.hibernate.ddl-auto=validate",
+			"app.security.rate-limit.enabled=false" })
 @ActiveProfiles("test")
+@Import(PostgresContainerConfig.class)
 class ListingReportApiTest {
 
 	private static final String PATH = "/api/v1/public/listing-reports";
@@ -232,8 +241,8 @@ class ListingReportApiTest {
 	}
 
 	/**
-	 * An active account, stored directly as the auth API tests store theirs. It has no role: the H2 schema holds no rows
-	 * of the roles table, and a role changes nothing on a public path.
+	 * An active account, stored directly as the auth API tests store theirs. It has no role: a role changes nothing on a
+	 * public path.
 	 */
 	private AppUser signedInUser() {
 		Instant now = AppClock.currentUTC();

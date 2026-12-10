@@ -18,27 +18,35 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import org.flywaydb.core.Flyway;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+import org.springframework.test.context.ActiveProfiles;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
- * The report table of listing-detail E07-S2 (spec 4.2, E07S2-D6, D18, D19) on a PostgreSQL of its own, migrated to the
+ * The report table of listing-detail E07-S2 (spec 4.2, E07S2-D6, D18, D19) on PostgreSQL, migrated by Flyway to the
  * latest version: its columns, types and nullability, each CHECK refusing its row by name, the foreign key that takes
- * a deleted listing's reports with it, the repeat index, every constraint validated, and the bounded lock wait. Without
- * Spring; needs Docker, like {@code FlywayPostgresMigrationTest}.
+ * a deleted listing's reports with it, the repeat index, every constraint validated, and the bounded lock wait. The
+ * annotations are those of {@link ListingStopPersistencePostgresTest}, so this class shares its context and its database,
+ * which that context's Flyway migrated to the latest version, and starts no server of its own (each one more is a
+ * container start and a full migration in the CI build). Every assertion reads {@code listing_reports} or the rows this
+ * class wrote; its listings go after each test, their reports by the cascade. Needs Docker.
  */
+@SpringBootTest(properties = {
+		"spring.flyway.enabled=true",
+		"spring.jpa.hibernate.ddl-auto=validate" })
+@ActiveProfiles("test")
+@Import(PostgresContainerConfig.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ListingReportMigrationPostgresTest {
 
@@ -48,24 +56,11 @@ class ListingReportMigrationPostgresTest {
 	private static final String SALE = "01REPMIGSALE00000000000001";
 	private static final Timestamp AT = Timestamp.from(Instant.parse("2026-12-09T03:00:00Z"));
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
-	private final AtomicInteger sequence = new AtomicInteger(1);
-	private final List<String> created = new ArrayList<>();
+	@Autowired
 	private JdbcTemplate jdbc;
 
-	@BeforeAll
-	void migrate() {
-		postgres.start();
-		DriverManagerDataSource dataSource = new DriverManagerDataSource(postgres.getJdbcUrl(), postgres.getUsername(),
-				postgres.getPassword());
-		jdbc = new JdbcTemplate(dataSource);
-		Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
-	}
-
-	@AfterAll
-	void stop() {
-		postgres.stop();
-	}
+	private final AtomicInteger sequence = new AtomicInteger(1);
+	private final List<String> created = new ArrayList<>();
 
 	/** The listings a test wrote; their report rows go by the cascade. */
 	@AfterEach

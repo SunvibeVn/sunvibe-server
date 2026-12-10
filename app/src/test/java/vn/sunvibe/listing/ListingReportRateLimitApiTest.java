@@ -23,15 +23,19 @@ import tools.jackson.databind.json.JsonMapper;
  * The rate rule of the anonymous report over HTTP (listing-detail E07-S2 spec E07S2-D5; ADR-012 decision 4): five POSTs
  * an hour per address, in a bucket of its own, with no key limit, so the web server's service key never lifts it. Three
  * valid POSTs without the key and two with it are taken; the sixth, with the key, answers 429 {@code RATE_LIMITED} with a
- * {@code Retry-After} of at least 1. A context of its own, so no other class spends this address's tokens.
+ * {@code Retry-After} of at least 1. The annotations of {@link ListingPublicKeyedRateLimitApiTest}, copied as written, so
+ * its context is reused (testing.md): the limiter is on and the service key set there. Its public switch is off, so each
+ * valid report answers the same 202 as an unknown code (E07S2-D1) after the rate filter counted it. No other class of
+ * that context POSTs a report, and the report's bucket serves no other path, so no other class spends this address's
+ * report tokens.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-		properties = { "app.security.rate-limit.enabled=true",
-				"app.security.rate-limit.service-keys.current=" + ListingReportRateLimitApiTest.KEY })
+		properties = { "app.security.rate-limit.enabled=true", "app.listing.public-read.enabled=false",
+				"app.security.rate-limit.service-keys.current=" + ListingPublicKeyedRateLimitApiTest.KEY })
 @ActiveProfiles("test")
 class ListingReportRateLimitApiTest {
 
-	static final String KEY = "test-key-2222222222222222222222222222222";
+	private static final String KEY = ListingPublicKeyedRateLimitApiTest.KEY;
 	private static final String BODY = "{\"listingCode\":\"TD-2222-2222\",\"category\":\"WRONG_INFORMATION\"}";
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
