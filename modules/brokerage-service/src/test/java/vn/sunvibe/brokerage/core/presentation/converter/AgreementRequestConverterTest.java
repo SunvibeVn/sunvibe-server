@@ -110,7 +110,8 @@ class AgreementRequestConverterTest {
                     () -> converter.toRefuseActivationCommand(AGREEMENT,
                             new BrokerageAgreementActivationRefusalRequest(0L, 1, type, null)), type);
             assertEquals(Reason.VALIDATION_FAILED, refused.reason());
-            assertEquals(List.of(new Entry("reasonType", List.of("DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER"))),
+            assertEquals(List.of(new Entry("reasonType", List.of("DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER", "RECORD_WRONG",
+                            "OWNER_DENIED"))),
                     refused.entries());
         }
         assertEquals(new AgreementRefuseActivationCommand(AGREEMENT, 3L, 1, ActivationRefusalType.SIGNER_NOT_OWNER,

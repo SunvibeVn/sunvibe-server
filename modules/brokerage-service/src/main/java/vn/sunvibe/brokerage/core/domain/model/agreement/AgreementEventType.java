@@ -70,5 +70,16 @@ public enum AgreementEventType {
      * The assigned Sale cancelled an agreement that never took effect (BR-5, US-1 AC-5; E05-S8 spec S8-D10): the Sale as
      * actor, the agreement's latest version.
      */
-    CANCELLED
+    CANCELLED,
+    /**
+     * The assigned Sale recorded the signed paper document of the version (US-2 AC-1, AC-4, BR-10; E05-S11 spec S11-D4,
+     * S11-D11): one row per version, the recorder as actor. The document's values and the statement version stay on the
+     * version row (BR-17).
+     */
+    PAPER_RECORDED,
+    /**
+     * The assigned Sale recorded that the owner did not sign the version (US-2 AC-3; E05-S11 spec S11-D5, S11-D11): the
+     * recorder as actor; the reason stays on the version row (BR-17).
+     */
+    OWNER_NOT_SIGNED
 }
