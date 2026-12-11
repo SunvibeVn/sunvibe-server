@@ -16,6 +16,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 
 import tools.jackson.databind.JsonNode;
@@ -39,6 +40,9 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
  * row. Needs Docker.
  */
 @TestPropertySource(properties = "app.brokerage.owner-online-answers.enabled=false")
+// The switch makes a context (and a database on the shared server) no other class reuses: close it after the class so
+// it does not stay among the suite's cached contexts in the test JVM's heap, as ChecklistConcurrencyPostgresTest does
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AgreementOnlineAnswersOffApiPostgresTest extends IntakeApiTestBase {
 
 	private static final String AGREEMENTS = "/api/v1/staff/brokerage-agreements";
