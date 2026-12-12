@@ -23,12 +23,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The anonymous report in the contract (listing-detail E07-S2 spec 4.1, E07S2-D12): one operation,
- * {@code submitListingReport}, POST, tag {@code Public listing}, no {@code security} entry; 202
- * {@code ListingReportAccepted} and 400, 413, 429 and 500 as {@code ErrorResponse}, each code named in its answer; the
- * request's five properties, two required, the six reasons; the consent's two required properties; the channel required
- * and nullable. Read from {@code /v3/api-docs} with the annotations of {@link ListingPublicOpenApiTest}, so its context
- * is reused.
+ * The anonymous report in the contract (listing-detail E07-S2 spec 4.1, E07S2-D12; E07-S3 spec E07S3-D2): one operation,
+ * {@code submitListingReport}, POST, tag {@code Public listing}, no {@code security} entry, no parameter and no request
+ * body; 202 {@code ListingReportAccepted} and 429 and 500 as {@code ErrorResponse}, each code named in its answer; the
+ * schemas of the request and its consent absent; the channel required and nullable. Read from {@code /v3/api-docs} with
+ * the annotations of {@link ListingPublicOpenApiTest}, so its context is reused.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -64,10 +63,7 @@ class ListingReportOpenApiTest {
 				() -> assertEquals("[\"Public listing\"]", operation.path("tags").toString()),
 				() -> assertFalse(operation.has("security"), operation.toString()),
 				() -> assertFalse(operation.has("parameters"), operation.toString()),
-				() -> assertEquals("#/components/schemas/ListingReportRequest",
-						operation.path("requestBody").path("content").path("application/json").path("schema")
-								.path("$ref").asString()),
-				() -> assertTrue(operation.path("requestBody").path("required").asBoolean(false)));
+				() -> assertFalse(operation.has("requestBody"), operation.toString()));
 	}
 
 	@Test
@@ -75,54 +71,27 @@ class ListingReportOpenApiTest {
 		JsonNode responses = contract.path("paths").path(PATH).path("post").path("responses");
 
 		List<String> refs = new ArrayList<>();
-		for (String status : List.of("202", "400", "413", "429", "500")) {
+		for (String status : List.of("202", "429", "500")) {
 			refs.add(status + " " + schemaRef(responses.path(status)));
 		}
 		assertAll(
-				() -> assertEquals(List.of("202", "400", "413", "429", "500"), names(responses).stream().sorted().toList()),
+				() -> assertEquals(List.of("202", "429", "500"), names(responses).stream().sorted().toList()),
 				() -> assertEquals(List.of("202 #/components/schemas/ListingReportAccepted",
-						"400 #/components/schemas/ErrorResponse", "413 #/components/schemas/ErrorResponse",
 						"429 #/components/schemas/ErrorResponse", "500 #/components/schemas/ErrorResponse"), refs),
-				() -> assertTrue(description(responses, "400").contains("VALIDATION_FAILED")),
-				() -> assertTrue(description(responses, "400").contains("MALFORMED_REQUEST")),
-				() -> assertTrue(description(responses, "413").startsWith("PAYLOAD_TOO_LARGE")),
 				() -> assertTrue(description(responses, "429").startsWith("RATE_LIMITED")),
 				() -> assertTrue(description(responses, "500").startsWith("INTERNAL_ERROR")),
 				() -> assertTrue(responses.path("202").path("headers").has("Cache-Control")));
 	}
 
+	/** E07S3-D2: no operation references the report's request or its consent, so neither schema is in the contract. */
 	@Test
-	void openApi_listingReportRequest_propertiesRequiredEnum() {
-		JsonNode schema = schema("ListingReportRequest");
-		JsonNode properties = schema.path("properties");
+	void reportSchemas_requestAndConsent_absent() {
+		JsonNode schemas = contract.path("components").path("schemas");
 
 		assertAll(
-				() -> assertEquals(List.of("category", "consent", "contact", "description", "listingCode"),
-						names(properties).stream().sorted().toList()),
-				() -> assertEquals(List.of("category", "listingCode"), texts(schema.path("required")).stream().sorted()
-						.toList()),
-				() -> assertEquals("[\"WRONG_INFORMATION\",\"ALREADY_RENTED\",\"SUSPECTED_SCAM\",\"MONEY_REQUESTED\","
-						+ "\"PRIVACY_EXPOSURE\",\"OTHER\"]", properties.path("category").path("enum").toString()),
-				() -> assertEquals("32", properties.path("listingCode").path("maxLength").asString()),
-				() -> assertEquals("1000", properties.path("description").path("maxLength").asString()),
-				() -> assertEquals("254", properties.path("contact").path("maxLength").asString()),
-				() -> assertEquals("#/components/schemas/ListingReportConsentInput",
-						properties.path("consent").path("$ref").asString()),
-				() -> assertFalse(isNullable(properties.path("description")) || isNullable(properties.path("contact")),
-						"an optional field is omitted, not null"));
-	}
-
-	@Test
-	void openApi_listingReportConsentInput_shape() {
-		JsonNode schema = schema("ListingReportConsentInput");
-		JsonNode properties = schema.path("properties");
-
-		assertAll(
-				() -> assertEquals(List.of("accepted", "noticeVersion"), names(properties).stream().sorted().toList()),
-				() -> assertEquals(List.of("accepted", "noticeVersion"), texts(schema.path("required")).stream().sorted()
-						.toList()),
-				() -> assertEquals("boolean", properties.path("accepted").path("type").asString()),
-				() -> assertEquals("40", properties.path("noticeVersion").path("maxLength").asString()));
+				() -> assertTrue(schemas.has("ListingReportAccepted"), "the components were read"),
+				() -> assertFalse(schemas.has("ListingReportRequest"), "ListingReportRequest"),
+				() -> assertFalse(schemas.has("ListingReportConsentInput"), "ListingReportConsentInput"));
 	}
 
 	@Test

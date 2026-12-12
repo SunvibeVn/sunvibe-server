@@ -10,9 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The report settings read at start-up (listing-detail E07-S2 spec E07S2-D2, D13): the company channel trimmed, blank
- * as none, at most 40 UTF-16 units without any ISO control character, else the start-up stops with a message naming
- * the property and never the value; the switch is the public read switch.
+ * The report settings read at start-up (listing-detail E07-S2 spec E07S2-D2, D13; E07-S3 spec E07S3-D1): the company
+ * channel trimmed, blank as none, at most 40 UTF-16 units without any ISO control character, else the start-up stops
+ * with a message naming the property and never the value; {@code settingsOf} keeps the switch it is given, and the bean
+ * always builds it off.
  */
 class ListingReportConfigTest {
 
@@ -46,8 +47,16 @@ class ListingReportConfigTest {
     }
 
     @Test
-    void settings_switch_followsPublicRead() {
+    void settingsOf_switch_keptAsGiven() {
         assertEquals(new ListingReportSettings(true, null), ListingReportConfig.settingsOf(true, ""));
         assertEquals(new ListingReportSettings(false, null), ListingReportConfig.settingsOf(false, ""));
+    }
+
+    /** E07S3-D1: the bean reads no switch; the report is off in every environment and the channel is kept. */
+    @Test
+    void listingReportSettings_bean_alwaysOff() {
+        ListingReportSettings settings = new ListingReportConfig().listingReportSettings(" 1900 0000 ");
+
+        assertEquals(new ListingReportSettings(false, "1900 0000"), settings);
     }
 }

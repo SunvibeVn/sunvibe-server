@@ -25,7 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * The report command (listing-detail E07-S2 spec 3.4 steps 4 to 9, E07S2-D1, D7, D14): the content checked before the
  * switch, then nothing read for a switched-off slice, a malformed code or an unknown listing, the address always hashed
  * and the browser only with a consent, the repeat window of 24 hours before the report's time, and the same answer,
- * carrying the company channel, whatever happened.
+ * carrying the company channel, whatever happened. The route answers through {@code switchedOffAnswer} (E07-S3 spec
+ * E07S3-D1), which reads, stores and hashes nothing; {@code submit} is kept with no entry point.
  */
 class ListingReportCommandServiceTest {
 
@@ -136,6 +137,20 @@ class ListingReportCommandServiceTest {
                 new ListingReportResult(null), new ListingReportResult(null), new ListingReportResult(null)), results);
         assertEquals(List.of(true, false), reports.adds().stream().map(InMemoryListingReportRepository.Add::stored)
                 .toList());
+    }
+
+    /** E07S3-D1: the route's answer carries the channel and reads, stores and hashes nothing, even with the switch on. */
+    @Test
+    void switchedOffAnswer_channelSet_channelNoWrite() {
+        reports.knowListing(CODE, new ReportedListing(LISTING_ID, 1));
+
+        ListingReportResult result = service(true, "1900 0000").switchedOffAnswer();
+
+        assertEquals(new ListingReportResult("1900 0000"), result);
+        assertEquals(List.of(), reports.lookups());
+        assertEquals(List.of(), reports.adds());
+        assertEquals(List.of(), hashes.addresses());
+        assertEquals(List.of(), hashes.userAgents());
     }
 
     private ListingReportCommandService service(boolean reportsOn, String channel) {

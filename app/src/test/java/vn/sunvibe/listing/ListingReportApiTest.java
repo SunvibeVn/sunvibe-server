@@ -3,7 +3,6 @@ package vn.sunvibe.listing;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -32,7 +31,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.auth.core.application.shared.external.token.AccessTokenIssuerPort;
@@ -47,15 +45,15 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
 
 /**
- * The anonymous report path over HTTP (listing-detail E07-S2 spec 4.1, 5.6; plan E07S2-P8): through the whole filter
- * chain and the wire check of the committed contract. Every request names a code that no listing has, or one not of the
- * code's form, so no answer reaches the repeat lock (the stored paths are the other PostgreSQL tests'). A valid request
- * answers 202 with the channel and {@code no-store}, the same for an unknown and a malformed code and with or without a
- * token; a field that breaks its rule answers 400 naming it and never its value; an unreadable body, a body that is not
- * JSON and a body over 16 KB each get their own answer. The limiter is off, so the many POSTs of one address never meet
- * the rule of five an hour. No H2 API test turns the limiter off, so the annotations are those of
- * {@code SecurityErrorBodyApiTest}, copied as written: its PostgreSQL context is reused (testing.md) and the run starts
- * no context for this class alone. Needs Docker.
+ * The anonymous report path over HTTP (listing-detail E07-S2 spec 4.1, 5.6; plan E07S2-P8; E07-S3 spec E07S3-D1, D3):
+ * through the whole filter chain and the wire check of the committed contract. Every request names a code that no
+ * listing has, or one not of the code's form. The route reads no request, so every request answers the same 202 with the
+ * channel and {@code no-store}: an unknown and a malformed code, with or without a token, and a field that breaks its
+ * rule, an unknown category, a body that is not JSON and a body over 16 KB, each with the header names of the unknown
+ * code's answer and never a value it sent. The limiter is off, so the many POSTs of one address never meet the rule of
+ * five an hour. No H2 API test turns the limiter off, so the annotations are those of {@code SecurityErrorBodyApiTest},
+ * copied as written: its PostgreSQL context is reused (testing.md) and the run starts no context for this class alone.
+ * Needs Docker.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -104,60 +102,38 @@ class ListingReportApiTest {
 				() -> assertEquals(headerNames(unknown), headerNames(malformed)));
 	}
 
-	/** Spec 4.1: one entry naming the field, the fixed message, and never the value sent. */
+	/** E07S3-D1: a field that breaks its rule answers as a valid report, and its value is never quoted. */
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("invalidFields")
-	void submit_eachInvalidField_validationFailedNamingFieldNoValue(String name, Map<String, Object> body,
-			String field, String sentText) throws Exception {
+	void submit_eachInvalidField_sameAccepted(String name, Map<String, Object> body, String field, String sentText)
+			throws Exception {
 		HttpResponse<String> response = post(json(body));
 
-		JsonNode answer = JSON.readTree(response.body());
-		assertAll(
-				() -> assertEquals(400, response.statusCode(), response.body()),
-				() -> assertEquals("VALIDATION_FAILED", answer.path("code").asString()),
-				() -> assertEquals("Validation failed.", answer.path("message").asString()),
-				() -> assertEquals(1, answer.path("errors").size(), response.body()),
-				() -> assertEquals(field, answer.path("errors").path(0).path("field").asString()),
-				() -> assertEquals("This value is not accepted.", answer.path("errors").path(0).path("message")
-						.asString()),
-				() -> assertFalse(sentText != null && response.body().contains(sentText), "the value is not quoted"),
-				() -> assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(null)));
+		assertSameAccepted(response);
+		assertFalse(sentText != null && response.body().contains(sentText), field + ": the value is not quoted");
 	}
 
-	/** Spec 4.1: a category outside the six is an unreadable body, not a field entry. */
+	/** E07S3-D1: a category outside the six answers as a valid report. */
 	@Test
-	void submit_unknownCategory_malformedRequest() throws Exception {
+	void submit_unknownCategory_sameAccepted() throws Exception {
 		HttpResponse<String> response = post(json(report(UNKNOWN_CODE, "SPAM")));
 
-		JsonNode answer = JSON.readTree(response.body());
-		assertAll(
-				() -> assertEquals(400, response.statusCode(), response.body()),
-				() -> assertEquals("MALFORMED_REQUEST", answer.path("code").asString()),
-				() -> assertEquals("The request could not be read.", answer.path("message").asString()),
-				() -> assertEquals(0, answer.path("errors").size()),
-				() -> assertFalse(response.body().contains("SPAM")));
+		assertSameAccepted(response);
 	}
 
-	/** Spec 4.1: no consumes, so the JSON reader refuses the body and the catch-all keeps 415 and Spring's Accept. */
+	/** E07S3-D1: the route reads no body, so a body that is not JSON answers as a valid report, not 415. */
 	@Test
-	void submit_textPlainBody_unsupportedMediaTypeWithAccept() throws Exception {
+	void submit_textPlainBody_sameAccepted() throws Exception {
 		HttpResponse<String> response = send(HttpRequest.newBuilder(uri())
 				.header("Content-Type", "text/plain")
 				.POST(HttpRequest.BodyPublishers.ofString("listingCode=" + UNKNOWN_CODE)));
 
-		JsonNode answer = JSON.readTree(response.body());
-		assertAll(
-				() -> assertEquals(415, response.statusCode(), response.body()),
-				() -> assertEquals("MALFORMED_REQUEST", answer.path("code").asString()),
-				() -> assertEquals("The request cannot be processed.", answer.path("message").asString()),
-				() -> assertEquals(0, answer.path("errors").size()),
-				() -> assertTrue(response.headers().firstValue("Accept").orElse("").contains("application/json"),
-						response.headers().toString()));
+		assertSameAccepted(response);
 	}
 
-	/** E07S2-D11: a JSON body one byte over 16 KB is refused at the edge, with no-store. */
+	/** E07S3-D1: the edge no longer refuses a JSON body one byte over 16 KB; it answers as a valid report. */
 	@Test
-	void submit_bodyAboveLimit_payloadTooLarge() throws Exception {
+	void submit_bodyAboveLimit_sameAccepted() throws Exception {
 		String head = "{\"listingCode\":\"" + UNKNOWN_CODE + "\",\"category\":\"OTHER\",\"description\":\"";
 		String tail = "\"}";
 		String body = head + "a".repeat(16_385 - head.length() - tail.length()) + tail;
@@ -165,13 +141,7 @@ class ListingReportApiTest {
 
 		HttpResponse<String> response = post(body);
 
-		JsonNode answer = JSON.readTree(response.body());
-		assertAll(
-				() -> assertEquals(413, response.statusCode(), response.body()),
-				() -> assertEquals("PAYLOAD_TOO_LARGE", answer.path("code").asString()),
-				() -> assertEquals("Request body is larger than 16 KB.", answer.path("message").asString()),
-				() -> assertEquals(0, answer.path("errors").size()),
-				() -> assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(null)));
+		assertSameAccepted(response);
 	}
 
 	/** ADR-012 decision 4: a token changes nothing on the public path, valid, invalid or absent. */
@@ -253,6 +223,20 @@ class ListingReportApiTest {
 		user.verifyPhone(now);
 		user.setUserStatus(UserStatus.ACTIVE);
 		return users.create(user);
+	}
+
+	/**
+	 * The answer of a valid report of an unknown code, which every request of the path gets (E07S3-D1): 202, the channel
+	 * (none here), {@code no-store} and the same header names.
+	 */
+	private void assertSameAccepted(HttpResponse<String> response) throws Exception {
+		HttpResponse<String> unknown = post(json(report(UNKNOWN_CODE, "WRONG_INFORMATION")));
+
+		assertAll(
+				() -> assertEquals(202, response.statusCode(), response.body()),
+				() -> assertEquals("{\"companyChannel\":null}", response.body()),
+				() -> assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(null)),
+				() -> assertEquals(headerNames(unknown), headerNames(response)));
 	}
 
 	private static Set<String> headerNames(HttpResponse<String> response) {

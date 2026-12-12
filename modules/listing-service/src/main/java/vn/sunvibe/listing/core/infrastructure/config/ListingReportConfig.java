@@ -7,10 +7,10 @@ import vn.sunvibe.listing.core.application.shared.ListingReportSettings;
 
 /**
  * The settings of the listing report (listing-detail E07-S2 spec E07S2-D2, D13), read and checked once at start-up.
- * The report follows the public read switch {@code app.listing.public-read.enabled}. The company channel
- * {@code app.listing.company-channel.value} is the owner's value: trimmed, blank meaning none, at most 40 UTF-16 units and
- * without any ISO control character, else the start-up stops with a message that names the property and never the
- * value.
+ * The report is off in every environment, with no property to switch it on (E07-S3 spec E07S3-D1, owner 2026-12-10).
+ * The company channel {@code app.listing.company-channel.value} is the owner's value: trimmed, blank meaning none, at most
+ * 40 UTF-16 units and without any ISO control character, else the start-up stops with a message that names the property
+ * and never the value.
  */
 @Configuration
 public class ListingReportConfig {
@@ -22,9 +22,8 @@ public class ListingReportConfig {
             "app.listing.company-channel.value must be at most 40 characters without control characters";
 
     @Bean
-    ListingReportSettings listingReportSettings(@Value("${app.listing.public-read.enabled:false}") boolean reportsOn,
-                                                @Value("${app.listing.company-channel.value:}") String channel) {
-        return settingsOf(reportsOn, channel);
+    ListingReportSettings listingReportSettings(@Value("${app.listing.company-channel.value:}") String channel) {
+        return settingsOf(false, channel);
     }
 
     /** The settings of the switch and the configured channel; a channel that breaks its bounds is refused. */
