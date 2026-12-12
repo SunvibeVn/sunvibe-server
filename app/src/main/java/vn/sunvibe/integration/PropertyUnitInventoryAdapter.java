@@ -11,14 +11,17 @@ import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitLocationUseCase;
 
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Cross-module composition (listing-publish E06-S4 spec E06S4-D13, ADR-009): answers listing-service's unit inventory port
  * with property-service's published, viewer-less {@link UnitIntakeUseCase} and {@link UnitLocationUseCase}, after
  * listing checked its caller. It forwards each call and copies the fields; the availability passes as property stores
- * it, unmapped. It joins the caller's transaction and logs nothing.
+ * it, unmapped, with the source revisions of the unit's USABLE entries (listing-detail E07-S3 spec E07S3-D5). It joins
+ * the caller's transaction and logs nothing.
  */
 @Component
 @RequiredArgsConstructor
@@ -30,6 +33,9 @@ public class PropertyUnitInventoryAdapter implements UnitInventoryPort {
      */
     private static final String AVAILABILITY_DIFFERS = "AVAILABILITY_DIFFERS";
 
+    /** property-service's lead-level state of an intake entry whose source may be shown (E07S3-D5). */
+    private static final String USABLE = "USABLE";
+
     private final UnitIntakeUseCase intakes;
     private final UnitLocationUseCase locations;
 
@@ -40,7 +46,7 @@ public class PropertyUnitInventoryAdapter implements UnitInventoryPort {
         }
         return intakes.forUnits(unitIds).stream()
                 .map(view -> new UnitAvailabilityFacts(view.unitId(), view.unitCodeOrNull(), view.availabilityState(),
-                        differs(view)))
+                        differs(view), usableSources(view)))
                 .toList();
     }
 
@@ -66,5 +72,17 @@ public class PropertyUnitInventoryAdapter implements UnitInventoryPort {
 
     private static boolean differs(UnitIntakeView view) {
         return view.intakes().stream().anyMatch(entry -> entry.unitReasons().contains(AVAILABILITY_DIFFERS));
+    }
+
+    /**
+     * listing-detail E07-S3 spec E07S3-D5: the source revisions of the unit's USABLE entries, from the answer already
+     * read, each once, in entry order (the first occurrence wins).
+     */
+    private static List<String> usableSources(UnitIntakeView view) {
+        Set<String> sources = new LinkedHashSet<>();
+        view.intakes().stream()
+                .filter(entry -> USABLE.equals(entry.state()))
+                .forEach(entry -> sources.add(entry.sourceRevisionId()));
+        return List.copyOf(sources);
     }
 }

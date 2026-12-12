@@ -382,6 +382,101 @@ class DisplayConditionsAssemblerTest {
                 .withoutLock(List.of(row), Map.of(LISTING, confirmedToday()), NOW));
     }
 
+    // ==================== listing-detail E07-S3: the unit's usable survey sources (E07S3-D5) ====================
+
+    /** E07S3-D5: each entry carries its own unit's usable sources; an entry left without facts carries none. */
+    @Test
+    void withoutLock_setOfRows_usableIdsCopiedPerEntry() {
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000V1", "01UNIT000000000000000000V1", "01AGREEMENT00000000000000V1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000V2", "01UNIT000000000000000000V2", "01AGREEMENT00000000000000V2",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000V3", "01UNIT000000000000000000V3", "01AGREEMENT00000000000000V3",
+                        ListingState.PUBLISHED));
+        reviewOf(rows.get(0), false, true, List.of(), snapshotTerms());
+        reviewOf(rows.get(1), false, false, List.of("SOMETHING_NEW"), snapshotTerms());
+        reviewOf(rows.get(2), false, true, List.of(), snapshotTerms());
+        units.availability(new UnitAvailabilityFacts(rows.get(0).unitId(), "P101", "AVAILABLE", false,
+                List.of("01REV1", "01REV2")));
+        units.availability(new UnitAvailabilityFacts(rows.get(1).unitId(), "P102", "AVAILABLE", false,
+                List.of("01REV3")));
+        Map<String, FreshnessSummary> freshness = freshnessOf(rows, List.of(confirmedToday(), confirmedToday(),
+                confirmedToday()));
+
+        List<ListingConditions> entries = assembler().withoutLock(rows, freshness, NOW);
+
+        assertAll(
+                () -> assertEquals(List.of("01REV1", "01REV2"), entries.get(0).usableSourceIds(), "its unit's ids"),
+                () -> assertFalse(entries.get(1).readable(), "an unknown group empties the entry"),
+                () -> assertEquals(List.of(), entries.get(1).usableSourceIds(), "an unreadable entry has none"),
+                () -> assertTrue(entries.get(2).readable()),
+                () -> assertEquals(List.of(), entries.get(2).usableSourceIds(), "a unit property does not know has none"));
+    }
+
+    /** E07S3-D5: the facts {@code withoutLock} answers for the row, with the unit's usable sources beside them. */
+    @Test
+    void withoutLockAndSources_sameFactsAsWithoutLock_plusUsableIds() {
+        holdingWorld();
+        allowedReview();
+        units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false, List.of("01REV1", "01REV2")));
+
+        ListingConditions entry = assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW);
+
+        assertEquals(new ListingConditions(LISTING, assembler().withoutLock(ROW, ListingState.PUBLISHED, NOW),
+                List.of("01REV1", "01REV2")), entry);
+    }
+
+    /** E07S3-D5: the reads of {@code withoutLock}, in its order, each once: no second read of the unit for its sources. */
+    @Test
+    void withoutLockAndSources_readsReviewUnitFreshnessOnce() {
+        holdingWorld();
+        allowedReview();
+
+        assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW);
+
+        assertEquals(List.of("review", "availability", "findFreshnessSummary"), log);
+        assertEquals(List.of("availability [" + UNIT + "]"), units.calls());
+    }
+
+    @Test
+    void withoutLockAndSources_unknownE05Group_illegalState() {
+        holdingWorld();
+        rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, false, List.of("SOMETHING_NEW"), null, true,
+                true, snapshotTerms(), null, null));
+
+        assertThrows(IllegalStateException.class,
+                () -> assembler().withoutLockAndSources(ROW, ListingState.UNPUBLISHED, NOW));
+    }
+
+    @Test
+    void withoutLockAndSources_unknownAvailability_illegalState() {
+        holdingWorld();
+        allowedReview();
+        units.availability(new UnitAvailabilityFacts(UNIT, "P101", "RESERVED", false, List.of("01REV1")));
+
+        assertThrows(IllegalStateException.class,
+                () -> assembler().withoutLockAndSources(ROW, ListingState.UNPUBLISHED, NOW));
+    }
+
+    @Test
+    void withoutLockAndSources_unitUnknownToProperty_noIds() {
+        allowedReview();
+        listings.putFreshness(LISTING, confirmedToday(), null);
+
+        ListingConditions entry = assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW);
+
+        assertAll(
+                () -> assertNull(entry.conditionsOrNull().unitAvailabilityOrNull()),
+                () -> assertEquals(List.of(), entry.usableSourceIds()));
+    }
+
+    /** E05's review allows, with the snapshot's terms in effect. */
+    private void allowedReview() {
+        rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, true, List.of(), null, true, true,
+                snapshotTerms(), null, null));
+    }
+
     private static ListingRow row(String listingId, String unitId, String agreementId, ListingState state) {
         return new ListingRow(listingId, CODE, unitId, TransactionType.LONG_TERM_RENT, agreementId, state, "S1",
                 CREATED, 7L);
