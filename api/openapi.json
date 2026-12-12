@@ -22015,6 +22015,11 @@
             "type" : [ "string", "null" ],
             "description" : "The catalog's name of the province; null exactly when provinceCode is"
           },
+          "surveyVisitedOn" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "KT-1: the Vietnam date of the latest visit with a PASSED checklist among the unit's USABLE intakes (listing BR-11); null when none holds"
+          },
           "terms" : {
             "$ref" : "#/components/schemas/ListingTerms"
           },
@@ -22044,7 +22049,7 @@
             "enum" : [ "WARD", "COMMUNE", "SPECIAL_ZONE", null ]
           }
         },
-        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName", "terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType" ]
+        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName", "surveyVisitedOn", "terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType" ]
       },
       "ListingPublicCard" : {
         "type" : "object",

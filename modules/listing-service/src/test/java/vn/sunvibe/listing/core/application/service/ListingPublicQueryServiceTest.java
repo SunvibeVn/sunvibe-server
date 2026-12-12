@@ -7,6 +7,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
+import vn.sunvibe.listing.core.application.shared.external.survey.VisitDatePort;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
@@ -20,6 +21,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
+import vn.sunvibe.listing.core.testsupport.StubVisitDatePort;
 import vn.sunvibe.listing.core.testsupport.StubWardCatalogPort;
 
 import java.time.Instant;
@@ -30,6 +32,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CODE;
@@ -40,7 +43,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.NOW;
  * The anonymous public read (listing-publish E06-S7 spec E06S7-D5; criteria PB-5, PB-6 unit part; US-5 AC-5, US-7 AC-7):
  * the publication row by its code, the listing stored Published, then E06-S6's facts read without a lock and the rule of
  * a shown revision; every hidden case is the one "not found", and a fact listing cannot read is not caught (fail
- * closed). The answer carries the Vietnam date the revision went live and the date of the latest valid confirmation.
+ * closed). The answer carries the Vietnam date the revision went live and the date of the latest valid confirmation,
+ * and the KT-1 visit date of the unit's usable sources (listing-detail E07-S3 spec E07S3-D8, D9).
  */
 class ListingPublicQueryServiceTest {
 
@@ -61,7 +65,14 @@ class ListingPublicQueryServiceTest {
     private final LocalDate confirmedOn = FreshnessPolicy.today(Instant.now()).minusDays(3);
 
     private ListingPublicQueryService service() {
-        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards);
+        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards,
+                new VisitDateAssembler(new StubVisitDatePort()));
+    }
+
+    /** {@link #service()} reading the visit dates through the port given. */
+    private ListingPublicQueryService service(VisitDatePort visitDates) {
+        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards,
+                new VisitDateAssembler(visitDates));
     }
 
     /** PB-1 unit part: every condition holding answers the public data, the live date and the confirmation date. */
@@ -184,7 +195,8 @@ class ListingPublicQueryServiceTest {
             }
         };
         ListingPublicQueryService service = new ListingPublicQueryService(listings,
-                new DisplayConditionsAssembler(failing, units, listings), wards);
+                new DisplayConditionsAssembler(failing, units, listings), wards,
+                new VisitDateAssembler(new StubVisitDatePort()));
 
         assertSame(down, assertThrows(IllegalArgumentException.class, () -> service.publicListing(CODE.value())));
     }
@@ -234,7 +246,8 @@ class ListingPublicQueryServiceTest {
     void publicListing_wardUnknown_failsClosed() {
         world(ListingState.PUBLISHED);
         ListingPublicQueryService service = new ListingPublicQueryService(listings,
-                new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort());
+                new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort(),
+                new VisitDateAssembler(new StubVisitDatePort()));
 
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> service.publicListing(CODE.value()));
@@ -270,6 +283,73 @@ class ListingPublicQueryServiceTest {
                 () -> assertEquals(Arrays.asList(null, null, null), Arrays.asList(view.provinceNameOrNull(),
                         view.wardNameOrNull(), view.wardTypeOrNull())),
                 () -> assertEquals(List.of(), wards.calls()));
+    }
+
+    /**
+     * listing-detail E07-S3 spec E07S3-D8, D9 (KT-1): a shown listing's answer carries the visit date survey answers for
+     * its unit's usable sources, read once with those ids.
+     */
+    @Test
+    void publicListing_usableSource_surveyVisitedOn() {
+        world(ListingState.PUBLISHED);
+        units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false, List.of("01REV1")));
+        StubVisitDatePort visitDates = new StubVisitDatePort().withDate("01REV1", LocalDate.of(2026, 11, 20));
+
+        ListingPublicView view = service(visitDates).publicListing(CODE.value());
+
+        assertAll(
+                () -> assertEquals(LocalDate.of(2026, 11, 20), view.surveyVisitedOnOrNull()),
+                () -> assertEquals(List.of(List.of("01REV1")), visitDates.calls()));
+    }
+
+    /** E07S3-D9: a unit with no usable source answers no date, and survey is not asked. */
+    @Test
+    void publicListing_noUsableSource_nullNoCall() {
+        world(ListingState.PUBLISHED);
+        StubVisitDatePort visitDates = new StubVisitDatePort();
+
+        ListingPublicView view = service(visitDates).publicListing(CODE.value());
+
+        assertAll(
+                () -> assertNull(view.surveyVisitedOnOrNull()),
+                () -> assertEquals(List.of(), visitDates.calls()));
+    }
+
+    /** E07S3-D8: a failure of the visit date read is not caught; the same exception leaves the read. */
+    @Test
+    void publicListing_portFails_propagates() {
+        world(ListingState.PUBLISHED);
+        units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false, List.of("01REV1")));
+        IllegalStateException down = new IllegalStateException("the visit date read failed");
+        ListingPublicQueryService service = service(revisionIds -> {
+            throw down;
+        });
+
+        assertSame(down, assertThrows(IllegalStateException.class, () -> service.publicListing(CODE.value())));
+    }
+
+    /**
+     * E07S3-D8: survey is read only after every display check passed. A listing stored Paused with its publication row
+     * (as {@code publicListing_storedNotPublished_notFoundReadsNoE05OrProperty} builds it, in a world of its own, since one
+     * repository holds one listing of an id) and one hidden by E05 (as {@code publicListing_e05NotAllowed_notFound}) cost
+     * no visit date read, though their unit has usable sources, so a read would carry ids.
+     */
+    @Test
+    void publicListing_hidden_noVisitDateRead() {
+        StubVisitDatePort visitDates = new StubVisitDatePort().withDate("01REV1", LocalDate.of(2026, 11, 20));
+        ListingPublicQueryServiceTest paused = new ListingPublicQueryServiceTest();
+        paused.world(ListingState.PAUSED);
+        paused.units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false, List.of("01REV1")));
+        assertThrows(ListingNotFoundException.class, () -> paused.service(visitDates).publicListing(CODE.value()));
+        int pausedCalls = visitDates.calls().size();
+        world(ListingState.PUBLISHED);
+        units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false, List.of("01REV1")));
+        rights.review(review(false, List.of("SUSPENDED"), DisplayConditionsAssemblerTest.snapshotTerms()));
+
+        assertThrows(ListingNotFoundException.class, () -> service(visitDates).publicListing(CODE.value()));
+
+        assertEquals(List.of("paused 0", "E05 not allowed 0"), List.of("paused " + pausedCalls,
+                "E05 not allowed " + (visitDates.calls().size() - pausedCalls)));
     }
 
     /**

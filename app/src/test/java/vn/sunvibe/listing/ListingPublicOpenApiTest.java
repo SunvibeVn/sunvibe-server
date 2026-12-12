@@ -28,7 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 429 and 500 as {@code ErrorResponse}, each with the {@code Cache-Control} header; every property of
  * {@code ListingPublic} required, nullable exactly {@code propertyType}, {@code provinceCode} and {@code wardCode} and the
  * catalog's {@code provinceName}, {@code wardName} and {@code wardType} (listing-detail E07-S1 spec E07S1-D2, its named
- * departure from ADR-012 decision 1), {@code urlWords} with its pattern, the two dates of format {@code date}, the terms
+ * departure from ADR-012 decision 1) and the KT-1 date {@code surveyVisitedOn} (listing-detail E07-S3 spec E07S3-D9),
+ * {@code urlWords} with its pattern, the three dates of format {@code date}, the terms
  * and the features by reference to the staff schemas. Read from
  * {@code /v3/api-docs} with the annotations of {@link ListingPublicationOpenApiTest}, so its context is reused. The staff
  * preview of spec 4.2 too: {@code getListingRevisionPublicPreview}, tag {@code Listing}, no {@code security} entry.
@@ -41,7 +42,7 @@ class ListingPublicOpenApiTest {
 	private static final String PUBLIC_PATH = "/api/v1/public/listings/{code}";
 	private static final List<String> PUBLIC_PROPERTIES = List.of("areaSqm", "bathrooms", "bedrooms", "code",
 			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName",
-			"terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType");
+			"surveyVisitedOn", "terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType");
 	private static final String PREVIEW_PATH =
 			"/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/public-preview";
 	private static final List<String> PREVIEW_PROPERTIES = List.of("areaSqm", "bathrooms", "bedrooms", "code",
@@ -98,7 +99,8 @@ class ListingPublicOpenApiTest {
 
 	/**
 	 * PB-27, E06S7-D6: every property required, nullable exactly the place codes, the type and the catalog's place names
-	 * and ward kind (listing-detail E07-S1 spec E07S1-D2, its named departure from ADR-012 decision 1), the dates as dates.
+	 * and ward kind (listing-detail E07-S1 spec E07S1-D2, its named departure from ADR-012 decision 1) and the KT-1 date
+	 * (listing-detail E07-S3 spec E07S3-D9), the dates as dates.
 	 */
 	@Test
 	void listingPublic_everyPropertyRequiredNullableAsSaid() {
@@ -113,10 +115,11 @@ class ListingPublicOpenApiTest {
 				nullable.add(property.getKey());
 			}
 		});
-		assertEquals(Set.of("propertyType", "provinceCode", "wardCode", "provinceName", "wardName", "wardType"),
-				nullable);
-		assertEquals(List.of("date", "date"), List.of(properties.path("liveOn").path("format").asString(),
-				properties.path("lastConfirmedOn").path("format").asString()));
+		assertEquals(Set.of("propertyType", "provinceCode", "wardCode", "provinceName", "wardName", "wardType",
+				"surveyVisitedOn"), nullable);
+		assertEquals(List.of("date", "date", "date"), List.of(properties.path("liveOn").path("format").asString(),
+				properties.path("lastConfirmedOn").path("format").asString(),
+				properties.path("surveyVisitedOn").path("format").asString()));
 		assertEquals(List.of("#/components/schemas/ListingTerms", "#/components/schemas/ListingFeatures"),
 				List.of(properties.path("terms").path("$ref").asString(),
 						properties.path("features").path("$ref").asString()));

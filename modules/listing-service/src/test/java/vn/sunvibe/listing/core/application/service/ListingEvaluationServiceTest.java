@@ -39,6 +39,7 @@ import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
+import vn.sunvibe.listing.core.testsupport.StubVisitDatePort;
 import vn.sunvibe.listing.core.testsupport.StubWardCatalogPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.outbox.OutboxEvent;
@@ -1010,7 +1011,8 @@ class ListingEvaluationServiceTest {
         boolean publicAnswersData() {
             try {
                 new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings),
-                        new StubWardCatalogPort().ward(new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng")))
+                        new StubWardCatalogPort().ward(new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng")),
+                        new VisitDateAssembler(new StubVisitDatePort()))
                         .publicListing(codeOf(1));
                 return true;
             } catch (ListingNotFoundException e) {

@@ -35,8 +35,9 @@ import java.util.Map;
 /**
  * Use Case Implementation - the anonymous answer about a listing (listing-publish E06-S7 spec E06S7-D5; listing BR-4,
  * BR-5, BR-6; listing-publish BR-11, BR-14; ADR-012 decisions 2, 4). One read-only transaction at {@code REPEATABLE_READ},
- * so the publication row, the listing row, the freshness summary and the answers of E05 and property, whose reads join
- * it (ADR-009), come from one snapshot; one clock reading; no lock (ADR-012 decision 2: the public reads never lock).
+ * so the publication row, the listing row, the freshness summary and the answers of E05, property and survey, whose
+ * reads join it (ADR-009), come from one snapshot; one clock reading; no lock (ADR-012 decision 2: the public reads
+ * never lock).
  * Every hidden case is the one "not found"; a fact listing cannot read is not caught, so the answer fails closed
  * (E06S1-D9). No log line: nothing of the request, its code included, is written.
  * <p>
@@ -58,19 +59,23 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
     private final ListingDomainRepository listings;
     private final DisplayConditionsAssembler assembler;
     private final WardCatalogPort wards;
+    private final VisitDateAssembler visitDates;
 
     public ListingPublicQueryService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
-                                     WardCatalogPort wards) {
+                                     WardCatalogPort wards, VisitDateAssembler visitDates) {
         this.listings = listings;
         this.assembler = assembler;
         this.wards = wards;
+        this.visitDates = visitDates;
     }
 
     /**
      * The steps of E06S7-D5, the first that fails answering the one "not found": (1) the publication row of the code;
      * (2) the listing's row, stored Published (a row whose listing a later command left in another state never shows);
      * (3) E06-S6's display facts read without a lock and the rule of a shown revision over the row's terms, no reason.
-     * The confirmation date is the freshness summary's, present because condition (e) held. Then (4) for a ward code,
+     * The confirmation date is the freshness summary's, present because condition (e) held. Only then the KT-1 date of
+     * the unit's usable sources, read once through {@link VisitDateAssembler} (listing-detail E07-S3 spec E07S3-D8, D9;
+     * null when none holds, and a failure fails the read). Then (4) for a ward code,
      * the catalog's ward and province names and ward kind through {@code WardCatalogPort} (listing-detail E07-S1 spec
      * E07S1-D2): a ward it does not hold, or holds in another province, fails closed; the URL words are built from the
      * type, the bedrooms and that ward (E07S1-D3).
@@ -84,7 +89,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         if (row.storedState() != ListingState.PUBLISHED) {
             throw new ListingNotFoundException();
         }
-        DisplayConditions conditions = assembler.withoutLock(row, ListingState.PUBLISHED, now);
+        ListingConditions entry = assembler.withoutLockAndSources(row, ListingState.PUBLISHED, now);
+        DisplayConditions conditions = entry.conditionsOrNull();
         if (!ListingDisplayPolicy.liveReasons(conditions, publication.terms(), now).isEmpty()) {
             throw new ListingNotFoundException();
         }
@@ -92,6 +98,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         if (lastConfirmedOn == null) {
             throw new IllegalStateException("a shown listing has a valid confirmation");
         }
+        // listing-detail E07-S3 spec E07S3-D8: survey is read once, only for a shown listing; a failure fails the read
+        LocalDate surveyVisitedOnOrNull = visitDates.visitedOnOrNull(entry);
         WardFacts ward = wardOf(publication, new HashMap<>());
         String provinceNameOrNull = ward == null ? null : ward.provinceName();
         String wardNameOrNull = ward == null ? null : ward.wardName();
@@ -103,7 +111,7 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
                 words.value(), provinceNameOrNull, wardNameOrNull, wardTypeOrNull,
                 publication.bedrooms(), publication.bathrooms(), publication.areaSqm(), publication.terms(),
                 publication.title(), publication.description(), publication.features(),
-                FreshnessPolicy.today(publication.wentLiveAt()), lastConfirmedOn);
+                FreshnessPolicy.today(publication.wentLiveAt()), lastConfirmedOn, surveyVisitedOnOrNull);
     }
 
     /**
