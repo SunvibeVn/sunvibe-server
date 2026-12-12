@@ -31,8 +31,9 @@ import vn.sunvibe.property.core.domain.model.property.enums.PropertyType;
  * eligibility check and the OWNER grant (auth-roles BR-7) the create throws PropertyOwnerNotFoundException (422 at
  * the API) and none of the three rows stays.
  * The user directory is replaced by one that says "eligible" at the check and refuses at the grant; every other
- * bean is the real one. The annotations are those of {@link vn.sunvibe.FlywayPostgresMigrationTest} plus the stub, so
- * this class has a context (and a database) of its own. Needs Docker, like that test.
+ * bean is the real one. The annotations are the persistence tests' set (Flyway on, {@code ddl-auto=validate},
+ * {@link vn.sunvibe.PostgresContainerConfig}) plus the stub, so this class has a context (and a database) of its own.
+ * Needs Docker, like {@link vn.sunvibe.FlywayPostgresMigrationTest}.
  * <p>
  * The test passes before the unit and the ownership are written (the property alone was already rolled back); it
  * guards property-units BR-12 for the rows that are added.

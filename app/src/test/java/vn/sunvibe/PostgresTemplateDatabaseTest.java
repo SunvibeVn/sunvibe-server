@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.function.Function;
 
@@ -75,6 +76,15 @@ class PostgresTemplateDatabaseTest {
 
 		assertTrue(firstInstalled.after(instant),
 				"the first migration was installed at " + firstInstalled + ", before the instant " + instant);
+	}
+
+	/** It proves that Spring's own Flyway builds the whole schema from nothing, so it must not start on a copy. */
+	@Test
+	void flywayPostgresMigrationTest_declaresAnEmptyDatabase() {
+		String[] properties = FlywayPostgresMigrationTest.class.getAnnotation(SpringBootTest.class).properties();
+
+		assertTrue(Arrays.asList(properties).contains(PostgresContainerConfig.EMPTY_DATABASE),
+				"FlywayPostgresMigrationTest properties: " + Arrays.toString(properties));
 	}
 
 	/** Loads a Flyway-on context first, so that the template exists, and reads the server's clock through it. */

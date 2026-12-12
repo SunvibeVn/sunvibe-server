@@ -45,8 +45,9 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
  * The listing tables, their constraints and the listing repository on a real PostgreSQL (listing-publish E06-S1 spec 5.3,
- * E06S1-D4, E06S1-D7, E06S1-D17; LC-13, LC-18; listing BR-1, sections 3.2, 3.3). The annotations are those of
- * {@link vn.sunvibe.FlywayPostgresMigrationTest}, so both share one context. Needs Docker.
+ * E06S1-D4, E06S1-D7, E06S1-D17; LC-13, LC-18; listing BR-1, sections 3.2, 3.3). The annotations are the persistence
+ * tests' set (Flyway on, {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so they share one
+ * context; {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",

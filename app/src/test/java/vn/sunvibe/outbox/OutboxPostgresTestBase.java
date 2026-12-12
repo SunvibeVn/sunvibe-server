@@ -35,9 +35,11 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 
 /**
- * The outbox's PostgreSQL tests (E05-S5b plan E05S5b-P1). The class annotations are FlywayPostgresMigrationTest's as
- * written, so these classes share its context and its database; every {@code outbox_events} row is deleted before and
- * after each test, so that test's "no row" assertion holds in any class order. Time comes from a {@link MutableClock}.
+ * The outbox's PostgreSQL tests (E05-S5b plan E05S5b-P1). The class annotations are the persistence tests' set as
+ * written (Flyway on, {@code ddl-auto=validate}, {@link PostgresContainerConfig}), so these classes share their context
+ * and its database (FlywayPostgresMigrationTest has its own, on an empty database, SV-322); every
+ * {@code outbox_events} row is deleted before and after each test, so that test's "no row" assertion holds in any class
+ * order. Time comes from a {@link MutableClock}.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",

@@ -24,7 +24,8 @@ import org.springframework.test.context.ActiveProfiles;
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
-		"spring.jpa.hibernate.ddl-auto=validate" })
+		"spring.jpa.hibernate.ddl-auto=validate",
+		PostgresContainerConfig.EMPTY_DATABASE })
 // The container's connection details replace the H2 datasource of application-test.yml
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)

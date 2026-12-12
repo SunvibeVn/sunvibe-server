@@ -45,8 +45,9 @@ import vn.sunvibe.property.core.infrastructure.persistence.repository.UnitJpaRep
  * Persistence of the unit and ownership aggregates on a real PostgreSQL 17 (property-units spec section 5, W8-10
  * columns, W8-14): a property, a unit and an ownership are saved through their domain repositories and read back with
  * plain SQL, so a column that is not mapped, or mapped to the wrong name, fails here. The schema comes from Flyway only
- * and Hibernate validates it; the annotations are those of {@link vn.sunvibe.FlywayPostgresMigrationTest}, so both
- * share one context. Needs Docker, like that test.
+ * and Hibernate validates it; the annotations are the persistence tests' set (Flyway on, {@code ddl-auto=validate},
+ * {@link vn.sunvibe.PostgresContainerConfig}), so they share one context; {@link vn.sunvibe.FlywayPostgresMigrationTest}
+ * has its own, on an empty database (SV-322). Needs Docker.
  * <p>
  * Every test uses its own property code: the database lives as long as the shared context.
  * <p>

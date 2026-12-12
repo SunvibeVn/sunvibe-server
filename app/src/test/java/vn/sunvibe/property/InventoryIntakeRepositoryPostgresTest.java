@@ -57,7 +57,9 @@ import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 /**
  * The intake rows through their repositories on a real PostgreSQL (property-create intake spec 5.2, 5.3): every field reads
  * back, an open row cannot be doubled, a read after a lock sees the latest commit, and the guarded counters count in SQL.
- * The annotations are those of {@link vn.sunvibe.FlywayPostgresMigrationTest}, so both share one context. Needs Docker.
+ * The annotations are the persistence tests' set (Flyway on, {@code ddl-auto=validate},
+ * {@link vn.sunvibe.PostgresContainerConfig}), so they share one context; {@link vn.sunvibe.FlywayPostgresMigrationTest}
+ * has its own, on an empty database (SV-322). Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
