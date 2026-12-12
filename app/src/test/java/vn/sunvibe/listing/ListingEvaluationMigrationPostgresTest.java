@@ -79,7 +79,10 @@ class ListingEvaluationMigrationPostgresTest {
 		created.clear();
 	}
 
-	/** E06S7c-D11: the columns of each table, with their types, none nullable. */
+	/**
+	 * E06S7c-D11: the columns of each table, with their types, none nullable but the fingerprint's KT-1 date
+	 * {@code visited_on} (listing-detail E07-S3 spec E07S3-D10).
+	 */
 	@Test
 	void columns_exactlyTheDecidedLists() {
 		List<String> fingerprints = columnsOf("listing_public_fingerprints");
@@ -87,7 +90,7 @@ class ListingEvaluationMigrationPostgresTest {
 
 		assertAll(
 				() -> assertEquals(List.of("evaluated_at timestamp with time zone NO", "listing_id character varying(26) NO",
-						"listing_row_version bigint NO", "visible boolean NO"), fingerprints),
+						"listing_row_version bigint NO", "visible boolean NO", "visited_on date YES"), fingerprints),
 				() -> assertEquals(List.of("lease_token character varying(36) NO", "lease_until timestamp with time zone NO",
 						"name character varying(40) NO"), leases));
 	}

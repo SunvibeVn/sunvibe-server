@@ -20,6 +20,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreeme
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
+import vn.sunvibe.listing.core.application.shared.external.survey.VisitDatePort;
 import vn.sunvibe.listing.core.application.usecase.EndedListingsPage;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
@@ -226,6 +227,78 @@ class ListingEvaluationServiceTest {
                 () -> assertEquals(List.of("WARN " + FAILED + " listings=2 error=RuntimeException"), warnLines()));
     }
 
+    /**
+     * listing-detail E07-S3 spec E07S3-D8: the visit date read of the second chunk fails: that chunk fails as a failed set
+     * read does (counted, its WARN line), the first and the third are written and signalled, the lease released.
+     */
+    @Test
+    void runOnceAt_visitDateReadFails_chunkFailedOthersWritten() {
+        List<String> ids = firstSight(6);
+        for (int n = 1; n <= 6; n++) {
+            units.availability(new UnitAvailabilityFacts(unitOf(n), "P10" + n, "AVAILABLE", false, List.of("RV" + n)));
+        }
+        int[] calls = {0};
+        VisitDatePort failingSecond = revisionIds -> {
+            if (++calls[0] == 2) {
+                throw new RuntimeException("the visit date read failed");
+            }
+            return Map.of();
+        };
+
+        service(listings, rights, units, failingSecond, new NoDatabaseTransactions(), outbox, 2).runOnceAt(now);
+
+        List<String> written = List.of(ids.get(0), ids.get(1), ids.get(4), ids.get(5));
+        assertAll(
+                () -> assertEquals(written.stream().map(ListingChangedEvent::now).toList(), outbox.events()),
+                () -> assertEquals(Set.copyOf(written), listings.fingerprints().keySet()),
+                () -> assertEquals(now, listings.leaseUntil(), "the lease released"),
+                () -> assertEquals(List.of("WARN " + FAILED + " listings=2 error=RuntimeException"), warnLines()));
+    }
+
+    /**
+     * E07S3-D10: a visible listing stored with date A whose usable source now answers date B: one guarded save of the
+     * fingerprint with B over the one read, and one signal; the next run, B stored, neither.
+     */
+    @Test
+    void evaluate_dateChanged_signalsOnce() {
+        String listing = firstSight(1).getFirst();
+        LocalDate dateA = LocalDate.of(2026, 11, 20);
+        LocalDate dateB = LocalDate.of(2026, 11, 25);
+        listings.putFingerprint(listing, new PublicFingerprint(true, 7, dateA));
+        units.availability(new UnitAvailabilityFacts(unitOf(1), "P101", "AVAILABLE", false, List.of("RV1")));
+        ListingEvaluationService service = service(listings, rights, units,
+                new StubVisitDatePort().withDate("RV1", dateB), new NoDatabaseTransactions(), outbox, 250);
+
+        service.runOnceAt(now);
+        List<String> savesOfFirst = callsNamed(listings, "saveFingerprint");
+        List<OutboxEvent> eventsOfFirst = outbox.events();
+        service.runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of("saveFingerprint " + listing + " " + new PublicFingerprint(true, 7, dateA) + " "
+                        + new PublicFingerprint(true, 7, dateB)), savesOfFirst),
+                () -> assertEquals(List.of(ListingChangedEvent.now(listing)), eventsOfFirst),
+                () -> assertEquals(new PublicFingerprint(true, 7, dateB), listings.fingerprints().get(listing)),
+                () -> assertEquals(savesOfFirst, callsNamed(listings, "saveFingerprint"), "the second run saves none"),
+                () -> assertEquals(eventsOfFirst, outbox.events(), "the second run signals none"));
+    }
+
+    /**
+     * E07S3-D10: a hidden listing whose unit has usable sources: survey is not asked, and its fingerprint holds no date.
+     */
+    @Test
+    void evaluate_hiddenListing_noDateNoRead() {
+        String listing = firstSight(1).getFirst();
+        units.availability(new UnitAvailabilityFacts(unitOf(1), "P101", "OCCUPIED", false, List.of("RV1")));
+        StubVisitDatePort visitDates = new StubVisitDatePort().withDate("RV1", LocalDate.of(2026, 11, 25));
+
+        service(listings, rights, units, visitDates, new NoDatabaseTransactions(), outbox, 250).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(), visitDates.calls()),
+                () -> assertEquals(new PublicFingerprint(false, 7, null), listings.fingerprints().get(listing)));
+    }
+
     /** LJ-16: another run holds the lease: the run claims and reads nothing else. */
     @Test
     void runOnceAt_leaseTaken_nothingRead() {
@@ -422,8 +495,8 @@ class ListingEvaluationServiceTest {
     void runOnceAt_twoRunsOfTheBean_pagesOf250LeaseOfOneMinuteNewToken() {
         firstSight(1);
         ListingEvaluationService bean = new ListingEvaluationService(listings,
-                new DisplayConditionsAssembler(rights, units, listings), new RecordingAgreementEndUseCase(), outbox,
-                new TransactionTemplate(new NoDatabaseTransactions()));
+                new DisplayConditionsAssembler(rights, units, listings), new VisitDateAssembler(new StubVisitDatePort()),
+                new RecordingAgreementEndUseCase(), outbox, new TransactionTemplate(new NoDatabaseTransactions()));
 
         bean.runOnceAt(now);
         bean.runOnceAt(now.plusSeconds(30));
@@ -712,14 +785,26 @@ class ListingEvaluationServiceTest {
                                                     UnitInventoryPort unitPort, PlatformTransactionManager manager,
                                                     RecordingEventOutboxPort events, int chunkSize) {
         return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rightPort, unitPort, repository),
-                new RecordingAgreementEndUseCase(), events, new TransactionTemplate(manager), chunkSize);
+                new VisitDateAssembler(new StubVisitDatePort()), new RecordingAgreementEndUseCase(), events,
+                new TransactionTemplate(manager), chunkSize);
+    }
+
+    /** The six-argument {@code service} above, reading the visit dates through the port given. */
+    private static ListingEvaluationService service(InMemoryListingRepository repository, AdvertisingRightPort rightPort,
+                                                    UnitInventoryPort unitPort, VisitDatePort visitDates,
+                                                    PlatformTransactionManager manager, RecordingEventOutboxPort events,
+                                                    int chunkSize) {
+        return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rightPort, unitPort, repository),
+                new VisitDateAssembler(visitDates), new RecordingAgreementEndUseCase(), events,
+                new TransactionTemplate(manager), chunkSize);
     }
 
     /** The service over the class's stubs and outbox, the repository and the archive pass's double given. */
     private ListingEvaluationService service(RecordingAgreementEndUseCase ends, InMemoryListingRepository repository,
                                              int chunkSize) {
-        return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rights, units, repository), ends,
-                outbox, new TransactionTemplate(new NoDatabaseTransactions()), chunkSize);
+        return new ListingEvaluationService(repository, new DisplayConditionsAssembler(rights, units, repository),
+                new VisitDateAssembler(new StubVisitDatePort()), ends, outbox,
+                new TransactionTemplate(new NoDatabaseTransactions()), chunkSize);
     }
 
     /** The lines of the archive pass. */
