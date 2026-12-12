@@ -6,11 +6,11 @@ FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1de
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      imagemagick=8:7.1.1.43+dfsg1-1+deb13u13 \
+      imagemagick=8:7.1.1.43+dfsg1-1+deb13u15 \
       libimage-exiftool-perl=13.25+dfsg-1 \
-      ffmpeg=7:7.1.5-0+deb13u1 \
-      libheif-examples=1.23.6-2~deb13u1 \
-      libheif-plugin-x265=1.23.6-2~deb13u1 \
+      ffmpeg=7:7.1.6-0+deb13u1 \
+      libheif-examples=1.23.7-2~deb13u1 \
+      libheif-plugin-x265=1.23.7-2~deb13u1 \
       webp=1.5.0-0.1 \
       zip=3.0-15+deb13u1 \
       python3 \
