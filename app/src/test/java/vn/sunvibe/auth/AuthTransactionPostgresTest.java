@@ -77,9 +77,12 @@ import vn.sunvibe.shared.time.AppClock;
  * 5.4). Every service runs with its own transaction, so a rejected request really commits or rolls back. The races
  * themselves are in {@code AuthConcurrencyPostgresTest}.
  */
-@SpringBootTest(properties = {
-		"spring.flyway.enabled=true",
-		"spring.jpa.hibernate.ddl-auto=validate" })
+@SpringBootTest(
+		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+		properties = {
+			"spring.flyway.enabled=true",
+			"spring.jpa.hibernate.ddl-auto=validate",
+			"app.security.rate-limit.enabled=false" })
 @ActiveProfiles("test")
 @Import({ PostgresContainerConfig.class, CapturingMessagesConfig.class })
 class AuthTransactionPostgresTest {

@@ -74,8 +74,9 @@ import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.SaleTerrito
  * The lead queue additions of the acquisition adapters on a real PostgreSQL 17 (acquisition-owner-lead-queue spec 4
  * and 5.1): the access log and the territory change history, the lead search with its paging and order, the
  * duplicate candidate lookups with the viewer's visibility, the ward upsert that never fails on the primary key, and
- * the guarantee that an immutable history row is not changed by Hibernate. The annotations are those of
- * {@link vn.sunvibe.FlywayPostgresMigrationTest}, so all share one context. Needs Docker, like that test.
+ * the guarantee that an immutable history row is not changed by Hibernate. The annotations are the persistence tests'
+ * set (Flyway on, {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so they share one context;
+ * {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
