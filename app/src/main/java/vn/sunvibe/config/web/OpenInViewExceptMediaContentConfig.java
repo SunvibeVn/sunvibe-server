@@ -70,6 +70,12 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 	/** The cancellation of an agreement (E05-S8 spec S8-D15). */
 	static final String BROKERAGE_AGREEMENT_CANCELLATION_PATTERN = "/api/v1/staff/brokerage-agreements/*/cancellation";
 
+	/**
+	 * The staff record that the owner did not sign the version locked for signing (E05-S11 spec 5.6); the record of the
+	 * signed paper, {@code /paper-records}, is on {@link #BROKERAGE_AGREEMENT_PATTERN}.
+	 */
+	static final String BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN = "/api/v1/staff/brokerage-agreements/*/owner-refusal";
+
 	/** The listing create (listing-publish E06-S1 spec E06S1-D11). */
 	static final String LISTINGS_PATTERN = "/api/v1/staff/listings";
 
@@ -115,7 +121,8 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 						BROKERAGE_AGREEMENT_ACTIVATION_PATTERN, BROKERAGE_AGREEMENT_ACTIVATION_REFUSAL_PATTERN,
 						BROKERAGE_AGREEMENT_HISTORY_PATTERN, BROKERAGE_AGREEMENT_SUSPENSION_PATTERN,
 						BROKERAGE_AGREEMENT_SUSPENSION_RELEASE_PATTERN, BROKERAGE_AGREEMENT_TERMINATION_PATTERN,
-						BROKERAGE_AGREEMENT_CANCELLATION_PATTERN, LISTINGS_PATTERN, LISTING_PATTERN,
+						BROKERAGE_AGREEMENT_CANCELLATION_PATTERN, BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN,
+						LISTINGS_PATTERN, LISTING_PATTERN,
 						LISTINGS_BY_AGREEMENT_PATTERN, LISTING_SUBRESOURCES_PATTERN, PUBLIC_LISTING_PATTERN,
 						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN);
 	}

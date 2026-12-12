@@ -169,6 +169,11 @@ public class AgreementRepositoryAdapter implements AgreementDomainRepository {
     }
 
     @Override
+    public List<String> duePaperActivationLapseAgreementIds(Instant cutoff, int limit) {
+        return jpaRepository.findDuePaperActivationLapseIds(cutoff, PageRequest.of(0, limit));
+    }
+
+    @Override
     public List<String> dueStartAgreementIds(LocalDate startOnOrBefore, int limit) {
         return jpaRepository.findDueStartIds(startOnOrBefore, PageRequest.of(0, limit));
     }

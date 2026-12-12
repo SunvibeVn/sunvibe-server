@@ -28,6 +28,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.brokerage.AgreementFixture;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -289,8 +290,8 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 			assertEquals(1, item.path("versions").size());
 			JsonNode version = item.path("versions").path(0);
 			assertEquals(List.of("activateBy", "activation", "advertisingScope", "answerBy", "createdAt", "endDate",
-					"exteriorPhotoConsent", "feePolicy", "ownerAnsweredAt", "ownerRejectionReason", "photoConsent",
-					"sentAt", "startDate", "status", "terms", "versionNo"), sortedKeys(version));
+					"exteriorPhotoConsent", "feePolicy", "ownerAnsweredAt", "ownerRejectionReason", "paperRecord",
+					"photoConsent", "sentAt", "startDate", "status", "terms", "versionNo"), sortedKeys(version));
 			assertEquals("AWAITING_OWNER", version.path("status").asString());
 			assertEquals(Instant.parse(version.path("sentAt").asString()).plus(Duration.ofDays(7)),
 					Instant.parse(version.path("answerBy").asString()));
@@ -391,6 +392,73 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(1, ownerReads(newestFirst.get(0)));
 	}
 
+	/**
+	 * PR-11 (BR-17; E05-S11 spec S11-D12, as E05-S6 S6-D21): after the Sale records the signed paper of one version and
+	 * that the owner did not sign another, with a reason, the landlord's list still answers both, each version without
+	 * its paper record or an activation, and the raw body holds none of the document's values, its names or the reason.
+	 */
+	@Test
+	void ownerList_recordedVersions_noPaperRecordNoActivation() throws Exception {
+		TestUser owner = newOwner();
+		Done signed = sent(owner);
+		Done notSigned = sent(owner);
+		String number = "HDMG-PR11/" + phonePrefix();
+		String ownerName = "Paper Owner Signatory " + phonePrefix();
+		String name = "Paper Sunvibe Signatory " + phonePrefix();
+		String title = "Paper Signatory Title " + phonePrefix();
+		String reason = "Paper reason " + phonePrefix() + " stays with staff";
+		recordPaper(signed.agreementId(), number, ownerName, name, title);
+		recordNotSigned(notSigned.agreementId(), reason);
+
+		Result answer = list(owner);
+
+		assertEquals(200, answer.status(), answer.rawBody());
+		assertEquals(2, answer.body().path("items").size(), answer.rawBody());
+		JsonNode signedVersion = item(answer, signed.agreementId()).path("versions").path(0);
+		assertEquals("OWNER_CONFIRMED", signedVersion.path("status").asString(), answer.rawBody());
+		JsonNode notSignedVersion = item(answer, notSigned.agreementId()).path("versions").path(0);
+		assertEquals("OWNER_REJECTED", notSignedVersion.path("status").asString(), answer.rawBody());
+		for (JsonNode version : List.of(signedVersion, notSignedVersion)) {
+			assertTrue(version.has("paperRecord") && version.path("paperRecord").isNull(), version.toString());
+			assertTrue(version.path("activation").isNull(), version.toString());
+		}
+		for (String secret : List.of(number, ownerName, name, title, reason)) {
+			assertFalse(answer.rawBody().contains(secret), secret);
+		}
+	}
+
+	/** The Sale records the signed paper of version 1 (E05-S11 spec 4.1): a contract signed today. */
+	private void recordPaper(String agreementId, String number, String ownerName, String name, String title)
+			throws Exception {
+		Map<String, Object> document = new LinkedHashMap<>();
+		document.put("type", "CONTRACT");
+		document.put("number", number);
+		document.put("signedOn", today().toString());
+		document.put("ownerSignatoryName", ownerName);
+		document.put("sunvibeSignatoryName", name);
+		document.put("sunvibeSignatoryTitle", title);
+		Map<String, Object> item = new LinkedHashMap<>();
+		item.put("agreementId", agreementId);
+		item.put("versionNo", 1);
+		item.put("expectedDataVersion", rowVersion(agreementId));
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("statementVersion", RecordingStatement.VERSION);
+		body.put("document", document);
+		body.put("versions", List.of(item));
+		Result answer = api.post(sale, AGREEMENTS + "/paper-records", body);
+		assertEquals(204, answer.status(), answer.rawBody());
+	}
+
+	/** The Sale records that the owner did not sign version 1 (E05-S11 spec 4.2). */
+	private void recordNotSigned(String agreementId, String reason) throws Exception {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("expectedDataVersion", rowVersion(agreementId));
+		body.put("versionNo", 1);
+		body.put("reason", reason);
+		Result answer = api.post(sale, AGREEMENTS + "/" + agreementId + "/owner-refusal", body);
+		assertEquals(204, answer.status(), answer.rawBody());
+	}
+
 	// ==================== OC-1 to OC-6: the confirmation ====================
 
 	@Test
@@ -422,7 +490,7 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("AWAITING_CONFIRMATION", agreementRow(done.agreementId()).get("status"));
 		assertEquals(rowVersion + 1, rowVersion(done.agreementId()));
 		assertEquals("OWNER_CONFIRMED 1 " + done.owner().userId(), events(done.agreementId()).getLast());
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 		assertEquals(leadVersion, survey.version(done.leadId()));
 
 		Result detail = api.get(sale, AGREEMENTS + "/" + done.agreementId());
@@ -710,7 +778,7 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("DRAFTING", agreementRow(done.agreementId()).get("status"));
 		assertEquals("OWNER_REJECTED 1 " + done.owner().userId(), events(done.agreementId()).getLast());
 		assertEquals(failures, reauthFailures(done.owner()));
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 
 		Result detail = api.get(sale, AGREEMENTS + "/" + done.agreementId());
 		assertEquals("DRAFTING", detail.body().path("status").asString(), detail.rawBody());

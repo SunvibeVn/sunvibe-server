@@ -82,6 +82,18 @@ public interface BrokerageAgreementJpaRepository extends JpaRepository<Brokerage
     List<String> findDueActivationLapseIds(@Param("bound") Instant answeredAtOrBefore, Pageable page);
 
     /**
+     * The ids of the agreements whose version holds a SIGNED paper record made at or before the cutoff and still waits
+     * for its activation, oldest record first, then by id (E05-S11 spec S11-D8); one version is pending per agreement at
+     * most, so no id repeats. JPQL with the status and outcome literals, as {@link #findDueActivationLapseIds}, so
+     * PostgreSQL may use the partial index of V202612101003.
+     */
+    @Query("select v.agreement.id from AgreementVersionEntity v"
+            + " where v.status = vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus.OWNER_CONFIRMED"
+            + " and v.paperOutcome = vn.sunvibe.brokerage.core.domain.model.agreement.PaperOutcomeType.SIGNED"
+            + " and v.paperRecordedAt <= :cutoff order by v.paperRecordedAt asc, v.agreement.id asc")
+    List<String> findDuePaperActivationLapseIds(@Param("cutoff") Instant cutoff, Pageable page);
+
+    /**
      * The ids of the agreements whose ACTIVATED version holds its activation record and starts on or before the bound,
      * oldest start first, then by id (E05-S6 spec S6-D6). JPQL with the status literal, so PostgreSQL may use the
      * partial index.

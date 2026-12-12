@@ -73,6 +73,6 @@ class AgreementResponseConverterStopTest {
         return new AgreementDetailView(AGREEMENT, status, TransactionType.LONG_TERM_RENT, "U1", "P101", "L1", CREATED,
                 List.of(), 3L, false, new AdvertisingRightView("U1", AGREEMENT, false, false, List.of("ENDED"), null,
                 null, false, false, null, null, null, null), false, null, endedAtOrNull, terminationOrNull,
-                suspensions, more, actions);
+                suspensions, more, actions, null);
     }
 }

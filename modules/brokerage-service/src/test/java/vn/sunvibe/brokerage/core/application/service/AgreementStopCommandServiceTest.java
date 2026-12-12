@@ -46,7 +46,6 @@ import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail.Event;
 import vn.sunvibe.brokerage.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerAccountPort;
-import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerNoticePort;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 
 import java.time.Duration;
@@ -110,14 +109,13 @@ class AgreementStopCommandServiceTest {
     private final ChangeBeforeLockAgreementRepository agreements = new ChangeBeforeLockAgreementRepository(stored);
     private final RecordingAgreementTrail trail = new RecordingAgreementTrail();
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
-    private final RecordingOwnerNoticePort notices = new RecordingOwnerNoticePort();
     private final InMemoryAgreementSuspensionRepository suspensions = new InMemoryAgreementSuspensionRepository();
     private final AtomicInteger sequence = new AtomicInteger();
 
     private AgreementCommandService service() {
         return new AgreementCommandService(leads, new InMemoryIntakeBasisPort(calls),
                 new RecordingOwnerAccountPort(calls), agreements, trail,
-                () -> String.format("01JID%021d", sequence.incrementAndGet()), notices, new FixedAgreementSwitches(),
+                () -> String.format("01JID%021d", sequence.incrementAndGet()), new FixedAgreementSwitches(),
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 suspensions);
     }
@@ -147,7 +145,6 @@ class AgreementStopCommandServiceTest {
         assertEquals(List.of(UnitAdvertisingChangedEvent.now(UNIT).aggregateId()),
                 outbox.events().stream().map(event -> event.aggregateId()).toList());
         assertEquals(UnitAdvertisingChangedEvent.TYPE, outbox.events().getFirst().type());
-        assertEquals(List.of(), notices.agreementPending());
         assertTrue(calls.contains("forUpdate " + LEAD + " " + MANAGER));
     }
 
@@ -295,8 +292,6 @@ class AgreementStopCommandServiceTest {
         assertEquals(List.of(new Event(AGREEMENT, 1, AgreementEventType.TERMINATED, SALE, after.getEndedAtOrNull())),
                 trail.events());
         assertEquals(1, outbox.events().size());
-        assertEquals(List.of(), notices.agreementPending());
-        assertEquals(List.of(), notices.agreementActivated());
     }
 
     /** TE-2: who records each reason. */
@@ -595,7 +590,6 @@ class AgreementStopCommandServiceTest {
         assertEquals(0, stored.count("update"));
         assertEquals(List.of(), trail.events());
         assertEquals(List.of(), outbox.events());
-        assertEquals(List.of(), notices.agreementPending());
         assertTrue(suspensions.all().stream().noneMatch(record -> record.suspendedBy().equals(MANAGER)
                 && record.suspendedAt().isAfter(WALL)));
     }
