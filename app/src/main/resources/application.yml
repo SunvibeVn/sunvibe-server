@@ -251,6 +251,13 @@ app:
       # test profiles open it for the end-to-end runs. RuntimeAgreementSwitches keeps it closed outside the dev, test and
       # lan profiles whatever this value or an environment variable says, so every deployed environment refuses them.
       enabled: false
+    fee-name-check:
+      # The fee-name check (brokerage-agreement E-16, D9-20; E05-S9a spec S9a-D12): a version whose mandatory fee is named
+      # "Electricity", "Water", "Parking" or "Service fee" (any case or spacing) is refused when it is locked for signing
+      # and when it is activated, 409 AGREEMENT_FEE_NAME_NOT_ALLOWED; saving a draft is not checked. On by default and in
+      # the test profile. RuntimeAgreementSwitches keeps it on outside the dev, test and lan profiles whatever this value
+      # or an environment variable says, so every deployed environment enforces it.
+      enabled: true
   listing:
     public-read:
       # The anonymous listing read by its public code (listing-publish E06-S7 spec E06S7-D7; ADR-012 decision 4): off by

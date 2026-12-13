@@ -27,6 +27,12 @@ app:
     # brokerage-agreement BR-10, E05-S11 spec S11-D16); a literal, and the profile guard closes it outside dev, test, lan.
     owner-online-answers:
       enabled: true
+    # The fee-name check (brokerage-agreement E-16, D9-20) is off for local development only, for E05-S9a: the UI's
+    # end-to-end run on this profile still types the old English fee names before it locks. A later server change sets it
+    # to true once the UI writes Vietnamese names (E05-S9a spec section 10). A literal; the profile guard keeps it on
+    # outside dev, test, lan.
+    fee-name-check:
+      enabled: false
   listing:
     # The anonymous listing read is on for local development (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7); the env var wins if set.

@@ -19,4 +19,12 @@ public interface AgreementSwitches {
      * and lan profiles, where the end-to-end runs still take the online path until the paper UI replaces it.
      */
     boolean ownerOnlineAnswersEnabled();
+
+    /**
+     * brokerage-agreement E-16, D9-20 (E05-S9a spec S9a-D12): a version holding a mandatory fee named with an old English
+     * prefill name is refused when it is locked for signing and when it is activated (409 AGREEMENT_FEE_NAME_NOT_ALLOWED).
+     * On in every deployed environment, whatever its configuration: off only where the dev, test or lan profiles alone
+     * turn it off, which the dev profile does until the UI's end-to-end run writes Vietnamese fee names.
+     */
+    boolean feeNameCheckEnabled();
 }

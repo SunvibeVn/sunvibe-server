@@ -45,7 +45,9 @@ public final class AgreementRefusedException extends RuntimeException {
         AGREEMENT_NOT_AWAITING_PAPER_RECORD(409, "This version is not waiting for its signed agreement.",
                 "This version cannot be recorded now."),
         AGREEMENT_PAPER_OWNERS_DIFFER(409, "These versions are not for the same owner.", null),
-        AGREEMENT_PAPER_RECORD_REQUIRED(409, "This version has no recorded signed agreement.", null);
+        AGREEMENT_PAPER_RECORD_REQUIRED(409, "This version has no recorded signed agreement.", null),
+        AGREEMENT_FEE_NAME_NOT_ALLOWED(409, "A mandatory fee name is one of the old English prefill names.",
+                "Write this fee name in Vietnamese.");
 
         private final int status;
         private final String message;
@@ -290,6 +292,15 @@ public final class AgreementRefusedException extends RuntimeException {
      */
     public static AgreementRefusedException paperRecordRequired() {
         return new AgreementRefusedException(Reason.AGREEMENT_PAPER_RECORD_REQUIRED, List.of());
+    }
+
+    /**
+     * brokerage-agreement E-16, D9-20 (E05-S9a spec S9a-D11 (c)): mandatory fees named with an old English prefill name;
+     * one {@code terms.mandatoryFees[i].name} entry per refused fee, in the given order, never the name itself.
+     */
+    public static AgreementRefusedException feeNameNotAllowed(List<Integer> positions) {
+        return new AgreementRefusedException(Reason.AGREEMENT_FEE_NAME_NOT_ALLOWED, positions.stream()
+                .map(position -> new Entry("terms.mandatoryFees[" + position + "].name", null)).toList());
     }
 
     public Reason reason() {
