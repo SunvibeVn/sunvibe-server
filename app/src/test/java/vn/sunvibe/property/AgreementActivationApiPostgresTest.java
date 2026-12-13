@@ -11,6 +11,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -967,6 +969,30 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 			assertTrue(activation.path(field).isNull(), field);
 		}
 		assertTrue(read.path("advertising").path("allowed").asBoolean(), read.path("advertising").toString());
+	}
+
+	/**
+	 * OC-1 (E05-S9a spec, SV-363 m-2): a call time sent with Vietnam's +07:00 offset is stored as the same instant in UTC.
+	 * The paper record is moved eight hours back from the JVM's clock, so a call time read seven hours off would still be
+	 * inside its window and stored, not refused.
+	 */
+	@Test
+	void activate_callTimeWithPlusSevenOffset_storedAsSameInstant() throws Exception {
+		Chain chain = recorded();
+		String id = chain.agreementId();
+		Instant recordedAt = now().minus(8, ChronoUnit.HOURS);
+		jdbc.update("update brokerage_agreement_versions set sent_at = ?, paper_recorded_at = ? where agreement_id = ?"
+				+ " and version_no = 1", Timestamp.from(recordedAt.minus(1, ChronoUnit.HOURS)), Timestamp.from(recordedAt), id);
+		Instant calledAt = recordedMinute(id);
+		String sent = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(calledAt.atOffset(ZoneOffset.ofHours(7)));
+		assertTrue(sent.endsWith("+07:00"), sent);
+		Map<String, Object> body = paperBody(rowVersion(id), 1, PaperActivationStatement.VERSION, null);
+		body.put("ownerCalledAt", sent);
+
+		Result answer = activation(manager, id, body);
+
+		assertEquals(204, answer.status(), answer.rawBody());
+		assertEquals(calledAt, instant(versionRow(id, 1).get("owner_called_at")));
 	}
 
 	/**

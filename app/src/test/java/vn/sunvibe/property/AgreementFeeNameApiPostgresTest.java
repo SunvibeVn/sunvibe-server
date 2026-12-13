@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.temporal.ChronoUnit;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
+import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.brokerage.AgreementFixture;
@@ -41,6 +43,7 @@ class AgreementFeeNameApiPostgresTest extends IntakeApiTestBase {
 
 	private final List<String> created = new ArrayList<>();
 	private final List<String> owners = new ArrayList<>();
+	private final List<String> units = new ArrayList<>();
 
 	@Override
 	String phonePrefix() {
@@ -52,6 +55,9 @@ class AgreementFeeNameApiPostgresTest extends IntakeApiTestBase {
 		AgreementFixture.delete(jdbc, created);
 		for (String owner : owners) {
 			jdbc.update("delete from auth_email_notifications where user_id = ?", owner);
+		}
+		for (String unit : units) {
+			jdbc.update("delete from outbox_events where aggregate_id = ?", unit);
 		}
 	}
 
@@ -261,5 +267,53 @@ class AgreementFeeNameApiPostgresTest extends IntakeApiTestBase {
 		for (String name : names) {
 			assertFalse(logged.contains(name), name + " in the output");
 		}
+	}
+
+	// ==================== FN-6: an agreement in effect keeps working ====================
+
+	/**
+	 * FN-6 (D9-20: no change to activated versions): an agreement in effect whose version holds "Electricity" (written by
+	 * SQL after the activation) keeps its advertising answer, and the photo withdrawal and the termination still work.
+	 */
+	@Test
+	void inEffect_englishFeeName_answerWithdrawalAndTerminationWork() throws Exception {
+		Chain chain = drafted();
+		String id = chain.agreementId();
+		units.add(chain.unitId());
+		save(id, completeNamed(id, "Điện", "Nước"));
+		assertEquals(204, lock(id).status());
+		recordPaper(id);
+		Result activated = activateOnPaper(id);
+		assertEquals(204, activated.status(), activated.rawBody());
+		JsonNode before = advertising(id);
+
+		storedFeeName(id, 1, "Electricity");
+
+		JsonNode after = advertising(id);
+		for (String field : List.of("allowed", "reasonGroups", "photoConsent")) {
+			assertEquals(before.path(field), after.path(field), field);
+		}
+		assertTrue(after.path("termsInEffect").toString().contains("Electricity"), after.toString());
+		Map<String, Object> withdrawal = new LinkedHashMap<>();
+		withdrawal.put("type", "EXTERIOR");
+		withdrawal.put("reportedOn", today().toString());
+		withdrawal.put("channel", "PHONE_CALL");
+		withdrawal.put("source", "The owner called about the outside photos.");
+		Result withdrawn = api.post(sale, AGREEMENTS + "/" + id + "/photo-consent-withdrawals", withdrawal);
+		assertEquals(204, withdrawn.status(), withdrawn.rawBody());
+		Map<String, Object> termination = new LinkedHashMap<>();
+		termination.put("type", "OWNER_WITHDREW");
+		termination.put("reportedOn", today().toString());
+		termination.put("channel", "PHONE_CALL");
+		Result terminated = api.post(sale, AGREEMENTS + "/" + id + "/termination", termination);
+		assertEquals(204, terminated.status(), terminated.rawBody());
+		assertEquals("TERMINATED", jdbc.queryForObject("select status from brokerage_agreements where id = ?",
+				String.class, id));
+	}
+
+	private JsonNode advertising(String agreementId) throws Exception {
+		Result answer = api.get(sale, AGREEMENTS + "/" + agreementId);
+		assertEquals(200, answer.status(), answer.rawBody());
+		return answer.body().path("advertising");
 	}
 }
