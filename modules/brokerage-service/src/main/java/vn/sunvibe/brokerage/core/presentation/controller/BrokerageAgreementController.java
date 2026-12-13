@@ -36,6 +36,7 @@ import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementDraf
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNewDraftRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNotSignedRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPaperRecordRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPhotoConsentWithdrawalRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionReleaseRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementTerminationRequest;
@@ -588,6 +589,44 @@ public class BrokerageAgreementController {
     public void terminate(@PathVariable("agreementId") String agreementId,
                           @Valid @RequestBody BrokerageAgreementTerminationRequest request) {
         commands.terminate(requests.toTerminateCommand(agreementId, request), viewers.current());
+    }
+
+    /**
+     * brokerage-agreement BR-9, BR-16 (E05-S9a spec 4.1, S9a-D5, S9a-D6): the class rule; the lead's assigned Sale or a
+     * manager who sees the lead records, decided in the use case on the basis lead read under its lock.
+     */
+    @PostMapping("/{agreementId}/photo-consent-withdrawals")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(operationId = "recordBrokerageAgreementPhotoConsentWithdrawal",
+            summary = "Record that the owner withdrew the public photo permission for the interior, the exterior or both")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Recorded: each withdrawn item is off for advertising when"
+                    + " its date is on or after the signing date of the version in effect; the agreement's status is"
+                    + " unchanged; no body (read the detail again)"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED with one entry, the first stage that"
+                    + " fails: source over 500 characters; then type (with its allowedValues), reportedOn missing,"
+                    + " channel (with its allowedValues); then reportedOn (2000-01-01 to today in Vietnam) or source"
+                    + " (missing, blank or with a character that hides text); or MALFORMED_REQUEST (the body or the date"
+                    + " cannot be read)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED: authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller is not staff",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: the agreement does not exist, the id is"
+                    + " malformed, its basis lead is not visible, or the caller is neither the lead's assigned Sale nor a"
+                    + " manager: one answer for all",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "AGREEMENT_ENDED (it has ended) or CONCURRENT_MODIFICATION"
+                    + " (no entry: the agreement's basis lead changed, or a change committed at the same time)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public void recordPhotoConsentWithdrawal(@PathVariable("agreementId") String agreementId,
+                                             @Valid @RequestBody BrokerageAgreementPhotoConsentWithdrawalRequest request) {
+        commands.recordPhotoConsentWithdrawal(requests.toPhotoConsentWithdrawalCommand(agreementId, request),
+                viewers.current());
     }
 
     /**

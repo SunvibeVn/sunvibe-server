@@ -1150,6 +1150,76 @@ class BrokerageOpenApiTest {
 		}
 	}
 
+	// ==================== E05-S9a (API-1) ====================
+
+	/**
+	 * E05-S9a spec 4.1 to 4.4, API-1: the photo permission withdrawal with its id, tag, request schema and every code of
+	 * 4.1; the detail's three new properties and their nested schema; the photo answer's description (S9a-D4); the fee
+	 * name refusal in the send and activation 409 descriptions.
+	 */
+	@Test
+	void photoConsentWithdrawalOperation_contractAndCodes() {
+		String path = "/api/v1/staff/brokerage-agreements/{agreementId}/photo-consent-withdrawals";
+		JsonNode post = commandOperation(path, "recordBrokerageAgreementPhotoConsentWithdrawal",
+				"BrokerageAgreementPhotoConsentWithdrawalRequest");
+		JsonNode responses = post.path("responses");
+		Map<String, List<String>> codes = Map.of(
+				"400", List.of("VALIDATION_FAILED", "MALFORMED_REQUEST"),
+				"401", List.of("UNAUTHORIZED"),
+				"403", List.of("FORBIDDEN"),
+				"404", List.of("NOT_FOUND"),
+				"409", List.of("AGREEMENT_ENDED", "CONCURRENT_MODIFICATION"),
+				"500", List.of("INTERNAL_ERROR"));
+		codes.forEach((status, expected) -> {
+			for (String code : expected) {
+				assertTrue(responses.path(status).path("description").asString().contains(code), status + " " + code);
+			}
+		});
+
+		JsonNode schemas = contract.path("components").path("schemas");
+		JsonNode request = schemas.path("BrokerageAgreementPhotoConsentWithdrawalRequest");
+		assertEquals(List.of("channel", "reportedOn", "source", "type"), requiredOf(request));
+		JsonNode fields = request.path("properties");
+		assertEquals(List.of("channel", "reportedOn", "source", "type"), names(fields).stream().sorted().toList());
+		assertEquals("[\"INTERIOR\",\"EXTERIOR\",\"BOTH\"]", fields.path("type").path("enum").toString());
+		assertEquals("date", fields.path("reportedOn").path("format").asString());
+		assertEquals("[\"PHONE_CALL\",\"IN_PERSON\",\"MESSAGE\",\"EMAIL\",\"OTHER\"]",
+				fields.path("channel").path("enum").toString());
+		assertEquals(500, fields.path("source").path("maxLength").asInt());
+
+		JsonNode detail = schemas.path("BrokerageAgreementDetail");
+		assertTrue(detail.path("required").isMissingNode(), detail.toString());
+		JsonNode properties = detail.path("properties");
+		assertEquals("array", properties.path("photoConsentWithdrawals").path("type").asString());
+		assertEquals("#/components/schemas/BrokerageAgreementPhotoConsentWithdrawal",
+				properties.path("photoConsentWithdrawals").path("items").path("$ref").asString());
+		assertEquals("boolean", properties.path("morePhotoConsentWithdrawals").path("type").asString());
+		assertEquals("boolean", properties.path("viewerMayRecordPhotoConsentWithdrawal").path("type").asString());
+		JsonNode withdrawal = schemas.path("BrokerageAgreementPhotoConsentWithdrawal").path("properties");
+		assertEquals(List.of("channel", "recordedAt", "reportedOn", "source", "type"),
+				names(withdrawal).stream().sorted().toList());
+		assertEquals("[\"INTERIOR\",\"EXTERIOR\",\"BOTH\"]", withdrawal.path("type").path("enum").toString());
+		assertEquals("[\"PHONE_CALL\",\"IN_PERSON\",\"MESSAGE\",\"EMAIL\",\"OTHER\"]",
+				withdrawal.path("channel").path("enum").toString());
+		assertEquals("date", withdrawal.path("reportedOn").path("format").asString());
+		assertEquals("date-time", withdrawal.path("recordedAt").path("format").asString());
+		assertEquals("string", withdrawal.path("source").path("type").asString());
+
+		JsonNode photoConsent = schemas.path("BrokerageAgreementAdvertisingPhotoConsent");
+		assertTrue(photoConsent.path("description").asString().contains("answered on its own"), photoConsent.toString());
+		for (String item : List.of("interior", "exterior")) {
+			assertTrue(photoConsent.path("properties").path(item).path("description").asString()
+					.contains("and not withdrawn"), item);
+		}
+
+		JsonNode paths = contract.path("paths");
+		for (String locking : List.of("/api/v1/staff/brokerage-agreements/{agreementId}/draft/submission",
+				"/api/v1/staff/brokerage-agreements/{agreementId}/activation")) {
+			assertTrue(paths.path(locking).path("post").path("responses").path("409").path("description").asString()
+					.contains("AGREEMENT_FEE_NAME_NOT_ALLOWED"), locking);
+		}
+	}
+
 	/** A staff command operation: its one method, id, tag, no own security entry, request schema and seven answers. */
 	private JsonNode commandOperation(String path, String operationId, String requestSchema) {
 		assertEquals(List.of("post"), names(contract.path("paths").path(path)), path);

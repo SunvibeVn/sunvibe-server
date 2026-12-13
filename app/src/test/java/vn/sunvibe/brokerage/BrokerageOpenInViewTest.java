@@ -212,6 +212,20 @@ class BrokerageOpenInViewTest {
 		assertEquals(1, openInViewInterceptors(intakeBlock));
 	}
 
+	/** E05-S9a spec OV-1: the photo permission withdrawal runs without open-in-view; a path beside it keeps it. */
+	@Test
+	void photoConsentWithdrawal_runsWithoutOpenInView() throws Exception {
+		HandlerExecutionChain withdrawal = chain("POST",
+				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/photo-consent-withdrawals");
+		HandlerMethod handler = assertInstanceOf(HandlerMethod.class, withdrawal.getHandler());
+		assertEquals(BrokerageAgreementController.class, handler.getBeanType());
+		assertEquals("recordPhotoConsentWithdrawal", handler.getMethod().getName());
+		assertEquals(0, openInViewInterceptors(withdrawal));
+
+		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
+		assertEquals(1, openInViewInterceptors(intakeBlock));
+	}
+
 	private HandlerExecutionChain chain(String method, String path) throws Exception {
 		MockHttpServletRequest request = new MockHttpServletRequest(method, path);
 		request.setRequestURI(path);
