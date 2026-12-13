@@ -15,6 +15,7 @@ import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperItemInput;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementRecordPhotoConsentWithdrawalCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -51,15 +52,18 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperOutcomeType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawal;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.AgreementStopPolicy;
+import vn.sunvibe.brokerage.core.domain.policy.agreement.PhotoConsentWithdrawalPolicy;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.VersionSendRules;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
+import vn.sunvibe.brokerage.core.domain.repository.AgreementPhotoConsentWithdrawalDomainRepository;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementSuspensionDomainRepository;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementTrailDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
@@ -127,12 +131,15 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     private final EventOutboxPort outbox;
     /** The suspension records beside the aggregate, in the agreement's transaction (E05-S8 spec S8-D6). */
     private final AgreementSuspensionDomainRepository suspensions;
+    /** The photo withdrawal records beside the aggregate, in the agreement's transaction (E05-S9a spec S9a-D7). */
+    private final AgreementPhotoConsentWithdrawalDomainRepository withdrawals;
 
     public AgreementCommandService(BasisLeadPort leads, IntakeBasisPort bases, OwnerAccountPort accounts,
                                    AgreementDomainRepository agreements, AgreementTrailDomainRepository trail,
                                    IdGenerator<String> ids, AgreementSwitches switches,
                                    AccountPasswordPort passwords, TransactionTemplate transactions,
-                                   EventOutboxPort outbox, AgreementSuspensionDomainRepository suspensions) {
+                                   EventOutboxPort outbox, AgreementSuspensionDomainRepository suspensions,
+                                   AgreementPhotoConsentWithdrawalDomainRepository withdrawals) {
         this.leads = leads;
         this.bases = bases;
         this.accounts = accounts;
@@ -146,6 +153,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         this.reads.setReadOnly(true);
         this.outbox = outbox;
         this.suspensions = suspensions;
+        this.withdrawals = withdrawals;
     }
 
     @Override
@@ -1001,6 +1009,42 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         recordDueTransitions(effective.getId(), target.agreement().dueTransitionsAt(now));
         trail.recordEvent(effective.getId(), latestVersionNo(effective), AgreementEventType.CANCELLED, actor.userId(),
                 now);
+        outbox.append(UnitAdvertisingChangedEvent.now(effective.getUnitId()));
+    }
+
+    /**
+     * Statements (E05-S9a spec S9a-D6): one agreement read, one locked lead read, the agreement row's lock statement and
+     * the three fresh reads; then the guarded update, the history rows of the transitions due before the record, the
+     * record's insert, its own history row and one outbox append, in this order.
+     */
+    @Override
+    @Transactional
+    public void recordPhotoConsentWithdrawal(AgreementRecordPhotoConsentWithdrawalCommand command, StaffViewer actor) {
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        // brokerage-agreement BR-9, BR-17 (E05-S9a spec S9a-D3): the withdrawal's fields are the body, checked first
+        PhotoConsentWithdrawal withdrawal = PhotoConsentWithdrawal.of(command.type(), command.reportedOn(),
+                command.channel(), command.source(), AgreementVersion.todayInVietnam(now), actor.userId(), now);
+        StopTarget target = lockedForStop(command.agreementId(), actor);
+        // brokerage-agreement BR-16 (spec S9a-D5): the assigned Sale or a manager records; anyone else who reaches the
+        // agreement gets the answer of an unknown one, as the owner-withdrawal termination does
+        String assignee = target.lead().assignedUserIdOrNull();
+        if (!PhotoConsentWithdrawalPolicy.mayRecord(
+                EligibilityPolicy.assignedSale(assignee, actor.userId(), actor.expandedAuthorities()),
+                actor.expandedAuthorities().stream().anyMatch(AgreementQueryService.DECIDER_ROLES::contains))) {
+            throw new BrokerageNotFoundException();
+        }
+        BrokerageAgreement effective = target.agreement().effectiveAt(now);
+        // brokerage-agreement BR-5, US-7 AC-1: recorded on every agreement that has not ended, also one suspended or not
+        // yet in effect
+        refuseEnded(effective);
+        // brokerage-agreement BR-5, E-17 (spec S9a-D6): no data version; the row version still rises
+        agreements.update(effective.recordPhotoConsentWithdrawal(withdrawal, now));
+        recordDueTransitions(effective.getId(), target.agreement().dueTransitionsAt(now));
+        // brokerage-agreement BR-9, BR-17 (spec S9a-D7): what was said and by whom, beside the aggregate
+        withdrawals.record(effective.getId(), withdrawal);
+        trail.recordEvent(effective.getId(), latestVersionNo(effective), AgreementEventType.PHOTO_CONSENT_WITHDRAWN,
+                actor.userId(), now);
+        // ADR-012 D12-13 (spec S9a-D6 step 9): always, also when the item was already off; the consumer re-reads the unit
         outbox.append(UnitAdvertisingChangedEvent.now(effective.getUnitId()));
     }
 

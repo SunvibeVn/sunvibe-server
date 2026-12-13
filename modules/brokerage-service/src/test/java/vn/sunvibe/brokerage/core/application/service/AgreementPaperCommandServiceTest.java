@@ -52,6 +52,7 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeBasisPort;
+import vn.sunvibe.brokerage.core.testsupport.InMemoryPhotoConsentWithdrawalRepository;
 import vn.sunvibe.brokerage.core.testsupport.NoDatabaseTransactions;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
@@ -136,7 +137,7 @@ class AgreementPaperCommandServiceTest {
         return new AgreementCommandService(leads, bases, accounts, new IdLoggingAgreementRepository(agreements, calls),
                 trail, () -> "01JUNUSEDID000000000000000", switches,
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
-                new InMemoryAgreementSuspensionRepository());
+                new InMemoryAgreementSuspensionRepository(), new InMemoryPhotoConsentWithdrawalRepository());
     }
 
     // ==================== the batch record (S11-D4) ====================

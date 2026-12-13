@@ -8,6 +8,7 @@ import vn.sunvibe.brokerage.core.application.command.AgreementDraftCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementRecordPhotoConsentWithdrawalCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -334,4 +335,24 @@ public interface AgreementCommandUseCase {
      *                                                                                     write lost a race
      */
     void cancel(AgreementCancelCommand command, StaffViewer actor);
+
+    /**
+     * The basis lead's assigned Sale or a manager records that the owner withdrew their public photo permission for one
+     * item or both (brokerage-agreement US-7 AC-1, AC-2, BR-9, BR-16, BR-17; E05-S9a spec S9a-D5, S9a-D6): the item's
+     * withdrawal date on the agreement (the later date kept), the due transitions stored with their rows, one record,
+     * one PHOTO_CONSENT_WITHDRAWN history row and E05's event now, always; no state transition, no notice. In one
+     * transaction, the first failing step answers: the withdrawal's fields (400 on the field, before any read); the
+     * agreement, its lead and the locked read as {@link #suspend} (404, 409); a viewer who is neither the assigned Sale
+     * nor a manager (404, as an unknown agreement); the effective state ended (409 AGREEMENT_ENDED). No data version: a
+     * withdrawal is never refused because the page was stale (BR-5, E-17). A refusal writes nothing.
+     *
+     * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       a field breaks its rule
+     * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  the agreement ended
+     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  the agreement or its lead is
+     *                                                                                     not visible, or the viewer
+     *                                                                                     may not record
+     * @throws org.springframework.dao.ConcurrencyFailureException                         the basis lead changed, or a
+     *                                                                                     write lost a race
+     */
+    void recordPhotoConsentWithdrawal(AgreementRecordPhotoConsentWithdrawalCommand command, StaffViewer actor);
 }
