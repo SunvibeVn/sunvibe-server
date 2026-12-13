@@ -672,7 +672,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 
 		String address = jdbc.queryForObject("select email from users where id = ?", String.class, sent.owner().userId());
 		// long values only: a short number can appear in a timestamp or a correlation id of its own accord
-		List<String> values = List.of("123456789", "Zebra", "8000000", "Electricity", address);
+		List<String> values = List.of("123456789", "Zebra", "8000000", "Điện", address);
 		for (Result answer : List.of(incompleteAnswer, heldAnswer)) {
 			for (String value : values) {
 				assertFalse(answer.rawBody().contains(value), value + " in " + answer.rawBody());

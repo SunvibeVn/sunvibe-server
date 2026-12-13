@@ -103,8 +103,8 @@ class AgreementPaperCommandServiceTest {
     private static final PhotoConsent CONSENT = new PhotoConsent(true, false);
     private static final VersionTerms TERMS = new VersionTerms(8_000_000L,
             new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
-            List.of(new MandatoryFee("Electricity", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
-                    new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null)));
+            List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                    new MandatoryFee("Nước", FeeBasis.PROVIDER_TARIFF, null, null)));
     private static final BrokerageFee FEE = new BrokerageFee(
             FeeFormula.of(FeeFormulaType.PERCENT_OF_RENT, List.of(new FeeTier(1, 50), new FeeTier(12, 100)), null, null),
             7, FeeFormula.of(FeeFormulaType.NOT_CHARGED, null, null, null),
@@ -700,7 +700,40 @@ class AgreementPaperCommandServiceTest {
         assertEquals(List.of(), outbox.events());
     }
 
+    /**
+     * FN-9 (the paper basis), E05-S9a spec S9a-D11 (d), brokerage-agreement BR-11, E-16: a version recorded on paper
+     * whose mandatory fees hold old English prefill names is not activated: 409 AGREEMENT_FEE_NAME_NOT_ALLOWED, one entry
+     * per refused fee at its position, nothing written.
+     */
+    @Test
+    void activate_paperBasisEnglishFeeName_feeNameNotAllowed() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        VersionTerms english = new VersionTerms(8_000_000L, new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
+                List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                        new MandatoryFee("Parking", FeeBasis.INCLUDED, null, null),
+                        new MandatoryFee("service fee", FeeBasis.INCLUDED, null, null)));
+        storeRecordedWith(english, clock().minus(1, ChronoUnit.HOURS), new AgreementPeriod(today, today.plusMonths(6)));
+
+        AgreementRefusedException refused = activationRefused(paperActivation(PaperActivationStatement.VERSION,
+                clock().minus(10, ChronoUnit.MINUTES)));
+
+        assertEquals(Reason.AGREEMENT_FEE_NAME_NOT_ALLOWED, refused.reason());
+        assertEquals(List.of(new Entry("terms.mandatoryFees[1].name", null),
+                new Entry("terms.mandatoryFees[2].name", null)), refused.entries());
+        assertNothingWritten();
+    }
+
     // ==================== fixtures ====================
+
+    /** As {@link #storeRecorded} by {@link #SALE}, its version 1 holding these terms. */
+    private void storeRecordedWith(VersionTerms terms, Instant recordedAt, AgreementPeriod period) {
+        Instant sentAt = recordedAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(A1, UNIT, "P104", "P1", TransactionType.LONG_TERM_RENT, OWNER, LEAD_1,
+                AgreementStatus.AWAITING_CONFIRMATION, "S9", sentAt, recordedAt, 0L, List.of(AgreementVersion.load(
+                        "V" + A1, 1, VersionStatus.OWNER_CONFIRMED, period, LEAD_1, "I1", "S9", sentAt, recordedAt,
+                        CONSENT, terms, FEE, sentAt, null, null,
+                        PaperRecord.signed(SALE, recordedAt, RecordingStatement.VERSION, DOCUMENT)))));
+    }
 
     private AgreementRefusedException activationRefused(AgreementActivateCommand command) {
         return assertThrows(AgreementRefusedException.class, () -> service().activate(command, MANAGER_VIEWER));

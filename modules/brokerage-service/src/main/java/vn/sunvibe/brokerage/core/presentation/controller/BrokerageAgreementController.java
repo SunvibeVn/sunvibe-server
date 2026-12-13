@@ -302,9 +302,11 @@ public class BrokerageAgreementController {
                     + " in between), AGREEMENT_VERSION_INCOMPLETE (one entry per missing part, in the order photoConsent,"
                     + " terms.monthlyRent, terms.deposit, terms.minimumTermMonths, terms.paymentPeriodMonths,"
                     + " terms.mandatoryFees, feePolicy.formula, feePolicy.dueDays, feePolicy.renewal,"
-                    + " feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_NOT_ELIGIBLE (one"
-                    + " reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or"
-                    + " AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no entry)",
+                    + " feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_FEE_NAME_NOT_ALLOWED (a mandatory"
+                    + " fee holds an old English prefill name: one terms.mandatoryFees[i].name entry per such fee),"
+                    + " AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY,"
+                    + " UNIT, OWNER) or AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no"
+                    + " entry)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -436,8 +438,9 @@ public class BrokerageAgreementController {
                     + " activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a"
                     + " stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the"
                     + " activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end"
-                    + " date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group,"
-                    + " in the order BASIS, PROPERTY, UNIT, OWNER)",
+                    + " date has passed; no entry), AGREEMENT_FEE_NAME_NOT_ALLOWED (a mandatory fee holds an old English"
+                    + " prefill name: one terms.mandatoryFees[i].name entry per such fee) or AGREEMENT_NOT_ELIGIBLE (one"
+                    + " reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

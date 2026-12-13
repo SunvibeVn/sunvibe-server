@@ -59,6 +59,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.AgreementStopPolicy;
+import vn.sunvibe.brokerage.core.domain.policy.agreement.FeeNameRules;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.PhotoConsentWithdrawalPolicy;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.VersionSendRules;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
@@ -295,6 +296,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         if (!missing.isEmpty()) {
             throw AgreementRefusedException.incomplete(missing);
         }
+        refuseOldEnglishFeeNames(draft);
         // brokerage-agreement E-2: nothing is sent on a basis that no longer allows an agreement.
         List<ReasonGroup> groups = draftGroups(agreement, draft, lead.leadId());
         if (!groups.isEmpty()) {
@@ -676,6 +678,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         if (!now.isBefore(version.endsAt())) {
             throw AgreementRefusedException.periodEnded();
         }
+        refuseOldEnglishFeeNames(version);
         // brokerage-agreement US-3 AC-4, E-2, E-11: the basis, the BR-3 stops and the owner are checked again, as the
         // sending and the owner's confirmation check them.
         List<ReasonGroup> groups = draftGroups(awaiting.agreement(), version, awaiting.lead().leadId());
@@ -1195,6 +1198,21 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     private static Optional<AgreementVersion> versionOf(BrokerageAgreement agreement, int versionNo) {
         return agreement.getVersions().stream().filter(version -> version.getVersionNo() == versionNo).findFirst();
+    }
+
+    /**
+     * brokerage-agreement E-16, D9-20 (E05-S9a spec S9a-D11 (d), S9a-D12): a version is neither locked for signing nor
+     * activated while a mandatory fee holds an old English prefill name; one entry per such fee, never the name. Saving a
+     * draft is not checked, and a version already activated, in effect or superseded is never read here. Skipped only
+     * where the switch is off (the dev profile).
+     */
+    private void refuseOldEnglishFeeNames(AgreementVersion version) {
+        if (switches.feeNameCheckEnabled()) {
+            List<Integer> refused = FeeNameRules.refusedPositions(version.getTerms().mandatoryFeesOrNull());
+            if (!refused.isEmpty()) {
+                throw AgreementRefusedException.feeNameNotAllowed(refused);
+            }
+        }
     }
 
     /**

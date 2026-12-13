@@ -62,7 +62,7 @@ class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 		assertEquals(List.of("no-store", "answer [cards, count, countCapped, hasNext]", "codes " + codes,
 						"keys " + CARD_KEYS + " " + CARD_KEYS + " " + CARD_KEYS,
 						"urlWords nha-nguyen-can-1-phong-ngu-phuong-hai-chau", "Đà Nẵng Hải Châu WARD",
-						"lastConfirmedOn " + today().minusDays(1), "rent " + RENT, "fees [Electricity, Water]",
+						"lastConfirmedOn " + today().minusDays(1), "rent " + RENT, "fees [Điện, Nước]",
 						"title " + TITLE),
 				List.of(String.valueOf(answer.header("Cache-Control")), "answer " + names(answer.body()),
 						"codes " + own.stream().map(card -> card.path("code").asString()).toList(),

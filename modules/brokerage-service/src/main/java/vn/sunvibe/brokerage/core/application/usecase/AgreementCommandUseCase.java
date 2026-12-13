@@ -64,7 +64,9 @@ public interface AgreementCommandUseCase {
      * notice. In one transaction, the first failing step answers: the agreement (404); its basis lead, locked and visible to the actor (404); the actor
      * is its current assignee with SALE or SALE_LEADER (403); the draft (409 AGREEMENT_NOT_DRAFT); the data version (409
      * CONCURRENT_MODIFICATION); every part of the version present (409 AGREEMENT_VERSION_INCOMPLETE with the missing
-     * parts); the unit's eligibility on the draft's own basis (409 with the groups); sending to owners open on this
+     * parts); no mandatory fee named with an old English prefill name where the fee-name check is on (409
+     * AGREEMENT_FEE_NAME_NOT_ALLOWED with their positions; E05-S9a spec S9a-D11); the unit's eligibility on the draft's
+     * own basis (409 with the groups); sending to owners open on this
      * server (409 AGREEMENT_SENDING_NOT_AVAILABLE). A refusal writes nothing.
      *
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
@@ -186,8 +188,9 @@ public interface AgreementCommandUseCase {
      * CONCURRENT_MODIFICATION); by the version's basis, a paper record without a call time or with a call before the
      * record's minute (400 on ownerCalledAt), an online confirmation with a call time (409
      * AGREEMENT_PAPER_RECORD_REQUIRED); the statement version of the basis (409 AGREEMENT_STATEMENT_OUTDATED); the end
-     * of the version's end date lies ahead (409 AGREEMENT_VERSION_PERIOD_ENDED); the E05-S1 check on the version's
-     * basis (409 with the groups). A refusal writes nothing.
+     * of the version's end date lies ahead (409 AGREEMENT_VERSION_PERIOD_ENDED); no mandatory fee named with an old
+     * English prefill name where the fee-name check is on (409 AGREEMENT_FEE_NAME_NOT_ALLOWED with their positions;
+     * E05-S9a spec S9a-D11); the E05-S1 check on the version's basis (409 with the groups). A refusal writes nothing.
      *
      * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       a document value breaks its rule
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
