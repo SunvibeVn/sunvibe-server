@@ -37,6 +37,7 @@ import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementOwn
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementOwnerListResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementPageResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementPaperRecordResponse;
+import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementPhotoConsentWithdrawalResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementStatementResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementRentResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementSurveyTermsResponse;
@@ -70,7 +71,17 @@ public class AgreementResponseConverter {
                 view.endedAtOrNull(), termination(view.terminationOrNull()),
                 view.suspensions().stream().map(AgreementResponseConverter::suspension).toList(),
                 view.moreSuspensions(), view.viewerStopActions().stream().map(Enum::name).toList(),
-                recording == null ? null : new BrokerageAgreementStatementResponse(recording.version(), recording.text()));
+                recording == null ? null : new BrokerageAgreementStatementResponse(recording.version(), recording.text()),
+                view.photoConsentWithdrawals().stream().map(AgreementResponseConverter::photoConsentWithdrawal)
+                        .toList(),
+                view.morePhotoConsentWithdrawals(), view.viewerMayRecordPhotoConsentWithdrawal());
+    }
+
+    /** E05-S9a spec S9a-D8: one photo permission withdrawal record, no user id; staff only (BR-17). */
+    private static BrokerageAgreementPhotoConsentWithdrawalResponse photoConsentWithdrawal(
+            AgreementDetailView.PhotoConsentWithdrawalView record) {
+        return new BrokerageAgreementPhotoConsentWithdrawalResponse(record.type().name(), record.reportedOn(),
+                record.channel().name(), record.source(), record.recordedAt());
     }
 
     /** E05-S8 spec S8-D11: the termination record as codes and plain values; staff only (BR-17). */

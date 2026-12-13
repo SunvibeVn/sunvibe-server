@@ -32,10 +32,13 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperOutcomeType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawal;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.policy.agreement.AgreementStopPolicy;
+import vn.sunvibe.brokerage.core.domain.policy.agreement.PhotoConsentWithdrawalPolicy;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
+import vn.sunvibe.brokerage.core.domain.repository.AgreementPhotoConsentWithdrawalDomainRepository;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementSuspensionDomainRepository;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementTrailDomainRepository;
 import vn.sunvibe.shared.time.AppClock;
@@ -76,6 +79,12 @@ public class AgreementQueryService implements AgreementQueryUseCase {
     static final int DETAIL_SUSPENSIONS = 20;
 
     /**
+     * E05-S9a spec S9a-D8: the detail answers at most this many photo permission withdrawal records, the newest first,
+     * and says when there are more; the bound of the suspensions' list.
+     */
+    static final int DETAIL_PHOTO_CONSENT_WITHDRAWALS = 20;
+
+    /**
      * brokerage-agreement BR-16: the roles that may decide an activation (SUPER_ADMIN through the hierarchy); the
      * managers of the stop rule too (E05-S8 plan E05S8-P4).
      */
@@ -93,6 +102,8 @@ public class AgreementQueryService implements AgreementQueryUseCase {
     private final AgreementSuspensionDomainRepository suspensions;
     /** Whether the landlord's online answers are on (E05-S11 spec S11-D16). */
     private final AgreementSwitches switches;
+    /** The photo permission withdrawal records the detail answers (E05-S9a spec S9a-D8). */
+    private final AgreementPhotoConsentWithdrawalDomainRepository withdrawals;
 
     @Override
     @Transactional
@@ -114,6 +125,10 @@ public class AgreementQueryService implements AgreementQueryUseCase {
                 viewer.expandedAuthorities());
         // E05-S8 spec S8-D11: the newest records, one more read to tell whether older ones exist (a bounded read)
         List<AgreementSuspension> records = suspensions.newestOf(agreement.getId(), DETAIL_SUSPENSIONS + 1);
+        // E05-S9a spec S9a-D8: the same bounded read of the photo permission withdrawals
+        List<PhotoConsentWithdrawal> withdrawn = withdrawals.newestOf(agreement.getId(),
+                DETAIL_PHOTO_CONSENT_WITHDRAWALS + 1);
+        boolean manager = viewer.expandedAuthorities().stream().anyMatch(DECIDER_ROLES::contains);
         return new AgreementDetailView(agreement.getId(), agreement.getStatus(), agreement.getTransactionType(),
                 agreement.getUnitId(), agreement.getUnitCodeOrNull(), agreement.getBasisLeadId(),
                 agreement.getCreatedAt(), agreement.getVersions().stream()
@@ -129,9 +144,21 @@ public class AgreementQueryService implements AgreementQueryUseCase {
                 records.size() > DETAIL_SUSPENSIONS,
                 // brokerage-agreement BR-14 to BR-16 (E05-S8 spec S8-D11): a hint from the rule the commands use
                 AgreementStopPolicy.allowedActions(agreement.getStatus(), assignedSale,
-                        viewer.userId().equals(lead.assignedUserIdOrNull()),
-                        viewer.expandedAuthorities().stream().anyMatch(DECIDER_ROLES::contains)),
-                paperRecordStatementOrNull(agreement, now));
+                        viewer.userId().equals(lead.assignedUserIdOrNull()), manager),
+                paperRecordStatementOrNull(agreement, now),
+                withdrawn.stream().limit(DETAIL_PHOTO_CONSENT_WITHDRAWALS)
+                        .map(AgreementQueryService::photoConsentWithdrawalView).toList(),
+                withdrawn.size() > DETAIL_PHOTO_CONSENT_WITHDRAWALS,
+                // brokerage-agreement BR-16 (E05-S9a spec S9a-D5): a hint from the rule the command uses
+                PhotoConsentWithdrawalPolicy.mayRecord(assignedSale, manager)
+                        && PhotoConsentWithdrawalPolicy.admits(agreement.getStatus()));
+    }
+
+    /** One withdrawal record without its recorder's id (E05-S9a spec S9a-D8). */
+    private static AgreementDetailView.PhotoConsentWithdrawalView photoConsentWithdrawalView(
+            PhotoConsentWithdrawal record) {
+        return new AgreementDetailView.PhotoConsentWithdrawalView(record.type(), record.reportedOn(), record.channel(),
+                record.source(), record.recordedAt());
     }
 
     /**

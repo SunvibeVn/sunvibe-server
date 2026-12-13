@@ -63,5 +63,15 @@ public record BrokerageAgreementDetailResponse(
         @Schema(nullable = true, description = "The statement the basis lead's assigned Sale makes to record the signed"
                 + " paper of the latest version, while that version is locked for signing within its 7 days; null"
                 + " otherwise. Sent to every reader: the text is not private")
-        BrokerageAgreementStatementResponse paperRecordStatement) {
+        BrokerageAgreementStatementResponse paperRecordStatement,
+        @ArraySchema(arraySchema = @Schema(description = "The photo permission withdrawal records, newest first, at most"
+                + " 20; private; an absent list reads as none"))
+        List<BrokerageAgreementPhotoConsentWithdrawalResponse> photoConsentWithdrawals,
+        @Schema(description = "Whether older photo permission withdrawal records exist; their events stay in the paged"
+                + " history")
+        boolean morePhotoConsentWithdrawals,
+        @Schema(description = "Whether the caller may record a photo permission withdrawal now: the agreement has not"
+                + " ended and the caller is the basis lead's assigned Sale or holds SALE_LEADER, SALES_MANAGER or ADMIN;"
+                + " a hint, the server decides")
+        boolean viewerMayRecordPhotoConsentWithdrawal) {
 }

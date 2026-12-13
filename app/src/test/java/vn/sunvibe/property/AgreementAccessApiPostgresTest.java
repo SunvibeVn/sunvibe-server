@@ -231,8 +231,9 @@ class AgreementAccessApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(200, answer.status(), answer.rawBody());
 		JsonNode detail = answer.body();
 		assertEquals(List.of("activationStatement", "advertising", "agreementId", "basisLeadId", "createdAt", "dataVersion",
-				"endedAt", "moreSuspensions", "paperRecordStatement", "status", "suspensions", "termination",
-				"transactionType", "unitCode", "unitId", "versions", "viewerIsAssignedSale", "viewerMayDecideActivation",
+				"endedAt", "morePhotoConsentWithdrawals", "moreSuspensions", "paperRecordStatement", "photoConsentWithdrawals",
+				"status", "suspensions", "termination", "transactionType", "unitCode", "unitId", "versions",
+				"viewerIsAssignedSale", "viewerMayDecideActivation", "viewerMayRecordPhotoConsentWithdrawal",
 				"viewerStopActions"), sortedKeys(detail));
 		assertEquals(1, detail.path("versions").size(), answer.rawBody());
 		JsonNode version = detail.path("versions").path(0);

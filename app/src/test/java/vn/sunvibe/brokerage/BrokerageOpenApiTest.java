@@ -853,7 +853,7 @@ class BrokerageOpenApiTest {
 		assertEquals("[\"CREATED\",\"DRAFT_EDITED\",\"VERSION_SENT\",\"OWNER_CONFIRMED\",\"OWNER_REJECTED\","
 				+ "\"VERSION_LAPSED\",\"DRAFT_OPENED\",\"ACTIVATED\",\"ACTIVATION_REFUSED\",\"VERSION_STARTED\",\"SUSPENDED\","
 				+ "\"SUSPENSION_RELEASED\",\"TERMINATED\",\"EXPIRED\",\"CANCELLED\",\"PAPER_RECORDED\",\"OWNER_NOT_SIGNED\","
-				+ "\"OTHER\"]",
+				+ "\"PHOTO_CONSENT_WITHDRAWN\",\"OTHER\"]",
 				entry.path("type").path("enum").toString());
 		assertEquals("[\"STAFF\",\"OWNER\",\"SYSTEM\"]", entry.path("actorType").path("enum").toString());
 		assertEquals("[\"integer\",\"null\"]", entry.path("versionNo").path("type").toString());
