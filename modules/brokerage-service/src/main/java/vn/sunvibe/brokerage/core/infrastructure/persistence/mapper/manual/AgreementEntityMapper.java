@@ -17,6 +17,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
@@ -43,6 +44,7 @@ public class AgreementEntityMapper {
      */
     public BrokerageAgreementEntity toEntity(BrokerageAgreement agreement) {
         AgreementTermination termination = agreement.getTerminationOrNull();
+        PhotoConsentWithdrawals withdrawals = agreement.getPhotoConsentWithdrawals();
         BrokerageAgreementEntity entity = BrokerageAgreementEntity.builder()
                 .id(agreement.getId())
                 .unitId(agreement.getUnitId())
@@ -62,6 +64,8 @@ public class AgreementEntityMapper {
                 .terminationChannel(termination == null ? null : termination.channelOrNull())
                 .terminationIntroduced(termination == null ? null : termination.introducedOrNull())
                 .terminationNote(termination == null ? null : termination.noteOrNull())
+                .interiorPhotosWithdrawnOn(withdrawals.interiorReportedOnOrNull())
+                .exteriorPhotosWithdrawnOn(withdrawals.exteriorReportedOnOrNull())
                 .build();
         for (AgreementVersion version : agreement.getVersions()) {
             entity.getVersions().add(toEntity(version, entity));
@@ -176,14 +180,17 @@ public class AgreementEntityMapper {
 
     /**
      * The aggregate of a stored agreement, its versions by number, their fees by number, always through the full load
-     * with its end (E05-S8 spec 5.1, LD-1): a final row stored without its end loads with null in those fields.
+     * with its end (E05-S8 spec 5.1, LD-1): a final row stored without its end loads with null in those fields. The two
+     * photo withdrawal dates load as stored, null when none was recorded (E05-S9a spec S9a-D1).
      */
     public BrokerageAgreement toDomain(BrokerageAgreementEntity entity) {
         List<AgreementVersion> versions = entity.getVersions().stream().map(AgreementEntityMapper::toDomain).toList();
         return BrokerageAgreement.load(entity.getId(), entity.getUnitId(), entity.getUnitCode(),
                 entity.getPropertyId(), entity.getTransactionType(), entity.getOwnerUserId(), entity.getBasisLeadId(),
                 entity.getStatus(), entity.getCreatedByUserId(), entity.getCreatedAt(), entity.getUpdatedAt(),
-                entity.getVersion(), versions, entity.getEndedAt(), termination(entity));
+                entity.getVersion(), versions, entity.getEndedAt(), termination(entity),
+                new PhotoConsentWithdrawals(entity.getInteriorPhotosWithdrawnOn(),
+                        entity.getExteriorPhotosWithdrawnOn()));
     }
 
     /**

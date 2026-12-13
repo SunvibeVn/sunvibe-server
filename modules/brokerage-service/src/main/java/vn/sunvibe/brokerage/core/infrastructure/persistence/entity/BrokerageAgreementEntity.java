@@ -100,6 +100,20 @@ public class BrokerageAgreementEntity {
     @Column(name = "termination_note", length = 500)
     private String terminationNote;
 
+    /**
+     * The latest date the owner withdrew the interior photo permission; null when none was recorded (E05-S9a spec
+     * S9a-D1). Private (brokerage-agreement BR-17): never in a text of this entity.
+     */
+    @Column(name = "interior_photos_withdrawn_on")
+    private LocalDate interiorPhotosWithdrawnOn;
+
+    /**
+     * The latest date the owner withdrew the exterior photo permission; null when none was recorded (E05-S9a spec
+     * S9a-D1). Private (brokerage-agreement BR-17): never in a text of this entity.
+     */
+    @Column(name = "exterior_photos_withdrawn_on")
+    private LocalDate exteriorPhotosWithdrawnOn;
+
     @OneToMany(mappedBy = "agreement", cascade = CascadeType.ALL)
     @OrderBy("versionNo ASC")
     @Builder.Default
