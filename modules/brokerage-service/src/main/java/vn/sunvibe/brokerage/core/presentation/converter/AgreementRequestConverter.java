@@ -10,6 +10,7 @@ import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperItemInput;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementRecordPhotoConsentWithdrawalCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -36,6 +37,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.IntroducedBySunvibe;
 import vn.sunvibe.brokerage.core.domain.model.agreement.MandatoryFee;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawalType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SuspensionReasonType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TerminationType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
@@ -57,6 +59,7 @@ import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNewD
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNotSignedRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPaperDocumentInput;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPaperRecordRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPhotoConsentWithdrawalRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementRejectionRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionReleaseRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionRequest;
@@ -275,6 +278,24 @@ public class AgreementRequestConverter {
     /** The cancellation (E05-S8 spec 3.4); the bean constraints have already held. */
     public AgreementCancelCommand toCancelCommand(String agreementId, BrokerageAgreementCancellationRequest request) {
         return new AgreementCancelCommand(agreementId, request.expectedDataVersion());
+    }
+
+    /**
+     * The photo permission withdrawal (E05-S9a spec 4.1, stage 3), its fields in the spec's order: the type, a missing
+     * date, then the channel. The date's bounds and the source's rules are the domain's (stage 4), with the use case's
+     * clock reading; the source is passed as sent.
+     *
+     * @throws AgreementRefusedException the first refused field, with the allowed values of a code
+     */
+    public AgreementRecordPhotoConsentWithdrawalCommand toPhotoConsentWithdrawalCommand(String agreementId,
+            BrokerageAgreementPhotoConsentWithdrawalRequest request) {
+        PhotoConsentWithdrawalType type = closed(PhotoConsentWithdrawalType.values(), request.type(), "type");
+        if (request.reportedOn() == null) {
+            throw AgreementRefusedException.invalid("reportedOn", null);
+        }
+        WithdrawalChannel channel = closed(WithdrawalChannel.values(), request.channel(), "channel");
+        return new AgreementRecordPhotoConsentWithdrawalCommand(agreementId, type, request.reportedOn(), channel,
+                request.source());
     }
 
     /**

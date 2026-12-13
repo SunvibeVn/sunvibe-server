@@ -5,11 +5,13 @@ import vn.sunvibe.brokerage.core.domain.model.advertising.AdvertisingRight;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -73,11 +75,15 @@ public final class AdvertisingRightPolicy {
         }
         boolean allowed = groups.isEmpty();
         Boolean interior = counts == null ? null : counts.getPhotoConsent().interiorOrNull();
+        // brokerage-agreement BR-9, BR-12 (E05-S9a spec S9a-D4): each photo item needs the right, the version's yes, and
+        // no withdrawal reported on or after that version's signing; an unknown signing date holds a withdrawn item off.
+        PhotoConsentWithdrawals withdrawals = effective.getPhotoConsentWithdrawals();
+        LocalDate signedOn = counts == null ? null : counts.signedOnOrNull();
         return new AdvertisingRight(allowed, List.copyOf(groups),
                 counts == null ? null : counts.getPeriod().endDate(),
                 counts == null ? null : counts.endsAt(),
-                allowed && Boolean.TRUE.equals(interior),
-                allowed && counts.getPhotoConsent().exterior(),
+                allowed && Boolean.TRUE.equals(interior) && !withdrawals.interiorOffFor(signedOn),
+                allowed && counts.getPhotoConsent().exterior() && !withdrawals.exteriorOffFor(signedOn),
                 inEffect == null || ended ? null : inEffect.getTerms(),
                 pending == null || ended ? null : pending.getPeriod().startDate(),
                 pending == null || ended ? null : pending.startsAt(),

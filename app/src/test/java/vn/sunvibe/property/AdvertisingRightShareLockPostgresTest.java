@@ -310,4 +310,57 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 			assertEquals(0, waiters());
 		}
 	}
+
+	// ==================== E05-S9a RC-4 ====================
+
+	/**
+	 * E05-S9a RC-4 (ADR-012 decision 2): while a transaction holds the activated agreement's row FOR SHARE, a photo
+	 * permission withdrawal waits on its row lock (an ungranted lock of this database in {@code pg_locks}); released, it
+	 * commits, and the next read answers the interior photos off (on before it).
+	 */
+	@Test
+	void sharedReadHeld_withdrawalWaitsThenItemOff() throws Exception {
+		Chain chain = confirmed();
+		Result activated = activate(chain.agreementId());
+		assertEquals(204, activated.status(), activated.rawBody());
+		AdvertisingPair pair = new AdvertisingPair(chain.unitId(), chain.agreementId());
+		AdvertisingRightView before = rights.answers(List.of(pair)).getFirst();
+		assertTrue(before.interiorPhotos(), before.toString());
+		Map<String, Object> body = AgreementPhotoConsentApiPostgresTest.withdrawal("INTERIOR", today(), "PHONE_CALL",
+				"The owner called about the inside photos.");
+		Future<Result> withdrawal;
+		try (SharedRead read = new SharedRead(pair)) {
+			withdrawal = executor.submit(() -> api.post(sale, AGREEMENTS + "/" + chain.agreementId()
+					+ "/photo-consent-withdrawals", body));
+			int waiting = ungrantedLocksWithin(1);
+			assertTrue(waiting >= 1, "the withdrawal never waited on a lock: " + waiting);
+			assertFalse(withdrawal.isDone(), "the withdrawal answered while the row was held FOR SHARE");
+		}
+
+		Result answer = withdrawal.get(60, TimeUnit.SECONDS);
+
+		assertEquals(204, answer.status(), answer.rawBody());
+		AdvertisingRightView after = lockedRead(pair).get(30, TimeUnit.SECONDS).orElseThrow();
+		assertTrue(after.allowed(), after.toString());
+		assertFalse(after.interiorPhotos(), after.toString());
+	}
+
+	/**
+	 * The ungranted locks of this database ({@code pg_locks} filtered by {@code current_database()}, testing.md), polled
+	 * until at least {@code expected} show or 30 s pass; answers the last count, for the caller to assert.
+	 */
+	private int ungrantedLocksWithin(int expected) throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		int seen = ungrantedLocks();
+		while (seen < expected && System.nanoTime() < deadline) {
+			Thread.sleep(20);
+			seen = ungrantedLocks();
+		}
+		return seen;
+	}
+
+	private int ungrantedLocks() {
+		return count("select count(*) from pg_locks l join pg_stat_activity a on a.pid = l.pid where not l.granted"
+				+ " and a.datname = current_database()");
+	}
 }

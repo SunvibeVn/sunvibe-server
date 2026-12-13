@@ -252,6 +252,36 @@ class AdvertisingRightSetReadPostgresTest extends IntakeApiTestBase {
 		assertEquals(forOne, forAll);
 	}
 
+	/**
+	 * AN-6 (brokerage-agreement E05-S9a spec S9a-D1, S9a-D4): a withdrawal stored on one unit's agreement on its signing
+	 * date turns that unit's interior off; the other unit's answer is unchanged, and the set read costs the same
+	 * statements as before the withdrawal.
+	 */
+	@Test
+	void answers_storedWithdrawalOnOneUnit_itemOffSameStatements() throws Exception {
+		Chain withdrawn = activated();
+		Chain kept = activated();
+		List<AdvertisingPair> pairs = List.of(new AdvertisingPair(withdrawn.unitId(), withdrawn.agreementId()),
+				new AdvertisingPair(kept.unitId(), kept.agreementId()));
+		List<AdvertisingRightView> before = new ArrayList<>();
+		long forBefore = counter.count(() -> before.addAll(rights.answers(pairs)));
+		jdbc.update("update brokerage_agreements set interior_photos_withdrawn_on = ? where id = ?", Date.valueOf(today()),
+				withdrawn.agreementId());
+		List<AdvertisingRightView> after = new ArrayList<>();
+
+		long forAfter = counter.count(() -> after.addAll(rights.answers(pairs)));
+
+		assertTrue(before.getFirst().allowed());
+		assertTrue(before.getFirst().interiorPhotos());
+		assertTrue(after.getFirst().allowed());
+		assertFalse(after.getFirst().interiorPhotos());
+		assertEquals(before.getFirst().exteriorPhotos(), after.getFirst().exteriorPhotos());
+		assertEquals(before.get(1), after.get(1));
+		assertTrue(after.get(1).interiorPhotos());
+		assertSameAnswer(detailAdvertising(withdrawn.agreementId()), after.getFirst());
+		assertEquals(forBefore, forAfter);
+	}
+
 	/** SA-1: 251 distinct pairs are refused before any statement. */
 	@Test
 	void answers_251Pairs_illegalArgumentNoStatement() {

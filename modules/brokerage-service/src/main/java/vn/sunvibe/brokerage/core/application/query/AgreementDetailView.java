@@ -8,6 +8,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageFee;
 import vn.sunvibe.brokerage.core.domain.model.agreement.IntroducedBySunvibe;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawalType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SuspensionReasonType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TerminationType;
@@ -45,6 +46,11 @@ import java.util.List;
  * @param paperRecordStatementOrNull the statement the assigned Sale makes to record the signed paper of the latest
  *                                  version while that version waits for its owner (E05-S11 spec S11-D12); null
  *                                  otherwise. Every reader gets it: the text is not private
+ * @param photoConsentWithdrawals   its photo permission withdrawal records, newest first, at most 20 (E05-S9a spec
+ *                                  S9a-D8); private values (BR-17)
+ * @param morePhotoConsentWithdrawals older records exist; their events stay in the paged history
+ * @param viewerMayRecordPhotoConsentWithdrawal the agreement has not ended and the viewer is its assigned Sale or a
+ *                                  manager (E05-S9a spec S9a-D5); a hint, the command decides
  */
 public record AgreementDetailView(String agreementId, AgreementStatus status, TransactionType transactionType,
                                   String unitId, String unitCodeOrNull, String basisLeadId, Instant createdAt,
@@ -53,12 +59,29 @@ public record AgreementDetailView(String agreementId, AgreementStatus status, Tr
                                   ActivationStatementView activationStatementOrNull, Instant endedAtOrNull,
                                   TerminationView terminationOrNull, List<SuspensionView> suspensions,
                                   boolean moreSuspensions, List<StopAction> viewerStopActions,
-                                  PaperRecordStatementView paperRecordStatementOrNull) {
+                                  PaperRecordStatementView paperRecordStatementOrNull,
+                                  List<PhotoConsentWithdrawalView> photoConsentWithdrawals,
+                                  boolean morePhotoConsentWithdrawals, boolean viewerMayRecordPhotoConsentWithdrawal) {
 
     public AgreementDetailView {
         versions = List.copyOf(versions);
         suspensions = List.copyOf(suspensions);
         viewerStopActions = List.copyOf(viewerStopActions);
+        photoConsentWithdrawals = List.copyOf(photoConsentWithdrawals);
+    }
+
+    /**
+     * One photo permission withdrawal as staff recorded it (brokerage-agreement US-7 AC-4, BR-9; E05-S9a spec S9a-D8): no
+     * user id, the history row of the same moment names who recorded it. Private (BR-17): no date, channel or source in
+     * a text.
+     */
+    public record PhotoConsentWithdrawalView(PhotoConsentWithdrawalType type, LocalDate reportedOn,
+                                             WithdrawalChannel channel, String source, Instant recordedAt) {
+
+        @Override
+        public String toString() {
+            return "PhotoConsentWithdrawalView[" + type + "]";
+        }
     }
 
     /**

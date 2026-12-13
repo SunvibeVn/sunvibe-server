@@ -74,7 +74,7 @@ class ListingFeeNameSubmitApiPostgresTest extends ListingPublicationApiTestBase 
 	}
 
 	/**
-	 * E06S7-D11: a revision submitted over HTTP with clean names ("Electricity", "Water") stores the flag true; the
+	 * E06S7-D11: a revision submitted over HTTP with clean names ("Điện", "Nước") stores the flag true; the
 	 * approval and the Sale's put live write the row again and keep it; the copy of the live revision starts false.
 	 */
 	@Test

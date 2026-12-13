@@ -60,11 +60,11 @@ class TermsProposalAssemblerTest {
                 new Term("serviceFee", null, null, null, null, null, null, null),
                 charge("electricity", "P101", "AMOUNT", 4_000L, "PER_KWH"));
 
-        assertEquals(List.of(new MandatoryFee("Electricity", FeeBasis.AMOUNT, 4_000L, ChargeUnit.PER_KWH),
-                new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null),
+        assertEquals(List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 4_000L, ChargeUnit.PER_KWH),
+                new MandatoryFee("Nước", FeeBasis.PROVIDER_TARIFF, null, null),
                 new MandatoryFee("Internet", FeeBasis.INCLUDED, null, null)),
                 TermsProposalAssembler.proposal(facts, "SA").terms().mandatoryFeesOrNull());
-        assertEquals(new MandatoryFee("Electricity", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+        assertEquals(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
                 TermsProposalAssembler.proposal(facts, "SB").terms().mandatoryFeesOrNull().get(0));
     }
 
@@ -83,9 +83,9 @@ class TermsProposalAssemblerTest {
         List<MandatoryFee> fees = TermsProposalAssembler.proposal(facts(terms.toArray(Term[]::new)), "SA").terms()
                 .mandatoryFeesOrNull();
 
-        assertEquals(List.of("Electricity", "Water", "Internet", "Parking", "Service fee", "Cleaning", "Balcony"),
+        assertEquals(List.of("Điện", "Nước", "Internet", "Gửi xe", "Phí dịch vụ", "Cleaning", "Balcony"),
                 fees.stream().map(MandatoryFee::name).toList());
-        assertEquals(new MandatoryFee("Service fee", FeeBasis.AMOUNT, 200_000L, ChargeUnit.PER_MONTH), fees.get(4));
+        assertEquals(new MandatoryFee("Phí dịch vụ", FeeBasis.AMOUNT, 200_000L, ChargeUnit.PER_MONTH), fees.get(4));
 
         for (int i = 1; i <= 20; i++) {
             terms.add(money("otherFees:Fee " + i, null, 1_000L * i, "ONE_OFF", SEEN, null));

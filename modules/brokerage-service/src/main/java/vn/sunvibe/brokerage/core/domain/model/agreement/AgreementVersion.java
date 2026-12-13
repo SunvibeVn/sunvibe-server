@@ -478,6 +478,20 @@ public final class AgreementVersion {
         return paperRecordOrNull;
     }
 
+    /**
+     * The date this version was signed (brokerage-agreement BR-9 "Phạm vi áp"; E05-S9a spec S9a-D5): the document of its
+     * SIGNED paper record, else the document of its old-path activation, else null. Staff data (BR-17).
+     */
+    public LocalDate signedOnOrNull() {
+        if (paperRecordOrNull != null && paperRecordOrNull.outcome() == PaperOutcomeType.SIGNED) {
+            return paperRecordOrNull.documentOrNull().signedOn();
+        }
+        if (activationOrNull != null && activationOrNull.signedDocumentOrNull() != null) {
+            return activationOrNull.signedDocumentOrNull().signedOn();
+        }
+        return null;
+    }
+
     /** brokerage-agreement BR-9: every version permits Sunvibe's own channels only, for its period (spec S3-D6). */
     public AdvertisingScope getAdvertisingScope() {
         return AdvertisingScope.SUNVIBE_CHANNELS;

@@ -36,6 +36,7 @@ import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementDraf
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNewDraftRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNotSignedRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPaperRecordRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPhotoConsentWithdrawalRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionReleaseRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementTerminationRequest;
@@ -302,9 +303,11 @@ public class BrokerageAgreementController {
                     + " in between), AGREEMENT_VERSION_INCOMPLETE (one entry per missing part, in the order photoConsent,"
                     + " terms.monthlyRent, terms.deposit, terms.minimumTermMonths, terms.paymentPeriodMonths,"
                     + " terms.mandatoryFees, feePolicy.formula, feePolicy.dueDays, feePolicy.renewal,"
-                    + " feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_NOT_ELIGIBLE (one"
-                    + " reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or"
-                    + " AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no entry)",
+                    + " feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_FEE_NAME_NOT_ALLOWED (a mandatory"
+                    + " fee holds an old English prefill name: one terms.mandatoryFees[i].name entry per such fee),"
+                    + " AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY,"
+                    + " UNIT, OWNER) or AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no"
+                    + " entry)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -436,8 +439,9 @@ public class BrokerageAgreementController {
                     + " activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a"
                     + " stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the"
                     + " activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end"
-                    + " date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group,"
-                    + " in the order BASIS, PROPERTY, UNIT, OWNER)",
+                    + " date has passed; no entry), AGREEMENT_FEE_NAME_NOT_ALLOWED (a mandatory fee holds an old English"
+                    + " prefill name: one terms.mandatoryFees[i].name entry per such fee) or AGREEMENT_NOT_ELIGIBLE (one"
+                    + " reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -585,6 +589,44 @@ public class BrokerageAgreementController {
     public void terminate(@PathVariable("agreementId") String agreementId,
                           @Valid @RequestBody BrokerageAgreementTerminationRequest request) {
         commands.terminate(requests.toTerminateCommand(agreementId, request), viewers.current());
+    }
+
+    /**
+     * brokerage-agreement BR-9, BR-16 (E05-S9a spec 4.1, S9a-D5, S9a-D6): the class rule; the lead's assigned Sale or a
+     * manager who sees the lead records, decided in the use case on the basis lead read under its lock.
+     */
+    @PostMapping("/{agreementId}/photo-consent-withdrawals")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(operationId = "recordBrokerageAgreementPhotoConsentWithdrawal",
+            summary = "Record that the owner withdrew the public photo permission for the interior, the exterior or both")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Recorded: each withdrawn item is off for advertising when"
+                    + " its date is on or after the signing date of the version in effect; the agreement's status is"
+                    + " unchanged; no body (read the detail again)"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED with one entry, the first stage that"
+                    + " fails: source over 500 characters; then type (with its allowedValues), reportedOn missing,"
+                    + " channel (with its allowedValues); then reportedOn (2000-01-01 to today in Vietnam) or source"
+                    + " (missing, blank or with a character that hides text); or MALFORMED_REQUEST (the body or the date"
+                    + " cannot be read)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "UNAUTHORIZED: authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller is not staff",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: the agreement does not exist, the id is"
+                    + " malformed, its basis lead is not visible, or the caller is neither the lead's assigned Sale nor a"
+                    + " manager: one answer for all",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "AGREEMENT_ENDED (it has ended) or CONCURRENT_MODIFICATION"
+                    + " (no entry: the agreement's basis lead changed, or a change committed at the same time)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public void recordPhotoConsentWithdrawal(@PathVariable("agreementId") String agreementId,
+                                             @Valid @RequestBody BrokerageAgreementPhotoConsentWithdrawalRequest request) {
+        commands.recordPhotoConsentWithdrawal(requests.toPhotoConsentWithdrawalCommand(agreementId, request),
+                viewers.current());
     }
 
     /**

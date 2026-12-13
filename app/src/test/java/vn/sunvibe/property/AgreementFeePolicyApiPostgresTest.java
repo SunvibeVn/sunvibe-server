@@ -103,10 +103,19 @@ class AgreementFeePolicyApiPostgresTest extends IntakeApiTestBase {
 				formula("NOT_CHARGED", null, null, null, null), early("PARTIAL_REFUND", 50, 3), 90);
 	}
 
-	/** The complete draft of the criteria: the E05-S3 example terms, photo consent yes, the example fee policy. */
+	/**
+	 * The complete draft of the criteria: the E05-S3 example terms with their two fee names in Vietnamese ("Điện",
+	 * "Nước": D9-20, the old English names are refused at locking and activation, E05-S9a), photo consent yes, the
+	 * example fee policy.
+	 */
 	static Map<String, Object> complete(long dataVersion) {
 		Map<String, Object> body = AgreementDraftApiPostgresTest.example(dataVersion);
 		body.put("feePolicy", examplePolicy());
+		@SuppressWarnings("unchecked") // example's terms hold its list of fee bodies
+		List<Map<String, Object>> fees = (List<Map<String, Object>>) ((Map<String, Object>) body.get("terms"))
+				.get("mandatoryFees");
+		fees.get(0).put("name", "Điện");
+		fees.get(1).put("name", "Nước");
 		return body;
 	}
 

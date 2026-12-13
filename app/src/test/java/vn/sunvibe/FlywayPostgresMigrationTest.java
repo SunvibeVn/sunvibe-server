@@ -160,8 +160,10 @@ class FlywayPostgresMigrationTest {
 						"V202612101001__add_brokerage_agreement_version_owner_called_at.sql",
 						"V202612101002__validate_brokerage_agreement_version_paper_checks.sql",
 						"V202612101003__index_brokerage_agreement_versions_recorded_paper_at.sql",
+						"V202612131000__add_brokerage_agreement_photo_withdrawal_dates.sql",
+						"V202612131001__create_brokerage_agreement_photo_consent_withdrawals.sql",
 						"R__property_master_data.sql"),
-				applied.subList(applied.size() - 114, applied.size()));
+				applied.subList(applied.size() - 116, applied.size()));
 	}
 
 	/** property-units spec section 4, W8-14: units, ownerships and properties.version come from Flyway. */

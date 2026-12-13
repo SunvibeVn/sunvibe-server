@@ -95,7 +95,7 @@ public final class InMemoryAgreementRepository implements AgreementDomainReposit
                 agreement.getPropertyId(), agreement.getTransactionType(), agreement.getOwnerUserId(),
                 agreement.getBasisLeadId(), agreement.getStatus(), agreement.getCreatedByUserId(),
                 agreement.getCreatedAt(), agreement.getUpdatedAt(), rowVersion, agreement.getVersions(),
-                agreement.getEndedAtOrNull(), agreement.getTerminationOrNull());
+                agreement.getEndedAtOrNull(), agreement.getTerminationOrNull(), agreement.getPhotoConsentWithdrawals());
     }
 
     @Override

@@ -76,6 +76,10 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 	 */
 	static final String BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN = "/api/v1/staff/brokerage-agreements/*/owner-refusal";
 
+	/** The staff record of a photo permission withdrawal (brokerage-agreement E05-S9a spec OV-1). */
+	static final String BROKERAGE_AGREEMENT_PHOTO_CONSENT_WITHDRAWALS_PATTERN =
+			"/api/v1/staff/brokerage-agreements/*/photo-consent-withdrawals";
+
 	/** The listing create (listing-publish E06-S1 spec E06S1-D11). */
 	static final String LISTINGS_PATTERN = "/api/v1/staff/listings";
 
@@ -122,7 +126,7 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 						BROKERAGE_AGREEMENT_HISTORY_PATTERN, BROKERAGE_AGREEMENT_SUSPENSION_PATTERN,
 						BROKERAGE_AGREEMENT_SUSPENSION_RELEASE_PATTERN, BROKERAGE_AGREEMENT_TERMINATION_PATTERN,
 						BROKERAGE_AGREEMENT_CANCELLATION_PATTERN, BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN,
-						LISTINGS_PATTERN, LISTING_PATTERN,
+						BROKERAGE_AGREEMENT_PHOTO_CONSENT_WITHDRAWALS_PATTERN, LISTINGS_PATTERN, LISTING_PATTERN,
 						LISTINGS_BY_AGREEMENT_PATTERN, LISTING_SUBRESOURCES_PATTERN, PUBLIC_LISTING_PATTERN,
 						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN);
 	}

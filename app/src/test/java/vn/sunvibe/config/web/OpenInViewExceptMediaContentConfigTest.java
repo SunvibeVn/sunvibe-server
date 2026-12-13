@@ -174,6 +174,19 @@ class OpenInViewExceptMediaContentConfigTest {
 				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
 	}
 
+	/** E05-S9a spec OV-1, ADR-012 decision 8: the photo permission withdrawal is excluded; a path beside it keeps it. */
+	@Test
+	void photoConsentWithdrawalsPattern_excludedNeighbourKept() {
+		MappedInterceptor openInView = openInView();
+
+		assertEquals("/api/v1/staff/brokerage-agreements/*/photo-consent-withdrawals",
+				OpenInViewExceptMediaContentConfig.BROKERAGE_AGREEMENT_PHOTO_CONSENT_WITHDRAWALS_PATTERN);
+		assertFalse(openInView.matches(request("POST",
+				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/photo-consent-withdrawals")));
+		assertTrue(openInView.matches(request("GET",
+				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+	}
+
 	/** listing-publish E06-S1 spec E06S1-D11, LC-15: the three listing paths are excluded; a path beside them keeps it. */
 	@Test
 	void listingPaths_haveNoEntityManagerBound() {

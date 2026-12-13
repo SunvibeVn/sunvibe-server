@@ -15,8 +15,9 @@ import java.util.List;
  * @param groups                 the reason groups in the order of {@link AdvertisingReasonGroup}
  * @param endDateOrNull          the end date of the version that counts; null without one
  * @param endsAtOrNull           the start of the day after that end date in Vietnam; null without one
- * @param interiorPhotos         the interior and common-area photos may be public now (allowed and given)
- * @param exteriorPhotos         the exterior photos may be public now (allowed and given)
+ * @param interiorPhotos         the interior and common-area photos may be public now (allowed, given and not
+ *                               withdrawn)
+ * @param exteriorPhotos         the exterior photos may be public now (allowed, given and not withdrawn)
  * @param termsInEffectOrNull    the rental terms of the version in effect; null without one or once ended
  * @param pendingStartDateOrNull the start date of an activated version not in effect yet
  * @param pendingStartsAtOrNull  the start of that date in Vietnam

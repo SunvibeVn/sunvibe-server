@@ -66,6 +66,7 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeBasisPort;
+import vn.sunvibe.brokerage.core.testsupport.InMemoryPhotoConsentWithdrawalRepository;
 import vn.sunvibe.brokerage.core.testsupport.NoDatabaseTransactions;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
@@ -107,8 +108,8 @@ class AgreementCommandServiceTest {
     private static final PhotoConsent CONSENT = new PhotoConsent(true, false);
     private static final VersionTerms TERMS = new VersionTerms(8_000_000L,
             new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
-            List.of(new MandatoryFee("Electricity", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
-                    new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null)));
+            List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                    new MandatoryFee("Nước", FeeBasis.PROVIDER_TARIFF, null, null)));
 
     private final List<String> calls = new ArrayList<>();
     private final InMemoryBasisLeadPort leads = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "M", "S2");
@@ -124,7 +125,7 @@ class AgreementCommandServiceTest {
     private AgreementCommandService service() {
         return new AgreementCommandService(leads, bases, accounts, agreements, trail, ids::next, switches,
                 passwords, new TransactionTemplate(new NoDatabaseTransactions()), outbox,
-                new InMemoryAgreementSuspensionRepository());
+                new InMemoryAgreementSuspensionRepository(), new InMemoryPhotoConsentWithdrawalRepository());
     }
 
     @Test
@@ -197,7 +198,8 @@ class AgreementCommandServiceTest {
         InMemoryBasisLeadPort hidden = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, "M");
         AgreementCommandService service = new AgreementCommandService(hidden, bases, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                new InMemoryPhotoConsentWithdrawalRepository());
 
         assertThrows(BrokerageNotFoundException.class, () -> service.create(command("U1"), VIEWER));
 
@@ -226,7 +228,8 @@ class AgreementCommandServiceTest {
         InMemoryIntakeBasisPort none = new InMemoryIntakeBasisPort(calls);
         AgreementCommandService service = new AgreementCommandService(leads, none, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                new InMemoryPhotoConsentWithdrawalRepository());
 
         AgreementRefusedException refused = assertThrows(AgreementRefusedException.class,
                 () -> service.create(command("U1"), VIEWER));
@@ -281,7 +284,8 @@ class AgreementCommandServiceTest {
                 .store(stored("A8", "L9", AgreementStatus.CANCELLED, VersionStatus.CANCELLED));
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, cancelled, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                new InMemoryPhotoConsentWithdrawalRepository());
         assertEquals(new AgreementCreateResult("A1"), service.create(command("U1"), VIEWER));
         assertEquals(2, cancelled.all().size());
     }
@@ -436,7 +440,8 @@ class AgreementCommandServiceTest {
         assertEquals(List.of("reasonGroups.BASIS"), refusedDraftFields(
                 new AgreementCommandService(leads, none, accounts, agreements, trail, ids::next, switches,
                         passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                        new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository())));
+                        new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                        new InMemoryPhotoConsentWithdrawalRepository())));
 
         calls.clear();
         bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
@@ -868,7 +873,8 @@ class AgreementCommandServiceTest {
         NoDatabaseTransactions transactions = new NoDatabaseTransactions();
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(transactions),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                new InMemoryPhotoConsentWithdrawalRepository());
 
         service.confirmByOwner(confirm(AGREEMENT), OWNER);
 
@@ -1912,6 +1918,111 @@ class AgreementCommandServiceTest {
         assertNull(copy.getActivationOrNull());
         assertEquals(List.of(AgreementEventType.ACTIVATION_REFUSED, AgreementEventType.DRAFT_OPENED),
                 trail.events().stream().map(RecordingAgreementTrail.Event::type).toList());
+    }
+
+    // ==================== E05-S9a: the fee-name check (D9-20; spec S9a-D11 (d), S9a-D12) ====================
+
+    /** Mandatory fees holding an old English prefill name at position 1 (brokerage-agreement D9-20). */
+    private static final VersionTerms ENGLISH_TERMS = new VersionTerms(8_000_000L,
+            new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
+            List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                    new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null)));
+
+    /**
+     * FN-9 (the lock), E05-S9a spec S9a-D11 (d): the check answers after the completeness check and before the
+     * eligibility rerun, one entry at the fee's position; the basis is never read and nothing is written.
+     */
+    @Test
+    void sendDraft_feeName_afterCompletenessBeforeEligibility() {
+        storeDraftWith("U2", BrokerageFeeOf.WITHOUT_DUE_DAYS, ENGLISH_TERMS);
+        AgreementRefusedException incomplete = sendRefused(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
+        assertEquals(Reason.AGREEMENT_VERSION_INCOMPLETE, incomplete.reason());
+        assertEquals(List.of(new Entry("feePolicy.dueDays", null)), incomplete.entries());
+
+        // U2 holds UNIT_STOP, so the eligibility rerun would refuse it (as sendDraft_notEligible_groups shows)
+        storeDraftWith("U2", BrokerageFeeOf.COMPLETE, ENGLISH_TERMS);
+        AgreementRefusedException refused = sendRefused(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
+
+        assertEquals(Reason.AGREEMENT_FEE_NAME_NOT_ALLOWED, refused.reason());
+        assertEquals(409, refused.reason().status());
+        assertEquals(List.of(new Entry("terms.mandatoryFees[1].name", null)), refused.entries());
+        assertEquals(0, calls.stream().filter(call -> call.startsWith("basis")).count());
+        assertNothingSent();
+    }
+
+    /**
+     * FN-9 (the activation, the old online path), E05-S9a spec S9a-D11 (d): the check answers after the period check and
+     * before the eligibility rerun, one entry at the fee's position; the basis is never read and nothing is written.
+     */
+    @Test
+    void activate_feeName_afterPeriodBeforeEligibility() {
+        LocalDate ended = AgreementVersion.todayInVietnam(clock()).minusDays(2);
+        storeConfirmedWith(ENGLISH_TERMS, new AgreementPeriod(ended.minusMonths(6), ended),
+                clock().minus(1, ChronoUnit.HOURS));
+        basisOfUnit();
+        AgreementRefusedException pastEnd = assertThrows(AgreementRefusedException.class, () -> service().activate(
+                activateCommand(0L, 1, ActivationStatement.VERSION, ended), MANAGER_VIEWER));
+        assertEquals(Reason.AGREEMENT_VERSION_PERIOD_ENDED, pastEnd.reason());
+
+        // UNIT_STOP on the unit: the eligibility rerun would refuse it (as activate_stopped_notEligibleWithGroups shows)
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeConfirmedWith(ENGLISH_TERMS, new AgreementPeriod(today, today.plusMonths(6)),
+                clock().minus(1, ChronoUnit.HOURS));
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
+                List.of("UNIT_STOP"))), OWNER, HOLDINGS));
+        AgreementRefusedException refused = assertThrows(AgreementRefusedException.class, () -> service().activate(
+                activateCommand(0L, 1, ActivationStatement.VERSION, today), MANAGER_VIEWER));
+
+        assertEquals(Reason.AGREEMENT_FEE_NAME_NOT_ALLOWED, refused.reason());
+        assertEquals(List.of(new Entry("terms.mandatoryFees[1].name", null)), refused.entries());
+        assertEquals(0, calls.stream().filter(call -> call.startsWith("basis")).count());
+        assertEquals(List.of(), trail.events());
+        assertNothingActivated();
+    }
+
+    /** SW-2, E05-S9a spec S9a-D12: with the check off (the dev profile), an English name locks and activates as today. */
+    @Test
+    void feeNameCheckOff_englishNames_lockAndActivateAsToday() {
+        switches = FixedAgreementSwitches.feeNameCheckOff();
+        storeDraftWith("U1", BrokerageFeeOf.COMPLETE, ENGLISH_TERMS);
+
+        service().sendDraft(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
+
+        AgreementVersion sent = agreements.findById(AGREEMENT).orElseThrow().getVersions().getFirst();
+        assertEquals(VersionStatus.AWAITING_OWNER, sent.getStatus());
+        assertEquals(ENGLISH_TERMS, sent.getTerms());
+
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        storeConfirmedWith(ENGLISH_TERMS, new AgreementPeriod(today, today.plusMonths(6)),
+                clock().minus(1, ChronoUnit.HOURS));
+        basisOfUnit();
+
+        service().activate(activateCommand(0L, 1, ActivationStatement.VERSION, today), MANAGER_VIEWER);
+
+        BrokerageAgreement activated = agreements.findById(AGREEMENT).orElseThrow();
+        assertEquals(AgreementStatus.ACTIVE, activated.getStatus());
+        assertEquals(ENGLISH_TERMS, activated.getVersions().getFirst().getTerms());
+    }
+
+    /** As {@link #storeComplete}, its version 1 holding these terms. */
+    private void storeDraftWith(String unitId, BrokerageFeeOf fee, VersionTerms terms) {
+        Instant at = Instant.parse("2026-11-01T00:00:00Z");
+        BrokerageFee policy = fee == BrokerageFeeOf.COMPLETE ? FEE : new BrokerageFee(FEE.formulaOrNull(), null,
+                FEE.renewalOrNull(), FEE.earlyLeaseEndOrNull(), FEE.protectionDaysOrNull());
+        agreements.store(BrokerageAgreement.load(AGREEMENT, unitId, "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER,
+                LEAD, AgreementStatus.DRAFTING, "S9", at, at, 0L, List.of(AgreementVersion.load("V1", 1,
+                        VersionStatus.DRAFT, new AgreementPeriod(START, START.plusMonths(6)), LEAD, "I1", "S9", at, at,
+                        CONSENT, terms, policy, null))));
+    }
+
+    /** As {@link #storeConfirmed} of {@link #AGREEMENT}, its version 1 holding these terms. */
+    private void storeConfirmedWith(VersionTerms terms, AgreementPeriod period, Instant confirmedAt) {
+        Instant sentAt = confirmedAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(AGREEMENT, UNIT, "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER,
+                LEAD, AgreementStatus.AWAITING_CONFIRMATION, "S9", sentAt, confirmedAt, 0L, List.of(
+                        AgreementVersion.load("V" + AGREEMENT, 1, VersionStatus.OWNER_CONFIRMED, period, LEAD, "I1",
+                                "S9", sentAt, confirmedAt, CONSENT, terms, FEE, sentAt,
+                                OwnerAnswer.confirmed(OWNER, AgreementStatement.VERSION, confirmedAt)))));
     }
 
     private static AgreementRefuseActivationCommand refusal(long expectedDataVersion, int versionNo) {
