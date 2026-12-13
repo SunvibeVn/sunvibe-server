@@ -15,8 +15,8 @@ import java.util.List;
  *                               SUSPENDED, ENDED, BASIS, PROPERTY, UNIT, OWNER
  * @param endDateOrNull          the end date of the version that counts
  * @param endsAtOrNull           the start of the day after that end date in Vietnam
- * @param interiorPhotos         interior and common-area photos may be public now
- * @param exteriorPhotos         exterior photos may be public now
+ * @param interiorPhotos         interior and common-area photos may be public now, and not withdrawn
+ * @param exteriorPhotos         exterior photos may be public now, and not withdrawn
  * @param termsInEffectOrNull    the rental terms of the version in effect
  * @param pendingStartDateOrNull the start date of an activated version not in effect yet
  * @param pendingStartsAtOrNull  the start of that date in Vietnam
