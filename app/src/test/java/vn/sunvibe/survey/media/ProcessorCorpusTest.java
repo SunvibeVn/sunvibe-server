@@ -20,12 +20,12 @@ import org.junit.jupiter.api.TestInstance;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer.NormalizeResult;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer.NormalizedVariant;
-import vn.sunvibe.survey.core.domain.model.media.MediaStatusReason;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
-import vn.sunvibe.survey.core.infrastructure.media.processor.IsolatedProcessorClient;
+import vn.sunvibe.media.processor.ImageNormalizer.NormalizeResult;
+import vn.sunvibe.media.processor.ImageNormalizer.NormalizedVariant;
+import vn.sunvibe.media.common.MediaStatusReason;
+import vn.sunvibe.media.common.SourceFormat;
+import vn.sunvibe.media.common.VariantKind;
+import vn.sunvibe.media.processor.IsolatedProcessorClient;
 
 /**
  * The processing container on the synthetic corpus of app/src/test/resources/media/fixtures (survey-media spec 4.5,

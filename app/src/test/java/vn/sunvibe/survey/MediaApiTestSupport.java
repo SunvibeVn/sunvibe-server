@@ -22,7 +22,7 @@ import com.github.f4b6a3.ulid.UlidCreator;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.survey.core.infrastructure.persistence.support.MediaSql;
 
 /**

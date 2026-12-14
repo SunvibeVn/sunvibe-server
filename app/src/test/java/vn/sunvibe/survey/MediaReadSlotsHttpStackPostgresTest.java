@@ -43,7 +43,7 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.survey.core.presentation.exception.SurveyExceptionHandler;
 
 /**

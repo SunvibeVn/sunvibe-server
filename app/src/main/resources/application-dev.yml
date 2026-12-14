@@ -23,6 +23,10 @@ app:
     # BR-19); the env var wins if set.
     owner-sending:
       enabled: ${BROKERAGE_OWNER_SENDING_ENABLED:true}
+    # The landlord's online answers stay open for local development and the end-to-end runs (closed elsewhere,
+    # brokerage-agreement BR-10, E05-S11 spec S11-D16); a literal, and the profile guard closes it outside dev, test, lan.
+    owner-online-answers:
+      enabled: true
   listing:
     # The anonymous listing read is on for local development (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7); the env var wins if set.

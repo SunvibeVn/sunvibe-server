@@ -191,6 +191,42 @@ public final class BrokerageAgreement {
     }
 
     /**
+     * This agreement with the signed paper of its version {@code versionNo} recorded by staff (brokerage-agreement US-2
+     * AC-1, BR-10; E05-S11 spec S11-D3): the version OWNER_CONFIRMED ("awaiting activation") with the record, its 14 days
+     * of activation running from it (S11-D8); the agreement keeps its status. The caller checks the version first.
+     *
+     * @throws IllegalStateException    unless that version waits for its paper and its 7 days have not passed
+     * @throws IllegalArgumentException a record that is not SIGNED
+     */
+    public BrokerageAgreement recordSignedPaper(int versionNo, PaperRecord record, Instant now) {
+        if (record.outcome() != PaperOutcomeType.SIGNED) {
+            throw new IllegalArgumentException("A signed paper needs a SIGNED record.");
+        }
+        AgreementVersion version = answerable(versionNo, now);
+        return withVersions(status, now, versions.stream()
+                .map(each -> each == version ? version.paperRecorded(record, now) : each).toList());
+    }
+
+    /**
+     * This agreement with its version {@code versionNo} recorded as not signed (brokerage-agreement US-2 AC-3, E-6;
+     * E05-S11 spec S11-D3, S11-D5): the version OWNER_REJECTED with the record and its optional reason; the agreement
+     * drafting again when no version is pending any more (E05-S5 spec S5-D9), as on the owner's rejection. The caller
+     * checks the version first.
+     *
+     * @throws IllegalStateException    unless that version waits for its paper and its 7 days have not passed
+     * @throws IllegalArgumentException a record that is not NOT_SIGNED
+     */
+    public BrokerageAgreement recordNotSigned(int versionNo, PaperRecord record, Instant now) {
+        if (record.outcome() != PaperOutcomeType.NOT_SIGNED) {
+            throw new IllegalArgumentException("A paper not signed needs a NOT_SIGNED record.");
+        }
+        AgreementVersion version = answerable(versionNo, now);
+        List<AgreementVersion> recorded = versions.stream()
+                .map(each -> each == version ? version.paperRecorded(record, now) : each).toList();
+        return withVersions(statusWhenVersionEnded(recorded), now, recorded);
+    }
+
+    /**
      * This agreement with its version {@code versionNo} activated by an independent manager (brokerage-agreement US-3
      * AC-2, AC-5, BR-5, BR-11; E05-S6 spec S6-D1 step 11, S6-D6): the version ACTIVATED with the decision when the start
      * of its start date lies after {@code now}, else EFFECTIVE at once; the agreement ACTIVE, since its first activated

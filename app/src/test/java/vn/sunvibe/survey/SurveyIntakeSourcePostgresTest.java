@@ -10,6 +10,8 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,6 +41,7 @@ import vn.sunvibe.survey.core.application.usecase.checklist.IntakeSourceView;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingUseCase;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingView;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyIntakeSourceUseCase;
+import vn.sunvibe.survey.core.application.usecase.checklist.SurveyVisitDateUseCase;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 
 /**
@@ -47,6 +50,9 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
  * read. Needs Docker.
  */
 class SurveyIntakeSourcePostgresTest extends MediaApiTestBase {
+
+	/** A ULID no checklist has. */
+	private static final String UNKNOWN_REVISION = "01KCHK0000000000000000000A";
 
 	@Value("${local.server.port}")
 	private int port;
@@ -74,6 +80,9 @@ class SurveyIntakeSourcePostgresTest extends MediaApiTestBase {
 
 	@Autowired
 	private SourceStandingUseCase sourceStandings;
+
+	@Autowired
+	private SurveyVisitDateUseCase revisionDates;
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
@@ -469,6 +478,78 @@ class SurveyIntakeSourcePostgresTest extends MediaApiTestBase {
 
 	private List<IntakeSourceView.MarkedRevision> marked(String leadId) {
 		return new TransactionTemplate(transactionManager).execute(status -> sources.markedRevisions(leadId));
+	}
+
+	// ==================== read 3 of E07-S3: parity with currentSource (ADR-012 :319) ====================
+
+	@Test
+	void source_currentPassed_allFields_visitDateMatches() throws Exception {
+		Passed passed = fixture.parts(leader, sale, "WHOLE_BUILDING", "12 Bạch Đằng", "P101", "P102");
+
+		assertVisitDateMatches(passed.leadId());
+	}
+
+	@Test
+	void source_marked_eachRevisionWithKind_visitDateMatches() throws Exception {
+		Passed first = fixture.whole(leader, sale, "HOUSE", "2 Nguyễn Văn Linh");
+		fixture.requalify(leader, first.checklistId(), "WRONG_SCOPE");
+		assertVisitDateMatches(first.leadId());
+
+		fixture.revisit(leader, sale, first.leadId(), "WHOLE", "HOUSE", "2 Nguyễn Văn Linh", "A1");
+
+		assertVisitDateMatches(first.leadId());
+	}
+
+	@Test
+	void source_evidenceHeld_notUsable_visitDateMatches() throws Exception {
+		Passed passed = fixture.whole(leader, sale, "HOUSE", "6 Nguyễn Văn Linh");
+		jdbc.update("update survey_media set held_at = now(), held_by_user_id = ?, hold_reason = 'SECURITY_INCIDENT' where id = ?",
+				leader.userId(), passed.photoIds().getFirst());
+
+		assertVisitDateMatches(passed.leadId());
+	}
+
+	@Test
+	void source_noPassed_empty_visitDateMatches() throws Exception {
+		String lead = fixture.survey().lead(leader, sale, "CONTACTED");
+
+		assertVisitDateMatches(lead);
+	}
+
+	@Test
+	void visitDates_unknownOrNotPassed_absent() throws Exception {
+		Passed failed = fixture.whole(leader, sale, "HOUSE", "13 Nguyễn Văn Linh");
+		// A decided revision with its submission, whose status is not PASSED
+		jdbc.update("update survey_checklists set status = 'FAILED' where id = ?", failed.checklistId());
+		Passed passed = fixture.whole(leader, sale, "HOUSE", "14 Nguyễn Văn Linh");
+
+		Map<String, LocalDate> dates = visitDates(List.of(failed.checklistId(), passed.checklistId(), UNKNOWN_REVISION));
+
+		assertEquals(Set.of(passed.checklistId()), dates.keySet());
+	}
+
+	@Test
+	void visitDates_noTransaction_refused() {
+		assertThrows(IllegalTransactionStateException.class, () -> revisionDates.visitDates(List.of(UNKNOWN_REVISION)));
+	}
+
+	/**
+	 * Read 3, called once with the revision currentSource answers and every marked revision of the lead, answers that
+	 * revision's sourceDate and nothing else: no marked revision gets a date, though its status is still PASSED.
+	 */
+	private void assertVisitDateMatches(String leadId) {
+		Optional<IntakeSourceView> current = current(leadId);
+		List<String> revisionIds = new ArrayList<>();
+		current.ifPresent(source -> revisionIds.add(source.revisionId()));
+		marked(leadId).forEach(mark -> revisionIds.add(mark.revisionId()));
+
+		Map<String, LocalDate> dates = visitDates(revisionIds);
+
+		assertEquals(current.map(source -> Map.of(source.revisionId(), source.sourceDate())).orElse(Map.of()), dates);
+	}
+
+	private Map<String, LocalDate> visitDates(Collection<String> revisionIds) {
+		return new TransactionTemplate(transactionManager).execute(status -> revisionDates.visitDates(revisionIds));
 	}
 
 	private Instant requalifiedAt(String checklistId) {

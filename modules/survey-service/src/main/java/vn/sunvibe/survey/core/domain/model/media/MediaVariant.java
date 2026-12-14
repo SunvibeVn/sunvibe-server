@@ -1,5 +1,7 @@
 package vn.sunvibe.survey.core.domain.model.media;
 
+import vn.sunvibe.media.common.VariantKind;
+
 import java.time.Instant;
 
 /**

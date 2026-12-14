@@ -213,6 +213,30 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   `listing_takedowns.reinstated_at IS NULL`, and no row in `listing_takedown_handlings`, whose listing is archived) and
   hold the reviews of the later listings of those units until the slice is deployed again; rolling forward needs
   nothing, and the job's next run stores the archives the older code left effective only.
+- **The public read after a rollback** (listing-publish E06-S7 spec R-7, E06S7-D19; SV-339): on a server rollback below
+  E06-S7, the older code never writes `listing_publications`, so a later put live or change leaves its rows stale; and
+  the outbox rows of the consumer `listing-unit-advertising` (E05's unit advertising event) go `DEAD` with
+  `NO_CONSUMER`, because the older code does not subscribe it (section 11). Before this slice or a later one is
+  deployed again:
+  1. Never run an old and a new instance together, at the rollback or at the deploy after it: the public read may serve
+     a revision the old instance replaced (SV-338 section 2). No instance of E06-S7 or later runs during steps 2 to 4.
+  2. Delete every publication row; its `listing_publication_fees` rows go with it by the cascade. Each listing then
+     answers 404 on the public path until its next put live (E06S7-D4); the listings themselves stay:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM listing_publications;"`
+  3. Settle the `DEAD` rows of the consumer. A row of it still `PENDING` goes `DEAD` once it was due for 5 minutes with
+     the older code running, so run this after that wait and list again (`scripts/ops/outbox-dead-list.sql`, section
+     11). The consumer reads the current state, so deleting them loses nothing; they are the only rows deleted, those
+     of other consumers and other statuses stay:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM outbox_events WHERE status = 'DEAD' AND consumer =
+     'listing-unit-advertising';"`
+     Once the consumer exists again, requeueing them instead is possible with
+     `scripts/ops/outbox-requeue-dead-consumer.sql` (`-v consumer=listing-unit-advertising`, section 11).
+  4. Check before the deploy; all three must be 0:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM listing_publications) AS publications,
+     (SELECT count(*) FROM listing_publication_fees) AS fees, (SELECT count(*) FROM outbox_events WHERE status =
+     'DEAD' AND consumer = 'listing-unit-advertising') AS dead_rows;"`
+  After the deploy the public path answers 404 for every listing until its next put live; the switch
+  `app.listing.public-read.enabled` (`LISTING_PUBLIC_READ_ENABLED`) is the owner's and stays as it was.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)
 
@@ -478,16 +502,20 @@ logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five f
 `backup-db.sh` writes `/var/backups/sunvibe-test/sunvibe-test-<UTC time>.dump` (mode 600) through a temporary name, keeps
 the 7 newest, and exits 1 without touching the earlier dumps when the dump fails.
 
-**Restore into a scratch database** (a check, or before copying data back by hand):
+**Restore into a scratch database** (a check, or before copying data back by hand), with `restore-db.sh`:
 
 ```bash
-cd /opt/sunvibe/server
-DC="docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml"
-sudo $DC exec -T postgres createdb -U sunvibe restore_check
-sudo sh -c "$DC exec -T postgres pg_restore -U sunvibe -d restore_check --no-owner < /var/backups/sunvibe-test/<dump>"
-sudo $DC exec -T postgres psql -U sunvibe -d restore_check -Atc 'SELECT count(*) FROM roles'
-sudo $DC exec -T postgres dropdb -U sunvibe restore_check
+sudo /opt/sunvibe/server/scripts/ops/test-env/restore-db.sh -f /opt/sunvibe/server/docker/test-env/compose.yaml \
+  --env-file /opt/sunvibe/test.env --dump /var/backups/sunvibe-test/<dump>
 ```
+
+It restores the dump (`pg_restore --no-owner --no-privileges --exit-on-error`) into a new database `restore_check` (`--db
+<name>` picks another name) of the postgres service, prints the exact row count of every table as `<schema>.<table> <rows>`
+and `tables: <n>`, and drops the scratch database again; `--keep` leaves it for a look by hand. It refuses the live
+database and any database that already exists, so it never overwrites data, and a failed restore drops the half-restored
+scratch database and exits 1 (2 for a bad command line). To compare with the source, run the same count on the source
+database; the reconciliation after a restore is the one of section 4. The script does not restore into the live database:
+a recovery is a decision of the owner, made with the dump kept by `--keep`.
 
 **The first staff account (owner decision OD-3; test environment only).** After the owner signs up on
 `https://test.sunvibe.vn`:

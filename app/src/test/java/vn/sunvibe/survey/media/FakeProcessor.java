@@ -42,12 +42,15 @@ public final class FakeProcessor implements AutoCloseable {
 		/** Answers REJECTED ANIMATED. */
 		REJECTED_ANIMATED,
 		/** Answers LIMIT_HIT. */
-		LIMIT_HIT
+		LIMIT_HIT,
+		/** Answers REJECTED with the code given to {@code rejecting}. */
+		REJECTED_CODE
 	}
 
 	private final ServerSocket server;
 	private final ExecutorService threads = Executors.newCachedThreadPool();
 	private volatile Script script = Script.VALID;
+	private volatile String rejectedCode;
 
 	public FakeProcessor() throws IOException {
 		server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
@@ -60,6 +63,12 @@ public final class FakeProcessor implements AutoCloseable {
 
 	public FakeProcessor script(Script next) {
 		script = next;
+		return this;
+	}
+
+	public FakeProcessor rejecting(String code) {
+		rejectedCode = code;
+		script = Script.REJECTED_CODE;
 		return this;
 	}
 
@@ -95,6 +104,7 @@ public final class FakeProcessor implements AutoCloseable {
 			}
 			switch (current) {
 				case REJECTED_ANIMATED -> header(out, 1, "ANIMATED");
+				case REJECTED_CODE -> header(out, 1, rejectedCode);
 				case LIMIT_HIT -> header(out, 2, "WALL_CLOCK");
 				default -> normalized(out, current);
 			}

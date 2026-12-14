@@ -41,7 +41,11 @@ public final class AgreementRefusedException extends RuntimeException {
         AGREEMENT_ENDED(409, "This agreement has ended.", null),
         AGREEMENT_ALREADY_SUSPENDED(409, "This agreement is already suspended.", null),
         AGREEMENT_NOT_SUSPENDED(409, "This agreement is not suspended.", null),
-        AGREEMENT_TOOK_EFFECT(409, "This agreement has taken effect: end it instead.", null);
+        AGREEMENT_TOOK_EFFECT(409, "This agreement has taken effect: end it instead.", null),
+        AGREEMENT_NOT_AWAITING_PAPER_RECORD(409, "This version is not waiting for its signed agreement.",
+                "This version cannot be recorded now."),
+        AGREEMENT_PAPER_OWNERS_DIFFER(409, "These versions are not for the same owner.", null),
+        AGREEMENT_PAPER_RECORD_REQUIRED(409, "This version has no recorded signed agreement.", null);
 
         private final int status;
         private final String message;
@@ -86,6 +90,15 @@ public final class AgreementRefusedException extends RuntimeException {
     /** A request field that holds a value the command does not accept, with the accepted values. */
     public static AgreementRefusedException invalid(String field, List<String> allowedValues) {
         return new AgreementRefusedException(Reason.VALIDATION_FAILED, List.of(new Entry(field, allowedValues)));
+    }
+
+    /**
+     * Request fields the command does not accept here, one entry each in the order given, without accepted values
+     * (E05-S11 spec 4.3: the document fields sent beside {@code ownerCalledAt}).
+     */
+    public static AgreementRefusedException invalidFields(List<String> fields) {
+        return new AgreementRefusedException(Reason.VALIDATION_FAILED,
+                fields.stream().map(field -> new Entry(field, null)).toList());
     }
 
     /** brokerage-agreement BR-16: only the lead's current assignee holding SALE or SALE_LEADER drafts. */
@@ -242,6 +255,41 @@ public final class AgreementRefusedException extends RuntimeException {
      */
     public static AgreementRefusedException tookEffect() {
         return new AgreementRefusedException(Reason.AGREEMENT_TOOK_EFFECT, List.of());
+    }
+
+    /**
+     * brokerage-agreement BR-5, BR-10 (E05-S11 spec S11-D4 step 5, S11-D5): the version is not the one locked for
+     * signing, or its 7 days have passed; one {@code versions[i]} entry per failing item of a batch, none for a single
+     * version.
+     */
+    public static AgreementRefusedException notAwaitingPaperRecord(List<Integer> itemIndexesOrEmpty) {
+        return new AgreementRefusedException(Reason.AGREEMENT_NOT_AWAITING_PAPER_RECORD, itemIndexesOrEmpty.stream()
+                .sorted().map(index -> new Entry("versions[" + index + "]", null)).toList());
+    }
+
+    /**
+     * brokerage-agreement BR-5 (E05-S11 spec S11-D4 step 6): the data versions the caller read are out of date; one
+     * {@code versions[i].expectedDataVersion} entry per failing item, items ascending.
+     */
+    public static AgreementRefusedException staleItems(List<Integer> itemIndexes) {
+        return new AgreementRefusedException(Reason.CONCURRENT_MODIFICATION, itemIndexes.stream().sorted()
+                .map(index -> new Entry("versions[" + index + "].expectedDataVersion", null)).toList());
+    }
+
+    /**
+     * brokerage-agreement US-2 AC-4 (E05-S11 spec S11-D4 step 8): one signed document is recorded only for versions of one
+     * owner; no entry.
+     */
+    public static AgreementRefusedException paperOwnersDiffer() {
+        return new AgreementRefusedException(Reason.AGREEMENT_PAPER_OWNERS_DIFFER, List.of());
+    }
+
+    /**
+     * brokerage-agreement BR-10, BR-11 (E05-S11 spec S11-D6): the version awaits activation on the owner's online answer,
+     * not on a recorded signed agreement, and the call to the owner belongs to the paper basis; no entry.
+     */
+    public static AgreementRefusedException paperRecordRequired() {
+        return new AgreementRefusedException(Reason.AGREEMENT_PAPER_RECORD_REQUIRED, List.of());
     }
 
     public Reason reason() {

@@ -234,7 +234,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 	// ==================== SD-1: the send ====================
 
 	@Test
-	void send_completeDraft_sentWithOneEventAndOneNotice() throws Exception {
+	void send_completeDraft_lockedWithOneEventNoNotice() throws Exception {
 		Done done = done();
 		Map<String, Object> agreementBefore = agreementRow(done.agreementId());
 		Map<String, Object> versionBefore = versionRow(done.agreementId());
@@ -270,10 +270,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(tiersBefore, tierRows(done.agreementId()));
 		assertEquals(List.of("CREATED 1 " + sale.userId(), "DRAFT_EDITED 1 " + sale.userId(),
 				"VERSION_SENT 1 " + sale.userId()), events(done.agreementId()));
-		List<Map<String, Object>> notices = jdbc.queryForList("select kind, destination from auth_email_notifications"
-				+ " where user_id = ? and kind = 'AGREEMENT_PENDING'", done.owner().userId());
-		String address = jdbc.queryForObject("select email from users where id = ?", String.class, done.owner().userId());
-		assertEquals(List.of(Map.of("kind", "AGREEMENT_PENDING", "destination", address)), notices);
+		assertEquals(0, notices(done.owner()));
 		assertEquals(0, accessRows(done.agreementId()));
 
 		Result detail = api.get(sale, AGREEMENTS + "/" + done.agreementId());
@@ -300,7 +297,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 		assertError(again, 409, "AGREEMENT_NOT_DRAFT", "[]");
 		assertEquals("This agreement has no draft to edit.", again.body().path("message").asString());
 		assertEquals(before, written(done));
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 
 		assertError(api.post(sale, AGREEMENTS, createBody(done.leadId(), done.unitId())), 409, "AGREEMENT_EXISTS", "[]");
 		Result eligibility = api.get(sale, LEADS + "/" + done.leadId() + "/brokerage-eligibility");
@@ -382,8 +379,8 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 		Result freeAnswer = send(sale, free.agreementId(), 1);
 
 		assertEquals(204, freeAnswer.status(), freeAnswer.rawBody());
-		assertEquals(1, notices(zeros.owner()));
-		assertEquals(1, notices(free.owner()));
+		assertEquals(0, notices(zeros.owner()));
+		assertEquals(0, notices(free.owner()));
 	}
 
 	// ==================== SD-4: the E05-S1 check on the draft's own basis ====================
@@ -484,7 +481,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 		Result answer = send(sale, id, 1);
 
 		assertEquals(204, answer.status(), answer.rawBody());
-		assertEquals(1, notices(owner));
+		assertEquals(0, notices(owner));
 	}
 
 	// ==================== SD-5: who sends ====================
@@ -536,7 +533,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 
 		assertEquals(204, answer.status(), answer.rawBody());
 		assertEquals("VERSION_SENT 1 " + otherSale.userId(), events(done.agreementId()).getLast());
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 	}
 
 	/** Spec S4-D2, security.md: no body field sets a status, a version number, an owner or a sending time. */
@@ -561,7 +558,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("AWAITING_OWNER", version.get("status"));
 		assertEquals(1, version.get("version_no"));
 		assertTrue(((Timestamp) version.get("sent_at")).toInstant().isAfter(Instant.parse("2026-01-01T00:00:00Z")));
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 	}
 
 	@Test
@@ -592,22 +589,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(before, written(done));
 	}
 
-	// ==================== SD-8: no verified address, no notice ====================
-
-	@Test
-	void send_ownerWithoutVerifiedAddress_sentWithoutNotice() throws Exception {
-		Done done = done();
-		jdbc.update("update users set email_verified_at = null where id = ?", done.owner().userId());
-
-		Result answer = send(sale, done.agreementId(), 1);
-
-		assertEquals(204, answer.status(), answer.rawBody());
-		assertEquals("AWAITING_OWNER", versionRow(done.agreementId()).get("status"));
-		assertEquals("VERSION_SENT 1 " + sale.userId(), events(done.agreementId()).getLast());
-		assertEquals(0, notices(done.owner()));
-	}
-
-	// ==================== SD-9: nothing outside brokerage but the notice ====================
+	// ==================== SD-9: nothing outside brokerage ====================
 
 	private record Snapshot(String leadStatus, long leadVersion, int activities, int leadAccessLogs, int intakes,
 			int suspensions, int inventoryAccessLogs, int intakeEvents, int mappings, int ownerships) {
@@ -629,7 +611,7 @@ class AgreementSendApiPostgresTest extends IntakeApiTestBase {
 	}
 
 	@Test
-	void send_writesNothingOutsideBrokerageButTheNotice() throws Exception {
+	void send_writesNothingOutsideBrokerage() throws Exception {
 		Done done = done();
 		String other = AgreementFixture.insert(jdbc, ids, ids.generateId(), done.leadId(), "CANCELLED", "CANCELLED");
 		created.add(other);

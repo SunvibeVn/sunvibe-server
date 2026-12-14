@@ -439,7 +439,7 @@ class BrokerageOpenApiTest {
 	@Test
 	void openApi_ownerOperations_idsTagSecurityAndAnswers() {
 		Map<String, List<String>> answers = Map.of(
-				"get /api/v1/me/brokerage-agreements listMyBrokerageAgreements", List.of("200", "401", "403", "500"),
+				"get /api/v1/me/brokerage-agreements listMyBrokerageAgreements", List.of("200", "401", "403", "404", "500"),
 				"post /api/v1/me/brokerage-agreements/confirmations confirmMyBrokerageAgreementVersions",
 				List.of("204", "400", "401", "403", "404", "409", "423", "429", "500"),
 				"post /api/v1/me/brokerage-agreements/{agreementId}/rejection rejectMyBrokerageAgreementVersion",
@@ -622,15 +622,17 @@ class BrokerageOpenApiTest {
 		JsonNode activation409 = contract.path("paths").path("/api/v1/staff/brokerage-agreements/{agreementId}/activation")
 				.path("post").path("responses").path("409").path("description");
 		for (String code : List.of("AGREEMENT_STATEMENT_OUTDATED", "AGREEMENT_VERSION_PERIOD_ENDED",
-				"AGREEMENT_NOT_ELIGIBLE")) {
+				"AGREEMENT_NOT_ELIGIBLE", "AGREEMENT_PAPER_RECORD_REQUIRED")) {
 			assertTrue(activation409.asString().contains(code), code);
 		}
 
 		JsonNode schemas = contract.path("components").path("schemas");
 		JsonNode activation = schemas.path("BrokerageAgreementActivationRequest");
-		assertEquals(List.of("documentNumber", "expectedDataVersion", "signedOn", "statementVersion",
-				"sunvibeSignatoryName", "sunvibeSignatoryTitle", "versionNo"), requiredOf(activation));
+		assertEquals(List.of("expectedDataVersion", "statementVersion", "versionNo"), requiredOf(activation));
 		JsonNode properties = activation.path("properties");
+		assertTrue(properties.path("ownerCalledAt").path("type").toString().contains("string"),
+				properties.path("ownerCalledAt").toString());
+		assertEquals("date-time", properties.path("ownerCalledAt").path("format").asString());
 		assertEquals("int64", properties.path("expectedDataVersion").path("format").asString());
 		assertEquals(0, properties.path("expectedDataVersion").path("minimum").asInt());
 		assertBounds(properties.path("versionNo"), 1, 10_000, false);
@@ -645,7 +647,7 @@ class BrokerageOpenApiTest {
 
 		JsonNode refusal = schemas.path("BrokerageAgreementActivationRefusalRequest");
 		assertEquals(List.of("expectedDataVersion", "reasonType", "versionNo"), requiredOf(refusal));
-		assertEquals("[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\"]",
+		assertEquals("[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\",\"RECORD_WRONG\",\"OWNER_DENIED\"]",
 				refusal.path("properties").path("reasonType").path("enum").toString());
 		assertEquals("[\"string\",\"null\"]", refusal.path("properties").path("note").path("type").toString());
 		assertEquals(500, refusal.path("properties").path("note").path("maxLength").asInt());
@@ -698,13 +700,13 @@ class BrokerageOpenApiTest {
 		assertEquals("#/components/schemas/BrokerageAgreementTerms", pending.path("terms").path("$ref").asString());
 
 		JsonNode activation = schemas.path("BrokerageAgreementVersionActivation").path("properties");
-		assertEquals(List.of("decidedAt", "decision", "documentNumber", "refusalNote", "refusalType", "signedOn",
-				"sunvibeSignatoryName", "sunvibeSignatoryTitle"), names(activation).stream().sorted().toList());
+		assertEquals(List.of("decidedAt", "decision", "documentNumber", "ownerCalledAt", "refusalNote", "refusalType",
+				"signedOn", "sunvibeSignatoryName", "sunvibeSignatoryTitle"), names(activation).stream().sorted().toList());
 		assertEquals("[\"ACTIVATED\",\"REFUSED\"]", activation.path("decision").path("enum").toString());
 		assertTrue(activation.path("refusalType").path("enum").toString()
 				.contains("\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\""), activation.path("refusalType").toString());
 		for (String nullable : List.of("documentNumber", "signedOn", "sunvibeSignatoryName", "sunvibeSignatoryTitle",
-				"refusalType", "refusalNote")) {
+				"refusalType", "refusalNote", "ownerCalledAt")) {
 			assertTrue(activation.path(nullable).path("type").toString().contains("null"), nullable);
 		}
 	}
@@ -850,7 +852,8 @@ class BrokerageOpenApiTest {
 				names(entry).stream().sorted().toList());
 		assertEquals("[\"CREATED\",\"DRAFT_EDITED\",\"VERSION_SENT\",\"OWNER_CONFIRMED\",\"OWNER_REJECTED\","
 				+ "\"VERSION_LAPSED\",\"DRAFT_OPENED\",\"ACTIVATED\",\"ACTIVATION_REFUSED\",\"VERSION_STARTED\",\"SUSPENDED\","
-				+ "\"SUSPENSION_RELEASED\",\"TERMINATED\",\"EXPIRED\",\"CANCELLED\",\"OTHER\"]",
+				+ "\"SUSPENSION_RELEASED\",\"TERMINATED\",\"EXPIRED\",\"CANCELLED\",\"PAPER_RECORDED\",\"OWNER_NOT_SIGNED\","
+				+ "\"OTHER\"]",
 				entry.path("type").path("enum").toString());
 		assertEquals("[\"STAFF\",\"OWNER\",\"SYSTEM\"]", entry.path("actorType").path("enum").toString());
 		assertEquals("[\"integer\",\"null\"]", entry.path("versionNo").path("type").toString());
@@ -999,6 +1002,174 @@ class BrokerageOpenApiTest {
 			assertTrue(suspension.path(nullable).path("type").toString().contains("null"), nullable);
 		}
 		assertEquals("date-time", suspension.path("suspendedAt").path("format").asString());
+	}
+
+	// ==================== E05-S11 (PR-2, section 4) ====================
+
+	/**
+	 * E05-S11 spec 4.1, PR-2: the paper record's operation with its id, tag, request schema and answers, and the bounds
+	 * of every field of its body, versions[i].agreementId among them.
+	 */
+	@Test
+	void paperRecords_operation_schemaBoundsAndAnswers() {
+		String path = "/api/v1/staff/brokerage-agreements/paper-records";
+		JsonNode post = commandOperation(path, "recordBrokerageAgreementPaper", "BrokerageAgreementPaperRecordRequest");
+		JsonNode responses = post.path("responses");
+		for (String code : List.of("VALIDATION_FAILED", "MALFORMED_REQUEST", "document.type", "versions[i].agreementId")) {
+			assertTrue(responses.path("400").path("description").asString().contains(code), code);
+		}
+		for (String code : List.of("FORBIDDEN", "AGREEMENT_ASSIGNEE_ONLY")) {
+			assertTrue(responses.path("403").path("description").asString().contains(code), code);
+		}
+		for (String code : List.of("AGREEMENT_NOT_AWAITING_PAPER_RECORD", "CONCURRENT_MODIFICATION",
+				"AGREEMENT_STATEMENT_OUTDATED", "AGREEMENT_PAPER_OWNERS_DIFFER", "AGREEMENT_NOT_ELIGIBLE")) {
+			assertTrue(responses.path("409").path("description").asString().contains(code), code);
+		}
+
+		JsonNode schemas = contract.path("components").path("schemas");
+		JsonNode request = schemas.path("BrokerageAgreementPaperRecordRequest");
+		assertEquals(List.of("document", "statementVersion", "versions"), requiredOf(request));
+		JsonNode properties = request.path("properties");
+		assertEquals(1, properties.path("statementVersion").path("minLength").asInt());
+		assertEquals(40, properties.path("statementVersion").path("maxLength").asInt());
+		assertEquals("#/components/schemas/BrokerageAgreementPaperDocumentInput",
+				properties.path("document").path("$ref").asString(), properties.path("document").toString());
+		assertEquals(1, properties.path("versions").path("minItems").asInt());
+		assertEquals(20, properties.path("versions").path("maxItems").asInt());
+		assertEquals("#/components/schemas/BrokerageAgreementPaperItemInput",
+				properties.path("versions").path("items").path("$ref").asString());
+
+		JsonNode document = schemas.path("BrokerageAgreementPaperDocumentInput");
+		assertEquals(List.of("number", "ownerSignatoryName", "signedOn", "sunvibeSignatoryName", "sunvibeSignatoryTitle",
+				"type"), requiredOf(document));
+		JsonNode documentFields = document.path("properties");
+		assertEquals("[\"CONTRACT\",\"ANNEX\"]", documentFields.path("type").path("enum").toString());
+		assertEquals(1, documentFields.path("number").path("minLength").asInt());
+		assertEquals(50, documentFields.path("number").path("maxLength").asInt());
+		assertEquals("date", documentFields.path("signedOn").path("format").asString());
+		for (String name : List.of("ownerSignatoryName", "sunvibeSignatoryName", "sunvibeSignatoryTitle")) {
+			assertEquals(1, documentFields.path(name).path("minLength").asInt(), name);
+			assertEquals(100, documentFields.path(name).path("maxLength").asInt(), name);
+		}
+
+		JsonNode item = schemas.path("BrokerageAgreementPaperItemInput");
+		assertEquals(List.of("agreementId", "expectedDataVersion", "versionNo"), requiredOf(item));
+		JsonNode itemFields = item.path("properties");
+		assertEquals(1, itemFields.path("agreementId").path("minLength").asInt());
+		assertEquals(26, itemFields.path("agreementId").path("maxLength").asInt());
+		assertBounds(itemFields.path("versionNo"), 1, 10_000, false);
+		assertEquals("int32", itemFields.path("versionNo").path("format").asString());
+		assertEquals("int64", itemFields.path("expectedDataVersion").path("format").asString());
+		assertEquals(0, itemFields.path("expectedDataVersion").path("minimum").asInt());
+	}
+
+	/** E05-S11 spec 4.2, NS-*: the not-signed record's operation, its answers and its request schema. */
+	@Test
+	void ownerRefusal_operation_schemaAndAnswers() {
+		String path = "/api/v1/staff/brokerage-agreements/{agreementId}/owner-refusal";
+		JsonNode post = commandOperation(path, "recordBrokerageAgreementNotSigned", "BrokerageAgreementNotSignedRequest");
+		JsonNode responses = post.path("responses");
+		for (String code : List.of("VALIDATION_FAILED", "MALFORMED_REQUEST")) {
+			assertTrue(responses.path("400").path("description").asString().contains(code), code);
+		}
+		for (String code : List.of("FORBIDDEN", "AGREEMENT_ASSIGNEE_ONLY")) {
+			assertTrue(responses.path("403").path("description").asString().contains(code), code);
+		}
+		for (String code : List.of("AGREEMENT_NOT_AWAITING_PAPER_RECORD", "CONCURRENT_MODIFICATION")) {
+			assertTrue(responses.path("409").path("description").asString().contains(code), code);
+		}
+
+		JsonNode request = contract.path("components").path("schemas").path("BrokerageAgreementNotSignedRequest");
+		assertEquals(List.of("expectedDataVersion", "versionNo"), requiredOf(request));
+		JsonNode properties = request.path("properties");
+		assertEquals(List.of("expectedDataVersion", "reason", "versionNo"), names(properties).stream().sorted().toList());
+		assertEquals("int64", properties.path("expectedDataVersion").path("format").asString());
+		assertEquals(0, properties.path("expectedDataVersion").path("minimum").asInt());
+		assertBounds(properties.path("versionNo"), 1, 10_000, false);
+		assertEquals("[\"string\",\"null\"]", properties.path("reason").path("type").toString());
+		assertEquals(500, properties.path("reason").path("maxLength").asInt());
+	}
+
+	/**
+	 * E05-S11 spec 4.6, S11-D12: the detail's statement and each version's paper record are nullable references in no
+	 * required list; the record's closed values list theirs, the document type null among them, and it has no user id.
+	 */
+	@Test
+	void detail_paperRecordAndStatement_nullableReferences() {
+		JsonNode schemas = contract.path("components").path("schemas");
+		JsonNode detail = schemas.path("BrokerageAgreementDetail");
+		assertTrue(detail.path("required").isMissingNode(), detail.toString());
+		assertNullableRef("BrokerageAgreementStatement", detail.path("properties").path("paperRecordStatement"));
+		JsonNode version = schemas.path("BrokerageAgreementVersion");
+		assertTrue(version.path("required").isMissingNode(), version.toString());
+		assertNullableRef("BrokerageAgreementPaperRecord", version.path("properties").path("paperRecord"));
+
+		JsonNode record = schemas.path("BrokerageAgreementPaperRecord");
+		assertTrue(record.isObject(), schemas.toString());
+		assertTrue(record.path("required").isMissingNode(), record.toString());
+		JsonNode properties = record.path("properties");
+		assertEquals(List.of("documentNumber", "documentType", "notSignedReason", "outcome", "ownerSignatoryName",
+				"recordedAt", "signedOn", "sunvibeSignatoryName", "sunvibeSignatoryTitle"),
+				names(properties).stream().sorted().toList());
+		assertEquals("[\"SIGNED\",\"NOT_SIGNED\"]", properties.path("outcome").path("enum").toString());
+		assertEquals("date-time", properties.path("recordedAt").path("format").asString());
+		assertEquals("[\"string\",\"null\"]", properties.path("documentType").path("type").toString());
+		assertEquals("[\"CONTRACT\",\"ANNEX\",null]", properties.path("documentType").path("enum").toString());
+		assertEquals("date", properties.path("signedOn").path("format").asString());
+		for (String nullable : List.of("documentType", "documentNumber", "signedOn", "ownerSignatoryName",
+				"sunvibeSignatoryName", "sunvibeSignatoryTitle", "notSignedReason")) {
+			assertTrue(properties.path(nullable).path("type").toString().contains("null"), nullable);
+		}
+	}
+
+	/**
+	 * E05-S11 spec 4.3, 4.5, 4.8: the activation names the call time and the recorder, the submission locks the draft for
+	 * signing on paper, and each landlord operation says it answers 404 where online answers are switched off.
+	 */
+	@Test
+	void paperTexts_activationSubmissionAndOwnerOperations() {
+		JsonNode paths = contract.path("paths");
+		JsonNode activation = paths.path("/api/v1/staff/brokerage-agreements/{agreementId}/activation").path("post")
+				.path("responses");
+		assertTrue(activation.path("400").path("description").asString().contains("ownerCalledAt"));
+		assertTrue(activation.path("403").path("description").asString().contains("recorded"),
+				activation.path("403").toString());
+		assertEquals("Lock the draft for signing with the owner on paper",
+				paths.path("/api/v1/staff/brokerage-agreements/{agreementId}/draft/submission").path("post")
+						.path("summary").asString());
+		String refused = "Refused with 404 where the landlord's online answers are switched off, which is every deployed"
+				+ " environment (brokerage-agreement BR-10); answered only in the dev, test and lan profiles.";
+		for (String owner : List.of("get /api/v1/me/brokerage-agreements",
+				"post /api/v1/me/brokerage-agreements/confirmations",
+				"post /api/v1/me/brokerage-agreements/{agreementId}/rejection")) {
+			String[] parts = owner.split(" ");
+			JsonNode operation = paths.path(parts[1]).path(parts[0]);
+			assertTrue(operation.path("description").asString().contains(refused), owner);
+			assertTrue(operation.path("responses").path("404").path("description").asString().contains("NOT_FOUND"),
+					owner);
+		}
+	}
+
+	/** A staff command operation: its one method, id, tag, no own security entry, request schema and seven answers. */
+	private JsonNode commandOperation(String path, String operationId, String requestSchema) {
+		assertEquals(List.of("post"), names(contract.path("paths").path(path)), path);
+		JsonNode post = contract.path("paths").path(path).path("post");
+		assertEquals(operationId, post.path("operationId").asString());
+		assertEquals(List.of("post " + path), operationsWithId(operationId));
+		assertEquals("[\"Brokerage agreement\"]", post.path("tags").toString());
+		assertTrue(post.path("security").isMissingNode(), post.toString());
+		assertEquals("#/components/schemas/" + requestSchema,
+				post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
+		JsonNode responses = post.path("responses");
+		assertEquals(List.of("204", "400", "401", "403", "404", "409", "500"), names(responses).stream().sorted().toList(),
+				path);
+		assertTrue(responses.path("204").path("content").isMissingNode(), responses.path("204").toString());
+		for (String status : List.of("400", "401", "403", "404", "409", "500")) {
+			assertEquals("#/components/schemas/ErrorResponse", schemaRef(responses.path(status)), path + " " + status);
+		}
+		assertTrue(responses.path("404").path("description").asString().contains("NOT_FOUND"), path);
+		assertTrue(responses.path("500").path("description").asString().contains("INTERNAL_ERROR"), path);
+		return post;
 	}
 
 	private List<String> operationsWithId(String operationId) {

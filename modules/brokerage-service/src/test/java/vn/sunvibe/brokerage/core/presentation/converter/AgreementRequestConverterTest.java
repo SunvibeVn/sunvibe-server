@@ -96,10 +96,10 @@ class AgreementRequestConverterTest {
     @Test
     void toActivateCommand_valuesAsSent() {
         assertEquals(new AgreementActivateCommand(AGREEMENT, 7L, 2, "brokerage-activation-2026-11", " HDMG-2026/014 ",
-                        LocalDate.parse("2026-11-16"), "Nguyen Van A", "Director"),
+                        LocalDate.parse("2026-11-16"), "Nguyen Van A", "Director", null),
                 converter.toActivateCommand(AGREEMENT, new BrokerageAgreementActivationRequest(7L, 2,
                         "brokerage-activation-2026-11", " HDMG-2026/014 ", LocalDate.parse("2026-11-16"),
-                        "Nguyen Van A", "Director")));
+                        "Nguyen Van A", "Director", null)));
     }
 
     /** RF-1, spec S6-D4: another refusal type is refused on reasonType with the two allowed values. */
@@ -110,7 +110,8 @@ class AgreementRequestConverterTest {
                     () -> converter.toRefuseActivationCommand(AGREEMENT,
                             new BrokerageAgreementActivationRefusalRequest(0L, 1, type, null)), type);
             assertEquals(Reason.VALIDATION_FAILED, refused.reason());
-            assertEquals(List.of(new Entry("reasonType", List.of("DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER"))),
+            assertEquals(List.of(new Entry("reasonType", List.of("DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER", "RECORD_WRONG",
+                            "OWNER_DENIED"))),
                     refused.entries());
         }
         assertEquals(new AgreementRefuseActivationCommand(AGREEMENT, 3L, 1, ActivationRefusalType.SIGNER_NOT_OWNER,

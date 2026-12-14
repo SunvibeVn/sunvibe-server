@@ -73,6 +73,13 @@ public interface AgreementDomainRepository {
     List<String> dueActivationLapseAgreementIds(Instant answeredAtOrBefore, int limit);
 
     /**
+     * The ids of the agreements whose OWNER_CONFIRMED version holds a SIGNED paper record made at or before
+     * {@code cutoff}, the oldest record first, then by id, at most {@code limit} (E05-S11 spec S11-D8: the 14-day lapses
+     * due that run from the record).
+     */
+    List<String> duePaperActivationLapseAgreementIds(Instant cutoff, int limit);
+
+    /**
      * The ids of the agreements whose ACTIVATED version holds its activation record and starts on or before
      * {@code startOnOrBefore}, the oldest start first, then by id, at most {@code limit} (E05-S6 spec S6-D6: the starts
      * due).

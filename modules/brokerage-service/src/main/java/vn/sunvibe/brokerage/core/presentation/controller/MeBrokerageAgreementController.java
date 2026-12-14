@@ -31,7 +31,8 @@ import vn.sunvibe.shared.dto.response.error.ErrorResponse;
  * The owner's brokerage agreements in their account (brokerage-agreement US-2 AC-1 to AC-5; E05-S5 spec 4, S5-D15). The
  * path rule {@code /api/v1/me/**} asks for a session and no role: the owner may hold none. Who is an owner, and whose
  * agreement an id is, the use cases decide, and every other caller gets the answer of nothing (US-2 AC-1, spec S5-D18).
- * Every path runs without open-in-view (ADR-012 decision 8).
+ * Where the landlord's online answers are switched off, every operation answers that same nothing (E05-S11 spec 4.8,
+ * S11-D16). Every path runs without open-in-view (ADR-012 decision 8).
  */
 @RestController
 @RequestMapping(MeBrokerageAgreementController.PATH)
@@ -42,6 +43,11 @@ public class MeBrokerageAgreementController {
 
     public static final String PATH = "/api/v1/me/brokerage-agreements";
 
+    /** E05-S11 spec 4.8, S11-D16: the sentence every operation of this class carries. */
+    private static final String ONLINE_ANSWERS_OFF = "Refused with 404 where the landlord's online answers are switched"
+            + " off, which is every deployed environment (brokerage-agreement BR-10); answered only in the dev, test and"
+            + " lan profiles.";
+
     private final AgreementCommandUseCase commands;
     private final AgreementQueryUseCase queries;
     private final OwnerActorResolver owners;
@@ -50,13 +56,17 @@ public class MeBrokerageAgreementController {
 
     @GetMapping
     @Operation(operationId = "listMyBrokerageAgreements",
-            summary = "The signed-in account's brokerage agreements with every version sent to them; each read is logged")
+            summary = "The signed-in account's brokerage agreements with every version sent to them; each read is logged",
+            description = ONLINE_ANSWERS_OFF)
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "At most 50 agreements, newest sending first; an account"
                     + " that is not an owner gets an empty list"),
             @ApiResponse(responseCode = "401", description = "No valid access token (security chain)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Access denied (security chain)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: the landlord's online answers are switched off"
+                    + " on this server; nothing read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -69,7 +79,8 @@ public class MeBrokerageAgreementController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(operationId = "confirmMyBrokerageAgreementVersions",
             summary = "Confirm one or several versions sent to the account, with the current password and the statement"
-                    + " read; all or none")
+                    + " read; all or none",
+            description = ONLINE_ANSWERS_OFF)
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Every version was confirmed, each recorded on its own; no"
                     + " body (read the list again)"),
@@ -103,7 +114,8 @@ public class MeBrokerageAgreementController {
     @PostMapping("/{agreementId}/rejection")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(operationId = "rejectMyBrokerageAgreementVersion",
-            summary = "Decline the version waiting for the account's answer, with an optional private reason")
+            summary = "Decline the version waiting for the account's answer, with an optional private reason",
+            description = ONLINE_ANSWERS_OFF)
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "The version was declined and the agreement is drafting"
                     + " again; no body (read the list again)"),

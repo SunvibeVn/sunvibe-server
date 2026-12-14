@@ -22,7 +22,9 @@ import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -40,7 +42,8 @@ import java.util.UUID;
  * READ COMMITTED read-write chunk transaction, and releases the lease in a {@code finally}. A chunk reads its candidates
  * and their facts first (the set form of the display facts), then for each listing in id order decides whether the public
  * read would show it now, by its rule (listing-publish BR-11, listing BR-4: an unreadable fact is not visible, fail
- * closed), and for each listing whose fingerprint (visible, data version) differs from the stored one writes the new one
+ * closed), reads the KT-1 dates of the visible ones (listing-detail E07-S3 spec E07S3-D10), and for each listing whose
+ * fingerprint (visible, data version, KT-1 date) differs from the stored one writes the new one
  * with the guarded write and appends the listing's signal, due now, whether or not the write wrote (LJ-23). A failed chunk
  * is counted and logged, and the walk goes on. The claim, a page read and the release are not caught (plan E06S7c-P4); a
  * release that fails after the walk failed is added to the walk's exception as suppressed.
@@ -60,6 +63,8 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
 
     private final ListingDomainRepository listings;
     private final DisplayConditionsAssembler assembler;
+    /** The KT-1 dates of a chunk's visible listings, in the chunk's transaction (listing-detail E07-S3 E07S3-D10). */
+    private final VisitDateAssembler visitDates;
     /** The system archive's use case, whose methods open their own transactions (listing-publish E06-S9 E06S9-D9). */
     private final ListingAgreementEndUseCase agreementEnds;
     private final EventOutboxPort outbox;
@@ -71,20 +76,21 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
 
     @Autowired
     public ListingEvaluationService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
-                                    ListingAgreementEndUseCase agreementEnds, EventOutboxPort outbox,
-                                    TransactionTemplate transactions) {
-        this(listings, assembler, agreementEnds, outbox, transactions, CHUNK_SIZE);
+                                    VisitDateAssembler visitDates, ListingAgreementEndUseCase agreementEnds,
+                                    EventOutboxPort outbox, TransactionTemplate transactions) {
+        this(listings, assembler, visitDates, agreementEnds, outbox, transactions, CHUNK_SIZE);
     }
 
     /** The chunk size is a seam of the unit tests; production uses {@link #CHUNK_SIZE}. */
     ListingEvaluationService(ListingDomainRepository listings, DisplayConditionsAssembler assembler,
-                             ListingAgreementEndUseCase agreementEnds, EventOutboxPort outbox,
-                             TransactionTemplate transactions, int chunkSize) {
+                             VisitDateAssembler visitDates, ListingAgreementEndUseCase agreementEnds,
+                             EventOutboxPort outbox, TransactionTemplate transactions, int chunkSize) {
         if (chunkSize < 1 || chunkSize > CHUNK_SIZE) {
             throw new IllegalArgumentException("a chunk holds 1 to " + CHUNK_SIZE + " listings");
         }
         this.listings = listings;
         this.assembler = assembler;
+        this.visitDates = visitDates;
         this.agreementEnds = agreementEnds;
         this.outbox = outbox;
         this.chunkSize = chunkSize;
@@ -200,7 +206,9 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
 
     /**
      * E06S7c-D3 to D5, in the chunk's transaction: every read before any write, then per changed listing in id order its
-     * guarded fingerprint write and its signal.
+     * guarded fingerprint write and its signal. The reads are the candidates, their display facts, and the KT-1 dates of
+     * the visible ones in one read of survey (listing-detail E07-S3 spec E07S3-D10; none when no listing is visible or
+     * none has a usable source); a failure of that read fails the chunk, as a failed set read does (E07S3-D8).
      */
     private ChunkResult evaluate(List<String> page, Instant now) {
         List<PublicationCandidate> candidates = listings.findPublicationCandidates(page).stream()
@@ -210,20 +218,29 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
         candidates.forEach(candidate -> freshness.put(candidate.row().listingId(), candidate.freshness()));
         List<ListingConditions> conditions = assembler.withoutLock(
                 candidates.stream().map(PublicationCandidate::row).toList(), freshness, now);
-        int changed = 0;
         int unreadable = 0;
+        boolean[] visible = new boolean[candidates.size()];
+        List<ListingConditions> visibleEntries = new ArrayList<>();
         for (int index = 0; index < candidates.size(); index++) {
-            PublicationCandidate candidate = candidates.get(index);
             ListingConditions entry = conditions.get(index);
             if (!entry.readable()) {
                 unreadable++;
             }
             // listing-publish BR-11, listing BR-4: the public read's rule over the stored state and the published terms
-            boolean visible = entry.readable() && ListingDisplayPolicy.liveReasons(entry.conditionsOrNull(),
-                    candidate.publishedTerms(), now).isEmpty();
-            PublicFingerprint current = new PublicFingerprint(visible, candidate.row().rowVersion());
+            visible[index] = entry.readable() && ListingDisplayPolicy.liveReasons(entry.conditionsOrNull(),
+                    candidates.get(index).publishedTerms(), now).isEmpty();
+            if (visible[index]) {
+                visibleEntries.add(entry);
+            }
+        }
+        Map<String, LocalDate> datesOfVisible = visitDates.visitedOn(visibleEntries);
+        int changed = 0;
+        for (int index = 0; index < candidates.size(); index++) {
+            PublicationCandidate candidate = candidates.get(index);
+            String listingId = candidate.row().listingId();
+            PublicFingerprint current = new PublicFingerprint(visible[index], candidate.row().rowVersion(),
+                    visible[index] ? datesOfVisible.get(listingId) : null);
             if (current.differsFrom(candidate.storedOrNull())) {
-                String listingId = candidate.row().listingId();
                 listings.saveFingerprint(listingId, candidate.storedOrNull(), current, now);
                 outbox.append(ListingChangedEvent.now(listingId));
                 changed++;

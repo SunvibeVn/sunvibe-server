@@ -19,9 +19,10 @@ public record BrokerageAgreementActivationRefusalRequest(
         @Schema(description = "The number of the version awaiting activation")
         Integer versionNo,
         @NotNull
-        @Schema(allowableValues = {"DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER"}, description = "DOCUMENT_DIFFERS: the signed"
-                + " document differs from the version; SIGNER_NOT_OWNER: the owner's side was not signed by the owner who"
-                + " confirmed it")
+        @Schema(allowableValues = {"DOCUMENT_DIFFERS", "SIGNER_NOT_OWNER", "RECORD_WRONG", "OWNER_DENIED"},
+                description = "DOCUMENT_DIFFERS: the signed document differs from the version; SIGNER_NOT_OWNER: the"
+                        + " owner's side was not signed by the owner; RECORD_WRONG: the record differs from the signed"
+                        + " document; OWNER_DENIED: the owner says they did not sign it or agreed other terms")
         String reasonType,
         @Size(max = 500)
         @Schema(nullable = true, description = "Optional and private; trimmed, and stored only when not blank; no control"

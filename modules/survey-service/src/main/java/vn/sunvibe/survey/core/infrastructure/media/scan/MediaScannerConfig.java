@@ -3,9 +3,11 @@ package vn.sunvibe.survey.core.infrastructure.media.scan;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
-import vn.sunvibe.survey.core.application.shared.external.media.ScannerSilentException;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
+import vn.sunvibe.media.scan.ClamAvScanner;
+import vn.sunvibe.media.scan.MalwareScanner;
+import vn.sunvibe.media.scan.ScannerSilentException;
+import vn.sunvibe.media.scan.StubMalwareScanner;
+import vn.sunvibe.media.common.ProbeResult;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties.ScannerKind;
 
@@ -19,7 +21,7 @@ public class MediaScannerConfig {
     @Bean
     MalwareScanner malwareScanner(MediaProperties media, MediaClock clock) {
         if (media.getScanner() == ScannerKind.STUB) {
-            return new StubMalwareScanner(clock);
+            return new StubMalwareScanner(clock::now);
         }
         if (media.getScanner() == ScannerKind.CLAMAV) {
             MediaProperties.Clamav clamav = media.getClamav();

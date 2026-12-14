@@ -32,11 +32,11 @@ import vn.sunvibe.survey.core.application.service.media.MediaRestoreReconciliati
 import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
 import vn.sunvibe.survey.core.application.shared.media.MediaIncidentRecorder;
 import vn.sunvibe.survey.core.application.shared.media.MediaWorkCounters;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
+import vn.sunvibe.media.processor.ImageNormalizer;
+import vn.sunvibe.media.scan.MalwareScanner;
 import vn.sunvibe.survey.core.domain.model.media.PauseReason;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.common.SourceFormat;
 import vn.sunvibe.survey.core.domain.repository.media.IntakeHealthRepository;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 import vn.sunvibe.survey.core.infrastructure.config.MediaRuntimeMode;

@@ -38,8 +38,9 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 /**
  * The owner surface of auth-service on a real PostgreSQL (property-create intake spec 5.1, D5-5, D5-10, A-12, SV-029): the
  * standing is read from the row and never from a managed entity, a notice lives and dies with the caller's transaction,
- * and two parallel grants never meet on the primary key. The annotations are those of
- * {@link vn.sunvibe.FlywayPostgresMigrationTest}, so both share one context. Needs Docker, like that test.
+ * and two parallel grants never meet on the primary key. The annotations are the persistence tests' set (Flyway on,
+ * {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so they share one context;
+ * {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -24,6 +25,8 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.brokerage.AgreementFixture;
 import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -44,6 +47,8 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 	private static final String NUMBER = "HDMG-2026/014";
 	private static final String NAME = "Nguyen Van A";
 	private static final String TITLE = "Director";
+	private static final String OWNER_NAME = "Tran Thi B";
+	private static final String UNKNOWN = "01JUNKNOWN0000000000000000";
 	private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 	private static final Object ABSENT = new Object();
 
@@ -635,7 +640,7 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 
 		Result other = refuse(manager, chain.agreementId(), dataVersion, 1, "OTHER", null);
 		assertError(other, 400, "VALIDATION_FAILED", "[{\"field\":\"reasonType\",\"message\":\"This value is not accepted.\","
-				+ "\"allowedValues\":[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\"]}]");
+				+ "\"allowedValues\":[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\",\"RECORD_WRONG\",\"OWNER_DENIED\"]}]");
 		assertBadField(refuse(manager, chain.agreementId(), dataVersion, 1, "DOCUMENT_DIFFERS", "n".repeat(501)), "note",
 				"n".repeat(501));
 		assertBadField(refuse(manager, chain.agreementId(), dataVersion, 1, "DOCUMENT_DIFFERS", "Rent‮differs"),
@@ -670,10 +675,10 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 
 	/** NT-1 (US-3 AC-5; BR-17; S6-D13): one neutral notice for the owner; none without a verified address; none on refusal. */
 	@Test
-	void activate_ownerNotice_oneNeutralRowNoneWithoutAddress() throws Exception {
+	void activate_anyOwner_noNoticeRow() throws Exception {
 		Chain chain = confirmed();
 		assertEquals(204, activate(manager, chain.agreementId()).status());
-		assertEquals(1, notices(chain.owner(), "AGREEMENT_ACTIVATED"));
+		assertEquals(0, notices(chain.owner(), "AGREEMENT_ACTIVATED"));
 
 		Chain withoutAddress = confirmed();
 		jdbc.update("update users set email_verified_at = null where id = ?", withoutAddress.owner().userId());
@@ -819,5 +824,364 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 						+ " order by next_attempt_at, id", String.class, chain.unitId()));
 		assertEquals(2, count("select count(distinct event_id) from outbox_events where aggregate_id = ?",
 				chain.unitId()));
+	}
+
+	// ==================== E05-S11: fixtures and calls of the paper basis ====================
+
+	/** {@link #drafted} locked by the Sale, who then records its signed paper: version 1 awaits activation on paper. */
+	private Chain recorded() throws Exception {
+		Chain chain = drafted(today(), today().plusMonths(6));
+		send(sale, chain.agreementId());
+		recordPaper(sale, chain.agreementId());
+		return chain;
+	}
+
+	/**
+	 * AV-2's chain: the Sale drafts, {@code sender} sends as the assignee, the leader records the signed paper as the
+	 * assignee, then {@code assignee} holds the lead.
+	 */
+	private Chain recordedByLeader(TestUser sender, TestUser assignee) throws Exception {
+		Chain chain = drafted(today(), today().plusMonths(6));
+		fixture.checklists().reassign(leader, chain.leadId(), sender);
+		send(sender, chain.agreementId());
+		fixture.checklists().reassign(leader, chain.leadId(), leader);
+		recordPaper(leader, chain.agreementId());
+		fixture.checklists().reassign(leader, chain.leadId(), assignee);
+		return chain;
+	}
+
+	/** The assignee records the signed paper of version 1 (E05-S11 spec 4.1): a contract signed today. */
+	private void recordPaper(TestUser recorder, String agreementId) throws Exception {
+		Map<String, Object> document = new LinkedHashMap<>();
+		document.put("type", "CONTRACT");
+		document.put("number", NUMBER);
+		document.put("signedOn", today().toString());
+		document.put("ownerSignatoryName", OWNER_NAME);
+		document.put("sunvibeSignatoryName", NAME);
+		document.put("sunvibeSignatoryTitle", TITLE);
+		Map<String, Object> item = new LinkedHashMap<>();
+		item.put("agreementId", agreementId);
+		item.put("versionNo", 1);
+		item.put("expectedDataVersion", rowVersion(agreementId));
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("statementVersion", RecordingStatement.VERSION);
+		body.put("document", document);
+		body.put("versions", List.of(item));
+		Result answer = api.post(recorder, AGREEMENTS + "/paper-records", body);
+		assertEquals(204, answer.status(), answer.rawBody());
+	}
+
+	/** The minute of version 1's paper record: the earliest call time its activation accepts. */
+	private Instant recordedMinute(String agreementId) {
+		return instant(versionRow(agreementId, 1).get("paper_recorded_at")).truncatedTo(ChronoUnit.MINUTES);
+	}
+
+	/** The paper body of the activation (E05-S11 spec 4.3), no document field; the call time when one is given. */
+	private static Map<String, Object> paperBody(long dataVersion, int versionNo, String statement,
+			Instant calledAtOrNull) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("expectedDataVersion", dataVersion);
+		body.put("versionNo", versionNo);
+		body.put("statementVersion", statement);
+		if (calledAtOrNull != null) {
+			body.put("ownerCalledAt", calledAtOrNull.toString());
+		}
+		return body;
+	}
+
+	private Result activation(TestUser caller, String agreementId, Map<String, Object> body) throws Exception {
+		return api.post(caller, AGREEMENTS + "/" + agreementId + "/activation", body);
+	}
+
+	/** Version 1 at its current data version, the paper statement, the call at the record's minute. */
+	private Result activateOnPaper(TestUser caller, String agreementId) throws Exception {
+		return activation(caller, agreementId, paperBody(rowVersion(agreementId), 1, PaperActivationStatement.VERSION,
+				recordedMinute(agreementId)));
+	}
+
+	/** A 400 VALIDATION_FAILED with one entry per field in this order, none with accepted values, no value quoted. */
+	private static void assertFields(Result answer, String... fields) {
+		assertEquals(400, answer.status(), answer.rawBody());
+		assertEquals("VALIDATION_FAILED", answer.body().path("code").asString(), answer.rawBody());
+		List<String> named = new ArrayList<>();
+		for (JsonNode entry : answer.body().path("errors")) {
+			named.add(entry.path("field").asString());
+			assertTrue(entry.path("allowedValues").isMissingNode(), answer.rawBody());
+		}
+		assertEquals(List.of(fields), named, answer.rawBody());
+		for (String value : List.of(NUMBER, NAME, TITLE)) {
+			assertFalse(answer.rawBody().contains(value), answer.rawBody());
+		}
+	}
+
+	// ==================== E05-S11 AV-1 to AV-6: the activation on the paper basis ====================
+
+	/**
+	 * AV-1 (US-3 AC-2, AC-5; BR-11, BR-17; E05-S11 spec S11-D6): an independent manager activates a SIGNED-recorded
+	 * version with the paper statement and a call at the record's minute; the decision holds the statement and the call
+	 * time and no document column, the record stays, the outbox rows are E05-S6's, no notice row; the detail answers the
+	 * call time.
+	 */
+	@Test
+	void activate_paperRecordCallTime_effectiveNoDocumentNoNotice() throws Exception {
+		Chain chain = recorded();
+		long before = rowVersion(chain.agreementId());
+		Instant calledAt = recordedMinute(chain.agreementId());
+		Map<String, Object> recorded = versionRow(chain.agreementId(), 1);
+		String ownerNotices = "select count(*) from auth_email_notifications where user_id = ?";
+		int notices = count(ownerNotices, chain.owner().userId());
+
+		Result answer = activation(manager, chain.agreementId(), paperBody(before, 1, PaperActivationStatement.VERSION,
+				calledAt));
+
+		assertEquals(204, answer.status(), answer.rawBody());
+		Map<String, Object> version = versionRow(chain.agreementId(), 1);
+		assertEquals("EFFECTIVE", version.get("status"));
+		assertEquals("ACTIVATED", version.get("activation_decision"));
+		assertEquals(manager.userId(), version.get("activation_decided_by"));
+		assertEquals(PaperActivationStatement.VERSION, version.get("activation_statement_version"));
+		assertEquals(calledAt, instant(version.get("owner_called_at")));
+		for (String column : List.of("signed_document_number", "signed_document_date", "sunvibe_signatory_name",
+				"sunvibe_signatory_title", "activation_refusal_type", "owner_answer")) {
+			assertNull(version.get(column), column);
+		}
+		for (String column : List.of("paper_outcome", "paper_recorded_by", "paper_recorded_at",
+				"paper_document_number")) {
+			assertEquals(recorded.get(column), version.get(column), column);
+		}
+		Map<String, Object> agreement = agreementRow(chain.agreementId());
+		assertEquals("ACTIVE", agreement.get("status"));
+		assertEquals(before + 1, agreement.get("version"));
+		assertEquals("ACTIVATED 1 " + manager.userId(), events(chain.agreementId()).getLast());
+		assertEquals(List.of("listing-unit-advertising " + UnitAdvertisingChangedEvent.TYPE,
+						"listing-unit-advertising " + UnitAdvertisingChangedEvent.TYPE),
+				jdbc.queryForList("select consumer || ' ' || event_type from outbox_events where aggregate_id = ?"
+						+ " order by next_attempt_at, id", String.class, chain.unitId()));
+		assertEquals(notices, count(ownerNotices, chain.owner().userId()));
+
+		JsonNode read = detail(manager, chain.agreementId());
+		JsonNode activation = read.path("versions").path(0).path("activation");
+		assertEquals("ACTIVATED", activation.path("decision").asString(), activation.toString());
+		assertEquals(calledAt, Instant.parse(activation.path("ownerCalledAt").asString()));
+		for (String field : List.of("documentNumber", "signedOn", "sunvibeSignatoryName", "sunvibeSignatoryTitle")) {
+			assertTrue(activation.path(field).isNull(), field);
+		}
+		assertTrue(read.path("advertising").path("allowed").asBoolean(), read.path("advertising").toString());
+	}
+
+	/**
+	 * AV-2 (US-3 AC-1, BR-16, E-10; S11-D6): the recorder (a leader who recorded as the assignee, the lead then
+	 * reassigned), an author holding a manager role and the current assignee are not independent: 403 and false in the
+	 * detail; nothing written; an independent manager may decide.
+	 */
+	@Test
+	void activate_recorderAuthorOrAssignee_notIndependent() throws Exception {
+		TestUser sender = survey.user("Paper Sender", "SALE", "SALE_LEADER");
+		TestUser assignee = survey.user("Paper Assignee", "SALE_LEADER");
+		Chain chain = recordedByLeader(sender, assignee);
+		Written before = written(chain);
+
+		for (TestUser decider : List.of(leader, sender, assignee)) {
+			assertError(activateOnPaper(decider, chain.agreementId()), 403, "AGREEMENT_ACTIVATOR_NOT_INDEPENDENT", "[]");
+			assertFalse(detail(decider, chain.agreementId()).path("viewerMayDecideActivation").asBoolean(),
+					decider.userId());
+		}
+
+		assertEquals(before, written(chain));
+		assertTrue(detail(manager, chain.agreementId()).path("viewerMayDecideActivation").asBoolean());
+	}
+
+	/** AV-2 with the refusal (E05-S11 plan S11-P14): the recorder's refusal answers 403 and writes nothing. */
+	@Test
+	void refuse_recorder_notIndependent() throws Exception {
+		TestUser sender = survey.user("Paper Refusal Sender", "SALE", "SALE_LEADER");
+		Chain chain = recordedByLeader(sender, sale);
+		Written before = written(chain);
+
+		assertError(refuse(leader, chain.agreementId(), rowVersion(chain.agreementId()), 1, "RECORD_WRONG", null), 403,
+				"AGREEMENT_ACTIVATOR_NOT_INDEPENDENT", "[]");
+
+		assertEquals(before, written(chain));
+		assertEquals(204, refuse(manager, chain.agreementId(), rowVersion(chain.agreementId()), 1, "RECORD_WRONG", null)
+				.status());
+	}
+
+	/**
+	 * S6-D1 steps 2 to 4 with the paper body (E05-S11 plan S11-P14): no token 401; a SALE, a CUSTOMER and the owner 403
+	 * FORBIDDEN; a SIGNED-recorded version on a basis lead the manager cannot see and an unknown id one 404 body; nothing
+	 * written.
+	 */
+	@Test
+	void activate_paperBodyRoleOrVisibility_forbiddenOrNotFound() throws Exception {
+		Chain chain = recorded();
+		TestUser customer = survey.user("Paper Activation Customer", "CUSTOMER");
+		Written before = written(chain);
+
+		Result anonymous = activateOnPaper(null, chain.agreementId());
+		assertEquals(401, anonymous.status(), anonymous.rawBody());
+		for (TestUser caller : List.of(sale, customer, chain.owner())) {
+			assertError(activateOnPaper(caller, chain.agreementId()), 403, "FORBIDDEN", "[]");
+		}
+		assertEquals(before, written(chain));
+
+		// as activate_roleOrVisibility_forbiddenOrNotFound: the agreement rests on a lead id no viewer finds, its version
+		// recorded on paper an hour ago
+		String hidden = AgreementFixture.insert(jdbc, ids, ids.generateId(), ids.generateId(), "AWAITING_CONFIRMATION",
+				"OWNER_CONFIRMED");
+		created.add(hidden);
+		Instant recordedAt = now().minus(Duration.ofHours(1));
+		jdbc.update("update brokerage_agreement_versions set sent_at = ?, paper_outcome = 'SIGNED', paper_recorded_by = ?,"
+				+ " paper_recorded_at = ?, paper_statement_version = ?, paper_document_type = 'CONTRACT',"
+				+ " paper_document_number = ?, paper_signed_on = ?, paper_owner_signatory_name = ?,"
+				+ " paper_sunvibe_signatory_name = ?, paper_sunvibe_signatory_title = ? where agreement_id = ?",
+				Timestamp.from(recordedAt.minus(Duration.ofHours(1))), AgreementFixture.FIXTURE_USER,
+				Timestamp.from(recordedAt), RecordingStatement.VERSION, NUMBER, Date.valueOf(today()), OWNER_NAME, NAME,
+				TITLE, hidden);
+		Instant calledAt = now().minus(Duration.ofMinutes(1));
+		assertNotFound(activation(manager, hidden, paperBody(0L, 1, PaperActivationStatement.VERSION, calledAt)));
+		assertNotFound(activation(manager, UNKNOWN, paperBody(0L, 1, PaperActivationStatement.VERSION, calledAt)));
+		assertEquals(List.of(), events(hidden));
+		assertEquals("OWNER_CONFIRMED", versionRow(hidden, 1).get("status"));
+	}
+
+	/**
+	 * AV-3 where online answers are open (US-3 AC-2, E-19; S11-D6): a call time on a version the landlord confirmed online
+	 * answers 409 AGREEMENT_PAPER_RECORD_REQUIRED with either statement and writes nothing; the old body still activates
+	 * it as E05-S6 does.
+	 */
+	@Test
+	void activate_oldPathWithCallTime_paperRecordRequired() throws Exception {
+		Chain chain = confirmed();
+		Written before = written(chain);
+		Instant calledAt = now().minus(Duration.ofMinutes(1));
+
+		for (String statement : List.of(ActivationStatement.VERSION, PaperActivationStatement.VERSION)) {
+			assertError(activation(manager, chain.agreementId(), paperBody(rowVersion(chain.agreementId()), 1, statement,
+					calledAt)), 409, "AGREEMENT_PAPER_RECORD_REQUIRED", "[]");
+		}
+		assertEquals(before, written(chain));
+
+		assertEquals(204, activate(manager, chain.agreementId()).status());
+		Map<String, Object> version = versionRow(chain.agreementId(), 1);
+		assertEquals("EFFECTIVE", version.get("status"));
+		assertEquals(NUMBER, version.get("signed_document_number"));
+		assertNull(version.get("owner_called_at"));
+	}
+
+	/**
+	 * AV-3 (BR-10's last bullet): a version the landlord confirmed online lapses 14 days after that answer, the old
+	 * statement is answered where online answers are open, and the refusal still takes it.
+	 */
+	@Test
+	void refuse_oldPath_refusedAndLapseAtOnlineAnswer() throws Exception {
+		Chain chain = confirmed();
+		Instant answered = instant(versionRow(chain.agreementId(), 1).get("owner_answered_at"));
+		JsonNode awaiting = detail(manager, chain.agreementId());
+		JsonNode read = awaiting.path("versions").path(0);
+		assertEquals(answered.plus(Duration.ofDays(14)), Instant.parse(read.path("activateBy").asString()));
+		assertTrue(read.path("paperRecord").isNull(), read.toString());
+		assertEquals(ActivationStatement.VERSION, awaiting.path("activationStatement").path("version").asString());
+
+		Result answer = refuse(manager, chain.agreementId(), rowVersion(chain.agreementId()), 1, "OWNER_DENIED", null);
+
+		assertEquals(204, answer.status(), answer.rawBody());
+		Map<String, Object> version = versionRow(chain.agreementId(), 1);
+		assertEquals("ACTIVATION_REFUSED", version.get("status"));
+		assertEquals("OWNER_DENIED", version.get("activation_refusal_type"));
+		assertEquals("DRAFTING", agreementRow(chain.agreementId()).get("status"));
+	}
+
+	/**
+	 * AV-4 where online answers are open (US-3 AC-2, BR-17; S11-D6): on a paper basis, valid document fields without a
+	 * call time answer on ownerCalledAt; a body with neither answers on documentNumber before any read; a call after now
+	 * or before the record's minute answers on ownerCalledAt; each document field sent beside the call time answers on
+	 * itself; no value quoted, nothing written.
+	 */
+	@Test
+	void activate_paperBasisBodies_400ByField() throws Exception {
+		Chain chain = recorded();
+		Written before = written(chain);
+		String id = chain.agreementId();
+		long dataVersion = rowVersion(id);
+		Instant minute = recordedMinute(id);
+		String paper = PaperActivationStatement.VERSION;
+
+		assertFields(activate(manager, id, dataVersion, 1, paper, NUMBER, today().toString(), NAME, TITLE),
+				"ownerCalledAt");
+		for (String agreementId : List.of(id, UNKNOWN)) {
+			assertFields(activation(manager, agreementId, paperBody(dataVersion, 1, paper, null)), "documentNumber");
+		}
+		assertFields(activation(manager, id, paperBody(dataVersion, 1, paper, now().plus(Duration.ofHours(1)))),
+				"ownerCalledAt");
+		assertFields(activation(manager, id, paperBody(dataVersion, 1, paper, minute.minusSeconds(1))),
+				"ownerCalledAt");
+		Map<String, Object> document = new LinkedHashMap<>();
+		document.put("documentNumber", NUMBER);
+		document.put("signedOn", today().toString());
+		document.put("sunvibeSignatoryName", NAME);
+		document.put("sunvibeSignatoryTitle", TITLE);
+		Map<String, Object> every = paperBody(dataVersion, 1, paper, minute);
+		for (Map.Entry<String, Object> field : document.entrySet()) {
+			Map<String, Object> body = paperBody(dataVersion, 1, paper, minute);
+			body.put(field.getKey(), field.getValue());
+			assertFields(activation(manager, id, body), field.getKey());
+			every.put(field.getKey(), field.getValue());
+		}
+		assertFields(activation(manager, id, every), "documentNumber", "signedOn", "sunvibeSignatoryName",
+				"sunvibeSignatoryTitle");
+
+		assertEquals(before, written(chain));
+	}
+
+	/** AV-5 (S11-D6): each basis takes its own statement; the other one answers 409 and writes nothing. */
+	@Test
+	void activate_statementOfOtherBasis_outdated() throws Exception {
+		Chain paper = recorded();
+		Chain online = confirmed();
+		Written paperBefore = written(paper);
+		Written onlineBefore = written(online);
+
+		assertError(activation(manager, paper.agreementId(), paperBody(rowVersion(paper.agreementId()), 1,
+				ActivationStatement.VERSION, recordedMinute(paper.agreementId()))), 409, "AGREEMENT_STATEMENT_OUTDATED",
+				"[]");
+		assertError(activate(manager, online.agreementId(), rowVersion(online.agreementId()), 1,
+				PaperActivationStatement.VERSION, NUMBER, today().toString(), NAME, TITLE), 409,
+				"AGREEMENT_STATEMENT_OUTDATED", "[]");
+
+		assertEquals(paperBefore, written(paper));
+		assertEquals(onlineBefore, written(online));
+	}
+
+	/**
+	 * AV-6 (US-3 AC-3, BR-11): the two new reasons refuse a SIGNED-recorded version with their type and the trimmed
+	 * note, the record kept; an unknown type answers 400 with the four accepted values.
+	 */
+	@Test
+	void refuse_newReasons_refusedWithType() throws Exception {
+		for (String type : List.of("RECORD_WRONG", "OWNER_DENIED")) {
+			Chain chain = recorded();
+
+			Result answer = refuse(manager, chain.agreementId(), rowVersion(chain.agreementId()), 1, type,
+					"  Called the owner.  ");
+
+			assertEquals(204, answer.status(), answer.rawBody());
+			Map<String, Object> version = versionRow(chain.agreementId(), 1);
+			assertEquals("ACTIVATION_REFUSED", version.get("status"));
+			assertEquals("REFUSED", version.get("activation_decision"));
+			assertEquals(type, version.get("activation_refusal_type"));
+			assertEquals("Called the owner.", version.get("activation_refusal_note"));
+			assertEquals("SIGNED", version.get("paper_outcome"));
+			assertEquals("DRAFTING", agreementRow(chain.agreementId()).get("status"));
+			assertEquals("ACTIVATION_REFUSED 1 " + manager.userId(), events(chain.agreementId()).getLast());
+			assertEquals(type, detail(manager, chain.agreementId()).path("versions").path(0).path("activation")
+					.path("refusalType").asString());
+		}
+		Chain other = recorded();
+		Written before = written(other);
+		assertError(refuse(manager, other.agreementId(), rowVersion(other.agreementId()), 1, "LOST", null), 400,
+				"VALIDATION_FAILED", "[{\"field\":\"reasonType\",\"message\":\"This value is not accepted.\","
+						+ "\"allowedValues\":[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\",\"RECORD_WRONG\","
+						+ "\"OWNER_DENIED\"]}]");
+		assertEquals(before, written(other));
 	}
 }

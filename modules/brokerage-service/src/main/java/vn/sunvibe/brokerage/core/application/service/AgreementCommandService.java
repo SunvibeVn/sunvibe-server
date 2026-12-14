@@ -11,7 +11,10 @@ import vn.sunvibe.brokerage.core.application.command.AgreementCancelCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementConfirmCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementCreateCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementPaperItemInput;
+import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -24,7 +27,6 @@ import vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundExceptio
 import vn.sunvibe.brokerage.core.application.shared.AgreementSwitches;
 import vn.sunvibe.brokerage.core.application.shared.external.account.AccountPasswordPort;
 import vn.sunvibe.brokerage.core.application.shared.external.account.OwnerAccountPort;
-import vn.sunvibe.brokerage.core.application.shared.external.account.OwnerNoticePort;
 import vn.sunvibe.brokerage.core.application.shared.external.account.PasswordCheck;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadPort;
@@ -45,6 +47,11 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.DueTransition;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperActivationStatement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperOutcomeType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
+import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
@@ -73,6 +80,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
@@ -101,6 +109,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     private static final List<String> TRANSACTION_TYPES = Arrays.stream(TransactionType.values()).map(Enum::name)
             .toList();
     private static final String PASSWORD_FIELD = "currentPassword";
+    private static final String OWNER_CALLED_AT_FIELD = "ownerCalledAt";
 
     private final BasisLeadPort leads;
     private final IntakeBasisPort bases;
@@ -108,7 +117,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     private final AgreementDomainRepository agreements;
     private final AgreementTrailDomainRepository trail;
     private final IdGenerator<String> ids;
-    private final OwnerNoticePort notices;
     private final AgreementSwitches switches;
     private final AccountPasswordPort passwords;
     /** The owner's writes, and each agreement of the lapse job, in a transaction of their own (plan E05S5-P4). */
@@ -122,7 +130,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     public AgreementCommandService(BasisLeadPort leads, IntakeBasisPort bases, OwnerAccountPort accounts,
                                    AgreementDomainRepository agreements, AgreementTrailDomainRepository trail,
-                                   IdGenerator<String> ids, OwnerNoticePort notices, AgreementSwitches switches,
+                                   IdGenerator<String> ids, AgreementSwitches switches,
                                    AccountPasswordPort passwords, TransactionTemplate transactions,
                                    EventOutboxPort outbox, AgreementSuspensionDomainRepository suspensions) {
         this.leads = leads;
@@ -131,7 +139,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         this.agreements = agreements;
         this.trail = trail;
         this.ids = ids;
-        this.notices = notices;
         this.switches = switches;
         this.passwords = passwords;
         this.transactions = transactions;
@@ -246,10 +253,10 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     /**
      * Statements (E05-S4 spec 5.2): one agreement read with its versions, fee rows and tier rows, one locked lead read,
-     * one basis read, at most one owner standing read, then the guarded update of the agreement row and the draft's row,
-     * one history insert, and auth's notice (one user read and one notice insert, in this transaction). It appends no
-     * outbox event, writes no access log and changes no lead, intake or ownership row (brokerage-agreement BR-18; spec
-     * S4-D9). The agreement is read before the lead's lock, since it names the lead; a change committed in between fails
+     * one basis read, at most one owner standing read, then the guarded update of the agreement row and the draft's row
+     * and one history insert. The version is locked for signing on paper; no landlord notice is sent (E05-S11 spec
+     * S11-D10, D9-25). It appends no outbox event, writes no access log and changes no lead, intake or ownership row
+     * (brokerage-agreement BR-18; spec S4-D9). The agreement is read before the lead's lock, since it names the lead; a change committed in between fails
      * the guarded update, which answers 409 with nothing written. Two sends, or a send and an edit, of one agreement
      * serialize on the lead's row lock.
      */
@@ -293,8 +300,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         agreements.update(agreement.sendDraft(now));
         trail.recordEvent(agreement.getId(), draft.getVersionNo(), AgreementEventType.VERSION_SENT, actor.userId(), now);
-        // brokerage-agreement BR-10 and BR-17: the owner party's account gets a neutral notice by user id.
-        notices.agreementPending(agreement.getOwnerUserId());
     }
 
     /**
@@ -307,6 +312,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      */
     @Override
     public void confirmByOwner(AgreementConfirmCommand command, String ownerUserId) {
+        // brokerage-agreement US-2 AC-1 (E05-S11 spec S11-D16): where the landlord's online answers are off, the operation
+        // is not found for anyone, before any read and before the password is counted.
+        if (!switches.ownerOnlineAnswersEnabled()) {
+            throw new BrokerageNotFoundException();
+        }
         // brokerage-agreement US-2 AC-1: every other caller and id gets one not-found, before the password is counted.
         reads.executeWithoutResult(status -> command.versions()
                 .forEach(item -> boundVersion(ownerUserId, item.agreementId(), item.versionNo())));
@@ -377,6 +387,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     @Override
     @Transactional
     public void rejectByOwner(AgreementRejectCommand command, String ownerUserId) {
+        // brokerage-agreement US-2 AC-3 (E05-S11 spec S11-D16): where the landlord's online answers are off, the operation
+        // is not found for anyone, before the reason's rule and any read.
+        if (!switches.ownerOnlineAnswersEnabled()) {
+            throw new BrokerageNotFoundException();
+        }
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         // brokerage-agreement BR-17 (E05-S5 spec 3.3): the reason's rule is part of the body's shape, so it answers first,
         // the same for every caller and id.
@@ -389,6 +404,150 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         // brokerage-agreement US-2 AC-3, E-6: the agreement is drafting again and the Sale may open a new draft.
         agreements.update(agreement.rejectByOwner(command.versionNo(), ownerUserId, command.reasonOrNull(), now));
         trail.recordEvent(agreement.getId(), command.versionNo(), AgreementEventType.OWNER_REJECTED, ownerUserId, now);
+    }
+
+    /**
+     * Statements (E05-S11 spec S11-D4): one agreement read per item with its versions and their fee and tier rows, in
+     * agreement-id order; one locked read per distinct basis lead, in lead-id order; the basis and owner reads of the
+     * E05-S1 check per item; then per item, in agreement-id order, the guarded update of the agreement row with its
+     * version row and one history insert. Lock order: every lead before any agreement row, leads by id, agreement rows by
+     * id (the guarded update takes the row lock, E05-S8 spec S8-D18), so a batch waits on no single command or job in the
+     * opposite order, and two batches take shared rows in one order. No outbox event (the answer changes only at an
+     * activation), no notice, no access row, no lead, intake or ownership change (brokerage-agreement BR-17, BR-18). A
+     * change committed between an item's read and its update fails that guarded update and rolls the whole batch back.
+     */
+    @Override
+    @Transactional
+    public void recordPaper(AgreementPaperRecordCommand command, StaffViewer actor) {
+        // Step 1, brokerage-agreement BR-10 (spec S11-D3): the document's values, a request error, before any read; a
+        // document is not signed after today in Vietnam.
+        PaperDocument document = PaperDocument.of(command.documentType(), command.documentNumber(), command.signedOn(),
+                command.ownerSignatoryName(), command.sunvibeSignatoryName(), command.sunvibeSignatoryTitle(),
+                AgreementVersion.todayInVietnam(AppClock.currentUTC()));
+        List<AgreementPaperItemInput> items = command.items();
+        for (AgreementPaperItemInput item : items) {
+            if (item.agreementId() == null
+                    || !AgreementQueryService.AGREEMENT_ID.matcher(item.agreementId()).matches()) {
+                throw new BrokerageNotFoundException();
+            }
+        }
+        // Step 2: every item's agreement, read in agreement-id order before any lock; one not-found for every item.
+        List<Integer> order = IntStream.range(0, items.size()).boxed()
+                .sorted(Comparator.comparing(index -> items.get(index).agreementId())).toList();
+        Map<Integer, BrokerageAgreement> read = new LinkedHashMap<>();
+        for (int index : order) {
+            read.put(index, agreements.findById(items.get(index).agreementId())
+                    .orElseThrow(BrokerageNotFoundException::new));
+        }
+        // Step 3: the distinct basis leads, each locked to the commit in lead-id order and visible to the actor (lock
+        // order of spec S11-D4: every lead before any agreement row).
+        Map<String, BasisLeadFacts> lockedLeads = new TreeMap<>();
+        List<String> leadIds = read.values().stream().map(BrokerageAgreement::getBasisLeadId).distinct().sorted()
+                .toList();
+        for (String leadId : leadIds) {
+            lockedLeads.put(leadId, leads.findVisibleForUpdate(leadId, actor.userId(), actor.expandedAuthorities())
+                    .orElseThrow(BrokerageNotFoundException::new));
+        }
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        // Step 4, brokerage-agreement BR-16 and E-10: only each lead's current assignee holding SALE or SALE_LEADER
+        // records the paper; the right moves with a reassignment.
+        for (BasisLeadFacts lead : lockedLeads.values()) {
+            if (!EligibilityPolicy.assignedSale(lead.assignedUserIdOrNull(), actor.userId(),
+                    actor.expandedAuthorities())) {
+                throw AgreementRefusedException.assigneeOnly();
+            }
+        }
+        // Step 5, brokerage-agreement BR-5, BR-10: only a version locked for signing, within its 7 days.
+        List<Integer> notAwaiting = new ArrayList<>();
+        read.forEach((index, agreement) -> {
+            if (versionOf(agreement, items.get(index).versionNo()).filter(version -> version.answerableAt(now))
+                    .isEmpty()) {
+                notAwaiting.add(index);
+            }
+        });
+        if (!notAwaiting.isEmpty()) {
+            throw AgreementRefusedException.notAwaitingPaperRecord(notAwaiting);
+        }
+        // Step 6, brokerage-agreement BR-5: each item checks the data version the caller read.
+        List<Integer> stale = new ArrayList<>();
+        read.forEach((index, agreement) -> {
+            if (agreement.getRowVersionOrNull() == null
+                    || agreement.getRowVersionOrNull() != items.get(index).expectedDataVersion()) {
+                stale.add(index);
+            }
+        });
+        if (!stale.isEmpty()) {
+            throw AgreementRefusedException.staleItems(stale);
+        }
+        // Step 7, brokerage-agreement BR-10: the Sale made the recording statement the server holds now.
+        if (!RecordingStatement.VERSION.equals(command.statementVersion())) {
+            throw AgreementRefusedException.statementOutdated();
+        }
+        // Step 8, brokerage-agreement US-2 AC-4: one document covers several units of the same owner only.
+        if (read.values().stream().map(BrokerageAgreement::getOwnerUserId).distinct().count() > 1) {
+            throw AgreementRefusedException.paperOwnersDiffer();
+        }
+        // Step 9, brokerage-agreement US-2 AC-5, E-2: the basis, the BR-3 stops and the owner are checked again for
+        // each item, on its version's own basis.
+        Map<Integer, List<ReasonGroup>> stopped = new LinkedHashMap<>();
+        read.forEach((index, agreement) -> {
+            AgreementVersion version = versionOf(agreement, items.get(index).versionNo()).orElseThrow();
+            List<ReasonGroup> groups = draftGroups(agreement, version, agreement.getBasisLeadId());
+            if (!groups.isEmpty()) {
+                stopped.put(index, groups);
+            }
+        });
+        if (!stopped.isEmpty()) {
+            throw AgreementRefusedException.notEligibleItems(stopped);
+        }
+        // Step 10, brokerage-agreement US-2 AC-1, AC-4: each version gets its own record and its own history row, in
+        // agreement-id order.
+        PaperRecord record = PaperRecord.signed(actor.userId(), now, RecordingStatement.VERSION, document);
+        read.forEach((index, agreement) -> {
+            int versionNo = items.get(index).versionNo();
+            agreements.update(agreement.recordSignedPaper(versionNo, record, now));
+            trail.recordEvent(agreement.getId(), versionNo, AgreementEventType.PAPER_RECORDED, actor.userId(), now);
+        });
+    }
+
+    /**
+     * Statements (E05-S11 spec S11-D5): one agreement read, one locked lead read (held to the end, lock order of E05-S2
+     * spec S2-D4), then the guarded update of the agreement row with its version row and one history insert. No
+     * statement and no E05-S1 recheck (refusing a "no" would keep the version pending for nothing, as E05-S5 and E05-S6
+     * spec S6-D4 decided), no outbox event, no notice, no access row, no lead change (brokerage-agreement BR-17, BR-18).
+     */
+    @Override
+    @Transactional
+    public void recordNotSigned(AgreementNotSignedCommand command, StaffViewer actor) {
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        // brokerage-agreement BR-17 (spec S11-D3, S11-D5): the reason's rule is part of the body's shape, so it answers
+        // first, before any read.
+        PaperRecord record = PaperRecord.notSigned(actor.userId(), now, command.reasonOrNull());
+        if (command.agreementId() == null
+                || !AgreementQueryService.AGREEMENT_ID.matcher(command.agreementId()).matches()) {
+            throw new BrokerageNotFoundException();
+        }
+        BrokerageAgreement agreement = agreements.findById(command.agreementId())
+                .orElseThrow(BrokerageNotFoundException::new);
+        // The basis lead's row stays locked to the commit (lock order of E05-S2 spec S2-D4: the lead, then the
+        // agreement's row through the guarded update). An agreement whose lead the actor may not see answers as an
+        // unknown one.
+        BasisLeadFacts lead = leads.findVisibleForUpdate(agreement.getBasisLeadId(), actor.userId(),
+                actor.expandedAuthorities()).orElseThrow(BrokerageNotFoundException::new);
+        // brokerage-agreement BR-16 and E-10: only the lead's current assignee holding SALE or SALE_LEADER records it.
+        if (!EligibilityPolicy.assignedSale(lead.assignedUserIdOrNull(), actor.userId(), actor.expandedAuthorities())) {
+            throw AgreementRefusedException.assigneeOnly();
+        }
+        // brokerage-agreement BR-5, BR-10: only the version locked for signing, within its 7 days.
+        if (versionOf(agreement, command.versionNo()).filter(version -> version.answerableAt(now)).isEmpty()) {
+            throw AgreementRefusedException.notAwaitingPaperRecord(List.of());
+        }
+        // brokerage-agreement BR-5: the change checks the data version the caller read.
+        requireDataVersion(agreement, command.expectedDataVersion());
+        // brokerage-agreement US-2 AC-3, E-6: the agreement is drafting again and the Sale opens a new draft.
+        agreements.update(agreement.recordNotSigned(command.versionNo(), record, now));
+        trail.recordEvent(agreement.getId(), command.versionNo(), AgreementEventType.OWNER_NOT_SIGNED, actor.userId(),
+                now);
     }
 
     /**
@@ -449,29 +608,63 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     }
 
     /**
-     * Statements (E05-S6 spec S6-D1, plan E05S6-P4): one agreement read with its versions and their fee and tier rows,
-     * one locked lead read, one read of the version's authors, the basis and owner reads of the E05-S1 check; then the
-     * guarded update of the agreement row with the version's row, one history insert, the outbox appends and auth's
-     * notice, in this order, all in this transaction. The update comes first, so a lost race writes nothing at all. No
-     * access row, no lead, intake or ownership change (brokerage-agreement BR-17, BR-18).
+     * Statements (E05-S6 spec S6-D1, plan E05S6-P4, E05-S11 spec S11-D6): one agreement read with its versions and their
+     * fee and tier rows, one locked lead read, one read of the version's authors, the basis and owner reads of the E05-S1
+     * check; then the guarded update of the agreement row with the version's row, one history insert and the outbox
+     * appends, in this order, all in this transaction. The update comes first, so a lost race writes nothing at all. The
+     * version's basis picks the body: on a SIGNED paper record the time of the manager's call to the owner, on the
+     * owner's online confirmation (the old path, only where online answers are on) the signed document's values. No
+     * landlord notice (E05-S11 spec S11-D10, D9-25), no access row, no lead, intake or ownership change
+     * (brokerage-agreement BR-17, BR-18).
      */
     @Override
     @Transactional
     public void activate(AgreementActivateCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
-        // brokerage-agreement BR-11 (spec S6-D3): the signed document's values, a request error, before any read; a
-        // document is not signed after today in Vietnam.
-        SignedDocument document = SignedDocument.of(command.documentNumber(), command.signedOn(),
-                command.sunvibeSignatoryName(), command.sunvibeSignatoryTitle(), AgreementVersion.todayInVietnam(now));
+        Instant ownerCalledAt = command.ownerCalledAtOrNull();
+        SignedDocument document = null;
+        if (ownerCalledAt == null) {
+            // brokerage-agreement US-3 AC-2, E-19 (E05-S11 spec S11-D6): where the landlord's online answers are off,
+            // only the call time activates, so a body without it is refused before any read, whatever else it holds.
+            if (!switches.ownerOnlineAnswersEnabled()) {
+                throw AgreementRefusedException.invalid(OWNER_CALLED_AT_FIELD, null);
+            }
+            // brokerage-agreement BR-11 (spec S6-D3): the signed document's values, a request error, before any read; a
+            // document is not signed after today in Vietnam.
+            document = SignedDocument.of(command.documentNumber(), command.signedOn(), command.sunvibeSignatoryName(),
+                    command.sunvibeSignatoryTitle(), AgreementVersion.todayInVietnam(now));
+        } else {
+            // brokerage-agreement US-3 AC-2 (E05-S11 spec S11-D6, plan S11-P5): beside a call time the document is the
+            // paper record's, so each document value sent answers on its field; a call is not made after now.
+            List<String> sent = documentFieldsSent(command);
+            if (!sent.isEmpty()) {
+                throw AgreementRefusedException.invalidFields(sent);
+            }
+            if (ownerCalledAt.isAfter(now)) {
+                throw AgreementRefusedException.invalid(OWNER_CALLED_AT_FIELD, null);
+            }
+        }
         AwaitingActivation awaiting = awaitingActivation(command.agreementId(), command.expectedDataVersion(),
                 command.versionNo(), actor, now);
-        // brokerage-agreement BR-11: the manager made the statement the server holds now.
-        if (!ActivationStatement.VERSION.equals(command.statementVersion())) {
+        AgreementVersion version = awaiting.version();
+        // brokerage-agreement US-3 AC-1, AC-2, E-19 (E05-S11 spec S11-D6): the body of the version's basis. A paper
+        // record takes the call time, made no earlier than the record's minute; the old path takes the document.
+        PaperRecord record = version.getPaperRecordOrNull();
+        boolean paperBasis = record != null && record.outcome() == PaperOutcomeType.SIGNED;
+        if (paperBasis && (ownerCalledAt == null
+                || ownerCalledAt.isBefore(record.recordedAt().truncatedTo(ChronoUnit.MINUTES)))) {
+            throw AgreementRefusedException.invalid(OWNER_CALLED_AT_FIELD, null);
+        }
+        if (!paperBasis && ownerCalledAt != null) {
+            throw AgreementRefusedException.paperRecordRequired();
+        }
+        // brokerage-agreement BR-11: the manager made the statement the server holds now for the version's basis.
+        String statement = paperBasis ? PaperActivationStatement.VERSION : ActivationStatement.VERSION;
+        if (!statement.equals(command.statementVersion())) {
             throw AgreementRefusedException.statementOutdated();
         }
         // brokerage-agreement US-3 AC-4, BR-6: a version whose end date has passed is not put in effect; a start date
         // in the past is allowed, and the right then starts at the activation.
-        AgreementVersion version = awaiting.version();
         if (!now.isBefore(version.endsAt())) {
             throw AgreementRefusedException.periodEnded();
         }
@@ -482,8 +675,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
             throw AgreementRefusedException.notEligible(groups);
         }
         BrokerageAgreement agreement = awaiting.agreement();
-        ActivationDecision decision = ActivationDecision.activated(actor.userId(), now, ActivationStatement.VERSION,
-                document);
+        // E05-S11 plan S11-P7: the call time is stored as PostgreSQL holds it, to the microsecond.
+        ActivationDecision decision = paperBasis
+                ? ActivationDecision.activatedOnPaper(actor.userId(), now, PaperActivationStatement.VERSION,
+                        ownerCalledAt.truncatedTo(ChronoUnit.MICROS))
+                : ActivationDecision.activated(actor.userId(), now, ActivationStatement.VERSION, document);
         agreements.update(agreement.activate(version.getVersionNo(), decision, now));
         trail.recordEvent(agreement.getId(), version.getVersionNo(), AgreementEventType.ACTIVATED, actor.userId(), now);
         // brokerage-agreement BR-12 (ADR-012 decision 6, ADR-014 decision 2): the unit's answer changes now, at the
@@ -491,8 +687,6 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         for (OutboxEvent event : activationEvents(agreement.getUnitId(), now, version.startsAt(), version.endsAt())) {
             outbox.append(event);
         }
-        // brokerage-agreement US-3 AC-5, BR-17: the owner party's account gets a neutral notice by user id.
-        notices.agreementActivated(agreement.getOwnerUserId());
     }
 
     /**
@@ -537,6 +731,27 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         return List.copyOf(events);
     }
 
+    /**
+     * The document fields an activation body sends beside a call time (E05-S11 plan S11-P5), in the order
+     * documentNumber, signedOn, sunvibeSignatoryName, sunvibeSignatoryTitle; a value is sent when it is not null.
+     */
+    private static List<String> documentFieldsSent(AgreementActivateCommand command) {
+        List<String> sent = new ArrayList<>();
+        if (command.documentNumber() != null) {
+            sent.add("documentNumber");
+        }
+        if (command.signedOn() != null) {
+            sent.add("signedOn");
+        }
+        if (command.sunvibeSignatoryName() != null) {
+            sent.add("sunvibeSignatoryName");
+        }
+        if (command.sunvibeSignatoryTitle() != null) {
+            sent.add("sunvibeSignatoryTitle");
+        }
+        return List.copyOf(sent);
+    }
+
     /** The agreement awaiting a decision on its version, with that version and the basis lead read under its lock. */
     private record AwaitingActivation(BrokerageAgreement agreement, AgreementVersion version, BasisLeadFacts lead) {
     }
@@ -545,8 +760,9 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * Steps 3 to 7 of E05-S6 spec S6-D1, shared by the activation and its refusal (S6-D4), the first failing one
      * answering: the id and the agreement (404); its basis lead, locked to the commit and visible to the actor (404;
      * lock order of E05-S2 spec S2-D4: the lead, then the agreement's row through the guarded update); the actor is
-     * independent (403); the agreement, with its due transitions applied, awaits confirmation with that version
-     * confirmed and within its 14 days (409); the data version (409).
+     * independent of the version (403; E05-S11 spec S11-D6 adds its paper's recorder); the agreement, with its due
+     * transitions applied, awaits confirmation with that version confirmed and within its 14 days (409); the data
+     * version (409).
      */
     private AwaitingActivation awaitingActivation(String agreementId, long expectedDataVersion, int versionNo,
                                                   StaffViewer actor, Instant now) {
@@ -558,7 +774,10 @@ public class AgreementCommandService implements AgreementCommandUseCase {
                 actor.expandedAuthorities()).orElseThrow(BrokerageNotFoundException::new);
         // brokerage-agreement BR-11, BR-16 (spec S6-D2): the decider is not the lead's current assignee, whatever role
         // the assignee holds, and wrote no version from 1 to n: a new draft starts as a copy of the latest version.
-        if (actor.userId().equals(lead.assignedUserIdOrNull())
+        // E05-S11 spec S11-D6: nor did the decider record that version's paper, whoever holds the lead since.
+        boolean recorder = versionOf(agreement, versionNo).map(AgreementVersion::getPaperRecordOrNull)
+                .filter(record -> actor.userId().equals(record.recordedByUserId())).isPresent();
+        if (actor.userId().equals(lead.assignedUserIdOrNull()) || recorder
                 || trail.versionAuthors(agreement.getId(), versionNo).contains(actor.userId())) {
             throw AgreementRefusedException.notIndependent();
         }
@@ -577,11 +796,12 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     }
 
     /**
-     * One run of the lapse job (E05-S5 spec S5-D8, plan E05S5-P4): one selection of at most 100 due agreements, then per
-     * agreement a short transaction of its own with one agreement read, the guarded update and one history insert. No
-     * lead lock: like the owner's commands it writes only through the agreement row's guarded update. No ShedLock: two
-     * instances' runs that load one row compute the same lapse, and the loser of the row-version race writes nothing, its
-     * history row included, because the update comes first.
+     * One run of the lapse job (E05-S5 spec S5-D8, plan E05S5-P4, E05-S6 spec S6-D5, E05-S11 spec S11-D8): three
+     * selections of at most 100 due agreements each, one after the other's stores, and per agreement a short transaction
+     * of its own with one agreement read, the guarded update and one history insert. No lead lock: like the owner's
+     * commands it writes only through the agreement row's guarded update. No ShedLock: two instances' runs that load one
+     * row compute the same lapse, and the loser of the row-version race writes nothing, its history row included,
+     * because the update comes first.
      */
     @Override
     public int storeDueLapses() {
@@ -594,7 +814,12 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         // within 14 days lapses; the second branch of the same run, at most 100 more.
         List<String> dueActivation = agreements.dueActivationLapseAgreementIds(
                 now.minus(AgreementVersion.ACTIVATION_WINDOW), MAX_LAPSES_PER_RUN);
-        return stored + storeEach(dueActivation, agreementId -> storeDueLapse(agreementId, now));
+        stored += storeEach(dueActivation, agreementId -> storeDueLapse(agreementId, now));
+        // brokerage-agreement BR-11, US-3 AC-4 (E05-S11 spec S11-D8): a version whose signed paper was recorded and that
+        // nobody activated within 14 days of the record lapses; the third branch of the same run, at most 100 more.
+        List<String> duePaper = agreements.duePaperActivationLapseAgreementIds(
+                now.minus(AgreementVersion.ACTIVATION_WINDOW), MAX_LAPSES_PER_RUN);
+        return stored + storeEach(duePaper, agreementId -> storeDueLapse(agreementId, now));
     }
 
     /**

@@ -7,6 +7,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswerType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperOutcomeType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
@@ -175,6 +176,31 @@ public final class InMemoryAgreementRepository implements AgreementDomainReposit
                             version.getOwnerAnswerOrNull().answeredAt()));
         }
         return answeredById.entrySet().stream()
+                .sorted(Map.Entry.<String, Instant>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey)
+                .limit(limit)
+                .toList();
+    }
+
+    /**
+     * The agreements whose OWNER_CONFIRMED version holds a SIGNED paper record made at or before the cutoff, oldest
+     * first, then id.
+     */
+    @Override
+    public List<String> duePaperActivationLapseAgreementIds(Instant cutoff, int limit) {
+        calls.add("duePaperActivationLapseAgreementIds");
+        Map<String, Instant> recordedById = new HashMap<>();
+        for (BrokerageAgreement agreement : agreements.values()) {
+            agreement.getVersions().stream()
+                    .filter(version -> version.getStatus() == VersionStatus.OWNER_CONFIRMED
+                            && version.getPaperRecordOrNull() != null
+                            && version.getPaperRecordOrNull().outcome() == PaperOutcomeType.SIGNED
+                            && !version.getPaperRecordOrNull().recordedAt().isAfter(cutoff))
+                    .findFirst()
+                    .ifPresent(version -> recordedById.put(agreement.getId(),
+                            version.getPaperRecordOrNull().recordedAt()));
+        }
+        return recordedById.entrySet().stream()
                 .sorted(Map.Entry.<String, Instant>comparingByValue().thenComparing(Map.Entry.comparingByKey()))
                 .map(Map.Entry::getKey)
                 .limit(limit)

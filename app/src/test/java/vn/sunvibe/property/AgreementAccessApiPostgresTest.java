@@ -231,13 +231,14 @@ class AgreementAccessApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(200, answer.status(), answer.rawBody());
 		JsonNode detail = answer.body();
 		assertEquals(List.of("activationStatement", "advertising", "agreementId", "basisLeadId", "createdAt", "dataVersion",
-				"endedAt", "moreSuspensions", "status", "suspensions", "termination", "transactionType", "unitCode", "unitId",
-				"versions", "viewerIsAssignedSale", "viewerMayDecideActivation", "viewerStopActions"), sortedKeys(detail));
+				"endedAt", "moreSuspensions", "paperRecordStatement", "status", "suspensions", "termination",
+				"transactionType", "unitCode", "unitId", "versions", "viewerIsAssignedSale", "viewerMayDecideActivation",
+				"viewerStopActions"), sortedKeys(detail));
 		assertEquals(1, detail.path("versions").size(), answer.rawBody());
 		JsonNode version = detail.path("versions").path(0);
 		assertEquals(List.of("activateBy", "activation", "advertisingScope", "answerBy", "createdAt", "endDate",
-				"exteriorPhotoConsent", "feePolicy", "ownerAnsweredAt", "ownerRejectionReason", "photoConsent", "sentAt",
-				"startDate", "status", "terms", "versionNo"), sortedKeys(version));
+				"exteriorPhotoConsent", "feePolicy", "ownerAnsweredAt", "ownerRejectionReason", "paperRecord",
+				"photoConsent", "sentAt", "startDate", "status", "terms", "versionNo"), sortedKeys(version));
 		assertEquals(id, detail.path("agreementId").asString());
 		assertEquals("DRAFTING", detail.path("status").asString());
 		assertEquals("LONG_TERM_RENT", detail.path("transactionType").asString());

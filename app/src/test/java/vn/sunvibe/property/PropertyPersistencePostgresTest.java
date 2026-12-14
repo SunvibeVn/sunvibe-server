@@ -37,8 +37,10 @@ import vn.sunvibe.property.core.domain.repository.RuleCategoryDomainRepository;
  * Version lifecycle of a property on a real PostgreSQL 17 (property-units BR-14): after a save the aggregate carries
  * the version the row has, so its next save is an update guarded by that version, and a stale copy is refused
  * without changing the row. A new property is written by save itself, so a property code taken meanwhile fails there
- * as a duplicate (D-AI-2 of the 2026-10-20 refactor plan); the caller's transaction still decides. The annotations are those of {@link vn.sunvibe.FlywayPostgresMigrationTest}, so
- * both share one context. Needs Docker, like that test.
+ * as a duplicate (D-AI-2 of the 2026-10-20 refactor plan); the caller's transaction still decides. The annotations are
+ * the persistence tests' set (Flyway on, {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so
+ * they share one context; {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322).
+ * Needs Docker.
  * <p>
  * Every test uses its own property code: the database lives as long as the shared context.
  */

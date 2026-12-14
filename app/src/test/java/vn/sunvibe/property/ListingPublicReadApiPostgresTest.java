@@ -40,7 +40,7 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 	private static final String COPY_TITLE = "Phòng trọ mới sửa, sạch sẽ gần chợ Hàn";
 	private static final List<String> PUBLIC_FIELDS = List.of("areaSqm", "bathrooms", "bedrooms", "code",
 			"description", "features", "lastConfirmedOn", "liveOn", "propertyType", "provinceCode", "provinceName",
-			"terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType");
+			"surveyVisitedOn", "terms", "title", "transactionType", "urlWords", "wardCode", "wardName", "wardType");
 	/** The terms of AgreementDraftApiPostgresTest.example in the staff schema ListingTerms, the fees in E05's order. */
 	private static final String TERMS = "{\"monthlyRent\":{\"amount\":8000000,\"currency\":\"VND\",\"unit\":\"MONTH\"},"
 			+ "\"deposit\":{\"basis\":\"MONTHS\",\"months\":2,\"amount\":null,\"currency\":null},"
@@ -60,11 +60,14 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 	/**
 	 * PB-1: exactly the fields of 4.1 with the live revision's values, the two fees in fee_no order, liveOn the Vietnam
 	 * date of the put live and lastConfirmedOn the latest valid confirmation's date (set to yesterday, so they differ),
-	 * and Cache-Control: no-store.
+	 * surveyVisitedOn the KT-1 date read from the database (listing-detail E07-S3 spec E07S3-D9, LE-4), and
+	 * Cache-Control: no-store.
 	 */
 	@Test
 	void publicRead_visibleListing_publicFieldsLiveValuesNoStore() throws Exception {
-		String listingId = liveListing().listingId();
+		Drafting live = liveListing();
+		String listingId = live.listingId();
+		LocalDate surveyVisitedOn = surveyVisitedOn(live.chain().unitId());
 		confirmedDaysAgo(listingId, 1);
 		String code = publicCodeOf(listingId);
 
@@ -87,7 +90,7 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 						String.valueOf(revision.get("unit_bathrooms")),
 						String.valueOf(((Number) revision.get("unit_area_sqm")).doubleValue()), TITLE, DESCRIPTION,
 						"terms " + terms, "features as saved", "liveOn " + liveOn,
-						"lastConfirmedOn " + today().minusDays(1)),
+						"lastConfirmedOn " + today().minusDays(1), "surveyVisitedOn " + surveyVisitedOn),
 				List.of("Cache-Control " + answer.header("Cache-Control"), "fields " + names(body),
 						body.path("code").asString(), body.path("transactionType").asString(),
 						text(body.path("propertyType")), text(body.path("provinceCode")), text(body.path("wardCode")),
@@ -99,7 +102,8 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 						"terms " + (terms.equals(body.path("terms")) ? terms : body.path("terms")),
 						features.equals(body.path("features")) ? "features as saved" : "features " + body.path("features"),
 						"liveOn " + body.path("liveOn").asString(),
-						"lastConfirmedOn " + body.path("lastConfirmedOn").asString()));
+						"lastConfirmedOn " + body.path("lastConfirmedOn").asString(),
+						"surveyVisitedOn " + text(body.path("surveyVisitedOn"))));
 	}
 
 	/**
@@ -340,6 +344,21 @@ class ListingPublicReadApiPostgresTest extends ListingPublicReadApiTestBase {
 	}
 
 	// ==================== helpers ====================
+
+	/**
+	 * KT-1 as stored (listing-detail E07-S3 spec E07S3-D5, D6): the Vietnam date of the latest {@code visit_arrived_at}
+	 * among the source revisions of the unit's completed intakes that are PASSED and unmarked; null when none holds. The
+	 * fixture's one intake is USABLE.
+	 */
+	private LocalDate surveyVisitedOn(String unitId) {
+		Timestamp latest = jdbc.queryForObject("select max(s.visit_arrived_at) from inventory_unit_mappings m"
+				+ " join inventory_intakes i on i.id = m.intake_id and i.status = 'COMPLETED'"
+				+ " join survey_checklists c on c.id = i.source_checklist_id and c.status = 'PASSED'"
+				+ " and c.requalified_at is null"
+				+ " join survey_checklist_submissions s on s.checklist_id = c.id where m.unit_id = ?", Timestamp.class,
+				unitId);
+		return latest == null ? null : latest.toInstant().atZone(VIETNAM).toLocalDate();
+	}
 
 	/** A token of the user, signed HS256 over the test profile's key, expired an hour ago. */
 	private String expiredToken(String userId) throws Exception {

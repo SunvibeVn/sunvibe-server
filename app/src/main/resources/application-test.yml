@@ -42,6 +42,10 @@ app:
     # Sending an agreement to its owner is on for the test suite (off by default elsewhere, brokerage-agreement BR-19).
     owner-sending:
       enabled: ${BROKERAGE_OWNER_SENDING_ENABLED:true}
+    # The landlord's online answers stay open for the test suite (closed elsewhere, brokerage-agreement BR-10, E05-S11
+    # spec S11-D16); a literal, and the profile guard closes it outside dev, test and lan.
+    owner-online-answers:
+      enabled: true
   listing:
     # The anonymous listing read is on for the test suite (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7).

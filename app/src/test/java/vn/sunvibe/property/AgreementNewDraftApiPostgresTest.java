@@ -193,7 +193,7 @@ class AgreementNewDraftApiPostgresTest extends IntakeApiTestBase {
 		send(sale, done.agreementId());
 
 		assertEquals("AWAITING_OWNER", versionRow(done.agreementId(), 2).get("status"));
-		assertEquals(2, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 		Result list = api.get(done.owner(), ME);
 		JsonNode item = list.body().path("items").path(0);
 		assertEquals(done.agreementId(), item.path("agreementId").asString(), list.rawBody());

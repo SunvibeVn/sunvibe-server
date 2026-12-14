@@ -60,6 +60,9 @@ public class SecurityConfig {
             // Owner intake form (acquisition-owner-intake): an owner without an account asks to be called back;
             // rate-limited per client IP
             "/api/v1/public/owner-intake-requests",
+            // The anonymous report of a listing (listing-detail BR-11; ADR-012 decision 4): a visitor without an
+            // account reports a listing; a token changes nothing; rate-limited per client IP
+            "/api/v1/public/listing-reports",
     };
 
     /**

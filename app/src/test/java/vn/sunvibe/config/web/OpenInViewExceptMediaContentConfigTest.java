@@ -92,7 +92,10 @@ class OpenInViewExceptMediaContentConfigTest {
 				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
 	}
 
-	/** E05-S5 spec S5-D15, PLAN3-D7 (1): the owner's three agreement paths run without open-in-view. */
+	/**
+	 * E05-S5 spec S5-D15, PLAN3-D7 (1): the owner's three agreement paths run without open-in-view; so do the staff
+	 * records of the owner's paper answer (E05-S11 spec 5.6).
+	 */
 	@Test
 	void excluded_listsTheOwnerAgreementPatterns() {
 		MappedInterceptor openInView = openInView();
@@ -109,6 +112,12 @@ class OpenInViewExceptMediaContentConfigTest {
 				"/api/v1/me/brokerage-agreements/01JAGREEMENT00000000000000/rejection")));
 		assertFalse(openInView.matches(request("POST",
 				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/draft")));
+		// E05-S11 spec 5.6: the staff record that the owner did not sign; the paper record is on the agreement pattern
+		assertEquals("/api/v1/staff/brokerage-agreements/*/owner-refusal",
+				OpenInViewExceptMediaContentConfig.BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN);
+		assertFalse(openInView.matches(request("POST",
+				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/owner-refusal")));
+		assertFalse(openInView.matches(request("POST", "/api/v1/staff/brokerage-agreements/paper-records")));
 		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 		assertTrue(openInView.matches(request("GET", "/api/v1/me/property-confirmations")));
 	}

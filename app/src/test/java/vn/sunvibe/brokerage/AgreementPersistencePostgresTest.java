@@ -68,8 +68,9 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
  * The agreement tables, their constraints and the repositories on a real PostgreSQL (E05-S2 spec 5.3, AD-4, AD-13;
- * brokerage-agreement BR-1, BR-5, BR-6, BR-17). The annotations are those of {@link vn.sunvibe.FlywayPostgresMigrationTest},
- * so both share one context. Needs Docker.
+ * brokerage-agreement BR-1, BR-5, BR-6, BR-17). The annotations are the persistence tests' set (Flyway on,
+ * {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so they share one context;
+ * {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",

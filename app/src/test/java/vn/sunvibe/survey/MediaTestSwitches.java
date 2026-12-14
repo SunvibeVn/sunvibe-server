@@ -7,7 +7,7 @@ import org.springframework.context.annotation.Primary;
 
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSwitches;
 import vn.sunvibe.survey.core.application.shared.media.MediaSwitches;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainRepository;
 
 /**
@@ -85,14 +85,14 @@ public final class MediaTestSwitches implements MediaSwitches, ChecklistSwitches
 
 		@Bean
 		@Primary
-		vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner mediaTestScanner(
+		vn.sunvibe.media.scan.MalwareScanner mediaTestScanner(
 				MediaTestProbes probes) {
 			return probes.scanner();
 		}
 
 		@Bean
 		@Primary
-		vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer mediaTestNormalizer(
+		vn.sunvibe.media.processor.ImageNormalizer mediaTestNormalizer(
 				MediaTestProbes probes) {
 			return probes.normalizer();
 		}

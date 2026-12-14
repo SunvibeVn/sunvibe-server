@@ -8,10 +8,10 @@ import vn.sunvibe.survey.core.domain.model.media.MediaRemovalCorrection;
 import vn.sunvibe.survey.core.domain.model.media.MediaStatusReason;
 import vn.sunvibe.survey.core.domain.model.media.MediaVariant;
 import vn.sunvibe.survey.core.domain.model.media.RemovalKind;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
+import vn.sunvibe.media.common.SourceFormat;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
+import vn.sunvibe.media.common.VariantKind;
 
 import java.time.Instant;
 import java.time.LocalDate;

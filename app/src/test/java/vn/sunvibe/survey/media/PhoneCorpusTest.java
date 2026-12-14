@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer.NormalizeResult;
-import vn.sunvibe.survey.core.infrastructure.media.processor.IsolatedProcessorClient;
+import vn.sunvibe.media.processor.ImageNormalizer.NormalizeResult;
+import vn.sunvibe.media.processor.IsolatedProcessorClient;
 
 /**
  * The owner's real phone photos (survey-media spec SM-1, A-14; plan PD-6; SV-042): every file of the directory in

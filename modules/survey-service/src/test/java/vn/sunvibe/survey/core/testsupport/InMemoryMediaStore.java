@@ -9,9 +9,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreObjectNotFoundException;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.StoreObjectNotFoundException;
+import vn.sunvibe.media.store.StoreUnavailableException;
 
 /** The private object store in memory: create-only puts, deletes recorded, a switch to fail puts like a 5xx. */
 public final class InMemoryMediaStore implements MediaObjectStore {

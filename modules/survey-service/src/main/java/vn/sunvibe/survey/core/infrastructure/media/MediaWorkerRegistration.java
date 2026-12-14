@@ -11,9 +11,9 @@ import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
+import vn.sunvibe.media.processor.ImageNormalizer;
 import vn.sunvibe.survey.core.domain.model.media.PauseReason;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
+import vn.sunvibe.media.common.ProbeResult;
 import vn.sunvibe.survey.core.domain.repository.media.IntakeHealthRepository;
 import vn.sunvibe.survey.core.application.service.media.MediaProbeRunner;
 import vn.sunvibe.survey.core.application.service.media.MediaProcessingWorker;

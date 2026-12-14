@@ -26,18 +26,18 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaWorkCounters;
 import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer.NormalizeResult;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer.NormalizedVariant;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner.ScanVerdict;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
+import vn.sunvibe.media.processor.ImageNormalizer;
+import vn.sunvibe.media.processor.ImageNormalizer.NormalizeResult;
+import vn.sunvibe.media.processor.ImageNormalizer.NormalizedVariant;
+import vn.sunvibe.media.scan.MalwareScanner;
+import vn.sunvibe.media.scan.MalwareScanner.ScanVerdict;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaProbeRequests;
-import vn.sunvibe.survey.core.application.shared.external.media.ProcessorUnavailableException;
-import vn.sunvibe.survey.core.application.shared.external.media.ScannerSilentException;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreObjectNotFoundException;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+import vn.sunvibe.media.processor.ProcessorUnavailableException;
+import vn.sunvibe.media.scan.ScannerSilentException;
+import vn.sunvibe.media.store.StoreObjectNotFoundException;
+import vn.sunvibe.media.store.StoreUnavailableException;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklistId;
 import vn.sunvibe.survey.core.domain.model.media.MediaJob;
 import vn.sunvibe.survey.core.domain.model.media.MediaJobClaim;
@@ -46,7 +46,7 @@ import vn.sunvibe.survey.core.domain.model.media.MediaSet;
 import vn.sunvibe.survey.core.domain.model.media.MediaStatus;
 import vn.sunvibe.survey.core.domain.model.media.MediaStatusReason;
 import vn.sunvibe.survey.core.domain.model.media.MediaVariant;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
+import vn.sunvibe.media.common.SourceFormat;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
 import vn.sunvibe.survey.core.domain.model.security.SecurityAction;
@@ -313,7 +313,7 @@ public class MediaProcessingWorker {
                 workCounters.addExpensive(uploader);
             }
             switch (result) {
-                case NormalizeResult.Rejected rejected -> commit(Outcome.reject(rejected.reason()), photo);
+                case NormalizeResult.Rejected rejected -> commit(Outcome.reject(surveyReason(rejected.reason())), photo);
                 case NormalizeResult.LimitHit hit -> {
                     workCounters.addExpensive(uploader);
                     if (job.limitHits() >= 1) {
@@ -516,5 +516,20 @@ public class MediaProcessingWorker {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * Survey's reason of the processor's content reason, by name. A reason the library adds fails this switch at
+     * compile time (ADR-013 decision 2).
+     */
+    private static MediaStatusReason surveyReason(vn.sunvibe.media.common.MediaStatusReason reason) {
+        return switch (reason) {
+            case UNSUPPORTED_FORMAT -> MediaStatusReason.UNSUPPORTED_FORMAT;
+            case UNREADABLE -> MediaStatusReason.UNREADABLE;
+            case ANIMATED -> MediaStatusReason.ANIMATED;
+            case MOTION_PHOTO -> MediaStatusReason.MOTION_PHOTO;
+            case COMPOSITE_FILE -> MediaStatusReason.COMPOSITE_FILE;
+            case TOO_MANY_PIXELS -> MediaStatusReason.TOO_MANY_PIXELS;
+        };
     }
 }

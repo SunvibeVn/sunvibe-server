@@ -17,7 +17,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.survey.core.domain.model.media.HoldReason;
 import vn.sunvibe.survey.core.domain.model.media.MediaJob;
 import vn.sunvibe.survey.core.domain.model.media.MediaJobState;

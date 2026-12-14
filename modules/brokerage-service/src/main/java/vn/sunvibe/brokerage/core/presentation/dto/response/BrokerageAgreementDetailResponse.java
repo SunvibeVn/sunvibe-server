@@ -39,8 +39,10 @@ public record BrokerageAgreementDetailResponse(
         @Schema(description = "Whether the caller holds SALE_LEADER, SALES_MANAGER or ADMIN and is neither the basis lead's"
                 + " assignee nor an author of the version awaiting activation; a hint, the server decides; always sent")
         boolean viewerMayDecideActivation,
-        @Schema(nullable = true, description = "The activation statement of the version awaiting activation now; null"
-                + " when none awaits activation")
+        @Schema(nullable = true, description = "The activation statement of the version awaiting activation now, the one"
+                + " of its basis: the paper statement after a signed paper record; on the old path the old statement"
+                + " where the landlord's online answers stay open and null where they are switched off, which is every"
+                + " deployed environment; null when none awaits activation")
         BrokerageAgreementStatementResponse activationStatement,
         @Schema(nullable = true, description = "When the agreement ended: the end of its version for an expiry, the moment"
                 + " of a termination or a cancellation; null while it has not ended")
@@ -57,5 +59,9 @@ public record BrokerageAgreementDetailResponse(
                 + " server decides; empty on an agreement that ended"),
                 schema = @Schema(allowableValues = {"CANCEL", "SUSPEND", "RELEASE_SUSPENSION", "TERMINATE_OWNER_WITHDREW",
                         "TERMINATE_UNIT_LET", "TERMINATE_SUNVIBE"}))
-        List<String> viewerStopActions) {
+        List<String> viewerStopActions,
+        @Schema(nullable = true, description = "The statement the basis lead's assigned Sale makes to record the signed"
+                + " paper of the latest version, while that version is locked for signing within its 7 days; null"
+                + " otherwise. Sent to every reader: the text is not private")
+        BrokerageAgreementStatementResponse paperRecordStatement) {
 }

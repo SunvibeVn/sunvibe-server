@@ -46,15 +46,15 @@ import vn.sunvibe.survey.core.application.service.media.MediaProcessingWorker;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaWorkCounters;
 import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.processor.ImageNormalizer;
+import vn.sunvibe.media.scan.MalwareScanner;
+import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaProbeRequests;
 import vn.sunvibe.survey.core.domain.model.media.MediaCounterKind;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.common.SourceFormat;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
-import vn.sunvibe.survey.core.domain.model.media.VariantKind;
+import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.survey.core.domain.policy.media.ReadBudgetArithmetic;
 import vn.sunvibe.survey.core.domain.repository.media.IntakeHealthRepository;
 import vn.sunvibe.survey.core.domain.repository.media.MediaCountersRepository;
@@ -63,7 +63,7 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaDomainRepositor
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaJobDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaVariantDomainRepository;
-import vn.sunvibe.survey.core.infrastructure.media.processor.IsolatedProcessorClient;
+import vn.sunvibe.media.processor.IsolatedProcessorClient;
 import vn.sunvibe.survey.media.FakeProcessor;
 
 /**

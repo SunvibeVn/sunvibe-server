@@ -5,6 +5,9 @@
 //   only on a terminal, prints key names only, and --check reports filled or missing per key.
 // - scripts/ops/test-env/backup-db.sh -f <compose-file> --env-file <env-file> --dir <dir> dumps through
 //   `docker compose exec -T postgres`, renames the dump only on success and keeps the 7 newest.
+// - scripts/ops/test-env/restore-db.sh -f <compose-file> --env-file <env-file> --dump <dump> [--db <name>] [--keep]
+//   restores one dump into a new scratch database of the postgres service (never the live one, never one that exists),
+//   prints the row count of every table, and drops the scratch database again unless --keep (always after a failure).
 // Temporary folders only; a stub `docker` first on PATH stands in for Docker.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,6 +19,7 @@ import { findBash, REPO_DIR, writeFile } from "./helpers.mjs";
 
 const GEN_SECRETS = join(REPO_DIR, "scripts", "ops", "test-env", "gen-secrets.sh");
 const BACKUP_DB = join(REPO_DIR, "scripts", "ops", "test-env", "backup-db.sh");
+const RESTORE_DB = join(REPO_DIR, "scripts", "ops", "test-env", "restore-db.sh");
 const EXAMPLE = join(REPO_DIR, "scripts", "ops", "env", "test-env.env.example");
 
 /** KEY=VALUE lines of an env file, in order, as a Map (comments and blank lines left out). */
@@ -379,6 +383,148 @@ test("backupDb_dumpFails_exitsNonZero_keepsOld", () => {
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, /dump failed/i);
     assert.deepEqual(readdirSync(backups).sort(), [...old, "notes.txt"].sort(), "every old dump kept, nothing added");
+  });
+});
+
+/**
+ * A stub `docker` for restore-db.sh. Every call is logged (its arguments, then "--end--"); the answer depends on the
+ * script the call runs in the container: the database check prints DOCKER_STUB_DB_STATE (default "free"), pg_restore
+ * keeps its stdin in restore-stdin and fails when DOCKER_STUB_RESTORE_FAIL is set, the count query prints two tables.
+ */
+function withStubRestore(fn) {
+  const { dir, cleanup } = tempDir("sv-restore-");
+  try {
+    const bin = join(dir, "bin");
+    const log = join(dir, "docker-calls.log").replace(/\\/g, "/");
+    const stdin = join(dir, "restore-stdin").replace(/\\/g, "/");
+    writeFile(
+      bin,
+      "docker",
+      [
+        "#!/usr/bin/env bash",
+        `{ printf '%s\\n' "$@"; printf '%s\\n' '--end--'; } >> '${log}'`,
+        'script="$*"',
+        'case "$script" in',
+        '  *pg_database*) printf "%s\\n" "${DOCKER_STUB_DB_STATE:-free}" ;;',
+        `  *pg_restore*) cat > '${stdin}'`,
+        '    if [ -n "${DOCKER_STUB_RESTORE_FAIL:-}" ]; then echo "pg_restore: error: could not execute query" >&2; exit 1; fi ;;',
+        '  *query_to_xml*) [ -n "${DOCKER_STUB_NO_TABLES:-}" ] || printf "public.roles 3\\npublic.users 7\\n" ;;',
+        "esac",
+        "",
+      ].join("\n"),
+    );
+    spawnSync("chmod", ["+x", join(bin, "docker")]);
+    const dump = writeFile(dir, "dumps/sunvibe-test-20261201T193000Z.dump", "PGDMP fake dump");
+    const env = { PATH: `${bin}${delimiter}${process.env.PATH}` };
+    const calls = () => {
+      if (!existsSync(log)) return [];
+      return readFileSync(log, "utf8")
+        .split("--end--\n")
+        .filter((call) => call.trim() !== "")
+        .map((call) => {
+          // A script of several lines spreads over several log lines: the kind comes from the whole call
+          const args = call.split(/\r?\n/);
+          const kind = ["pg_database", "createdb", "pg_restore", "query_to_xml", "dropdb"].find((word) => call.includes(word));
+          return { args, script: call, kind, dbName: args[args.length - 2] };
+        });
+    };
+    return fn({ dir, dump, env, calls, restoredStdin: () => (existsSync(stdin) ? readFileSync(stdin, "utf8") : null) });
+  } finally {
+    cleanup();
+  }
+}
+
+const RESTORE_ARGS = (dump, extra = []) => ["-f", "/srv/compose.yaml", "--env-file", "/srv/test.env", "--dump", dump, ...extra];
+
+test("restoreDb_dump_restoredIntoScratchDatabaseCountedAndDropped", () => {
+  withStubRestore(({ dump, env, calls, restoredStdin }) => {
+    const result = run(RESTORE_DB, RESTORE_ARGS(dump), { env });
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(calls().map((call) => call.kind), ["pg_database", "createdb", "pg_restore", "query_to_xml", "dropdb"]);
+    for (const call of calls()) {
+      assert.equal(call.dbName, "restore_check", "the scratch database, by default restore_check");
+      assert.deepEqual(call.args.slice(0, 7), ["compose", "-f", "/srv/compose.yaml", "--env-file", "/srv/test.env", "exec", "-T"]);
+      assert.equal(call.args[7], "postgres");
+    }
+    const restore = calls().find((call) => call.kind === "pg_restore");
+    for (const flag of ["--no-owner", "--no-privileges", "--exit-on-error"]) assert.ok(restore.script.includes(flag), flag);
+    assert.equal(restoredStdin(), "PGDMP fake dump", "the dump is the restore's input");
+    assert.match(result.stdout, /^public\.roles 3$/m);
+    assert.match(result.stdout, /^public\.users 7$/m);
+    assert.match(result.stdout, /tables: 2/);
+    assert.match(result.stdout, /dropped restore_check/);
+  });
+});
+
+test("restoreDb_keep_leavesScratchDatabase_dbNameChosen", () => {
+  withStubRestore(({ dump, env, calls }) => {
+    const result = run(RESTORE_DB, RESTORE_ARGS(dump, ["--db", "check_2026", "--keep"]), { env });
+    assert.equal(result.status, 0, result.output);
+    assert.deepEqual(calls().map((call) => call.kind), ["pg_database", "createdb", "pg_restore", "query_to_xml"]);
+    assert.ok(calls().every((call) => call.dbName === "check_2026"));
+    assert.match(result.stdout, /kept check_2026/);
+  });
+});
+
+test("restoreDb_restoreFails_exitsNonZero_dropsHalfRestoredDatabase", () => {
+  withStubRestore(({ dump, env, calls }) => {
+    const result = run(RESTORE_DB, RESTORE_ARGS(dump, ["--keep"]), { env: { ...env, DOCKER_STUB_RESTORE_FAIL: "1" } });
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /restore failed/i);
+    assert.deepEqual(calls().map((call) => call.kind), ["pg_database", "createdb", "pg_restore", "dropdb"], "dropped even with --keep");
+  });
+});
+
+test("restoreDb_noTableRestored_exitsNonZero_dropsDatabase", () => {
+  withStubRestore(({ dump, env, calls }) => {
+    const result = run(RESTORE_DB, RESTORE_ARGS(dump), { env: { ...env, DOCKER_STUB_NO_TABLES: "1" } });
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /no table/i);
+    assert.equal(calls().at(-1).kind, "dropdb");
+  });
+});
+
+test("restoreDb_liveOrExistingDatabase_refusedUntouched", () => {
+  for (const state of ["live", "exists"]) {
+    withStubRestore(({ dump, env, calls }) => {
+      const result = run(RESTORE_DB, RESTORE_ARGS(dump), { env: { ...env, DOCKER_STUB_DB_STATE: state } });
+      assert.equal(result.status, 1, result.output);
+      assert.match(result.stderr, new RegExp(state === "live" ? "live database" : "already exists"));
+      assert.deepEqual(calls().map((call) => call.kind), ["pg_database"], "nothing created, restored or dropped");
+    });
+  }
+});
+
+test("restoreDb_unusableDump_refusedBeforeDocker", () => {
+  withStubRestore(({ dir, dump, env, calls }) => {
+    const notDump = writeFile(dir, "dumps/notes.txt", "just text");
+    const empty = writeFile(dir, "dumps/empty.dump", "");
+    for (const file of [join(dir, "dumps", "absent.dump"), notDump, empty, join(dir, "dumps")]) {
+      const result = run(RESTORE_DB, RESTORE_ARGS(file), { env });
+      assert.equal(result.status, 1, `${file}: ${result.output}`);
+      assert.match(result.stderr, /dump/i);
+    }
+    assert.deepEqual(calls(), [], "Docker never called");
+  });
+});
+
+test("restoreDb_badArguments_exitTwo", () => {
+  withStubRestore(({ dump, env, calls }) => {
+    for (const args of [
+      [],
+      ["-f", "/srv/compose.yaml", "--env-file", "/srv/test.env"],
+      ["-f", "/srv/compose.yaml", "--dump", dump],
+      ["--env-file", "/srv/test.env", "--dump", dump],
+      RESTORE_ARGS(dump, ["--db"]),
+      RESTORE_ARGS(dump, ["--db", "Bad-Name"]),
+      RESTORE_ARGS(dump, ["--db", "x; drop database sunvibe_core"]),
+      RESTORE_ARGS(dump, ["--db", ""]),
+      RESTORE_ARGS(dump, ["--surprise"]),
+    ]) {
+      const result = run(RESTORE_DB, args, { env });
+      assert.equal(result.status, 2, `${args.join(" ")}: ${result.output}`);
+    }
+    assert.deepEqual(calls(), [], "Docker never called");
   });
 });
 

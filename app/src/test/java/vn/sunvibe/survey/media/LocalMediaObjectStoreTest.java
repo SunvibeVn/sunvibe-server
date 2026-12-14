@@ -19,10 +19,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.PutOutcome;
-import vn.sunvibe.survey.core.infrastructure.media.store.LocalMediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.PutOutcome;
+import vn.sunvibe.media.store.LocalMediaObjectStore;
 
 /** The store contract on a local directory (survey-media spec A-1: dev, test and lan only). */
 class LocalMediaObjectStoreTest extends MediaObjectStoreContract {

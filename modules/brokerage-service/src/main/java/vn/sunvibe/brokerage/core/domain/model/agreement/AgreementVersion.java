@@ -9,8 +9,9 @@ import java.util.Objects;
 /**
  * One version of an agreement (brokerage-agreement BR-5: a version once sent never changes; BR-2: each version rests on
  * its own usable intake basis), with its content: the period, the public photo consent (BR-9), the confirmed terms
- * (BR-8) and the brokerage fee policy (BR-7), the time it was sent to the owner, the owner's answer, and a manager's
- * activation decision (BR-11). An entity of the {@link BrokerageAgreement} aggregate, changed only through it.
+ * (BR-8) and the brokerage fee policy (BR-7), the time it was sent to the owner, the owner's answer or the paper record
+ * staff made of the signed agreement (E05-S11 spec S11-D3), and a manager's activation decision (BR-11). An entity of
+ * the {@link BrokerageAgreement} aggregate, changed only through it.
  */
 public final class AgreementVersion {
 
@@ -39,11 +40,13 @@ public final class AgreementVersion {
     private final Instant sentAtOrNull;
     private final OwnerAnswer ownerAnswerOrNull;
     private final ActivationDecision activationOrNull;
+    private final PaperRecord paperRecordOrNull;
 
     private AgreementVersion(String id, int versionNo, VersionStatus status, AgreementPeriod period, String basisLeadId,
                              String basisIntakeId, String createdByUserId, Instant createdAt, Instant updatedAt,
                              PhotoConsent photoConsent, VersionTerms terms, BrokerageFee fee, Instant sentAtOrNull,
-                             OwnerAnswer ownerAnswerOrNull, ActivationDecision activationOrNull) {
+                             OwnerAnswer ownerAnswerOrNull, ActivationDecision activationOrNull,
+                             PaperRecord paperRecordOrNull) {
         if (versionNo <= 0) {
             throw new IllegalStateException("An agreement version number starts at 1.");
         }
@@ -56,7 +59,8 @@ public final class AgreementVersion {
                 || status == VersionStatus.AWAITING_OWNER)) {
             throw new IllegalArgumentException("Only a sent version that is no longer waiting holds an owner answer.");
         }
-        checkActivation(status, ownerAnswerOrNull, activationOrNull);
+        checkPaperRecord(status, sentAtOrNull, ownerAnswerOrNull, paperRecordOrNull);
+        checkActivation(status, ownerAnswerOrNull, paperRecordOrNull, activationOrNull);
         this.id = Objects.requireNonNull(id, "id");
         this.versionNo = versionNo;
         this.status = Objects.requireNonNull(status, "status");
@@ -72,21 +76,56 @@ public final class AgreementVersion {
         this.sentAtOrNull = sentAtOrNull;
         this.ownerAnswerOrNull = ownerAnswerOrNull;
         this.activationOrNull = activationOrNull;
+        this.paperRecordOrNull = paperRecordOrNull;
     }
 
     /**
-     * E05-S6 spec S6-D14: a version holds an activation decision only after the owner confirmed it; an activation only on
-     * a version activated or past it (ACTIVATED, EFFECTIVE, SUPERSEDED, CANCELLED), a refusal only on an
-     * ACTIVATION_REFUSED version. No rule asks a record on those states: stored rows inserted around the commands hold
-     * none.
+     * E05-S11 spec S11-D3, one way only (a version without a record loads as before): a paper record never sits beside an
+     * owner answer, only on a sent version that no longer waits for its paper (neither DRAFT nor AWAITING_OWNER), a
+     * NOT_SIGNED record only on an OWNER_REJECTED version and a SIGNED one never there.
+     *
+     * @throws IllegalStateException another combination: a data fault when loaded
+     */
+    private static void checkPaperRecord(VersionStatus status, Instant sentAtOrNull, OwnerAnswer ownerAnswerOrNull,
+                                         PaperRecord paperRecordOrNull) {
+        if (paperRecordOrNull == null) {
+            return;
+        }
+        if (ownerAnswerOrNull != null) {
+            throw new IllegalStateException("A version holds a paper record or an owner answer, never both.");
+        }
+        if (sentAtOrNull == null || status == VersionStatus.DRAFT || status == VersionStatus.AWAITING_OWNER) {
+            throw new IllegalStateException("Only a sent version that no longer waits holds a paper record.");
+        }
+        if ((paperRecordOrNull.outcome() == PaperOutcomeType.NOT_SIGNED) != (status == VersionStatus.OWNER_REJECTED)) {
+            throw new IllegalStateException(
+                    "A not-signed record is held exactly by a version rejected on it, never a signed one.");
+        }
+    }
+
+    /**
+     * E05-S6 spec S6-D14, E05-S11 spec S11-D6: a version holds an activation decision only on its basis, the owner's
+     * confirmation or a SIGNED paper record; an activation with a call time needs the paper basis, one with a document
+     * the owner's confirmation; an activation only on a version activated or past it (ACTIVATED, EFFECTIVE, SUPERSEDED,
+     * CANCELLED), a refusal only on an ACTIVATION_REFUSED version. No rule asks a record on those states: stored rows
+     * inserted around the commands hold none.
      */
     private static void checkActivation(VersionStatus status, OwnerAnswer ownerAnswerOrNull,
-                                        ActivationDecision activationOrNull) {
+                                        PaperRecord paperRecordOrNull, ActivationDecision activationOrNull) {
         if (activationOrNull == null) {
             return;
         }
-        if (ownerAnswerOrNull == null || ownerAnswerOrNull.type() != OwnerAnswerType.CONFIRMED) {
-            throw new IllegalArgumentException("Only a version its owner confirmed holds an activation decision.");
+        boolean ownerBasis = ownerAnswerOrNull != null && ownerAnswerOrNull.type() == OwnerAnswerType.CONFIRMED;
+        boolean paperBasis = paperRecordOrNull != null && paperRecordOrNull.outcome() == PaperOutcomeType.SIGNED;
+        if (!ownerBasis && !paperBasis) {
+            throw new IllegalArgumentException(
+                    "Only a version its owner confirmed or whose signed paper was recorded holds an activation decision.");
+        }
+        if (activationOrNull.ownerCalledAtOrNull() != null && !paperBasis) {
+            throw new IllegalArgumentException("An activation on a call needs the record of the signed paper.");
+        }
+        if (activationOrNull.signedDocumentOrNull() != null && !ownerBasis) {
+            throw new IllegalArgumentException("An activation against a document needs the owner's confirmation.");
         }
         boolean activatedState = status == VersionStatus.ACTIVATED || status == VersionStatus.EFFECTIVE
                 || status == VersionStatus.SUPERSEDED || status == VersionStatus.CANCELLED;
@@ -156,15 +195,36 @@ public final class AgreementVersion {
                                         Instant createdAt, Instant updatedAt, PhotoConsent photoConsent,
                                         VersionTerms terms, BrokerageFee fee, Instant sentAtOrNull,
                                         OwnerAnswer ownerAnswerOrNull, ActivationDecision activationOrNull) {
+        return load(id, versionNo, status, period, basisLeadId, basisIntakeId, createdByUserId, createdAt, updatedAt,
+                photoConsent, terms, fee, sentAtOrNull, ownerAnswerOrNull, activationOrNull, null);
+    }
+
+    /**
+     * Rebuilds a stored version in any state with its whole content, its sending time, the owner's answer, a manager's
+     * activation decision and the paper record of the signed agreement (E05-S11 spec S11-D3).
+     *
+     * @throws IllegalArgumentException a DRAFT version with a sending time, an answer on a version never sent, a DRAFT
+     *                                  or an AWAITING_OWNER version (E05-S5 spec S5-D11), or a decision outside the
+     *                                  combinations of E05-S6 spec S6-D14 and E05-S11 spec S11-D6
+     * @throws IllegalStateException    a paper record outside the combinations of E05-S11 spec S11-D3
+     */
+    public static AgreementVersion load(String id, int versionNo, VersionStatus status, AgreementPeriod period,
+                                        String basisLeadId, String basisIntakeId, String createdByUserId,
+                                        Instant createdAt, Instant updatedAt, PhotoConsent photoConsent,
+                                        VersionTerms terms, BrokerageFee fee, Instant sentAtOrNull,
+                                        OwnerAnswer ownerAnswerOrNull, ActivationDecision activationOrNull,
+                                        PaperRecord paperRecordOrNull) {
         return new AgreementVersion(id, versionNo, status, period, basisLeadId, basisIntakeId, createdByUserId,
-                createdAt, updatedAt, photoConsent, terms, fee, sentAtOrNull, ownerAnswerOrNull, activationOrNull);
+                createdAt, updatedAt, photoConsent, terms, fee, sentAtOrNull, ownerAnswerOrNull, activationOrNull,
+                paperRecordOrNull);
     }
 
     /** This version with a new content and update time, everything else kept; the aggregate calls it on its draft. */
     AgreementVersion withDraftContent(AgreementPeriod newPeriod, PhotoConsent newPhotoConsent, VersionTerms newTerms,
                                       BrokerageFee newFee, Instant now) {
         return new AgreementVersion(id, versionNo, status, newPeriod, basisLeadId, basisIntakeId, createdByUserId,
-                createdAt, now, newPhotoConsent, newTerms, newFee, sentAtOrNull, ownerAnswerOrNull, activationOrNull);
+                createdAt, now, newPhotoConsent, newTerms, newFee, sentAtOrNull, ownerAnswerOrNull, activationOrNull,
+                paperRecordOrNull);
     }
 
     /**
@@ -173,7 +233,7 @@ public final class AgreementVersion {
      */
     AgreementVersion sent(Instant now) {
         return new AgreementVersion(id, versionNo, VersionStatus.AWAITING_OWNER, period, basisLeadId, basisIntakeId,
-                createdByUserId, createdAt, now, photoConsent, terms, fee, now, null, null);
+                createdByUserId, createdAt, now, photoConsent, terms, fee, now, null, null, null);
     }
 
     /**
@@ -182,7 +242,7 @@ public final class AgreementVersion {
      */
     AgreementVersion copiedAsDraft(String newId, int newVersionNo, String actorUserId, Instant now) {
         return new AgreementVersion(newId, newVersionNo, VersionStatus.DRAFT, period, basisLeadId, basisIntakeId,
-                actorUserId, now, now, photoConsent, terms, fee, null, null, null);
+                actorUserId, now, now, photoConsent, terms, fee, null, null, null, null);
     }
 
     /** This version confirmed by its owner (brokerage-agreement BR-10): OWNER_CONFIRMED with the answer, content kept. */
@@ -202,7 +262,19 @@ public final class AgreementVersion {
 
     private AgreementVersion answered(VersionStatus newStatus, OwnerAnswer answerOrNull, Instant now) {
         return new AgreementVersion(id, versionNo, newStatus, period, basisLeadId, basisIntakeId, createdByUserId,
-                createdAt, now, photoConsent, terms, fee, sentAtOrNull, answerOrNull, null);
+                createdAt, now, photoConsent, terms, fee, sentAtOrNull, answerOrNull, null, null);
+    }
+
+    /**
+     * This version with the paper record staff made of it (brokerage-agreement US-2 AC-1, AC-3; E05-S11 spec S11-D3): a
+     * SIGNED record makes it OWNER_CONFIRMED ("awaiting activation"), a NOT_SIGNED one OWNER_REJECTED; no owner answer and
+     * no decision, its content and sending time kept. The aggregate calls it on a version waiting for its paper.
+     */
+    AgreementVersion paperRecorded(PaperRecord record, Instant now) {
+        VersionStatus newStatus = record.outcome() == PaperOutcomeType.SIGNED
+                ? VersionStatus.OWNER_CONFIRMED : VersionStatus.OWNER_REJECTED;
+        return new AgreementVersion(id, versionNo, newStatus, period, basisLeadId, basisIntakeId, createdByUserId,
+                createdAt, now, photoConsent, terms, fee, sentAtOrNull, null, null, record);
     }
 
     /**
@@ -226,7 +298,7 @@ public final class AgreementVersion {
 
     /**
      * This confirmed version not activated within 14 days (brokerage-agreement BR-11, US-3 AC-4): LAPSED, the owner's
-     * confirmation kept, so its {@link #activateByOrNull()} tells this lapse from the owner's 7-day one.
+     * confirmation or the paper record kept, so its {@link #activateByOrNull()} tells this lapse from the 7-day one.
      */
     AgreementVersion activationLapsed(Instant now) {
         return decided(VersionStatus.LAPSED, null, now);
@@ -243,7 +315,8 @@ public final class AgreementVersion {
 
     private AgreementVersion decided(VersionStatus newStatus, ActivationDecision decisionOrNull, Instant now) {
         return new AgreementVersion(id, versionNo, newStatus, period, basisLeadId, basisIntakeId, createdByUserId,
-                createdAt, now, photoConsent, terms, fee, sentAtOrNull, ownerAnswerOrNull, decisionOrNull);
+                createdAt, now, photoConsent, terms, fee, sentAtOrNull, ownerAnswerOrNull, decisionOrNull,
+                paperRecordOrNull);
     }
 
     /**
@@ -268,11 +341,16 @@ public final class AgreementVersion {
     }
 
     /**
-     * brokerage-agreement BR-11, US-3 AC-4: a version whose owner answer is a confirmation is activated until 14 days
-     * after that confirmation, exclusive (E05-S6 spec S6-D5); null when the owner did not confirm it, whatever its
-     * status now (S6-D21), so a 14-day lapse holds one and a 7-day lapse none.
+     * brokerage-agreement BR-11, US-3 AC-4: a version whose signed paper was recorded is activated until 14 days after
+     * the record, exclusive (E05-S11 spec S11-D8); one whose owner answer is a confirmation until 14 days after that
+     * confirmation (E05-S6 spec S6-D5); null otherwise, whatever its status now (S6-D21), so a 14-day lapse holds one
+     * and a 7-day lapse none.
      */
     public Instant activateByOrNull() {
+        if (paperRecordOrNull != null) {
+            return paperRecordOrNull.outcome() == PaperOutcomeType.SIGNED
+                    ? paperRecordOrNull.recordedAt().plus(ACTIVATION_WINDOW) : null;
+        }
         if (ownerAnswerOrNull == null || ownerAnswerOrNull.type() != OwnerAnswerType.CONFIRMED) {
             return null;
         }
@@ -390,6 +468,14 @@ public final class AgreementVersion {
     /** A manager's activation decision; null for a version never decided (E05-S6 spec S6-D14, S6-D21). Staff data. */
     public ActivationDecision getActivationOrNull() {
         return activationOrNull;
+    }
+
+    /**
+     * The paper record staff made of the signed agreement; null for a version never recorded, and for every version the
+     * owner answered online (E05-S11 spec S11-D3). Staff data.
+     */
+    public PaperRecord getPaperRecordOrNull() {
+        return paperRecordOrNull;
     }
 
     /** brokerage-agreement BR-9: every version permits Sunvibe's own channels only, for its period (spec S3-D6). */

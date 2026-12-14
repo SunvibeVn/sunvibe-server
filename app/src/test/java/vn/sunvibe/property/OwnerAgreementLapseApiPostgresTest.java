@@ -263,7 +263,7 @@ class OwnerAgreementLapseApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(1, lapseRows(done.agreementId()));
 		assertEquals(sentAt.plus(Duration.ofDays(7)), lapsedAt(done.agreementId()));
 		assertEquals(accessRows, AgreementFixture.rows(jdbc, "brokerage_agreement_access_logs", done.agreementId()));
-		assertEquals(1, jdbc.queryForObject("select count(*) from auth_email_notifications where user_id = ? and kind ="
+		assertEquals(0, jdbc.queryForObject("select count(*) from auth_email_notifications where user_id = ? and kind ="
 				+ " 'AGREEMENT_PENDING'", Integer.class, done.owner().userId()));
 		assertEquals(rowVersion + 1, api.get(sale, AGREEMENTS + "/" + done.agreementId()).body().path("dataVersion")
 				.asLong());

@@ -46,7 +46,6 @@ import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail.Event;
 import vn.sunvibe.brokerage.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerAccountPort;
-import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerNoticePort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -95,13 +94,12 @@ class AgreementExpiryStoreServiceTest {
     private final ChangeBeforeLockAgreementRepository agreements = new ChangeBeforeLockAgreementRepository(stored);
     private final RecordingAgreementTrail trail = new RecordingAgreementTrail();
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
-    private final RecordingOwnerNoticePort notices = new RecordingOwnerNoticePort();
     private final InMemoryAgreementSuspensionRepository suspensions = new InMemoryAgreementSuspensionRepository();
     private final AtomicInteger sequence = new AtomicInteger();
 
     private AgreementCommandService service() {
         return new AgreementCommandService(leads, bases, accounts, agreements, trail,
-                () -> String.format("01JNEW%020d", sequence.incrementAndGet()), notices, new FixedAgreementSwitches(),
+                () -> String.format("01JNEW%020d", sequence.incrementAndGet()), new FixedAgreementSwitches(),
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 suspensions);
     }
@@ -123,8 +121,6 @@ class AgreementExpiryStoreServiceTest {
         assertEquals(VersionStatus.EFFECTIVE, after.getVersions().getFirst().getStatus());
         assertEquals(List.of(new Event(AGREEMENT, 1, AgreementEventType.EXPIRED, null, ENDS_AT)), trail.events());
         assertEquals(List.of(), outbox.events());
-        assertEquals(List.of(), notices.agreementPending());
-        assertEquals(List.of(), notices.agreementActivated());
     }
 
     /**

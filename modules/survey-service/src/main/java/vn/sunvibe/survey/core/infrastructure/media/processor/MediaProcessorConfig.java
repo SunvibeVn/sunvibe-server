@@ -2,10 +2,11 @@ package vn.sunvibe.survey.core.infrastructure.media.processor;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
-import vn.sunvibe.survey.core.application.shared.external.media.ProcessorUnavailableException;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
-import vn.sunvibe.survey.core.domain.model.media.SourceFormat;
+import vn.sunvibe.media.processor.ImageNormalizer;
+import vn.sunvibe.media.processor.IsolatedProcessorClient;
+import vn.sunvibe.media.processor.ProcessorUnavailableException;
+import vn.sunvibe.media.common.ProbeResult;
+import vn.sunvibe.media.common.SourceFormat;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties.ProcessorKind;
 

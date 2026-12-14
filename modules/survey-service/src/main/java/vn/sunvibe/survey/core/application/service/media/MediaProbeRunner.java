@@ -12,14 +12,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
-import vn.sunvibe.survey.core.application.shared.external.media.ImageNormalizer;
-import vn.sunvibe.survey.core.application.shared.external.media.MalwareScanner;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
+import vn.sunvibe.media.processor.ImageNormalizer;
+import vn.sunvibe.media.scan.MalwareScanner;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaProbeRequests;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+import vn.sunvibe.media.store.StoreUnavailableException;
 import vn.sunvibe.survey.core.domain.model.media.ProbeKind;
-import vn.sunvibe.survey.core.domain.model.media.ProbeResult;
+import vn.sunvibe.media.common.ProbeResult;
 import vn.sunvibe.survey.core.domain.repository.media.IntakeHealthRepository;
 
 /**

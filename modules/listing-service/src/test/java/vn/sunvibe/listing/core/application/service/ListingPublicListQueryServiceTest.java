@@ -21,6 +21,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
+import vn.sunvibe.listing.core.testsupport.StubVisitDatePort;
 import vn.sunvibe.listing.core.testsupport.StubWardCatalogPort;
 
 import java.time.Instant;
@@ -59,7 +60,8 @@ class ListingPublicListQueryServiceTest {
     private int stored;
 
     private ListingPublicQueryService service() {
-        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards);
+        return new ListingPublicQueryService(listings, new DisplayConditionsAssembler(rights, units, listings), wards,
+                new VisitDateAssembler(new StubVisitDatePort()));
     }
 
     /**
@@ -207,7 +209,8 @@ class ListingPublicListQueryServiceTest {
     void publicListings_wardUnknownOrOtherProvince_failsTheRead() {
         shown(today.minusDays(1), NOW);
         ListingPublicQueryService emptyCatalog = new ListingPublicQueryService(listings,
-                new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort());
+                new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort(),
+                new VisitDateAssembler(new StubVisitDatePort()));
 
         assertThrows(IllegalStateException.class, () -> emptyCatalog.publicListings(1));
 
@@ -229,6 +232,28 @@ class ListingPublicListQueryServiceTest {
         assertAll(
                 () -> assertEquals(20, view.cards().size()),
                 () -> assertEquals(List.of("ward 20194", "ward 20195", "ward 20196"), wards.calls()));
+    }
+
+    /**
+     * listing-detail E07-S3 spec E07S3-D8: the list's cards carry no visit date, so the list never reads survey, though
+     * every shown listing's unit has usable sources, so a read would carry ids.
+     */
+    @Test
+    void publicList_neverReadsVisitDates() {
+        List<String> inOrder = shownInOrder(3);
+        for (String code : inOrder) {
+            units.availability(new UnitAvailabilityFacts(unitOf(code), "P101", "AVAILABLE", false,
+                    List.of("01REV-" + code)));
+        }
+        StubVisitDatePort visitDates = new StubVisitDatePort();
+        ListingPublicQueryService service = new ListingPublicQueryService(listings,
+                new DisplayConditionsAssembler(rights, units, listings), wards, new VisitDateAssembler(visitDates));
+
+        ListingPublicListView view = service.publicListings(1);
+
+        assertAll(
+                () -> assertEquals(inOrder, codes(view)),
+                () -> assertEquals(List.of(), visitDates.calls()));
     }
 
     /** E07S13-D5: the use case takes pages 1 to 50 only; the edge answers 400 before it is called. */

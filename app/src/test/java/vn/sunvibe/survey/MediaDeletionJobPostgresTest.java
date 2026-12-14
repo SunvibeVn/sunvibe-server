@@ -26,7 +26,7 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.core.application.service.media.MediaContentDeletionJob;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 
 /**
  * The DELETE_CONTENT job on PostgreSQL (survey-media spec 4.7, A-17, A-23; plan Task A19): a photo held at the claim

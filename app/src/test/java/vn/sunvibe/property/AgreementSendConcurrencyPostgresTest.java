@@ -208,7 +208,7 @@ class AgreementSendConcurrencyPostgresTest extends IntakeApiTestBase {
 		assertEquals(204, sent.status(), sent.rawBody());
 		assertRefused(refused);
 		assertEquals(1, events(done.agreementId(), "VERSION_SENT"));
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 		assertEquals(2L, rowVersion(done.agreementId()));
 		assertEquals("AWAITING_CONFIRMATION", agreementStatus(done.agreementId()));
 	}
@@ -234,7 +234,7 @@ class AgreementSendConcurrencyPostgresTest extends IntakeApiTestBase {
 			assertEquals("AWAITING_OWNER", version.get("status"));
 			assertEquals(0, BigDecimal.valueOf(COMPLETE_RENT).compareTo(rent), "sent with the content read");
 			assertEquals(1, events(done.agreementId(), "VERSION_SENT"));
-			assertEquals(1, notices(done.owner()));
+			assertEquals(0, notices(done.owner()));
 			assertEquals(1, events(done.agreementId(), "DRAFT_EDITED"));
 		} else {
 			assertEquals(204, editAnswer.status(), editAnswer.rawBody());
@@ -294,6 +294,6 @@ class AgreementSendConcurrencyPostgresTest extends IntakeApiTestBase {
 
 		assertEquals(204, answer.status(), answer.rawBody());
 		assertEquals(1, events(done.agreementId(), "VERSION_SENT"));
-		assertEquals(1, notices(done.owner()));
+		assertEquals(0, notices(done.owner()));
 	}
 }

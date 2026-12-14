@@ -13,6 +13,8 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageFee;
 import vn.sunvibe.brokerage.core.domain.model.agreement.EarlyLeaseEndRefund;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormula;
 import vn.sunvibe.brokerage.core.domain.model.agreement.MandatoryFee;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
@@ -34,6 +36,7 @@ import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementLis
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementOwnerItemResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementOwnerListResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementPageResponse;
+import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementPaperRecordResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementStatementResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementRentResponse;
 import vn.sunvibe.brokerage.core.presentation.dto.response.BrokerageAgreementSurveyTermsResponse;
@@ -57,6 +60,7 @@ public class AgreementResponseConverter {
 
     public BrokerageAgreementDetailResponse toDetail(AgreementDetailView view) {
         AgreementDetailView.ActivationStatementView statement = view.activationStatementOrNull();
+        AgreementDetailView.PaperRecordStatementView recording = view.paperRecordStatementOrNull();
         return new BrokerageAgreementDetailResponse(view.agreementId(), view.status().name(),
                 view.transactionType().name(), view.unitId(), view.unitCodeOrNull(), view.basisLeadId(), view.createdAt(),
                 view.versions().stream().map(AgreementResponseConverter::version).toList(),
@@ -65,7 +69,8 @@ public class AgreementResponseConverter {
                 statement == null ? null : new BrokerageAgreementStatementResponse(statement.version(), statement.text()),
                 view.endedAtOrNull(), termination(view.terminationOrNull()),
                 view.suspensions().stream().map(AgreementResponseConverter::suspension).toList(),
-                view.moreSuspensions(), view.viewerStopActions().stream().map(Enum::name).toList());
+                view.moreSuspensions(), view.viewerStopActions().stream().map(Enum::name).toList(),
+                recording == null ? null : new BrokerageAgreementStatementResponse(recording.version(), recording.text()));
     }
 
     /** E05-S8 spec S8-D11: the termination record as codes and plain values; staff only (BR-17). */
@@ -113,7 +118,10 @@ public class AgreementResponseConverter {
                         fee.amountOrNull(), fee.amountOrNull() == null ? null : VND, fee.chargeUnitOrNull())).toList());
     }
 
-    /** E05-S6 spec S6-D21: a manager's decision without its user id; null when there is none or for the owner. */
+    /**
+     * E05-S6 spec S6-D21, E05-S11 spec S11-D12: a manager's decision without its user id, the call time of one on the
+     * paper; null when there is none or for the owner.
+     */
     private static BrokerageAgreementVersionActivationResponse activation(ActivationDecision decisionOrNull) {
         if (decisionOrNull == null) {
             return null;
@@ -124,7 +132,23 @@ public class AgreementResponseConverter {
                 document == null ? null : document.sunvibeSignatoryName(),
                 document == null ? null : document.sunvibeSignatoryTitle(),
                 decisionOrNull.refusalTypeOrNull() == null ? null : decisionOrNull.refusalTypeOrNull().name(),
-                decisionOrNull.refusalNoteOrNull());
+                decisionOrNull.refusalNoteOrNull(), decisionOrNull.ownerCalledAtOrNull());
+    }
+
+    /**
+     * brokerage-agreement BR-17 (E05-S11 spec S11-D12): what staff recorded for the signed paper, without the recorder's
+     * id or the statement version; null when nothing was recorded or for the owner.
+     */
+    private static BrokerageAgreementPaperRecordResponse paperRecord(PaperRecord recordOrNull) {
+        if (recordOrNull == null) {
+            return null;
+        }
+        PaperDocument document = recordOrNull.documentOrNull();
+        return new BrokerageAgreementPaperRecordResponse(recordOrNull.outcome().name(), recordOrNull.recordedAt(),
+                document == null ? null : document.type().name(), document == null ? null : document.number(),
+                document == null ? null : document.signedOn(), document == null ? null : document.ownerSignatoryName(),
+                document == null ? null : document.sunvibeSignatoryName(),
+                document == null ? null : document.sunvibeSignatoryTitle(), recordOrNull.notSignedReasonOrNull());
     }
 
     /** The owner's read (E05-S5 spec S5-D1, 4): the same version schema as the staff detail (spec S5-D13). */
@@ -145,7 +169,7 @@ public class AgreementResponseConverter {
                 version.photoConsent().interiorOrNull(), version.photoConsent().exterior(), terms(version.terms()),
                 feePolicy(version.fee()), version.sentAtOrNull(), version.answerByOrNull(),
                 version.ownerAnsweredAtOrNull(), version.ownerRejectionReasonOrNull(), version.activateByOrNull(),
-                activation(version.activationOrNull()));
+                activation(version.activationOrNull()), paperRecord(version.paperRecordOrNull()));
     }
 
     /** brokerage-agreement BR-7: the fixed payer and moment, and every part, null when not entered (spec S4-D10). */

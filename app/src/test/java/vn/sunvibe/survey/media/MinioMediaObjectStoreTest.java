@@ -22,12 +22,12 @@ import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.StoredObject;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
-import vn.sunvibe.survey.core.infrastructure.media.store.S3ClientSettings;
-import vn.sunvibe.survey.core.infrastructure.media.store.S3MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.StoredObject;
+import vn.sunvibe.media.store.StoreUnavailableException;
+import vn.sunvibe.media.store.S3ClientSettings;
+import vn.sunvibe.media.store.S3MediaObjectStore;
 
 /**
  * The store contract on MinIO in the build (survey-media spec A-15), and the three bounded clients of A-25: an

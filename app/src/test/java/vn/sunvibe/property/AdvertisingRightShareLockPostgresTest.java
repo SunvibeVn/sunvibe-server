@@ -28,11 +28,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.brokerage.AgreementFixture;
-import vn.sunvibe.brokerage.core.application.shared.external.account.OwnerNoticePort;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
 import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationStatement;
+import vn.sunvibe.outbox.EventOutboxAdapter;
+import vn.sunvibe.shared.outbox.EventOutboxPort;
+import vn.sunvibe.shared.outbox.OutboxEvent;
+import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -41,21 +44,29 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
  * LK-1): while a caller's transaction holds the agreement row FOR SHARE, an activation of that agreement waits on its
  * guarded update until the caller commits (another agreement's update does not wait); while an activation holds the row
  * after its update, a locked read waits for its commit and then answers what it committed; two locked reads do not wait
- * for each other. The activation is held after its update by an armed notice port, which it calls last (plan E05S6-P4,
- * P7). A context of its own (the nested configuration, plan E05S6-P2). Needs Docker; a Linux run is the evidence of a
- * race test (testing.md).
+ * for each other. The activation is held after its update by an armed outbox wrapper at its first outbox append, which
+ * comes after the guarded update inside its transaction (plan E05S6-P4, P7; E05-S11 plan A5: the landlord notice it was
+ * held at before is gone). A context of its own (the nested configuration, plan E05S6-P2). Needs Docker; a Linux run is
+ * the evidence of a race test (testing.md).
  */
 class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 
 	private static final String AGREEMENTS = "/api/v1/staff/brokerage-agreements";
 	private static final String ME = "/api/v1/me/brokerage-agreements";
 
-	/** Records each notice; when armed, the activation's notice waits until released, its transaction still open. */
-	static final class ArmedNoticePort implements OwnerNoticePort {
+	/**
+	 * Delegates every append to the real outbox adapter; when armed, the first unit advertising append (the activation's,
+	 * after its guarded update) waits until released, its transaction still open, and is then written.
+	 */
+	static final class ArmedOutboxPort implements EventOutboxPort {
 
-		final List<String> activated = new CopyOnWriteArrayList<>();
+		private final EventOutboxPort real;
 		private volatile CountDownLatch release;
 		private volatile CountDownLatch reached;
+
+		ArmedOutboxPort(EventOutboxPort real) {
+			this.real = real;
+		}
 
 		void arm() {
 			reached = new CountDownLatch(1);
@@ -63,7 +74,7 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 		}
 
 		void awaitReached() throws InterruptedException {
-			assertTrue(reached.await(30, TimeUnit.SECONDS), "the activation never reached its notice");
+			assertTrue(reached.await(30, TimeUnit.SECONDS), "the activation never reached its outbox append");
 		}
 
 		void release() {
@@ -75,15 +86,9 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 		}
 
 		@Override
-		public void agreementPending(String ownerUserId) {
-			// no notice is checked here
-		}
-
-		@Override
-		public void agreementActivated(String ownerUserId) {
-			activated.add(ownerUserId);
+		public void append(OutboxEvent event) {
 			CountDownLatch latch = release;
-			if (latch != null) {
+			if (latch != null && UnitAdvertisingChangedEvent.TYPE.equals(event.type())) {
 				reached.countDown();
 				try {
 					latch.await(60, TimeUnit.SECONDS);
@@ -91,16 +96,17 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 					Thread.currentThread().interrupt();
 				}
 			}
+			real.append(event);
 		}
 	}
 
 	@TestConfiguration
-	static class ArmedNotices {
+	static class ArmedOutbox {
 
 		@Bean
 		@Primary
-		ArmedNoticePort armedNoticePort() {
-			return new ArmedNoticePort();
+		ArmedOutboxPort armedOutboxPort(EventOutboxAdapter real) {
+			return new ArmedOutboxPort(real);
 		}
 	}
 
@@ -115,7 +121,7 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 	private AdvertisingRightUseCase rights;
 
 	@Autowired
-	private ArmedNoticePort notices;
+	private ArmedOutboxPort outbox;
 
 	@Override
 	String phonePrefix() {
@@ -123,8 +129,8 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 	}
 
 	@AfterEach
-	void releaseNotices() {
-		notices.release();
+	void releaseOutbox() {
+		outbox.release();
 	}
 
 	@AfterAll
@@ -270,21 +276,21 @@ class AdvertisingRightShareLockPostgresTest extends IntakeApiTestBase {
 	}
 
 	/**
-	 * LK-1, the other order: the activation holds A1's row after its guarded update (held at its notice, before its
-	 * commit); the locked read waits for that commit, then answers A1 allowed with its terms.
+	 * LK-1, the other order: the activation holds A1's row after its guarded update (held at its first outbox append,
+	 * before its commit); the locked read waits for that commit, then answers A1 allowed with its terms.
 	 */
 	@Test
 	void activationHoldsRow_lockedReadWaitsThenAllowed() throws Exception {
 		Chain chain = confirmed();
-		notices.arm();
+		outbox.arm();
 		Future<Result> activation = executor.submit(() -> activate(chain.agreementId()));
-		notices.awaitReached();
+		outbox.awaitReached();
 
 		Future<Optional<AdvertisingRightView>> read = lockedRead(new AdvertisingPair(chain.unitId(), chain.agreementId()));
 		awaitWaiters(1);
 		Thread.sleep(300);
 		assertFalse(read.isDone(), "the locked read answered before the activation committed");
-		notices.release();
+		outbox.release();
 
 		assertEquals(204, activation.get(60, TimeUnit.SECONDS).status());
 		AdvertisingRightView answer = read.get(60, TimeUnit.SECONDS).orElseThrow();

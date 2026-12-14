@@ -168,7 +168,7 @@ class ChecklistG1MediaCascadeApiPostgresTest extends MediaApiTestBase {
 		assertNotNull(media.row(ready).get("content_delete_requested_at"));
 		assertEquals("DELETE_CONTENT", media.jobs(ready).get(0).get("kind"));
 		assertEquals("PROCESSING", media.row(processing).get("status"), "the worker cancels it at its outcome");
-		assertEquals(0, store.real().list(vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore
+		assertEquals(0, store.real().list(vn.sunvibe.media.store.MediaObjectStore
 				.Bucket.QUARANTINE, "quarantine/" + receiving + "/", null, 10).objects().size(),
 				"the refused commit deleted its object");
 		assertNull(media.row(kept).get("removed_at"));

@@ -28,7 +28,7 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.core.application.service.media.MediaRestoreReconciliation;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 
 /**
  * The restore reconciliation (survey-media spec 5.1, 4.4 step 4; plan Task A22): after a database restore a READY

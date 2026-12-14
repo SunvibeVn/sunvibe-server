@@ -98,6 +98,11 @@ public final class ChangeBeforeLockAgreementRepository implements AgreementDomai
     }
 
     @Override
+    public List<String> duePaperActivationLapseAgreementIds(Instant cutoff, int limit) {
+        return delegate.duePaperActivationLapseAgreementIds(cutoff, limit);
+    }
+
+    @Override
     public List<String> dueStartAgreementIds(LocalDate startOnOrBefore, int limit) {
         return delegate.dueStartAgreementIds(startOnOrBefore, limit);
     }

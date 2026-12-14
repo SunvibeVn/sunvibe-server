@@ -34,6 +34,7 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.domain.model.agreement.WithdrawalChannel;
 import vn.sunvibe.brokerage.core.domain.repository.AgreementIdPage;
+import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadAssigneePort;
@@ -96,7 +97,7 @@ class AgreementStopDetailServiceTest {
     private final AgreementQueryService service = new AgreementQueryService(agreements, leads, trail,
             new InMemoryIntakeOriginPort(calls), new InMemorySourceTermsPort(calls),
             new RecordingOwnerAccountPort(calls).answer(OWNER, true), new InMemoryUnitLocationPort(), assembler,
-            suspensions);
+            suspensions, new FixedAgreementSwitches());
 
     /** S8-D11's table through the detail: per viewer and effective state, in the order of StopAction. */
     @Test
@@ -208,7 +209,7 @@ class AgreementStopDetailServiceTest {
         AgreementDetailView empty = new AgreementQueryService(agreements, leads, trail,
                 new InMemoryIntakeOriginPort(calls), new InMemorySourceTermsPort(calls),
                 new RecordingOwnerAccountPort(calls).answer(OWNER, true), new InMemoryUnitLocationPort(), assembler,
-                none).detail(AGREEMENT, MANAGER_VIEWER);
+                none, new FixedAgreementSwitches()).detail(AGREEMENT, MANAGER_VIEWER);
         assertEquals(List.of(), empty.suspensions());
         assertFalse(empty.moreSuspensions());
     }

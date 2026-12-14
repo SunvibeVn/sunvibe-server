@@ -374,7 +374,7 @@ class MediaCarriedPostgresTest extends MediaApiTestBase {
 		Carried carried = carried(sale, 91);
 		long first = media.setVersion(carried.first());
 		long second = media.setVersion(carried.second());
-		store.delete(vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore.Bucket.MEDIA,
+		store.delete(vn.sunvibe.media.store.MediaObjectStore.Bucket.MEDIA,
 				"media/" + carried.photo() + "/1/PREVIEW");
 
 		reconciliation.run();

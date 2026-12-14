@@ -24,9 +24,9 @@ import vn.sunvibe.survey.core.application.shared.media.MediaContentHeaders.Conte
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool.SpooledBody;
-import vn.sunvibe.survey.core.application.shared.external.media.MediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaProbeRequests;
-import vn.sunvibe.survey.core.application.shared.external.media.StoreUnavailableException;
+import vn.sunvibe.media.store.StoreUnavailableException;
 import vn.sunvibe.survey.core.application.usecase.media.SurveyMediaContentUseCase;
 
 /**

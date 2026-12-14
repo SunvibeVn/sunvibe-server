@@ -63,8 +63,9 @@ import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainReposito
  * The acquisition adapters on a real PostgreSQL 17 (acquisition-owner-intake spec 5.2, lead-queue spec 4): every
  * column of every table written through its domain repository and read back through the repository and with plain
  * SQL, the lookups of the duplicate check, the optimistic lock, the idempotency cleanup and the advisory locks. The
- * schema comes from Flyway only and Hibernate validates it; the annotations are those of
- * {@link vn.sunvibe.FlywayPostgresMigrationTest}, so both share one context. Needs Docker, like that test.
+ * schema comes from Flyway only and Hibernate validates it; the annotations are the persistence tests' set (Flyway on,
+ * {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so they share one context;
+ * {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",

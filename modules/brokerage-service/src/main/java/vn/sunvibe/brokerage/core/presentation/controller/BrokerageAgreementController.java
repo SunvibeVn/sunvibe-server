@@ -34,6 +34,8 @@ import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementCrea
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementDraftRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementDraftSubmissionRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNewDraftRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementNotSignedRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementPaperRecordRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionReleaseRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementSuspensionRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementTerminationRequest;
@@ -49,10 +51,10 @@ import java.util.List;
 
 /**
  * Brokerage agreements in the staff workspace (brokerage-agreement US-1 AC-1 to AC-5, US-3, US-4 AC-1 to AC-3 part;
- * E05-S2 spec 4, E05-S3 spec 4, E05-S4 spec 4, E05-S6 spec 4). {@code /api/v1/staff/**} has no path rule, so this class
- * carries the staff rule and the activation's two operations a narrower method rule; the lead's visibility, the assignee
- * and the activator's independence are checked in the use cases, and the actor is the principal, never a body field
- * (brokerage-agreement BR-16). Every path runs without open-in-view (ADR-012 decision 8).
+ * E05-S2 spec 4, E05-S3 spec 4, E05-S4 spec 4, E05-S6 spec 4, E05-S11 spec 4). {@code /api/v1/staff/**} has no path
+ * rule, so this class carries the staff rule and the activation's two operations a narrower method rule; the lead's
+ * visibility, the assignee and the activator's independence are checked in the use cases, and the actor is the
+ * principal, never a body field (brokerage-agreement BR-16). Every path runs without open-in-view (ADR-012 decision 8).
  */
 @RestController
 @RequestMapping(BrokerageAgreementController.PATH)
@@ -278,10 +280,12 @@ public class BrokerageAgreementController {
     @PostMapping("/{agreementId}/draft/submission")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @Operation(operationId = "submitBrokerageAgreementDraft",
-            summary = "Send the agreement's complete draft to the owner, against the data version read")
+            summary = "Lock the draft for signing with the owner on paper",
+            description = "Locks the agreement's complete draft against the data version read; the assigned Sale then"
+                    + " records the signed paper agreement, or that the owner did not sign, within 7 days")
     @ApiResponses({
-            @ApiResponse(responseCode = "204", description = "The draft was sent: the version waits for the owner and its"
-                    + " content is locked; no body (read the detail again)"),
+            @ApiResponse(responseCode = "204", description = "The draft was locked for signing: the version waits for its"
+                    + " signed paper agreement and its content is locked; no body (read the detail again)"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED (entry expectedDataVersion) or"
                     + " MALFORMED_REQUEST (the body or the number cannot be read)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -311,38 +315,129 @@ public class BrokerageAgreementController {
     }
 
     /**
-     * brokerage-agreement BR-11, BR-16 (E05-S6 spec S6-D1 step 2): only a manager role decides an activation; the
-     * independence from the version's authors and the lead's assignee is checked in the use case.
+     * brokerage-agreement US-2 AC-1, AC-4, BR-10, BR-16 (E05-S11 spec 4.1, S11-D4): the basis lead's assigned Sale records
+     * the signed paper document for one or several versions of one owner; the staff rule of the class, the assignee
+     * checked in the use case for every item's lead.
+     */
+    @PostMapping("/paper-records")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(operationId = "recordBrokerageAgreementPaper",
+            summary = "Record the signed paper agreement for one or several versions of one owner locked for signing,"
+                    + " against the recording statement and the data versions read")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Every version was recorded: each awaits activation, within"
+                    + " 14 days of the record; all or none; no body (read the detail again)"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED (one entry per field: statementVersion,"
+                    + " document, document.type with its allowedValues, or without them for an ANNEX beside a version 1,"
+                    + " document.number, document.signedOn (2000-01-01 to today in Vietnam), document.ownerSignatoryName,"
+                    + " document.sunvibeSignatoryName, document.sunvibeSignatoryTitle, versions (1 to 20),"
+                    + " versions[i].agreementId (also on an agreement named again), versions[i].versionNo,"
+                    + " versions[i].expectedDataVersion) or MALFORMED_REQUEST (the body, the date or a number cannot be"
+                    + " read)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller is not staff;"
+                    + " AGREEMENT_ASSIGNEE_ONLY: the caller is not the assigned Sale of every item's basis lead (no"
+                    + " entry)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: an agreement does not exist, its id is"
+                    + " malformed or its basis lead is not visible: one answer for the whole request",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "AGREEMENT_NOT_AWAITING_PAPER_RECORD (one versions[i]"
+                    + " entry per version not locked for signing or past its 7 days), CONCURRENT_MODIFICATION (one"
+                    + " versions[i].expectedDataVersion entry per stale value, none for a change committed in between),"
+                    + " AGREEMENT_STATEMENT_OUTDATED (the recording statement changed; no entry),"
+                    + " AGREEMENT_PAPER_OWNERS_DIFFER (the versions are not for one owner; no entry) or"
+                    + " AGREEMENT_NOT_ELIGIBLE (entries versions[i].reasonGroups.<GROUP>, in the order BASIS, PROPERTY,"
+                    + " UNIT, OWNER)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public void recordPaper(@Valid @RequestBody BrokerageAgreementPaperRecordRequest request) {
+        commands.recordPaper(requests.toPaperRecordCommand(request), viewers.current());
+    }
+
+    /**
+     * brokerage-agreement US-2 AC-3, BR-10, BR-16 (E05-S11 spec 4.2, S11-D5): the basis lead's assigned Sale records that
+     * the owner did not sign; the staff rule of the class, the assignee checked in the use case.
+     */
+    @PostMapping("/{agreementId}/owner-refusal")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(operationId = "recordBrokerageAgreementNotSigned",
+            summary = "Record that the owner did not sign the version locked for signing, with an optional private"
+                    + " reason, against the data version read")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "The version is OWNER_REJECTED and the agreement drafting"
+                    + " again, so a new draft may be opened; no body (read the detail again)"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED (one entry per field: expectedDataVersion,"
+                    + " versionNo, reason) or MALFORMED_REQUEST (the body or a number cannot be read)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller is not staff;"
+                    + " AGREEMENT_ASSIGNEE_ONLY: the caller is not the basis lead's assigned Sale (no entry)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: the agreement does not exist, the id is"
+                    + " malformed or its basis lead is not visible: one answer for all three",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "AGREEMENT_NOT_AWAITING_PAPER_RECORD (the version is not"
+                    + " locked for signing or its 7 days have passed; no entry) or CONCURRENT_MODIFICATION (entry"
+                    + " expectedDataVersion for a stale value, none for a change committed in between)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public void recordNotSigned(@PathVariable("agreementId") String agreementId,
+                                @Valid @RequestBody BrokerageAgreementNotSignedRequest request) {
+        commands.recordNotSigned(requests.toNotSignedCommand(agreementId, request), viewers.current());
+    }
+
+    /**
+     * brokerage-agreement BR-11, BR-16 (E05-S6 spec S6-D1 step 2; E05-S11 spec S11-D6): only a manager role decides an
+     * activation; the independence from the version's authors, its paper's recorder and the lead's assignee is checked
+     * in the use case.
      */
     @PostMapping("/{agreementId}/activation")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('SALE_LEADER','SALES_MANAGER','ADMIN')")
     @Operation(operationId = "activateBrokerageAgreementVersion",
-            summary = "Activate the version the owner confirmed, against the signed document, the activation statement"
-                    + " and the data version read")
+            summary = "Activate the version awaiting activation, against the call to the owner (paper path) or the"
+                    + " signed document (old path), the activation statement of its basis and the data version read",
+            description = "On the paper path the body holds ownerCalledAt and no document field. The old path, with the"
+                    + " document fields and without ownerCalledAt, is answered only where the landlord's online answers"
+                    + " stay open (dev, test, lan); where they are switched off, which is every deployed environment, a"
+                    + " body without ownerCalledAt is refused before any read")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "The version was activated: ACTIVATED until its start, else"
                     + " EFFECTIVE, and the agreement ACTIVE; no body (read the detail again)"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED (one entry per field: expectedDataVersion,"
-                    + " versionNo, statementVersion, documentNumber, signedOn (2000-01-01 to today in Vietnam),"
-                    + " sunvibeSignatoryName, sunvibeSignatoryTitle) or MALFORMED_REQUEST (the body, the date or a"
-                    + " number cannot be read)",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, one entry per field of the body's own"
+                    + " checks: expectedDataVersion, versionNo, statementVersion, the bounds of the document fields;"
+                    + " then the entry ownerCalledAt: missing where online answers are switched off, after now, before"
+                    + " the minute the signed paper was recorded, or missing on a paper basis; one entry per document"
+                    + " field sent beside ownerCalledAt; without ownerCalledAt where online answers stay open, the entry"
+                    + " of the first missing or refused document field in the order documentNumber, signedOn (2000-01-01"
+                    + " to today in Vietnam), sunvibeSignatoryName, sunvibeSignatoryTitle. Or MALFORMED_REQUEST (the"
+                    + " body, a date, a time or a number cannot be read)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller is not a SALE_LEADER, SALES_MANAGER or"
-                    + " ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee or an author"
-                    + " of the version",
+                    + " ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee, an author of"
+                    + " the version or the one who recorded its signed paper",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: the agreement does not exist, the id is"
                     + " malformed or its basis lead is not visible: one answer for all three",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the"
-                    + " confirmed one awaiting activation, or its 14 days have passed; no entry),"
-                    + " CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed"
-                    + " in between), AGREEMENT_STATEMENT_OUTDATED (the activation statement changed; no entry),"
-                    + " AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one"
-                    + " reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)",
+                    + " one awaiting activation, or its 14 days have passed; no entry), AGREEMENT_PAPER_RECORD_REQUIRED"
+                    + " (an ownerCalledAt for a version of the old path, so, where online answers are switched off, every"
+                    + " activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a"
+                    + " stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the"
+                    + " activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end"
+                    + " date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group,"
+                    + " in the order BASIS, PROPERTY, UNIT, OWNER)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -357,7 +452,7 @@ public class BrokerageAgreementController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('SALE_LEADER','SALES_MANAGER','ADMIN')")
     @Operation(operationId = "refuseBrokerageAgreementActivation",
-            summary = "Refuse to activate the version the owner confirmed, with a reason type and an optional note,"
+            summary = "Refuse to activate the version awaiting activation, with a reason type and an optional note,"
                     + " against the data version read")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "The activation was refused and the agreement is drafting"
@@ -369,14 +464,14 @@ public class BrokerageAgreementController {
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller is not a SALE_LEADER, SALES_MANAGER or"
-                    + " ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee or an author"
-                    + " of the version",
+                    + " ADMIN; AGREEMENT_ACTIVATOR_NOT_INDEPENDENT: the caller is the basis lead's assignee, an author of"
+                    + " the version or the one who recorded its signed paper",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: the agreement does not exist, the id is"
                     + " malformed or its basis lead is not visible: one answer for all three",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the"
-                    + " confirmed one awaiting activation, or its 14 days have passed; no entry) or"
+                    + " one awaiting activation, or its 14 days have passed; no entry) or"
                     + " CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed"
                     + " in between)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

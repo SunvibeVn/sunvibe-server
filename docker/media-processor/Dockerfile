@@ -11,7 +11,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       libvips-tools=8.16.1-1+deb13u2 \
       libvips42t64=8.16.1-1+deb13u2 \
-      libheif-plugin-libde265=1.23.6-2~deb13u1 \
+      libheif-plugin-libde265=1.23.7-2~deb13u1 \
       python3=3.13.5-1 \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --user-group --no-create-home --shell /usr/sbin/nologin svproc \

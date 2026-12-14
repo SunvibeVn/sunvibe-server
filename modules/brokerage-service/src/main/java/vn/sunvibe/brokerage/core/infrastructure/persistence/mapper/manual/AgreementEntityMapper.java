@@ -14,6 +14,8 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.FeeFormulaType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.FeeTier;
 import vn.sunvibe.brokerage.core.domain.model.agreement.MandatoryFee;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TermsDeposit;
@@ -77,6 +79,8 @@ public class AgreementEntityMapper {
         OwnerAnswer answer = version.getOwnerAnswerOrNull();
         ActivationDecision decision = version.getActivationOrNull();
         SignedDocument document = decision == null ? null : decision.signedDocumentOrNull();
+        PaperRecord paper = version.getPaperRecordOrNull();
+        PaperDocument paperDocument = paper == null ? null : paper.documentOrNull();
         AgreementVersionEntity entity = AgreementVersionEntity.builder()
                 .id(version.getId())
                 .agreement(agreement)
@@ -124,6 +128,18 @@ public class AgreementEntityMapper {
                 .sunvibeSignatoryTitle(document == null ? null : document.sunvibeSignatoryTitle())
                 .activationRefusalType(decision == null ? null : decision.refusalTypeOrNull())
                 .activationRefusalNote(decision == null ? null : decision.refusalNoteOrNull())
+                .ownerCalledAt(decision == null ? null : decision.ownerCalledAtOrNull())
+                .paperOutcome(paper == null ? null : paper.outcome())
+                .paperRecordedBy(paper == null ? null : paper.recordedByUserId())
+                .paperRecordedAt(paper == null ? null : paper.recordedAt())
+                .paperStatementVersion(paper == null ? null : paper.statementVersionOrNull())
+                .paperDocumentType(paperDocument == null ? null : paperDocument.type())
+                .paperDocumentNumber(paperDocument == null ? null : paperDocument.number())
+                .paperSignedOn(paperDocument == null ? null : paperDocument.signedOn())
+                .paperOwnerSignatoryName(paperDocument == null ? null : paperDocument.ownerSignatoryName())
+                .paperSunvibeSignatoryName(paperDocument == null ? null : paperDocument.sunvibeSignatoryName())
+                .paperSunvibeSignatoryTitle(paperDocument == null ? null : paperDocument.sunvibeSignatoryTitle())
+                .paperNotSignedReason(paper == null ? null : paper.notSignedReasonOrNull())
                 .build();
         List<MandatoryFee> fees = terms.mandatoryFeesOrNull() == null ? List.of() : terms.mandatoryFeesOrNull();
         for (int index = 0; index < fees.size(); index++) {
@@ -213,13 +229,13 @@ public class AgreementEntityMapper {
                 new AgreementPeriod(version.getStartDate(), version.getEndDate()), version.getBasisLeadId(),
                 version.getBasisIntakeId(), version.getCreatedByUserId(), version.getCreatedAt(),
                 version.getUpdatedAt(), consent, terms, fee, version.getSentAt(), ownerAnswer(version),
-                activation(version));
+                activation(version), paperRecord(version));
     }
 
     /**
      * The stored activation decision; null when no activation column is set. A stored combination outside the rules of
-     * E05-S6 spec S6-D14 is a data fault, never a request error; the message names no stored value (brokerage-agreement
-     * BR-17).
+     * E05-S6 spec S6-D14 and E05-S11 spec S11-D6 is a data fault, never a request error; the message names no stored
+     * value (brokerage-agreement BR-17).
      */
     private static ActivationDecision activation(AgreementVersionEntity version) {
         boolean documentStored = version.getSignedDocumentNumber() != null || version.getSignedDocumentDate() != null
@@ -227,7 +243,7 @@ public class AgreementEntityMapper {
         if (version.getActivationDecision() == null && version.getActivationDecidedBy() == null
                 && version.getActivationDecidedAt() == null && version.getActivationStatementVersion() == null
                 && !documentStored && version.getActivationRefusalType() == null
-                && version.getActivationRefusalNote() == null) {
+                && version.getActivationRefusalNote() == null && version.getOwnerCalledAt() == null) {
             return null;
         }
         try {
@@ -236,9 +252,34 @@ public class AgreementEntityMapper {
                     version.getSunvibeSignatoryTitle()) : null;
             return new ActivationDecision(version.getActivationDecision(), version.getActivationDecidedBy(),
                     version.getActivationDecidedAt(), version.getActivationStatementVersion(), document,
-                    version.getActivationRefusalType(), version.getActivationRefusalNote());
+                    version.getActivationRefusalType(), version.getActivationRefusalNote(), version.getOwnerCalledAt());
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("A stored agreement version breaks the activation rules.", e);
+        }
+    }
+
+    /**
+     * The stored paper record; null when no paper column is set. A trusted rebuild, as the signed document above: the
+     * signing date is not compared with today again. A stored combination outside the rules of E05-S11 spec S11-D3 is a
+     * data fault, never a request error; the message names no stored value (brokerage-agreement BR-17).
+     */
+    private static PaperRecord paperRecord(AgreementVersionEntity version) {
+        boolean documentStored = version.getPaperDocumentType() != null || version.getPaperDocumentNumber() != null
+                || version.getPaperSignedOn() != null || version.getPaperOwnerSignatoryName() != null
+                || version.getPaperSunvibeSignatoryName() != null || version.getPaperSunvibeSignatoryTitle() != null;
+        if (version.getPaperOutcome() == null && version.getPaperRecordedBy() == null
+                && version.getPaperRecordedAt() == null && version.getPaperStatementVersion() == null
+                && !documentStored && version.getPaperNotSignedReason() == null) {
+            return null;
+        }
+        try {
+            PaperDocument document = documentStored ? new PaperDocument(version.getPaperDocumentType(),
+                    version.getPaperDocumentNumber(), version.getPaperSignedOn(), version.getPaperOwnerSignatoryName(),
+                    version.getPaperSunvibeSignatoryName(), version.getPaperSunvibeSignatoryTitle()) : null;
+            return new PaperRecord(version.getPaperOutcome(), version.getPaperRecordedBy(), version.getPaperRecordedAt(),
+                    version.getPaperStatementVersion(), document, version.getPaperNotSignedReason());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("A stored agreement version breaks the paper record rules.", e);
         }
     }
 

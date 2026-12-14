@@ -32,8 +32,10 @@ import vn.sunvibe.property.core.infrastructure.persistence.repository.UnitJpaRep
 
 /**
  * An intake property on a real PostgreSQL (property-create intake spec S-15, section 3): the NULL legacy columns read back
- * through {@code load} and the mappers, and a loaded row saved again keeps every new column. The annotations are those of
- * {@link vn.sunvibe.FlywayPostgresMigrationTest}, so both share one context. Needs Docker, like that test.
+ * through {@code load} and the mappers, and a loaded row saved again keeps every new column. The annotations are the
+ * persistence tests' set (Flyway on, {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so they
+ * share one context; {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs
+ * Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
