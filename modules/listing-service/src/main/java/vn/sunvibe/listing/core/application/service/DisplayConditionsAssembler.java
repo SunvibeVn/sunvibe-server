@@ -92,6 +92,23 @@ public class DisplayConditionsAssembler {
     }
 
     /**
+     * The facts of the public detail read (listing-detail E07-S3 spec E07S3-D5): as {@link #withoutLock(ListingRow,
+     * ListingState, Instant)}, with its reads in its order, each once, and the unit's usable survey sources taken from the
+     * same availability answer. A unit property does not know has no availability and no sources.
+     *
+     * @throws IllegalStateException for an E05 group or availability code listing does not know
+     */
+    public ListingConditions withoutLockAndSources(ListingRow row, ListingState state, Instant now) {
+        Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId());
+        Advertising advertising = review.map(facts -> reviewed(facts, now)).orElse(Advertising.NONE);
+        Optional<UnitAvailabilityFacts> unitFacts = availabilityOf(row.unitId());
+        Unit unit = unitFacts.map(DisplayConditionsAssembler::unitOf).orElse(Unit.UNKNOWN);
+        FreshnessSummary freshness = listings.findFreshnessSummary(row.listingId());
+        return new ListingConditions(row.listingId(), conditions(state, advertising, unit, freshness),
+                unitFacts.map(UnitAvailabilityFacts::usableSourceIds).orElse(List.of()));
+    }
+
+    /**
      * The facts of a set of listings for the listing job (listing-publish E06-S7c spec E06S7c-D3; ADR-012 decision 2, set
      * reads): one {@code reviews} call with each distinct (unit, agreement) pair and one {@code availability} call with
      * each distinct unit, in first-seen order, without a lock; each answer then mapped to every row that holds its key,
@@ -142,7 +159,8 @@ public class DisplayConditionsAssembler {
         try {
             Advertising advertising = reviewOrNull == null ? Advertising.NONE : reviewed(reviewOrNull, now);
             Unit unit = unitOrNull == null ? Unit.UNKNOWN : unitOf(unitOrNull);
-            return new ListingConditions(row.listingId(), conditions(row.storedState(), advertising, unit, freshness));
+            return new ListingConditions(row.listingId(), conditions(row.storedState(), advertising, unit, freshness),
+                    unitOrNull == null ? List.of() : unitOrNull.usableSourceIds());
         } catch (IllegalStateException e) {
             return new ListingConditions(row.listingId(), null);
         }
@@ -176,11 +194,14 @@ public class DisplayConditionsAssembler {
     }
 
     private Unit unitOf(String unitId) {
+        return availabilityOf(unitId).map(DisplayConditionsAssembler::unitOf).orElse(Unit.UNKNOWN);
+    }
+
+    /** property's answer for one unit, read once; empty for a unit property does not know. */
+    private Optional<UnitAvailabilityFacts> availabilityOf(String unitId) {
         return units.availability(List.of(unitId)).stream()
                 .filter(facts -> unitId.equals(facts.unitId()))
-                .findFirst()
-                .map(DisplayConditionsAssembler::unitOf)
-                .orElse(Unit.UNKNOWN);
+                .findFirst();
     }
 
     private static Unit unitOf(UnitAvailabilityFacts facts) {

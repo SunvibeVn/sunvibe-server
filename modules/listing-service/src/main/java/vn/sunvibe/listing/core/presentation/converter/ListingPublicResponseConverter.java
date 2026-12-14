@@ -30,7 +30,8 @@ public class ListingPublicResponseConverter {
                 view.provinceCodeOrNull(), view.wardCodeOrNull(), view.urlWords(), view.provinceNameOrNull(),
                 view.wardNameOrNull(), view.wardTypeOrNull(), view.bedrooms(), view.bathrooms(), view.areaSqm(),
                 responses.toTerms(view.terms()), view.title(), view.description(),
-                ListingResponseConverter.toFeatures(view.features()), view.liveOn(), view.lastConfirmedOn());
+                ListingResponseConverter.toFeatures(view.features()), view.liveOn(), view.lastConfirmedOn(),
+                view.surveyVisitedOnOrNull());
     }
 
     /**

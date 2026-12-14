@@ -23,9 +23,10 @@ class ListingPublicReadStatementsPostgresTest extends ListingPublicationApiTestB
 
 	/**
 	 * A-2: the count measured on the first green run (plan Task A3, listing-detail E07-S1 spec 8.3 E-6), listing's reads,
-	 * E05's and the catalog's.
+	 * E05's and the catalog's, and survey's read 3 of the unit's usable source, the KT-1 date (listing-detail E07-S3 spec
+	 * E07S3-D7, LE-6: one statement more).
 	 */
-	private static final long MEASURED = 51;
+	private static final long MEASURED = 52;
 
 	@Autowired
 	private StatementCounter counter;

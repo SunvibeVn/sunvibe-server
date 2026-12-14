@@ -16,10 +16,10 @@ import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 
 /**
- * The report with the public slice switched off on PostgreSQL (listing-detail BR-14, E-18; E07-S2 spec 3.4, E07S2-D1;
- * RP-10): a valid report of a live listing answers the same 202 as an unknown code and stores nothing, and the content is
- * still checked first, so an invalid one answers its 400. A context of its own, with the limiter off as its base sets
- * it. Needs Docker.
+ * The report with the public slice switched off on PostgreSQL (listing-detail BR-14, E-18; E07-S2 spec 3.4, RP-10;
+ * E07-S3 spec E07S3-D1): a report of a live listing, valid or with a field that breaks its rule, answers the same 202 as
+ * an unknown code and stores nothing, since the route reads no request. A context of its own, with the limiter off as
+ * its base sets it. Needs Docker.
  */
 @TestPropertySource(properties = "app.listing.public-read.enabled=false")
 class ListingReportSwitchApiPostgresTest extends ListingStopApiTestBase {
@@ -46,17 +46,21 @@ class ListingReportSwitchApiPostgresTest extends ListingStopApiTestBase {
 				() -> assertEquals(0, count("select count(*) from listing_reports where listing_id = ?", listingId)));
 	}
 
-	/** E07S2-D1: the content is checked before the switch: a contact without a consent answers 400 {@code consent}. */
+	/** E07S3-D1: the content is not read: a contact without a consent answers the same 202 and stores nothing. */
 	@Test
-	void submit_switchOffInvalid_validationFailed() throws Exception {
+	void submit_switchOffInvalid_sameAcceptedNoRow() throws Exception {
 		String listingId = liveListing().listingId();
+		Result unknown = submit(body(UNKNOWN_CODE, "SUSPECTED_SCAM"));
 		Map<String, Object> body = body(publicCodeOf(listingId), "SUSPECTED_SCAM");
 		body.put("contact", "0905123456");
 
 		Result answer = submit(body);
 
-		assertValidation(answer, "consent", null);
-		assertEquals(0, count("select count(*) from listing_reports where listing_id = ?", listingId));
+		assertAll(
+				() -> assertEquals(202, answer.status(), answer.rawBody()),
+				() -> assertEquals(unknown.rawBody(), answer.rawBody()),
+				() -> assertEquals("no-store", answer.header("Cache-Control")),
+				() -> assertEquals(0, count("select count(*) from listing_reports where listing_id = ?", listingId)));
 	}
 
 	private Result submit(Map<String, Object> body) throws Exception {

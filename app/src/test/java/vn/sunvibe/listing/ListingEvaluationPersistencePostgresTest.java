@@ -114,6 +114,42 @@ class ListingEvaluationPersistencePostgresTest {
 				() -> assertEquals("false 4 " + later, afterFresh));
 	}
 
+	/**
+	 * listing-detail E07-S3 spec E07S3-D10: the KT-1 date is inserted and read back as the stored fingerprint's third
+	 * component; an update guarded on the date read is written; an update whose read date is stale (another writer stored a
+	 * different one) changes no row, as the guard does for the row version above.
+	 */
+	@Test
+	void saveFingerprint_visitedOn_roundTripAndGuard() {
+		String listingId = liveListing(ids.generateId());
+		LocalDate dateA = LocalDate.of(2026, 11, 20);
+		LocalDate dateB = LocalDate.of(2026, 11, 25);
+		LocalDate otherWriters = LocalDate.of(2026, 11, 27);
+		Instant first = now();
+		Instant later = first.plusSeconds(5);
+
+		boolean inserted = tx(() -> listings.saveFingerprint(listingId, null, new PublicFingerprint(true, 3, dateA),
+				first));
+		PublicFingerprint readBack = tx(() -> listings.findPublicationCandidates(List.of(listingId))).getFirst()
+				.storedOrNull();
+		boolean updated = tx(() -> listings.saveFingerprint(listingId, new PublicFingerprint(true, 3, dateA),
+				new PublicFingerprint(true, 3, dateB), later));
+		String afterUpdate = fingerprintDateRow(listingId);
+		jdbc.update("UPDATE listing_public_fingerprints SET visited_on = ? WHERE listing_id = ?",
+				java.sql.Date.valueOf(otherWriters), listingId);
+		boolean staleDate = tx(() -> listings.saveFingerprint(listingId, new PublicFingerprint(true, 3, dateB),
+				new PublicFingerprint(false, 3), later.plusSeconds(5)));
+		String afterStale = fingerprintDateRow(listingId);
+
+		assertAll(
+				() -> assertEquals(true, inserted, "none stored, read none: written"),
+				() -> assertEquals(new PublicFingerprint(true, 3, dateA), readBack),
+				() -> assertEquals(true, updated, "the row and its date read: written"),
+				() -> assertEquals("true 3 " + dateB + " " + later, afterUpdate),
+				() -> assertEquals(false, staleDate, "a stale date read is not written"),
+				() -> assertEquals("true 3 " + otherWriters + " " + later, afterStale));
+	}
+
 	/** LJ-10: a listing's fingerprint goes with the listing. */
 	@Test
 	void listingDeleted_fingerprintRow_cascade() {
@@ -336,6 +372,14 @@ class ListingEvaluationPersistencePostgresTest {
 		return jdbc.query("SELECT visible, listing_row_version, evaluated_at FROM listing_public_fingerprints"
 				+ " WHERE listing_id = ?", (rs, n) -> rs.getBoolean(1) + " " + rs.getLong(2) + " "
 				+ rs.getTimestamp(3).toInstant(), listingId).stream().findFirst().orElse(null);
+	}
+
+	/** The fingerprint row as "visible version visitedOn evaluatedAt", or null when none is stored. */
+	private String fingerprintDateRow(String listingId) {
+		return jdbc.query("SELECT visible, listing_row_version, visited_on, evaluated_at FROM listing_public_fingerprints"
+				+ " WHERE listing_id = ?", (rs, n) -> rs.getBoolean(1) + " " + rs.getLong(2) + " "
+				+ (rs.getDate(3) == null ? null : rs.getDate(3).toLocalDate()) + " " + rs.getTimestamp(4).toInstant(),
+				listingId).stream().findFirst().orElse(null);
 	}
 
 	/** The lease row as "token until", or null when none is stored. */

@@ -32,6 +32,9 @@ import java.util.Optional;
  *
  * <p>The one log line names the stored report's id and category only, never the code, contact, description, address
  * or browser (listing BR-13); a dropped, absorbed or switched-off report logs nothing.
+ *
+ * <p>The report route calls {@link #switchedOffAnswer()} only, which touches nothing (listing-detail E07-S3 spec
+ * E07S3-D1, owner 2026-12-10); {@link #submit} is kept, with its tests, for a later decision.
  */
 @Service
 public class ListingReportCommandService implements ListingReportCommandUseCase {
@@ -78,5 +81,11 @@ public class ListingReportCommandService implements ListingReportCommandUseCase 
             LOG.info("Listing report stored: id={}, category={}", report.id(), content.category());
         }
         return result;
+    }
+
+    /** listing-detail E07-S3 spec E07S3-D1: the configured channel only; no read, no write, no hash, no log line. */
+    @Override
+    public ListingReportResult switchedOffAnswer() {
+        return new ListingReportResult(settings.companyChannelOrNull());
     }
 }

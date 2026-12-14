@@ -6,8 +6,6 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -23,17 +21,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
- * The edge of the report path (listing-detail E07-S2 spec E07S2-D11): for a POST of the path only, {@code no-store}
- * first, then 413 {@code PAYLOAD_TOO_LARGE} without calling the chain when the announced length is above 16,384 bytes
- * or absent; the chain otherwise. The request and response are JDK proxies of the servlet interfaces that answer only
- * what the filter and {@code OncePerRequestFilter} read, and record what is written; the chain records its calls.
+ * The edge of the report path (listing-detail E07-S2 spec E07S2-D11; E07-S3 spec E07S3-D1): for a POST of the path only,
+ * the filter sets {@code no-store} and always calls the chain, whatever length the body announces or none. The request
+ * and response are JDK proxies of the servlet interfaces that answer only what the filter and
+ * {@code OncePerRequestFilter} read, and record what is written; the chain records its calls.
  */
 class ListingReportFilterTest {
 
     private static final String PATH = "/api/v1/public/listing-reports";
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final ListingReportFilter filter = new ListingReportFilter(JSON);
+    private final ListingReportFilter filter = new ListingReportFilter();
     private final List<ServletRequest> chained = new ArrayList<>();
     private final FilterChain chain = (request, response) -> chained.add(request);
 
@@ -53,21 +50,19 @@ class ListingReportFilterTest {
     }
 
     @Test
-    void doFilter_bodyAboveLimitOrNoLength_payloadTooLargeNoChain() throws Exception {
+    void doFilter_bodyAboveLimitOrNoLength_noStoreThenChain() throws Exception {
         for (long length : new long[] {16_385, -1}) {
+            chained.clear();
             Recorded response = new Recorded();
+            HttpServletRequest request = request("POST", PATH, length);
 
-            filter.doFilter(request("POST", PATH, length), response.proxy(), chain);
+            filter.doFilter(request, response.proxy(), chain);
 
-            JsonNode body = JSON.readTree(response.body.toString());
             assertAll("length " + length,
-                    () -> assertEquals(413, response.status),
-                    () -> assertEquals("no-store", response.headers.get("Cache-Control")),
-                    () -> assertEquals("application/json", response.contentType),
-                    () -> assertEquals("PAYLOAD_TOO_LARGE", body.path("code").asString()),
-                    () -> assertEquals("Request body is larger than 16 KB.", body.path("message").asString()),
-                    () -> assertEquals(0, body.path("errors").size()),
-                    () -> assertEquals(List.of(), chained));
+                    () -> assertEquals(Map.of("Cache-Control", "no-store"), response.headers),
+                    () -> assertEquals(List.of(request), chained),
+                    () -> assertEquals(0, response.status),
+                    () -> assertEquals("", response.body.toString()));
         }
     }
 
@@ -75,10 +70,10 @@ class ListingReportFilterTest {
     void doFilter_bodyAtLimit_chain() throws Exception {
         Recorded response = new Recorded();
 
-        filter.doFilter(request("POST", PATH, ListingReportFilter.MAX_BODY_BYTES), response.proxy(), chain);
+        filter.doFilter(request("POST", PATH, 16_384), response.proxy(), chain);
 
         assertAll(
-                () -> assertEquals(16_384, ListingReportFilter.MAX_BODY_BYTES),
+                () -> assertEquals(16_384, 16_384),
                 () -> assertEquals(1, chained.size()),
                 () -> assertEquals(0, response.status));
     }

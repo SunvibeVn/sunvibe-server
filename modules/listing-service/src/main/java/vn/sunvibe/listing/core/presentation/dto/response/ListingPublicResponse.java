@@ -10,7 +10,8 @@ import java.time.LocalDate;
  * photos; ADR-012 decision 1): the public columns of its publication row, the URL words built from its type, bedrooms
  * and ward (listing-publish E06-S7 spec E06S7-D2(b)), the catalog's province and ward names and ward kind for its codes
  * (listing-detail E07-S1 spec E07S1-D2, a named departure from ADR-012 decision 1), and the date of its latest valid
- * confirmation (KT-3). The terms and the features in the staff schemas, which hold public data only. Never an id, the
+ * confirmation (KT-3), and the KT-1 date of the latest PASSED visit among the unit's usable intakes (listing-detail
+ * E07-S3 spec E07S3-D9). The terms and the features in the staff schemas, which hold public data only. Never an id, the
  * digest, a state, a reason or a time of day; {@code ListingPublicResponseFieldsTest} holds the list.
  */
 @Schema(name = "ListingPublic")
@@ -59,7 +60,11 @@ public record ListingPublicResponse(
         LocalDate liveOn,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                 description = "The Vietnam-time date of the latest valid confirmation of the information")
-        LocalDate lastConfirmedOn) {
+        LocalDate lastConfirmedOn,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
+                description = "KT-1: the Vietnam date of the latest visit with a PASSED checklist among the unit's"
+                        + " USABLE intakes (listing BR-11); null when none holds")
+        LocalDate surveyVisitedOn) {
 
     @Override
     public String toString() {

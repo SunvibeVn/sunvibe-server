@@ -3,6 +3,7 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -10,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +32,7 @@ import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingUseCase;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingView;
+import vn.sunvibe.survey.core.application.usecase.checklist.SurveyVisitDateUseCase;
 
 /**
  * The set reads of E05-S6b cost a fixed number of statements per call, whatever the size of the set (spec SR-4, S6b-D7;
@@ -52,6 +55,8 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	private static final long READ_2 = 5;
 	/** Read 4: standings 1, role names 1. */
 	private static final long READ_4 = 2;
+	/** Read 3 (listing-detail E07-S3 spec E07S3-D6): the arrivals of the PASSED unmarked revisions 1. */
+	private static final long READ_3 = 1;
 
 	private static final String[] CODES = {"P101", "P102", "P103", "P104", "P105"};
 
@@ -66,6 +71,9 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 
 	@Autowired
 	private SourceStandingUseCase sourceStandings;
+
+	@Autowired
+	private SurveyVisitDateUseCase visitDates;
 
 	@Autowired
 	private OwnerStandingUseCase ownerStandings;
@@ -260,6 +268,36 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	}
 
 	@Test
+	void visitDates_oneRevisionOrForty_sameStatements() throws Exception {
+		Built rows = built();
+		List<String> forty = filledTo40(rows.buildings().stream()
+				.flatMap(building -> Stream.of(building.first().checklistId(), building.second().checklistId()))
+				.toList(), "REV");
+		AtomicReference<Map<String, LocalDate>> answer = new AtomicReference<>();
+
+		long one = counted(() -> inTransaction(() -> visitDates.visitDates(List.of(rows.one().second().checklistId()))),
+				answer);
+		assertEquals(1, answer.get().size());
+		long all = counted(() -> inTransaction(() -> visitDates.visitDates(forty)), answer);
+
+		assertEquals(40, forty.size());
+		// every revision of the buildings but the marked first one of property 1
+		assertEquals(15, answer.get().size());
+		assertEquals(READ_3, one);
+		assertEquals(READ_3, all);
+	}
+
+	@Test
+	void visitDates_empty_noStatement() {
+		AtomicReference<Map<String, LocalDate>> answer = new AtomicReference<>();
+
+		long statements = counted(() -> inTransaction(() -> visitDates.visitDates(List.of())), answer);
+
+		assertEquals(Map.of(), answer.get());
+		assertEquals(0, statements);
+	}
+
+	@Test
 	void ownerStandings_oneUserOrForty_sameStatements() throws Exception {
 		Built rows = built();
 		List<String> forty = filledTo40(rows.userIds(), "USER");
@@ -317,5 +355,17 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		assertEquals(owners.ownerStanding(owner), ownerAnswer.get().get(owner));
 		users.subList(1, users.size()).forEach(user -> assertEquals(new OwnerStanding(false, -1), ownerAnswer.get().get(user)));
 		assertEquals(READ_4 + 1, ownerStatements);
+	}
+
+	@Test
+	void visitDates_251Ids_refusedWithoutAStatement() throws Exception {
+		Built rows = built();
+		List<String> revisions = new ArrayList<>(List.of(rows.one().second().checklistId()));
+		revisions.addAll(unknown("REV", 250));
+
+		long statements = counter.count(() -> assertThrows(IllegalArgumentException.class,
+				() -> inTransaction(() -> visitDates.visitDates(revisions))));
+
+		assertEquals(0, statements);
 	}
 }

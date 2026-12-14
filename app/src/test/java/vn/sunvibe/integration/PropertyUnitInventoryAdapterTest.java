@@ -21,9 +21,10 @@ import vn.sunvibe.property.core.application.usecase.intake.UnitLocationView;
 /**
  * The adapter only translates property-service's published unit reads into listing's port (listing-publish E06-S4 spec
  * E06S4-D13, ADR-009; RV-15): the availability as stored, whether any intake entry of the unit lists
- * {@code AVAILABILITY_DIFFERS}, the 250 bound before any call, and the real location of one unit, none named by its text.
+ * {@code AVAILABILITY_DIFFERS}, the source revisions of its USABLE entries, each once in entry order (listing-detail E07-S3
+ * spec E07S3-D5), the 250 bound before any call, and the real location of one unit, none named by its text.
  * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
- * section 8.3 lists.
+ * section 8.3 lists; listing-detail E07-S3 adds the source revisions (LE-14).
  */
 class PropertyUnitInventoryAdapterTest {
 
@@ -50,9 +51,26 @@ class PropertyUnitInventoryAdapterTest {
 
 		List<UnitAvailabilityFacts> facts = adapter.availability(List.of("01UNIT1", "01UNIT9"));
 
-		assertEquals(List.of(new UnitAvailabilityFacts("01UNIT1", "P101", "OCCUPIED", true)), facts);
+		assertEquals(List.of(new UnitAvailabilityFacts("01UNIT1", "P101", "OCCUPIED", true, List.of("01REV1", "01REV2"))),
+				facts);
 		assertEquals(List.of(List.of("01UNIT1", "01UNIT9")), intakeCalls);
 		assertEquals(List.of(), locationCalls);
+	}
+
+	/** listing-detail E07-S3 spec E07S3-D5: only USABLE entries, each revision once, in entry order. */
+	@Test
+	void availability_usableEntries_sourceIdsDistinct() {
+		intakeViews = List.of(new UnitIntakeView("01UNIT1", "P101", "01PROP1", "AVAILABLE", List.of(
+				new UnitIntakeView.IntakeEntry("01INT1", "USABLE", "01REV2", List.of()),
+				new UnitIntakeView.IntakeEntry("01INT2", "SUSPENDED", "01REV3", List.of("UNIT_STOP")),
+				new UnitIntakeView.IntakeEntry("01INT3", "USABLE", "01REV1", List.of()),
+				new UnitIntakeView.IntakeEntry("01INT4", "USABLE", "01REV2", List.of("RESTRICTED")))));
+
+		List<UnitAvailabilityFacts> facts = adapter.availability(List.of("01UNIT1"));
+
+		assertEquals(List.of(new UnitAvailabilityFacts("01UNIT1", "P101", "AVAILABLE", false, List.of("01REV2", "01REV1"))),
+				facts);
+		assertEquals(1, intakeCalls.size());
 	}
 
 	@Test
