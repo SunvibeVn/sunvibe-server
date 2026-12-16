@@ -33,13 +33,20 @@ class ClamdIsolationProbeTest {
 	private final PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
 	private GenericContainer<?> clamd;
 	private GenericContainer<?> neighbour;
+	private java.nio.file.Path signatures;
+
+	/** The host folder of the signatures copy, about 100 MB; {@link #stop()} deletes it. */
+	java.nio.file.Path createSignaturesFolder() throws java.io.IOException {
+		signatures = java.nio.file.Files.createTempDirectory("clamav-signatures");
+		return signatures;
+	}
 
 	@BeforeAll
 	void start() throws Exception {
 		database.start();
 		// The signatures volume of compose.yaml: freshclam's output, mounted read-only into clamd
-		java.nio.file.Path signatures = java.nio.file.Files.createTempDirectory("clamav-signatures");
-		try (GenericContainer<?> seed = new GenericContainer<>(RealClamdScannerTest.CLAMAV)
+		createSignaturesFolder();
+		try(GenericContainer<?> seed = new GenericContainer<>(RealClamdScannerTest.CLAMAV)
 				.withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint("sleep", "600"))) {
 			seed.start();
 			for (String file : seed.execInContainer("ls", "/var/lib/clamav").getStdout().trim().split("\\s+")) {
@@ -69,7 +76,7 @@ class ClamdIsolationProbeTest {
 	}
 
 	@AfterAll
-	void stop() {
+	void stop() throws java.io.IOException {
 		if (neighbour != null) {
 			neighbour.stop();
 		}
@@ -78,6 +85,8 @@ class ClamdIsolationProbeTest {
 		}
 		database.stop();
 		internal.close();
+		// After clamd, which mounts it; a null folder, when start() failed before creating it, is ignored
+		org.springframework.util.FileSystemUtils.deleteRecursively(signatures);
 	}
 
 	@Test
