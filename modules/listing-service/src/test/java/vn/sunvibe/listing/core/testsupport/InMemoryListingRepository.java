@@ -19,6 +19,8 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
+import vn.sunvibe.listing.core.domain.repository.ListingListCriteria;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
@@ -79,6 +81,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final Map<String, ArchiveRecord> archives = new HashMap<>();
     private final List<TakedownRecord> takedowns = new ArrayList<>();
     private final Map<String, TakedownHandling> handlings = new java.util.LinkedHashMap<>();
+    private final Map<String, List<ListingHistoryEntry>> histories = new HashMap<>();
     private boolean refuseNextInsertAsOpen;
     private boolean loseFingerprintWrites;
     private int publicListCandidateReads;
@@ -342,6 +345,81 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                 .sorted(Comparator.comparing(ListingRow::listingId).reversed())
                 .limit(limit)
                 .toList();
+    }
+
+    /**
+     * The stored listings as the candidate statement reads them (listing-publish E06S16a-D4, D5): the row, the freshness
+     * summary, the live revision's terms and the publication flag, kept when they {@link #meets} the criteria with their
+     * open mark, below the cursor in listing id descending order, at most {@code limit}.
+     */
+    @Override
+    public List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull,
+                                                         int limit) {
+        calls.add("findListCandidates " + criteria + " " + beforeListingIdOrNull + " " + limit);
+        return stored.stream()
+                .filter(listing -> beforeListingIdOrNull == null || listing.id().compareTo(beforeListingIdOrNull) < 0)
+                .sorted(Comparator.comparing(Listing::id).reversed())
+                .map(listing -> new ListingListCandidate(toRow(listing),
+                        summaries.getOrDefault(listing.id(), FreshnessSummary.none()),
+                        listing.revisions().stream().filter(revision -> revision.status() == RevisionStatus.LIVE)
+                                .map(ListingRevision::termsOrNull).filter(Objects::nonNull).findFirst().orElse(null),
+                        publications.containsKey(listing.id())))
+                // the open mark is read only when a condition asks for it; meets ignores it otherwise
+                .filter(candidate -> meets(criteria, candidate, criteria.takedownMarkedOrNull() != null
+                        && !marksOf(candidate.row().listingId()).isEmpty()))
+                .limit(limit)
+                .toList();
+    }
+
+    /**
+     * D5's SQL conditions in Java: whether a listing with that row, freshness, live terms, publication flag and open mark
+     * meets every condition the criteria set. The freshness condition is the SQL's
+     * {@code (latest valid AND confirmed on >= bound) IS NOT TRUE}, so a null column meets it.
+     */
+    public static boolean meets(ListingListCriteria criteria, ListingListCandidate candidate, boolean openMark) {
+        ListingState storedState = candidate.row().storedState();
+        LocalDate confirmedOn = candidate.freshness().confirmedOnOrNull();
+        boolean freshnessHoldsInSql = Boolean.TRUE.equals(candidate.freshness().latestValidOrNull())
+                && confirmedOn != null && criteria.notFreshBoundOrNull() != null
+                && !confirmedOn.isBefore(criteria.notFreshBoundOrNull());
+        return (criteria.storedStateOrNull() == null || storedState == criteria.storedStateOrNull())
+                && (!criteria.storedNotArchived() || storedState != ListingState.ARCHIVED)
+                && (!criteria.withPublication() || candidate.published())
+                && (!criteria.withLiveRevision() || candidate.liveTermsOrNull() != null)
+                && (criteria.notFreshBoundOrNull() == null || !freshnessHoldsInSql)
+                && (criteria.confirmedOnOrBeforeOrNull() == null
+                        || confirmedOn != null && !confirmedOn.isAfter(criteria.confirmedOnOrBeforeOrNull()))
+                && (criteria.takedownMarkedOrNull() == null || criteria.takedownMarkedOrNull() == openMark);
+    }
+
+    /**
+     * The listing's rows of {@link #putHistory} by (time, id) descending, after that row of the listing when an id is
+     * given; none for another listing's row or an unknown id (listing-publish E06S16a-D6).
+     */
+    @Override
+    public List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit) {
+        calls.add("findHistory " + listingId + " " + afterEntryIdOrNull + " " + limit);
+        Comparator<ListingHistoryEntry> newestFirst = Comparator.comparing(ListingHistoryEntry::occurredAt)
+                .thenComparing(ListingHistoryEntry::id).reversed();
+        List<ListingHistoryEntry> rows = histories.getOrDefault(listingId, List.of());
+        if (afterEntryIdOrNull == null) {
+            return rows.stream().sorted(newestFirst).limit(limit).toList();
+        }
+        Optional<ListingHistoryEntry> after = rows.stream()
+                .filter(entry -> entry.id().equals(afterEntryIdOrNull)).findFirst();
+        if (after.isEmpty()) {
+            return List.of();
+        }
+        return rows.stream()
+                .filter(entry -> newestFirst.compare(entry, after.get()) > 0)
+                .sorted(newestFirst)
+                .limit(limit)
+                .toList();
+    }
+
+    /** History rows of a listing as if earlier commands had written them; nothing is recorded. */
+    public void putHistory(String listingId, ListingHistoryEntry... entries) {
+        histories.computeIfAbsent(listingId, id -> new ArrayList<>()).addAll(List.of(entries));
     }
 
     /** An archive record as if an earlier archive had stored it; nothing is recorded. */

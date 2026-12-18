@@ -4656,6 +4656,126 @@
       }
     },
     "/api/v1/staff/listings" : {
+      "get" : {
+        "description" : "One answer reads at most the 1,000 newest listings that pass the filters applied in SQL. Those window-narrowing filters are: state other than ARCHIVED, visible=true, reason other than LISTING_STATE, reconfirmationDue=true, and takedownMarked (true or false). The other filters (state=ARCHIVED, visible=false, reason=LISTING_STATE, reconfirmationDue=false, agreementEndFrom, agreementEndTo) read the agreement's data and are applied only to the rows read. hasMore with no nextCursor: none of a SALE's own listings lies among the listings read; narrow with one of the window-narrowing filters. A SALE reads only the listings of their own agreements.",
+        "operationId" : "getListings",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "state",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED", "ARCHIVED" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "visible",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "reason",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "LISTING_STATE", "ADVERTISING_RIGHT", "TERMS_NOT_IN_EFFECT", "UNIT_NOT_AVAILABLE", "FRESHNESS" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "reconfirmationDue",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "takedownMarked",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean"
+          }
+        }, {
+          "in" : "query",
+          "name" : "agreementEndFrom",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "in" : "query",
+          "name" : "agreementEndTo",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "^[0-9A-Z]{26}$"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingList"
+                }
+              }
+            },
+            "description" : "At most 50 listings, newest first, and the position to load more from"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: one entry naming the parameter whose value is unreadable, never the value; also for a cursor that names no listing of a SALE's own (read the first answer again)"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "The listings the caller may read, newest first, 50 a page, with their display conditions",
+        "tags" : [ "Listing" ]
+      },
       "post" : {
         "operationId" : "createListing",
         "requestBody" : {
@@ -5356,6 +5476,91 @@
           }
         },
         "summary" : "Record a contact with the person letting the unit; dated today in Vietnam time by the server",
+        "tags" : [ "Listing" ]
+      }
+    },
+    "/api/v1/staff/listings/{listingId}/history" : {
+      "get" : {
+        "operationId" : "getListingHistory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "^[0-9A-Z]{26}$"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingHistory"
+                }
+              }
+            },
+            "description" : "At most 50 rows, newest first, and the position to load more from; a cursor that names no row of this listing gives an empty page"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: one entry, cursor, when it is not 26 characters of 0-9 and A-Z; never the value"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller may not read it: one answer for all three"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "What happened to a listing, newest first, 50 a page, with who acted",
         "tags" : [ "Listing" ]
       }
     },
@@ -21804,6 +22009,55 @@
         },
         "required" : [ "dataVersion", "listingId", "valid" ]
       },
+      "ListingHistory" : {
+        "type" : "object",
+        "properties" : {
+          "hasMore" : {
+            "type" : "boolean",
+            "description" : "More rows follow the last one"
+          },
+          "items" : {
+            "type" : "array",
+            "description" : "At most 50 rows, newest first, then by row",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingHistoryItem"
+            }
+          },
+          "nextCursor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The cursor of the next page; null when hasMore is false"
+          }
+        },
+        "required" : [ "hasMore", "items", "nextCursor" ]
+      },
+      "ListingHistoryItem" : {
+        "type" : "object",
+        "properties" : {
+          "action" : {
+            "type" : "string",
+            "enum" : [ "CREATED", "REVISION_STARTED", "REVISION_SAVED", "TERMS_CAPTURED", "REVISION_SUBMITTED", "REVISION_WITHDRAWN", "FRESHNESS_RECORDED", "REVISION_APPROVED", "REVISION_RETURNED", "REVISION_REJECTED", "APPROVAL_CANCELLED", "REVISION_COPIED", "REVISION_PUT_LIVE", "REVISION_PUT_LIVE_ON_APPROVAL", "REVISION_PUT_LIVE_ON_CONFIRMATION", "REVISION_REPLACED", "LISTING_PAUSED", "LISTING_RESUMED", "LISTING_TAKEN_DOWN", "LISTING_REINSTATED", "REVISION_PUT_LIVE_ON_RESUME", "REVISION_PUT_LIVE_ON_REINSTATEMENT", "LISTING_ARCHIVED", "REVISION_CANCELLED_ON_ARCHIVE", "TAKEDOWN_MARKS_HANDLED" ]
+          },
+          "actorName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The staff actor's display name; null for SYSTEM, for an account the directory does not know, and on LISTING_TAKEN_DOWN for a caller who is not SALE_LEADER, SALES_MANAGER, ADMIN or LISTING_REVIEWER"
+          },
+          "actorType" : {
+            "type" : "string",
+            "description" : "SYSTEM for an automatic try or the system's archive",
+            "enum" : [ "STAFF", "SYSTEM" ]
+          },
+          "occurredAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "revisionNo" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "The revision the event acts on; null on FRESHNESS_RECORDED, LISTING_PAUSED, LISTING_RESUMED, LISTING_TAKEN_DOWN, LISTING_REINSTATED and LISTING_ARCHIVED"
+          }
+        },
+        "required" : [ "action", "actorName", "actorType", "occurredAt", "revisionNo" ]
+      },
       "ListingItem" : {
         "type" : "object",
         "properties" : {
@@ -21825,6 +22079,86 @@
           }
         },
         "required" : [ "code", "createdAt", "listingId", "state" ]
+      },
+      "ListingList" : {
+        "type" : "object",
+        "properties" : {
+          "hasMore" : {
+            "type" : "boolean",
+            "description" : "More rows may match after the last one this answer read"
+          },
+          "items" : {
+            "type" : "array",
+            "description" : "At most 50 rows of the caller's scope that match every filter, newest listing id first",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingListItem"
+            }
+          },
+          "nextCursor" : {
+            "type" : [ "string", "null" ],
+            "description" : "The cursor of the next answer: the 50th row's id when a 51st matched; null when the listings ended. When 1,000 listings were read first: the last listing read for a caller who reads every listing, the last row's id for any other caller, or null when this answer has no row, so hasMore without nextCursor asks for narrower filters"
+          }
+        },
+        "required" : [ "hasMore", "items", "nextCursor" ]
+      },
+      "ListingListItem" : {
+        "type" : "object",
+        "properties" : {
+          "agreementEndDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date",
+            "description" : "E05's end date of the agreement, as its review answer gives it; null without one"
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "The listing's public code"
+          },
+          "conditionsRead" : {
+            "type" : "boolean",
+            "description" : "False only for a row not ARCHIVED whose facts could not be read: its reasons then hold LISTING_STATE alone, or nothing when PUBLISHED"
+          },
+          "createdAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "listingId" : {
+            "type" : "string"
+          },
+          "reasonGroups" : {
+            "type" : "array",
+            "description" : "E05's reason groups, in E05's order; empty unless reasons holds ADVERTISING_RIGHT",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "NO_AGREEMENT", "NOT_IN_EFFECT", "NOT_STARTED", "SUSPENDED", "ENDED", "BASIS", "PROPERTY", "UNIT", "OWNER" ]
+            }
+          },
+          "reasons" : {
+            "type" : "array",
+            "description" : "What stops the live revision from being shown, in this order, as in ListingDisplayAnswer; LISTING_STATE alone for an ARCHIVED row",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "LISTING_STATE", "ADVERTISING_RIGHT", "TERMS_NOT_IN_EFFECT", "UNIT_NOT_AVAILABLE", "FRESHNESS" ]
+            }
+          },
+          "reconfirmationDue" : {
+            "type" : "boolean",
+            "description" : "Reconfirmation is due (listing-publish BR-10). Always false for an ARCHIVED row, which Listings to reconfirm leaves out, unlike ListingFreshness.reconfirmationDue"
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "The effective state: ARCHIVED also once the agreement has ended",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED", "ARCHIVED" ]
+          },
+          "takedownMarked" : {
+            "type" : "boolean",
+            "description" : "An earlier listing of the unit and mode left an urgent unpublish no approval has handled, as in ListingReviewQueueItem"
+          },
+          "visible" : {
+            "type" : "boolean",
+            "description" : "True when the listing meets every display condition now and has public data. It does not read the API's switch app.listing.public-read.enabled nor the web app's switch: while either is off, the public read answers 404 for a listing that reads true here"
+          }
+        },
+        "required" : [ "agreementEndDate", "code", "conditionsRead", "createdAt", "listingId", "reasonGroups", "reasons", "reconfirmationDue", "state", "takedownMarked", "visible" ]
       },
       "ListingLiveDifference" : {
         "type" : "object",

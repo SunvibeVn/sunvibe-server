@@ -290,4 +290,19 @@ public interface ListingDomainRepository {
      * cursor when one is given (E06S9-D12: the property's other units). One statement on {@code uq_listing_takedowns_open}.
      */
     List<ListingRow> findOpenTakedownListings(String beforeListingIdOrNull, int limit);
+
+    /**
+     * At most {@code limit} listings in listing id descending order, before the id when one is given, that meet every
+     * condition of the criteria (listing-publish E06S16a-D4, D5), each with its freshness summary, its live revision's
+     * terms (fees in fee number order) and whether a publication row exists. Two statements: the rows with their live
+     * revision and publication flag, then the fee rows of those live revisions; bound parameters only.
+     */
+    List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull, int limit);
+
+    /**
+     * At most {@code limit} history rows of the listing by (occurred time, id) descending, after that row of the listing
+     * when an id is given (listing-publish E06S16a-D6); an id that is no row of the listing gives no row. One statement
+     * on {@code idx_listing_history_listing}.
+     */
+    List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit);
 }
