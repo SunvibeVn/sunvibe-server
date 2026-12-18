@@ -41,6 +41,8 @@ import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
+import vn.sunvibe.listing.core.domain.repository.ListingListCriteria;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
@@ -1142,6 +1144,17 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 : entityManager.createNativeQuery(OPEN_TAKEDOWN_LISTINGS_NEXT).setParameter("before",
                 beforeListingIdOrNull);
         return rowsOf(query.setParameter("limit", limit));
+    }
+
+    @Override
+    public List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull,
+                                                         int limit) {
+        throw new UnsupportedOperationException("the list candidate statement is not written yet");
+    }
+
+    @Override
+    public List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit) {
+        throw new UnsupportedOperationException("the history statement is not written yet");
     }
 
     private List<ListingRow> rowsOf(jakarta.persistence.Query query) {
