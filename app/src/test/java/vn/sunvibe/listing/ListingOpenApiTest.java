@@ -75,7 +75,8 @@ class ListingOpenApiTest {
 		for (Map.Entry<String, String> expected : operations.entrySet()) {
 			String[] key = expected.getKey().split(" ");
 			JsonNode path = contract.path("paths").path(key[1]);
-			assertEquals(List.of(key[0]), names(path), key[1]);
+			// listing-publish E06-S16a spec 8.3: the collection also has the internal list's GET, first in the export
+			assertEquals(COLLECTION.equals(key[1]) ? List.of("get", "post") : List.of(key[0]), names(path), key[1]);
 			JsonNode operation = path.path(key[0]);
 			String operationId = expected.getValue();
 			assertEquals(operationId, operation.path("operationId").asString());

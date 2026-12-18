@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import vn.sunvibe.listing.core.application.exception.ListingCursorException;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
@@ -104,6 +105,15 @@ public class ListingExceptionHandler {
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotFound(ListingNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ErrorResponse.of(ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE, List.of()));
+    }
+
+    /**
+     * listing-publish E06S16a-D4: a limited caller's cursor that names no listing they may read answers as a cursor
+     * that breaks its pattern does, byte for byte, so the answer tells nothing of the listing it names.
+     */
+    @ExceptionHandler(ListingCursorException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleCursor(ListingCursorException e) {
+        return invalidParameters(List.of("cursor"));
     }
 
     /** listing-detail BR-15: a concurrent insert of the same code (one in 10^12) is a conflict the caller may retry. */
