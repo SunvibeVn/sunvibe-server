@@ -4931,6 +4931,76 @@
         "tags" : [ "Listing" ]
       }
     },
+    "/api/v1/staff/listings/code-lookup" : {
+      "get" : {
+        "description" : "The code is read in any case, with or without TD, dashes or spaces; a link is read by the code at the end of its last segment. A code no listing holds, a text that is no listing code and a listing outside the caller's scope give the same NO_MATCH answer; an owner request code (SV-) gives OWNER_REQUEST_CODE. A SALE finds only the listings of their own agreements.",
+        "operationId" : "getListingCodeLookup",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "code",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "maxLength" : 300,
+            "minLength" : 0
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingCodeLookup"
+                }
+              }
+            },
+            "description" : "The lookup ran: FOUND with the listing, NO_MATCH, or OWNER_REQUEST_CODE"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: code is missing, blank or longer than 300 characters; one entry naming code, never the value"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          }
+        },
+        "summary" : "Finds one listing of the caller's scope by the code a caller reads out or the public link they send; nothing of it is public",
+        "tags" : [ "Listing" ]
+      }
+    },
     "/api/v1/staff/listings/reconfirmations" : {
       "get" : {
         "operationId" : "getListingReconfirmations",
@@ -21467,6 +21537,94 @@
           }
         },
         "required" : [ "dataVersion", "reasonGroup" ]
+      },
+      "ListingCodeLookup" : {
+        "type" : "object",
+        "properties" : {
+          "listing" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ListingCodeLookupListing"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The found listing; null unless outcome is FOUND"
+          },
+          "outcome" : {
+            "type" : "string",
+            "description" : "FOUND exactly when listing is not null",
+            "enum" : [ "FOUND", "NO_MATCH", "OWNER_REQUEST_CODE" ]
+          }
+        },
+        "required" : [ "listing", "outcome" ]
+      },
+      "ListingCodeLookupListing" : {
+        "type" : "object",
+        "properties" : {
+          "assignedSaleName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The current Sale's display name; null when the listing has none or the directory does not know it"
+          },
+          "assignedToViewer" : {
+            "type" : "boolean",
+            "description" : "The caller is the current Sale"
+          },
+          "code" : {
+            "type" : "string",
+            "description" : "The listing code, TD-XXXX-XXXX"
+          },
+          "conditionsRead" : {
+            "type" : "boolean",
+            "description" : "As the internal list's: false only when a fact of a listing not ARCHIVED could not be read"
+          },
+          "listingId" : {
+            "type" : "string",
+            "description" : "The listing's id, for the workspace links"
+          },
+          "propertyType" : {
+            "type" : [ "string", "null" ],
+            "description" : "From the publication, else the unit; null when neither gives one",
+            "enum" : [ "HOUSE", "WHOLE_BUILDING", "VILLA", "HOMESTAY", "CONDOTEL", "APARTMENT", null ]
+          },
+          "provinceName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The catalog's province name; null exactly when wardName is"
+          },
+          "reasonGroups" : {
+            "type" : "array",
+            "description" : "E05's reason groups, as the internal list's; empty unless reasons holds ADVERTISING_RIGHT",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "NO_AGREEMENT", "NOT_IN_EFFECT", "NOT_STARTED", "SUSPENDED", "ENDED", "BASIS", "PROPERTY", "UNIT", "OWNER" ]
+            }
+          },
+          "reasons" : {
+            "type" : "array",
+            "description" : "What stops the live revision from being shown, as the internal list's",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "LISTING_STATE", "ADVERTISING_RIGHT", "TERMS_NOT_IN_EFFECT", "UNIT_NOT_AVAILABLE", "FRESHNESS" ]
+            }
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "The effective state, as the internal list's: ARCHIVED also once the agreement has ended",
+            "enum" : [ "UNPUBLISHED", "PUBLISHED", "PAUSED", "URGENTLY_UNPUBLISHED", "ARCHIVED" ]
+          },
+          "visible" : {
+            "type" : "boolean",
+            "description" : "The internal list's verdict: the listing meets every display condition now and has public data. It reads neither the API's switch app.listing.public-read.enabled nor the web app's switch"
+          },
+          "wardName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The catalog's ward name; null when the catalog does not hold the ward in its province"
+          },
+          "wardType" : {
+            "type" : [ "string", "null" ],
+            "description" : "The catalog's ward kind; null exactly when wardName is",
+            "enum" : [ "WARD", "COMMUNE", "SPECIAL_ZONE", null ]
+          }
+        },
+        "required" : [ "assignedSaleName", "assignedToViewer", "code", "conditionsRead", "listingId", "propertyType", "provinceName", "reasonGroups", "reasons", "state", "visible", "wardName", "wardType" ]
       },
       "ListingCreateRequest" : {
         "type" : "object",
