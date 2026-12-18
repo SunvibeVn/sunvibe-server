@@ -35,13 +35,17 @@ class ListingListApiPostgresTest extends ListingArchiveApiTestBase {
 		return "0894";
 	}
 
-	/** ST-1: no token, and a role outside the five. */
+	/**
+	 * ST-1: no token, and a role outside the five, with and without a readable filter. The gate is the controller's
+	 * {@code @PreAuthorize} (E06S16a-D1), which Spring runs after the parameters are read, so an unreadable value is
+	 * answered 400 before the role is asked, as on every endpoint gated that way.
+	 */
 	@Test
 	void getListings_noTokenOrCustomer_unauthorizedOrForbidden() throws Exception {
 		assertAll(
 				() -> assertCode(401, "UNAUTHORIZED", list(null, "")),
 				() -> assertCode(403, "FORBIDDEN", list(customer, "")),
-				() -> assertCode(403, "FORBIDDEN", list(customer, "?state=FOO")));
+				() -> assertCode(403, "FORBIDDEN", list(customer, "?state=PUBLISHED&visible=true")));
 	}
 
 	/** ST-1: SALE, SALE_LEADER, SALES_MANAGER, ADMIN and LISTING_REVIEWER each read a list. */
