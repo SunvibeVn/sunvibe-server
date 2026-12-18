@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.domain.model.listing.FreshnessRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
@@ -256,12 +257,63 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + " WHERE l.id = :listingId"
             + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
             + " ORDER BY t.taken_down_at, t.id";
-    /** E06S9-D12: which of the listings given hold an open mark, by the predicate of {@link #OPEN_MARKS}. */
-    private static final String MARKED_IDS = "SELECT l.id FROM listings l WHERE l.id IN (:ids) AND EXISTS ("
-            + "SELECT 1 FROM listings o JOIN listing_takedowns t ON t.listing_id = o.id AND t.reinstated_at IS NULL"
+    /**
+     * E06S9-D12: the open-mark subquery of the listing aliased {@code l}, the predicate of {@link #OPEN_MARKS}; one
+     * constant for {@link #MARKED_IDS} and the internal list's condition (listing-publish E06S16a-D5), so they cannot
+     * drift.
+     */
+    private static final String OPEN_MARK_OF_L = "(SELECT 1 FROM listings o JOIN listing_takedowns t"
+            + " ON t.listing_id = o.id AND t.reinstated_at IS NULL"
             + " WHERE o.unit_id = l.unit_id AND o.transaction_type = l.transaction_type"
             + " AND (o.created_at, o.id) < (l.created_at, l.id)"
             + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id))";
+    /** E06S9-D12: which of the listings given hold an open mark, by the predicate of {@link #OPEN_MARKS}. */
+    private static final String MARKED_IDS = "SELECT l.id FROM listings l WHERE l.id IN (:ids) AND EXISTS "
+            + OPEN_MARK_OF_L;
+    /**
+     * listing-publish E06S16a-D4, D5: the internal list's candidates, the columns of {@link #ROW_COLUMNS}, the freshness
+     * columns, the publication flag and the live revision's terms columns (at most one live revision by
+     * uq_listing_revisions_live); the conditions of the criteria follow as fixed fragments.
+     */
+    private static final String LIST_CANDIDATES = "SELECT " + ROW_COLUMNS + ", l.freshness_confirmed_on,"
+            + " l.freshness_latest_valid, EXISTS (SELECT 1 FROM listing_publications p WHERE p.listing_id = l.id),"
+            + " r.id, r.terms_source, r.terms_pending_start_date, r.terms_captured_at, r.terms_monthly_rent,"
+            + " r.terms_deposit_basis, r.terms_deposit_months, r.terms_deposit_amount, r.terms_minimum_term_months,"
+            + " r.terms_payment_period_months"
+            + " FROM listings l LEFT JOIN listing_revisions r ON r.listing_id = l.id AND r.status = 'LIVE'";
+    /** E06S16a-D5: only listings stored in the state bound. */
+    private static final String LIST_STATE = "l.state = :state";
+    /** E06S16a-D5: only listings not stored as archived. */
+    private static final String LIST_NOT_ARCHIVED = "l.state <> 'ARCHIVED'";
+    /** E06S16a-D5: only listings with a publication row. */
+    private static final String LIST_PUBLISHED =
+            "EXISTS (SELECT 1 FROM listing_publications p WHERE p.listing_id = l.id)";
+    /** E06S16a-D5: only listings with a live revision. */
+    private static final String LIST_LIVE = "r.id IS NOT NULL";
+    /** E06S16a-D5: only listings whose freshness does not hold: the negation of FreshnessPolicy.holds on its columns. */
+    private static final String LIST_NOT_FRESH =
+            "(l.freshness_latest_valid AND l.freshness_confirmed_on >= :notFreshBound) IS NOT TRUE";
+    /** E06S16a-D5: only listings confirmed on or before the reconfirmation bound. */
+    private static final String LIST_CONFIRMED_ON_OR_BEFORE = "l.freshness_confirmed_on <= :confirmedOnOrBefore";
+    /** E06S16a-D5: only listings with an open mark, by the predicate {@link #MARKED_IDS} reads. */
+    private static final String LIST_MARKED = "EXISTS " + OPEN_MARK_OF_L;
+    /** E06S16a-D5: only listings without an open mark. */
+    private static final String LIST_NOT_MARKED = "NOT EXISTS " + OPEN_MARK_OF_L;
+    /** E06S16a-D4: the chunk below the cursor. */
+    private static final String LIST_BEFORE = "l.id < :before";
+    /** E06S16a-D4: the list's order and chunk size, total on the primary key. */
+    private static final String LIST_ORDER = " ORDER BY l.id DESC LIMIT :limit";
+    /** E06S16a-D5: the fee rows of the candidates' live revisions, in (revision, fee number) order. */
+    private static final String LIVE_FEES = "SELECT revision_id, fee_no, name, basis, amount, charge_unit"
+            + " FROM listing_revision_fees WHERE revision_id IN (:ids) ORDER BY revision_id, fee_no";
+    /** listing-publish E06S16a-D6: a listing's history, newest first, on idx_listing_history_listing. */
+    private static final String HISTORY_SELECT = "SELECT h.id, h.action, h.revision_no, h.actor_user_id,"
+            + " h.occurred_at FROM listing_history h WHERE h.listing_id = :listingId";
+    /** E06S16a-D6: the page after the cursor's row of that listing; an id that is no such row makes it null. */
+    private static final String HISTORY_AFTER = " AND (h.occurred_at, h.id) < (SELECT a.occurred_at, a.id"
+            + " FROM listing_history a WHERE a.id = :after AND a.listing_id = :listingId)";
+    /** E06S16a-D6: the history's order, total by the unique id. */
+    private static final String HISTORY_ORDER = " ORDER BY h.occurred_at DESC, h.id DESC LIMIT :limit";
     /** E06S9-D12: the unit and mode's listings created before, newest first, each with its archive record. */
     private static final String EARLIER_LISTINGS = "SELECT o.id, o.code, o.unit_id, o.transaction_type,"
             + " o.agreement_id, o.state, o.created_by, o.created_at, o.row_version, a.reason_group, a.note,"
@@ -1146,15 +1198,109 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         return rowsOf(query.setParameter("limit", limit));
     }
 
+    /**
+     * listing-publish E06S16a-D4, D5: two statements, native SQL with bound parameters only. The candidates with each
+     * condition of the criteria as its fixed fragment, combined with AND, below the cursor, in id descending order; then,
+     * when any candidate has live terms, the fee rows of those live revisions. Each row is mapped by the column readers,
+     * which fail closed on a type they do not know; no entity is loaded.
+     */
     @Override
     public List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull,
                                                          int limit) {
-        throw new UnsupportedOperationException("the list candidate statement is not written yet");
+        List<String> conditions = new ArrayList<>();
+        if (criteria.storedStateOrNull() != null) {
+            conditions.add(LIST_STATE);
+        }
+        if (criteria.storedNotArchived()) {
+            conditions.add(LIST_NOT_ARCHIVED);
+        }
+        if (criteria.withPublication()) {
+            conditions.add(LIST_PUBLISHED);
+        }
+        if (criteria.withLiveRevision()) {
+            conditions.add(LIST_LIVE);
+        }
+        if (criteria.notFreshBoundOrNull() != null) {
+            conditions.add(LIST_NOT_FRESH);
+        }
+        if (criteria.confirmedOnOrBeforeOrNull() != null) {
+            conditions.add(LIST_CONFIRMED_ON_OR_BEFORE);
+        }
+        if (criteria.takedownMarkedOrNull() != null) {
+            conditions.add(criteria.takedownMarkedOrNull() ? LIST_MARKED : LIST_NOT_MARKED);
+        }
+        if (beforeListingIdOrNull != null) {
+            conditions.add(LIST_BEFORE);
+        }
+        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+        jakarta.persistence.Query query = entityManager.createNativeQuery(LIST_CANDIDATES + where + LIST_ORDER);
+        if (criteria.storedStateOrNull() != null) {
+            query.setParameter("state", criteria.storedStateOrNull().name());
+        }
+        if (criteria.notFreshBoundOrNull() != null) {
+            query.setParameter("notFreshBound", criteria.notFreshBoundOrNull());
+        }
+        if (criteria.confirmedOnOrBeforeOrNull() != null) {
+            query.setParameter("confirmedOnOrBefore", criteria.confirmedOnOrBeforeOrNull());
+        }
+        if (beforeListingIdOrNull != null) {
+            query.setParameter("before", beforeListingIdOrNull);
+        }
+        List<Object[]> rows = resultRows(query.setParameter("limit", limit).getResultList());
+        List<String> liveRevisionIds = rows.stream().filter(row -> row[12] != null && row[13] != null)
+                .map(row -> (String) row[12]).toList();
+        Map<String, List<RevisionTerms.Fee>> feesByRevision = liveRevisionIds.isEmpty() ? Map.of()
+                : liveFeesOf(liveRevisionIds);
+        return rows.stream()
+                .map(row -> new ListingListCandidate(rowOf(row), new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]),
+                        liveTermsOf(row, feesByRevision.getOrDefault((String) row[12], List.of())), (Boolean) row[11]))
+                .toList();
     }
 
+    /** The fee rows of those live revisions, as a revision's terms' fees in fee number order; one statement. */
+    private Map<String, List<RevisionTerms.Fee>> liveFeesOf(Collection<String> revisionIds) {
+        List<Object[]> feeRows = resultRows(entityManager.createNativeQuery(LIVE_FEES)
+                .setParameter("ids", revisionIds).getResultList());
+        Map<String, List<RevisionTerms.Fee>> feesByRevision = new HashMap<>();
+        for (Object[] fee : feeRows) {
+            feesByRevision.computeIfAbsent((String) fee[0], id -> new ArrayList<>()).add(new RevisionTerms.Fee(
+                    (String) fee[2], FeeBasis.valueOf((String) fee[3]), longOf(fee[4]),
+                    fee[5] == null ? null : ChargeUnit.valueOf((String) fee[5])));
+        }
+        return feesByRevision;
+    }
+
+    /**
+     * The live revision's terms from columns 13 to 21 of a list candidate, built as {@code ListingEntityMapper} builds a
+     * revision's terms for {@link #findForPutLive}: none without a live revision or without a terms source; amounts in
+     * whole VND; the fees given, in fee number order.
+     */
+    private static RevisionTerms liveTermsOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        if (row[12] == null || row[13] == null) {
+            return null;
+        }
+        return new RevisionTerms(TermsSource.valueOf((String) row[13]), dateOf(row[14]), instantOf(row[15]),
+                longOf(row[16]), new RevisionTerms.Deposit(row[17] == null ? null : DepositBasis.valueOf((String) row[17]),
+                intOrNull(row[18]), longOf(row[19])), intOrNull(row[20]), intOrNull(row[21]), fees);
+    }
+
+    /**
+     * listing-publish E06S16a-D6: one statement on idx_listing_history_listing, the first page or the page after the
+     * cursor's row of that listing; an id that is no row of the listing gives no row.
+     */
     @Override
     public List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit) {
-        throw new UnsupportedOperationException("the history statement is not written yet");
+        jakarta.persistence.Query query = afterEntryIdOrNull == null
+                ? entityManager.createNativeQuery(HISTORY_SELECT + HISTORY_ORDER)
+                : entityManager.createNativeQuery(HISTORY_SELECT + HISTORY_AFTER + HISTORY_ORDER)
+                        .setParameter("after", afterEntryIdOrNull);
+        List<Object[]> rows = resultRows(query.setParameter("listingId", listingId)
+                .setParameter("limit", limit)
+                .getResultList());
+        return rows.stream()
+                .map(row -> new ListingHistoryEntry((String) row[0], ListingHistoryAction.valueOf((String) row[1]),
+                        intOrNull(row[2]), (String) row[3], instantOf(row[4])))
+                .toList();
     }
 
     private List<ListingRow> rowsOf(jakarta.persistence.Query query) {
