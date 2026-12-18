@@ -359,16 +359,31 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         return stored.stream()
                 .filter(listing -> beforeListingIdOrNull == null || listing.id().compareTo(beforeListingIdOrNull) < 0)
                 .sorted(Comparator.comparing(Listing::id).reversed())
-                .map(listing -> new ListingListCandidate(toRow(listing),
-                        summaries.getOrDefault(listing.id(), FreshnessSummary.none()),
-                        listing.revisions().stream().filter(revision -> revision.status() == RevisionStatus.LIVE)
-                                .map(ListingRevision::termsOrNull).filter(Objects::nonNull).findFirst().orElse(null),
-                        publications.containsKey(listing.id())))
+                .map(this::candidateOf)
                 // the open mark is read only when a condition asks for it; meets ignores it otherwise
                 .filter(candidate -> meets(criteria, candidate, criteria.takedownMarkedOrNull() != null
                         && !marksOf(candidate.row().listingId()).isEmpty()))
                 .limit(limit)
                 .toList();
+    }
+
+    /** The stored listing of that code as the candidate statement reads it, or empty (listing-detail E07S15b-D7). */
+    @Override
+    public Optional<ListingListCandidate> findListCandidateByCode(String code) {
+        calls.add("findListCandidateByCode " + code);
+        return stored.stream()
+                .filter(listing -> listing.code().value().equals(code))
+                .findFirst()
+                .map(this::candidateOf);
+    }
+
+    /** A stored listing as the candidate statement reads it: row, freshness, live terms and publication flag. */
+    private ListingListCandidate candidateOf(Listing listing) {
+        return new ListingListCandidate(toRow(listing),
+                summaries.getOrDefault(listing.id(), FreshnessSummary.none()),
+                listing.revisions().stream().filter(revision -> revision.status() == RevisionStatus.LIVE)
+                        .map(ListingRevision::termsOrNull).filter(Objects::nonNull).findFirst().orElse(null),
+                publications.containsKey(listing.id()));
     }
 
     /**
