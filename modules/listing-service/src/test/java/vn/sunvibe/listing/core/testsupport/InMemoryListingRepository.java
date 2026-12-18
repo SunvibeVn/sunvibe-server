@@ -364,7 +364,9 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                         listing.revisions().stream().filter(revision -> revision.status() == RevisionStatus.LIVE)
                                 .map(ListingRevision::termsOrNull).filter(Objects::nonNull).findFirst().orElse(null),
                         publications.containsKey(listing.id())))
-                .filter(candidate -> meets(criteria, candidate, !marksOf(candidate.row().listingId()).isEmpty()))
+                // the open mark is read only when a condition asks for it; meets ignores it otherwise
+                .filter(candidate -> meets(criteria, candidate, criteria.takedownMarkedOrNull() != null
+                        && !marksOf(candidate.row().listingId()).isEmpty()))
                 .limit(limit)
                 .toList();
     }
