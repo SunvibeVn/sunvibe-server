@@ -1253,7 +1253,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 : liveFeesOf(liveRevisionIds);
         return rows.stream()
                 .map(row -> new ListingListCandidate(rowOf(row), new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]),
-                        liveTermsOf(row, feesByRevision.getOrDefault((String) row[12], List.of())), (Boolean) row[11]))
+                        liveTermsOf(row, feesByRevision), (Boolean) row[11]))
                 .toList();
     }
 
@@ -1273,15 +1273,17 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /**
      * The live revision's terms from columns 13 to 21 of a list candidate, built as {@code ListingEntityMapper} builds a
      * revision's terms for {@link #findForPutLive}: none without a live revision or without a terms source; amounts in
-     * whole VND; the fees given, in fee number order.
+     * whole VND; the revision's fees read, in fee number order. The fees are looked up only once the revision is known,
+     * so a candidate without one never asks the map for a null key.
      */
-    private static RevisionTerms liveTermsOf(Object[] row, List<RevisionTerms.Fee> fees) {
+    private static RevisionTerms liveTermsOf(Object[] row, Map<String, List<RevisionTerms.Fee>> feesByRevision) {
         if (row[12] == null || row[13] == null) {
             return null;
         }
         return new RevisionTerms(TermsSource.valueOf((String) row[13]), dateOf(row[14]), instantOf(row[15]),
                 longOf(row[16]), new RevisionTerms.Deposit(row[17] == null ? null : DepositBasis.valueOf((String) row[17]),
-                intOrNull(row[18]), longOf(row[19])), intOrNull(row[20]), intOrNull(row[21]), fees);
+                intOrNull(row[18]), longOf(row[19])), intOrNull(row[20]), intOrNull(row[21]),
+                feesByRevision.getOrDefault((String) row[12], List.of()));
     }
 
     /**
