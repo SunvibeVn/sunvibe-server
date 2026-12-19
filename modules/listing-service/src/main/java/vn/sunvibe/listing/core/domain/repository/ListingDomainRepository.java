@@ -300,6 +300,13 @@ public interface ListingDomainRepository {
     List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull, int limit);
 
     /**
+     * The list candidate of the one listing whose code equals {@code code}, as {@link #findListCandidates} answers it, or
+     * empty (listing-detail E07-S15b spec E07S15b-D7): the list's statement with one equality on the unique code index,
+     * then the fee rows only when it has live terms; no lock, bound parameters only.
+     */
+    Optional<ListingListCandidate> findListCandidateByCode(String code);
+
+    /**
      * At most {@code limit} history rows of the listing by (occurred time, id) descending, after that row of the listing
      * when an id is given (listing-publish E06S16a-D6); an id that is no row of the listing gives no row. One statement
      * on {@code idx_listing_history_listing}.

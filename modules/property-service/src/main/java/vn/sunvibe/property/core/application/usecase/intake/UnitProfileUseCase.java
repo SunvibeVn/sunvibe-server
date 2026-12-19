@@ -8,9 +8,10 @@ import java.util.List;
  * rooms and area (listing-publish E06-S2 spec E06S2-D12: a listing revision snapshots them at its submission,
  * listing-publish BR-4). Published for listing-service (ADR-009), read-only, in the caller's transaction.
  * <p>
- * It has no viewer of its own: its one allowed caller is listing's submission, after listing checked that its caller is
- * the listing's assigned Sale, and its adapter never exposes it over HTTP. Only an adapter in vn.sunvibe.integration
- * calls it (ViewerlessReadArchTest).
+ * It has no viewer of its own: its two allowed callers are listing's submission, after listing checked that its caller
+ * is the listing's assigned Sale, and listing's read for a caller who may read the listing (listing BR-5), for the code
+ * lookup (listing-detail E07S15b-D6, D9), after listing checked that scope; its adapter never exposes it over HTTP. Only
+ * an adapter in vn.sunvibe.integration calls it (ViewerlessReadArchTest).
  */
 public interface UnitProfileUseCase {
 

@@ -11,9 +11,10 @@ import java.util.Map;
 /**
  * Cross-module composition (listing-publish E06-S9 spec E06S9-D13; ADR-009): answers listing-service's staff names with
  * auth-service's published {@link LeadAssigneeAccountUseCase#findStaffDisplayNames}. Listing calls it only for the staff
- * actors of the takedown and archive rows of a listing the caller may read in detail (E06S9-D2) and of the history rows
- * of a listing the caller may read (listing-publish E06S16a-D7), each name only where the caller may see it, and the
- * names never reach a log. An empty question costs no lookup.
+ * actors of the takedown and archive rows of a listing the caller may read in detail (E06S9-D2), of the history rows of
+ * a listing the caller may read (listing-publish E06S16a-D7), and of a listing's current Sale, for a caller who may read
+ * the listing (listing BR-5), for the code lookup (listing-detail E07S15b-D6, D9), each name only where the caller may
+ * see it, and the names never reach a log. An empty question costs no lookup.
  */
 @Component
 @RequiredArgsConstructor

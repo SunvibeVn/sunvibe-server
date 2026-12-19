@@ -301,6 +301,8 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     private static final String LIST_NOT_MARKED = "NOT EXISTS " + OPEN_MARK_OF_L;
     /** E06S16a-D4: the chunk below the cursor. */
     private static final String LIST_BEFORE = "l.id < :before";
+    /** listing-detail E07S15b-D7: the code lookup's one candidate, on uq_listings_code. */
+    private static final String LIST_BY_CODE = " WHERE l.code = :code";
     /** E06S16a-D4: the list's order and chunk size, total on the primary key. */
     private static final String LIST_ORDER = " ORDER BY l.id DESC LIMIT :limit";
     /** E06S16a-D5: the fee rows of the candidates' live revisions, in (revision, fee number) order. */
@@ -1246,7 +1248,25 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         if (beforeListingIdOrNull != null) {
             query.setParameter("before", beforeListingIdOrNull);
         }
-        List<Object[]> rows = resultRows(query.setParameter("limit", limit).getResultList());
+        return candidatesOf(resultRows(query.setParameter("limit", limit).getResultList()));
+    }
+
+    /**
+     * listing-detail E07-S15b spec E07S15b-D7: the list's statement with one equality on the code
+     * ({@code uq_listings_code}), bound; the same mapping as {@link #findListCandidates}.
+     */
+    @Override
+    public Optional<ListingListCandidate> findListCandidateByCode(String code) {
+        jakarta.persistence.Query query = entityManager.createNativeQuery(LIST_CANDIDATES + LIST_BY_CODE)
+                .setParameter("code", code);
+        return candidatesOf(resultRows(query.getResultList())).stream().findFirst();
+    }
+
+    /**
+     * The candidates of the list statement's rows: when any has live terms, the fee rows of those live revisions in one
+     * statement, then each row mapped by the column readers.
+     */
+    private List<ListingListCandidate> candidatesOf(List<Object[]> rows) {
         List<String> liveRevisionIds = rows.stream().filter(row -> row[12] != null && row[13] != null)
                 .map(row -> (String) row[12]).toList();
         Map<String, List<RevisionTerms.Fee>> feesByRevision = liveRevisionIds.isEmpty() ? Map.of()
