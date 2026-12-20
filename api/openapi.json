@@ -2679,6 +2679,39 @@
             "maximum" : 50,
             "minimum" : 1
           }
+        }, {
+          "description" : "Only the listings published in the province of this catalog code",
+          "in" : "query",
+          "name" : "province",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "^[0-9A-Za-z]{1,10}$"
+          }
+        }, {
+          "description" : "Only the listings published in one of these catalog ward codes, sent as ward=a&ward=b; a code given twice counts once",
+          "in" : "query",
+          "name" : "ward",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "pattern" : "^[0-9A-Za-z]{1,10}$"
+            },
+            "maxItems" : 10,
+            "minItems" : 0
+          }
+        }, {
+          "description" : "LATEST_CONFIRMED: the latest confirmation first, then the latest put live; RENT_ASC and RENT_DESC: the monthly rent ascending or descending, then as LATEST_CONFIRMED",
+          "in" : "query",
+          "name" : "sort",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "LATEST_CONFIRMED",
+            "enum" : [ "LATEST_CONFIRMED", "RENT_ASC", "RENT_DESC" ]
+          }
         } ],
         "responses" : {
           "200" : {
@@ -2689,7 +2722,7 @@
                 }
               }
             },
-            "description" : "Up to 20 cards of shown listings, newest confirmation first, with the count of shown listings up to 1,000 and whether a next page exists",
+            "description" : "Up to 20 cards of the shown listings in the province and the wards asked, when given, in the order asked (the latest confirmation first by default, or the monthly rent ascending or descending), with the count of those shown listings up to 1,000 and whether a next page exists",
             "headers" : {
               "Cache-Control" : {
                 "description" : "no-store on every answer of the path",
@@ -2708,7 +2741,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50; one entry names page, never the value",
+            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province is repeated, more than 10 wards are given, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value",
             "headers" : {
               "Cache-Control" : {
                 "description" : "no-store on every answer of the path",
@@ -2768,7 +2801,7 @@
             }
           }
         },
-        "summary" : "One page of the shown listings, newest confirmation first",
+        "summary" : "One page of the shown listings, filtered by place, in one of three orders",
         "tags" : [ "Public listing" ]
       }
     },

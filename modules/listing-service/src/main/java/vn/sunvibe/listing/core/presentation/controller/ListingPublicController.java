@@ -11,19 +11,27 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.propertyeditors.CustomCollectionEditor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicListQuery;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicQueryUseCase;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 import vn.sunvibe.listing.core.presentation.converter.ListingPublicResponseConverter;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicListResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicResponse;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
+
+import java.util.List;
 
 /**
  * The anonymous reads of listings (ADR-012 decisions 1, 4, 8): one listing by its public code (listing-publish E06-S7
@@ -47,6 +55,12 @@ public class ListingPublicController {
     public static final String LIST_PATH = "/api/v1/public/listings";
 
     private static final String NO_STORE = "no-store on every answer of the path";
+
+    /** listing-search E07-S8 spec 4.1 (E07S8-D7): a province or ward code of the catalog, 1 to 10 letters or digits. */
+    private static final String PLACE_CODE = "^[0-9A-Za-z]{1,10}$";
+
+    /** E07S8-D7: the most wards one list read takes. */
+    private static final int MAX_WARDS = 10;
 
     private final ListingPublicQueryUseCase queries;
     private final ListingPublicResponseConverter responses;
@@ -80,13 +94,17 @@ public class ListingPublicController {
     }
 
     /**
-     * One page of the shown listings (E07S13-D5 to D7). Only {@code page} is read; another query parameter is ignored. A
-     * page that is not an integer from 1 to 50 is refused by the binding and its method validation, which
-     * {@code ListingExceptionHandler} answers as 400 naming {@code page}, never the value. The two headers are read by
-     * the rate filter only (E07S13-D12, D13), documented here and not bound.
+     * One page of the shown listings (E07S13-D5 to D7), filtered by place and in one of three orders (listing-search
+     * E07-S8 spec 4.1, E07S8-D7): {@code page}, {@code province}, {@code ward} (repeated, at most 10) and {@code sort} are
+     * read; another query parameter is ignored. A value outside its rule (a page that is not an integer from 1 to 50, a
+     * code outside its pattern, an empty one included, a repeated province, more than 10 wards, a sort outside the enum)
+     * is refused by the binding and its method validation, which {@code ListingExceptionHandler} answers as 400 naming the
+     * parameter, never the value. The two headers are read by the rate filter only (E07S13-D12, D13), documented here and
+     * not bound.
      */
     @GetMapping(LIST_PATH)
-    @Operation(operationId = "listPublicListings", summary = "One page of the shown listings, newest confirmation first",
+    @Operation(operationId = "listPublicListings",
+            summary = "One page of the shown listings, filtered by place, in one of three orders",
             parameters = {
                     @Parameter(name = "X-Sunvibe-Service-Key", in = ParameterIn.HEADER, required = false,
                             description = "The web server's key for the list; a caller without it is limited per"
@@ -96,13 +114,17 @@ public class ListingPublicController {
                                     + " key", schema = @Schema(type = "string"))
             })
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "Up to 20 cards of shown listings, newest confirmation"
-                    + " first, with the count of shown listings up to 1,000 and whether a next page exists",
+            @ApiResponse(responseCode = "200", description = "Up to 20 cards of the shown listings in the province and"
+                    + " the wards asked, when given, in the order asked (the latest confirmation first by default, or"
+                    + " the monthly rent ascending or descending), with the count of those shown listings up to 1,000"
+                    + " and whether a next page exists",
                     headers = @Header(name = "Cache-Control", description = NO_STORE,
                             schema = @Schema(type = "string")),
                     content = @Content(schema = @Schema(implementation = ListingPublicListResponse.class))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: the page is not an integer from 1 to"
-                    + " 50; one entry names page, never the value",
+                    + " 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province"
+                    + " is repeated, more than 10 wards are given, or the sort is not LATEST_CONFIRMED, RENT_ASC or"
+                    + " RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value",
                     headers = @Header(name = "Cache-Control", description = NO_STORE,
                             schema = @Schema(type = "string")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -120,9 +142,28 @@ public class ListingPublicController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<ListingPublicListResponse> publicListings(
-            @RequestParam(name = "page", defaultValue = "1") @Min(1) @Max(50) int page) {
+            @RequestParam(name = "page", defaultValue = "1") @Min(1) @Max(50) int page,
+            @Parameter(description = "Only the listings published in the province of this catalog code")
+            @RequestParam(name = "province", required = false) @Pattern(regexp = PLACE_CODE) String province,
+            @Parameter(description = "Only the listings published in one of these catalog ward codes, sent as"
+                    + " ward=a&ward=b; a code given twice counts once")
+            @RequestParam(name = "ward", required = false) @Size(max = MAX_WARDS)
+            List<@Pattern(regexp = PLACE_CODE) String> ward,
+            @Parameter(description = "LATEST_CONFIRMED: the latest confirmation first, then the latest put live;"
+                    + " RENT_ASC and RENT_DESC: the monthly rent ascending or descending, then as LATEST_CONFIRMED")
+            @RequestParam(name = "sort", defaultValue = "LATEST_CONFIRMED") PublicListOrder sort) {
+        ListingPublicListQuery query = new ListingPublicListQuery(page, province, ward == null ? List.of() : ward, sort);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(responses.toListResponse(queries.publicListings(ListingPublicListQuery.unfiltered(page))));
+                .body(responses.toListResponse(queries.publicListings(query)));
+    }
+
+    /**
+     * listing-search E07-S8 plan E07S8-P7: a list parameter binds each value as sent, so {@code ward=a,b} stays one value,
+     * which its pattern refuses, instead of being split at the comma by the default conversion.
+     */
+    @InitBinder
+    public void bindListsAsSent(WebDataBinder binder) {
+        binder.registerCustomEditor(List.class, new CustomCollectionEditor(List.class));
     }
 }
