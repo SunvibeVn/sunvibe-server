@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import vn.sunvibe.listing.core.application.usecase.ListingPublicListQuery;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicQueryUseCase;
 import vn.sunvibe.listing.core.presentation.converter.ListingPublicResponseConverter;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicListResponse;
@@ -122,6 +123,6 @@ public class ListingPublicController {
             @RequestParam(name = "page", defaultValue = "1") @Min(1) @Max(50) int page) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(responses.toListResponse(queries.publicListings(page)));
+                .body(responses.toListResponse(queries.publicListings(ListingPublicListQuery.unfiltered(page))));
     }
 }

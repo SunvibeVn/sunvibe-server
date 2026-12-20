@@ -13,7 +13,9 @@ import org.springframework.context.annotation.Import;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.listing.core.application.query.ListingPublicCardView;
 import vn.sunvibe.listing.core.application.query.ListingPublicListView;
+import vn.sunvibe.listing.core.application.usecase.ListingPublicListQuery;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicQueryUseCase;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 
 /**
  * The statements of the public list on PostgreSQL (listing-search E07-S13 spec E07S13-D10; ADR-012 decision 2: a number
@@ -46,7 +48,29 @@ class ListingPublicListStatementsPostgresTest extends ListingPublicationApiTestB
 		String code = visible();
 
 		ListingPublicListView[] page = new ListingPublicListView[1];
-		long statements = counter.count(() -> page[0] = publicReads.publicListings(1));
+		long statements = counter.count(
+				() -> page[0] = publicReads.publicListings(ListingPublicListQuery.unfiltered(1)));
+
+		assertEquals(List.of(code), codesOf(page[0]));
+		assertEquals(MEASURED_LIST, statements);
+	}
+
+	/**
+	 * listing-search E07-S8 spec 5.2, E07S8-D9 (ADR-012 decision 2): the place filters and a rent order add no statement:
+	 * page 1 with one visible listing, asked by its own province and ward in the rent descending order, runs the
+	 * statements {@link #publicListings_oneVisible_measuredCount} measures.
+	 */
+	@Test
+	void publicListings_filteredRentOrder_sameMeasuredCount() throws Exception {
+		String code = visible();
+		String province = jdbc.queryForObject("select province_code from listing_publications where code = ?",
+				String.class, code);
+		String ward = jdbc.queryForObject("select ward_code from listing_publications where code = ?", String.class,
+				code);
+		ListingPublicListQuery query = new ListingPublicListQuery(1, province, List.of(ward), PublicListOrder.RENT_DESC);
+
+		ListingPublicListView[] page = new ListingPublicListView[1];
+		long statements = counter.count(() -> page[0] = publicReads.publicListings(query));
 
 		assertEquals(List.of(code), codesOf(page[0]));
 		assertEquals(MEASURED_LIST, statements);
@@ -60,12 +84,14 @@ class ListingPublicListStatementsPostgresTest extends ListingPublicationApiTestB
 	void publicListings_moreVisible_twoMorePerDistinctWard() throws Exception {
 		visible();
 		ListingPublicListView[] page = new ListingPublicListView[1];
-		long withOne = counter.count(() -> page[0] = publicReads.publicListings(1));
+		long withOne = counter.count(
+				() -> page[0] = publicReads.publicListings(ListingPublicListQuery.unfiltered(1)));
 		long wardsOfOne = distinctWards(codesOf(page[0]));
 		visible();
 		visible();
 
-		long withThree = counter.count(() -> page[0] = publicReads.publicListings(1));
+		long withThree = counter.count(
+				() -> page[0] = publicReads.publicListings(ListingPublicListQuery.unfiltered(1)));
 		long wardsOfThree = distinctWards(codesOf(page[0]));
 
 		assertEquals(List.of(3, 2 * (wardsOfThree - wardsOfOne)),

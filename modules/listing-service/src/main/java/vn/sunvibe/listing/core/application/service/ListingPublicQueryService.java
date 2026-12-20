@@ -9,6 +9,7 @@ import vn.sunvibe.listing.core.application.query.ListingPublicListView;
 import vn.sunvibe.listing.core.application.query.ListingPublicView;
 import vn.sunvibe.listing.core.application.shared.external.property.WardCatalogPort;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
+import vn.sunvibe.listing.core.application.usecase.ListingPublicListQuery;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicQueryUseCase;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayConditions;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
@@ -116,21 +117,23 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
     }
 
     /**
-     * The public list (listing-search E07-S13 spec E07S13-D7 to D10). The candidates of the SQL prefilter, confirmed on or
-     * after the earliest date that can still hold, are read in chunks of the set read's bound, newest confirmation first;
-     * each chunk's display facts are read in one set read without a lock, and every entry must be readable, else the whole
+     * The public list (listing-search E07-S13 spec E07S13-D7 to D10; E07-S8 spec 5.2, E07S8-D8, D9). The candidates of
+     * the SQL prefilter, confirmed on or after the earliest date that can still hold and published in the query's province
+     * and wards when set, are read in chunks of the set read's bound, in the query's order; each chunk's display facts are read in one set read without a lock, and every entry must be readable, else the whole
      * read fails (E07S13-D9). The shown ones are kept in order, by the rule of a shown listing over the published terms,
      * until the 1,001st; a short chunk ends the walk. The page's slice of at most 20 is then read as publications by their
      * codes, each of which must come back, and its wards once per ward code through the checks of the one-listing read.
      */
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-    public ListingPublicListView publicListings(int page) {
+    public ListingPublicListView publicListings(ListingPublicListQuery query) {
+        int page = query.page();
         if (page < 1 || page > MAX_PAGE) {
             throw new IllegalArgumentException("a page of the public list is 1 to " + MAX_PAGE);
         }
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
-        List<PublicListCandidate> shown = shownUpToTheCap(now);
+        List<PublicListCandidate> shown = shownUpToTheCap(new PublicListCriteria(query.provinceCodeOrNull(),
+                query.wardCodes(), query.order()), now);
         int count = Math.min(shown.size(), MAX_COUNTED);
         int from = (page - 1) * PAGE_SIZE;
         int to = Math.min(page * PAGE_SIZE, count);
@@ -139,13 +142,16 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
                 page < MAX_PAGE && shown.size() > page * PAGE_SIZE);
     }
 
-    /** E07S13-D8: the shown candidates in the list's order, at most {@code MAX_COUNTED + 1}. */
-    private List<PublicListCandidate> shownUpToTheCap(Instant now) {
+    /**
+     * E07S13-D8, E07S8-D9: the shown candidates of the criteria's places in the criteria's order, at most
+     * {@code MAX_COUNTED + 1}; every chunk is read with the same criteria.
+     */
+    private List<PublicListCandidate> shownUpToTheCap(PublicListCriteria criteria, Instant now) {
         LocalDate bound = FreshnessPolicy.earliestHoldingConfirmedOn(now);
         List<PublicListCandidate> shown = new ArrayList<>();
         PublicListCursor cursor = null;
         while (shown.size() <= MAX_COUNTED) {
-            List<PublicListCandidate> chunk = listings.findPublicListCandidates(bound, PublicListCriteria.NONE, cursor,
+            List<PublicListCandidate> chunk = listings.findPublicListCandidates(bound, criteria, cursor,
                     DisplayConditionsAssembler.MAX_ROWS);
             Map<String, FreshnessSummary> freshness = new HashMap<>();
             chunk.forEach(candidate -> freshness.put(candidate.row().listingId(), candidate.freshness()));
