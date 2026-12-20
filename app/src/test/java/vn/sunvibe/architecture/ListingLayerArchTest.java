@@ -98,7 +98,9 @@ class ListingLayerArchTest {
 						// listing-search E07-S13 spec E07S13-D6: the list's view and its cards' view
 						.or(name(ROOT + ".application.query.ListingPublicListView"))
 						.or(name(ROOT + ".application.query.ListingPublicCardView"))
-						.or(name(ROOT + ".presentation.converter.ListingPublicResponseConverter")))
+						.or(name(ROOT + ".presentation.converter.ListingPublicResponseConverter"))
+						.or(name(ROOT + ".application.usecase.ListingPublicListQuery"))
+						.or(name(ROOT + ".domain.model.listing.PublicListOrder")))
 				.check(classes);
 	}
 

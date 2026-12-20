@@ -11,6 +11,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.StopChange;
@@ -26,6 +27,7 @@ import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
 import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCriteria;
 import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
@@ -861,15 +863,15 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     }
 
     /**
-     * The public list's chunk (E07S13-D8), filtered and ordered as the adapter's SQL: a stored listing with a publication
-     * row, stored Published, whose summary {@link #findFreshnessSummary} answers is valid and confirmed on or after the
-     * date, by confirmation date descending, put-live time descending, code ascending, after the cursor. Every call is
-     * recorded and counted.
+     * The public list's chunk (E07S13-D8, E07S8-D9), filtered and ordered as the adapter's SQL: a stored listing with a
+     * publication row, stored Published, whose summary {@link #findFreshnessSummary} answers is valid and confirmed on or
+     * after the date, in the criteria's province and wards when set (a publication without a place matches no filter),
+     * in the criteria's order, after the cursor. Every call is recorded and counted.
      */
     @Override
-    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
-                                                              int limit) {
-        calls.add("findPublicListCandidates " + confirmedOnOrAfter + " " + afterOrNull + " " + limit);
+    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
+                                                              PublicListCursor afterOrNull, int limit) {
+        calls.add("findPublicListCandidates " + confirmedOnOrAfter + " " + criteria + " " + afterOrNull + " " + limit);
         publicListCandidateReads++;
         List<PublicListCandidate> passing = new ArrayList<>();
         for (ListingPublication publication : publications.values()) {
@@ -877,18 +879,40 @@ public class InMemoryListingRepository implements ListingDomainRepository {
             FreshnessSummary summary = summaries.getOrDefault(publication.listingId(), FreshnessSummary.none());
             if (listing.isEmpty() || listing.get().state() != ListingState.PUBLISHED
                     || !Boolean.TRUE.equals(summary.latestValidOrNull()) || summary.confirmedOnOrNull() == null
-                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter)) {
+                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter) || !inPlaceOf(publication, criteria)) {
                 continue;
             }
             ListingRow row = toRow(listing.get());
             passing.add(new PublicListCandidate(row, publication.terms(), summary, row.code().value(),
                     publication.wentLiveAt()));
         }
+        Comparator<PublicListCandidate> order = orderOf(criteria.order());
         return passing.stream()
-                .filter(candidate -> afterOrNull == null || comesAfter(candidate, afterOrNull))
-                .sorted(PUBLIC_LIST_ORDER)
+                .filter(candidate -> afterOrNull == null || comesAfter(candidate, afterOrNull, criteria.order()))
+                .sorted(order)
                 .limit(limit)
                 .toList();
+    }
+
+    /** True when the publication is in the criteria's province and one of its wards, each only when set (E07S8-D9). */
+    private static boolean inPlaceOf(ListingPublication publication, PublicListCriteria criteria) {
+        return (criteria.provinceCodeOrNull() == null
+                || criteria.provinceCodeOrNull().equals(publication.provinceCodeOrNull()))
+                && (criteria.wardCodes().isEmpty() || criteria.wardCodes().contains(publication.wardCodeOrNull()));
+    }
+
+    /** The order of the list (listing-search BR-4): the rent first for the two rent orders, then the default order. */
+    private static Comparator<PublicListCandidate> orderOf(PublicListOrder order) {
+        Comparator<PublicListCandidate> byRent = Comparator.comparingLong(InMemoryListingRepository::rentOf);
+        return switch (order) {
+            case LATEST_CONFIRMED -> PUBLIC_LIST_ORDER;
+            case RENT_ASC -> byRent.thenComparing(PUBLIC_LIST_ORDER);
+            case RENT_DESC -> byRent.reversed().thenComparing(PUBLIC_LIST_ORDER);
+        };
+    }
+
+    private static long rentOf(PublicListCandidate candidate) {
+        return candidate.publishedTerms().monthlyRent();
     }
 
     /** How many times {@link #findPublicListCandidates} was called. */
@@ -896,8 +920,15 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         return publicListCandidateReads;
     }
 
-    /** True when the candidate comes after the cursor in the list's order (the adapter's keyset condition). */
-    private static boolean comesAfter(PublicListCandidate candidate, PublicListCursor cursor) {
+    /**
+     * True when the candidate comes after the cursor in the list's order (the adapter's keyset condition): for a rent
+     * order a higher (ascending) or lower (descending) rent, or the same rent and after it in the default order.
+     */
+    private static boolean comesAfter(PublicListCandidate candidate, PublicListCursor cursor, PublicListOrder order) {
+        int byRent = Long.compare(rentOf(candidate), cursor.monthlyRent());
+        if (order != PublicListOrder.LATEST_CONFIRMED && byRent != 0) {
+            return order == PublicListOrder.RENT_ASC ? byRent > 0 : byRent < 0;
+        }
         int byDate = cursor.confirmedOn().compareTo(candidate.freshness().confirmedOnOrNull());
         if (byDate != 0) {
             return byDate > 0;

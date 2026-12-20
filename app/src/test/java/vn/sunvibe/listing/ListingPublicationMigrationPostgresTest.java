@@ -1,7 +1,9 @@
 package vn.sunvibe.listing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -128,8 +130,8 @@ class ListingPublicationMigrationPostgresTest {
 		assertEquals(List.of(), jdbc.queryForList("SELECT c.relname FROM pg_index i JOIN pg_class c"
 				+ " ON c.oid = i.indexrelid WHERE i.indrelid IN ('listing_publications'::regclass,"
 				+ " 'listing_publication_fees'::regclass) AND NOT (i.indisvalid AND i.indisready)", String.class));
-		assertEquals(List.of("ix_listing_publications_unit", "listing_publications_pkey",
-						"uq_listing_publications_code"),
+		assertEquals(List.of("ix_listing_publications_place", "ix_listing_publications_unit",
+						"listing_publications_pkey", "uq_listing_publications_code"),
 				jdbc.queryForList("SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid"
 						+ " WHERE i.indrelid = 'listing_publications'::regclass ORDER BY c.relname", String.class));
 	}
@@ -193,6 +195,47 @@ class ListingPublicationMigrationPostgresTest {
 						.orElse("");
 				assertEquals("SET LOCAL lock_timeout = '5s';", firstStatement, migration);
 			}
+		}
+	}
+
+	/**
+	 * listing-search E07-S8 spec 5.4 (E07S8-D10, S8-AC-10): the place index of the public list's filters, on the
+	 * province then the ward, valid, ready, not unique and without a predicate.
+	 */
+	@Test
+	void placeIndex_provinceThenWard_validReady() {
+		Map<String, Object> index = jdbc.queryForMap("SELECT i.indisvalid AS valid, i.indisready AS ready,"
+				+ " i.indisunique AS uniq, i.indpred IS NULL AS no_predicate, pg_get_indexdef(i.indexrelid) AS def"
+				+ " FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid"
+				+ " WHERE c.relname = 'ix_listing_publications_place'"
+				+ " AND i.indrelid = 'listing_publications'::regclass");
+
+		assertEquals(List.of(true, true, false, true), List.of(index.get("valid"), index.get("ready"),
+				index.get("uniq"), index.get("no_predicate")));
+		assertTrue(String.valueOf(index.get("def")).endsWith("USING btree (province_code, ward_code)"),
+				String.valueOf(index.get("def")));
+	}
+
+	/**
+	 * E07S8-D10, P6 (flyway.md "Locks and populated tables"): the place index's file waits at most 5 s for its lock,
+	 * then holds one plain CREATE INDEX, neither CONCURRENTLY nor IF NOT EXISTS.
+	 */
+	@Test
+	void placeIndexMigration_lockTimeoutFirst() throws IOException {
+		String migration = "V202612201000__index_listing_publications_place.sql";
+		try (InputStream in = getClass().getClassLoader().getResourceAsStream("db/migration/" + migration)) {
+			assertNotNull(in, migration);
+			String text = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+			List<String> statements = text.lines()
+					.map(String::strip)
+					.filter(line -> !line.isEmpty() && !line.startsWith("--"))
+					.toList();
+
+			assertEquals(List.of("SET LOCAL lock_timeout = '5s';",
+					"CREATE INDEX ix_listing_publications_place ON listing_publications (province_code, ward_code);"),
+					statements);
+			assertFalse(text.contains("IF NOT EXISTS"), migration);
+			assertFalse(text.contains("CONCURRENTLY"), migration);
 		}
 	}
 

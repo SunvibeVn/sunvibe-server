@@ -27,6 +27,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.PauseReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.PauseRecord;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChange;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChangeKind;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
@@ -49,6 +50,7 @@ import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
 import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCriteria;
 import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
@@ -155,15 +157,33 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + " p.minimum_term_months, p.payment_period_months, p.went_live_at"
             + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
             + " WHERE l.state = 'PUBLISHED' AND l.freshness_latest_valid AND l.freshness_confirmed_on >= :bound";
-    /** E07S13-D8: the list's order, total by the unique code. */
-    private static final String PUBLIC_LIST_ORDER =
-            " ORDER BY l.freshness_confirmed_on DESC, p.went_live_at DESC, l.code ASC LIMIT :limit";
-    /** E07S13-D8: the first chunk. */
-    private static final String PUBLIC_LIST_FIRST = PUBLIC_LIST_SELECT + PUBLIC_LIST_ORDER;
-    /** E07S13-D8: the chunk after the cursor, by the full sort tuple and its directions. */
-    private static final String PUBLIC_LIST_NEXT = PUBLIC_LIST_SELECT
-            + " AND (l.freshness_confirmed_on < :c OR (l.freshness_confirmed_on = :c AND p.went_live_at < :w)"
-            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at = :w AND l.code > :code))" + PUBLIC_LIST_ORDER;
+    /** listing-search E07-S8 spec 5.3 (E07S8-D9): only the publications of the province bound. */
+    private static final String PUBLIC_LIST_PROVINCE = " AND p.province_code = :province";
+    /** E07S8-D9: only the publications in one of the wards bound; a publication without a place matches none. */
+    private static final String PUBLIC_LIST_WARDS = " AND p.ward_code IN (:wards)";
+    /** E07S13-D8: after the cursor in the default order, by the full sort tuple and its directions (spec 5.3's T). */
+    private static final String PUBLIC_LIST_AFTER_TUPLE = "(l.freshness_confirmed_on < :c"
+            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at < :w)"
+            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at = :w AND l.code > :code))";
+    /** E07S13-D8: the chunk after the cursor of the default order. */
+    private static final String PUBLIC_LIST_AFTER = " AND " + PUBLIC_LIST_AFTER_TUPLE;
+    /** E07S8-D9: after the cursor of the rent ascending order: a higher rent, or the same rent and the tuple after. */
+    private static final String PUBLIC_LIST_AFTER_RENT_ASC = " AND (p.monthly_rent > :r OR (p.monthly_rent = :r AND "
+            + PUBLIC_LIST_AFTER_TUPLE + "))";
+    /** E07S8-D9: after the cursor of the rent descending order: a lower rent, or the same rent and the tuple after. */
+    private static final String PUBLIC_LIST_AFTER_RENT_DESC = " AND (p.monthly_rent < :r OR (p.monthly_rent = :r AND "
+            + PUBLIC_LIST_AFTER_TUPLE + "))";
+    /** E07S13-D8: the default order, total by the unique code, then the limit. */
+    private static final String PUBLIC_LIST_DEFAULT_ORDER =
+            "l.freshness_confirmed_on DESC, p.went_live_at DESC, l.code ASC LIMIT :limit";
+    /** E07S13-D8: the list's default order (listing-search BR-4 order 1). */
+    private static final String PUBLIC_LIST_ORDER = " ORDER BY " + PUBLIC_LIST_DEFAULT_ORDER;
+    /** E07S8-D9: the monthly rent ascending, then the default order (listing-search BR-4 order 2). */
+    private static final String PUBLIC_LIST_ORDER_RENT_ASC = " ORDER BY p.monthly_rent ASC, "
+            + PUBLIC_LIST_DEFAULT_ORDER;
+    /** E07S8-D9: the monthly rent descending, then the default order (listing-search BR-4 order 3). */
+    private static final String PUBLIC_LIST_ORDER_RENT_DESC = " ORDER BY p.monthly_rent DESC, "
+            + PUBLIC_LIST_DEFAULT_ORDER;
     /**
      * E06S7c-D4: a stored fingerprint was read; written only while the row still holds the values read, the KT-1 date
      * among them (E07S3-D10; a null date compared as a value).
@@ -885,19 +905,30 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     }
 
     /**
-     * listing-search E07-S13 spec E07S13-D8: the first chunk or the chunk after the cursor, by the full sort tuple; then,
-     * when any row came, the fee rows of all of them in (listing, fee number) order. Native SQL with bound parameters
-     * only; each row is mapped by the column readers, which fail closed on a type they do not know.
+     * listing-search E07-S13 spec E07S13-D8, E07-S8 spec 5.3 (E07S8-D9): the first chunk or the chunk after the cursor,
+     * in the province and wards of the criteria when set, by the full sort tuple of the criteria's order; then, when any
+     * row came, the fee rows of all of them in (listing, fee number) order. Native SQL composed of fixed fragments only,
+     * every value bound; each row is mapped by the column readers, which fail closed on a type they do not know.
      */
     @Override
-    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
-                                                              int limit) {
-        jakarta.persistence.Query query = afterOrNull == null
-                ? entityManager.createNativeQuery(PUBLIC_LIST_FIRST)
-                : entityManager.createNativeQuery(PUBLIC_LIST_NEXT)
-                        .setParameter("c", afterOrNull.confirmedOn())
-                        .setParameter("w", afterOrNull.wentLiveAt())
-                        .setParameter("code", afterOrNull.code());
+    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
+                                                              PublicListCursor afterOrNull, int limit) {
+        jakarta.persistence.Query query = entityManager.createNativeQuery(publicListStatement(criteria,
+                afterOrNull != null));
+        if (criteria.provinceCodeOrNull() != null) {
+            query.setParameter("province", criteria.provinceCodeOrNull());
+        }
+        if (!criteria.wardCodes().isEmpty()) {
+            query.setParameter("wards", criteria.wardCodes());
+        }
+        if (afterOrNull != null) {
+            query.setParameter("c", afterOrNull.confirmedOn())
+                    .setParameter("w", afterOrNull.wentLiveAt())
+                    .setParameter("code", afterOrNull.code());
+            if (criteria.order() != PublicListOrder.LATEST_CONFIRMED) {
+                query.setParameter("r", afterOrNull.monthlyRent());
+            }
+        }
         List<Object[]> rows = resultRows(query.setParameter("bound", confirmedOnOrAfter)
                 .setParameter("limit", limit)
                 .getResultList());
@@ -909,6 +940,32 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         return rows.stream()
                 .map(row -> publicListCandidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
                 .toList();
+    }
+
+    /**
+     * listing-search E07-S8 spec 5.3: the list statement of the criteria, composed of the fixed fragments above only;
+     * no text of the criteria enters it, the province, the wards and the cursor are bound by name.
+     */
+    private static String publicListStatement(PublicListCriteria criteria, boolean afterCursor) {
+        StringBuilder statement = new StringBuilder(PUBLIC_LIST_SELECT);
+        if (criteria.provinceCodeOrNull() != null) {
+            statement.append(PUBLIC_LIST_PROVINCE);
+        }
+        if (!criteria.wardCodes().isEmpty()) {
+            statement.append(PUBLIC_LIST_WARDS);
+        }
+        if (afterCursor) {
+            statement.append(switch (criteria.order()) {
+                case LATEST_CONFIRMED -> PUBLIC_LIST_AFTER;
+                case RENT_ASC -> PUBLIC_LIST_AFTER_RENT_ASC;
+                case RENT_DESC -> PUBLIC_LIST_AFTER_RENT_DESC;
+            });
+        }
+        return statement.append(switch (criteria.order()) {
+            case LATEST_CONFIRMED -> PUBLIC_LIST_ORDER;
+            case RENT_ASC -> PUBLIC_LIST_ORDER_RENT_ASC;
+            case RENT_DESC -> PUBLIC_LIST_ORDER_RENT_DESC;
+        }).toString();
     }
 
     /**

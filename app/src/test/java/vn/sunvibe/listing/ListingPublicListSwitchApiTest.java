@@ -55,4 +55,28 @@ class ListingPublicListSwitchApiTest {
 					body.path("correlationId").asString(), uri);
 		}
 	}
+
+	/**
+	 * listing-search E07-S8 spec S8-AC-9: the switch matches the path and the method, never the query, so a filtered,
+	 * ordered read answers the same one 404 while off; the filter answers before any parameter is bound.
+	 */
+	@Test
+	void get_switchOffFilteredList_theOneNotFound() throws Exception {
+		String uri = "/api/v1/public/listings?province=48&ward=20194&ward=20242&sort=RENT_ASC&page=2";
+		HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + uri))
+				.timeout(Duration.ofSeconds(30))
+				.GET()
+				.build();
+
+		HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+
+		assertEquals(404, response.statusCode(), response.body());
+		assertEquals("no-store", response.headers().firstValue("Cache-Control").orElse(null));
+		JsonNode body = JSON.readTree(response.body());
+		assertEquals("NOT_FOUND", body.path("code").asString());
+		assertEquals("The resource was not found.", body.path("message").asString());
+		assertEquals(0, body.path("errors").size());
+		assertEquals(response.headers().firstValue(CorrelationId.HEADER).orElse(""),
+				body.path("correlationId").asString());
+	}
 }
