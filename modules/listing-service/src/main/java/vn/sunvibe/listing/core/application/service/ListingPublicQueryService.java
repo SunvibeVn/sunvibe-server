@@ -21,6 +21,7 @@ import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCriteria;
 import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.shared.time.AppClock;
 
@@ -144,7 +145,7 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         List<PublicListCandidate> shown = new ArrayList<>();
         PublicListCursor cursor = null;
         while (shown.size() <= MAX_COUNTED) {
-            List<PublicListCandidate> chunk = listings.findPublicListCandidates(bound, cursor,
+            List<PublicListCandidate> chunk = listings.findPublicListCandidates(bound, PublicListCriteria.NONE, cursor,
                     DisplayConditionsAssembler.MAX_ROWS);
             Map<String, FreshnessSummary> freshness = new HashMap<>();
             chunk.forEach(candidate -> freshness.put(candidate.row().listingId(), candidate.freshness()));

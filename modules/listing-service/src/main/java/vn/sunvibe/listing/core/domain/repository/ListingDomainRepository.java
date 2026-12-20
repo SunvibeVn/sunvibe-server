@@ -200,13 +200,15 @@ public interface ListingDomainRepository {
     List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds);
 
     /**
-     * The public list's chunk (listing-search E07-S13 spec E07S13-D8): at most {@code limit} listings with a publication
-     * row, stored Published, whose latest record is a valid confirmation on or after the date, by confirmation date
-     * descending, put-live time descending, code ascending, after the cursor when one is given. Two statements (the rows,
+     * The public list's chunk (listing-search E07-S13 spec E07S13-D8; E07-S8 spec 5.3, E07S8-D9): at most {@code limit}
+     * listings with a publication row, stored Published, whose latest record is a valid confirmation on or after the
+     * date, in the criteria's province and wards when set (a publication without a place matches no place filter), in
+     * the criteria's order: confirmation date descending, put-live time descending, code ascending, after the monthly
+     * rent ascending or descending for the two rent orders; after the cursor when one is given. Two statements (the rows,
      * then the fee rows of all of them in fee number order). Its one caller is {@code ListingPublicQueryService}.
      */
-    List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
-                                                       int limit);
+    List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
+                                                       PublicListCursor afterOrNull, int limit);
 
     /**
      * The publication rows of those codes with their fee rows in fee number order, in any order (E07S13-D10); a code no

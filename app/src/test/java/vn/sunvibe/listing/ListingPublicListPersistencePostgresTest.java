@@ -34,11 +34,13 @@ import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 import vn.sunvibe.listing.core.domain.model.listing.PutLiveMoment;
 import vn.sunvibe.listing.core.domain.model.listing.UnitAvailability;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCriteria;
 import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
@@ -103,7 +105,8 @@ class ListingPublicListPersistencePostgresTest {
 		String tieSecond = shown(BOUND.plusDays(1), early);
 		List<String> tie = List.of(code(tieFirst), code(tieSecond)).stream().sorted().toList();
 
-		List<PublicListCandidate> candidates = tx(() -> listings.findPublicListCandidates(BOUND, null, 10));
+		List<PublicListCandidate> candidates = tx(() -> listings.findPublicListCandidates(BOUND,
+				PublicListCriteria.NONE, null, 10));
 
 		assertEquals(List.of(code(laterDate), code(laterLive), tie.get(0), tie.get(1)), codes(candidates));
 	}
@@ -117,14 +120,16 @@ class ListingPublicListPersistencePostgresTest {
 				shown(BOUND.plusDays(3), early), shown(BOUND.plusDays(3), early), shown(BOUND.plusDays(3), late),
 				shown(BOUND.plusDays(2), late), shown(BOUND.plusDays(2), late),
 				shown(BOUND, early), shown(BOUND, late));
-		List<PublicListCandidate> whole = tx(() -> listings.findPublicListCandidates(BOUND, null, 100));
+		List<PublicListCandidate> whole = tx(() -> listings.findPublicListCandidates(BOUND, PublicListCriteria.NONE,
+				null, 100));
 
 		List<String> walked = new ArrayList<>();
 		PublicListCursor cursor = null;
 		int calls = 0;
 		while (true) {
 			PublicListCursor after = cursor;
-			List<PublicListCandidate> page = tx(() -> listings.findPublicListCandidates(BOUND, after, 2));
+			List<PublicListCandidate> page = tx(() -> listings.findPublicListCandidates(BOUND, PublicListCriteria.NONE,
+					after, 2));
 			calls++;
 			assertTrue(page.size() <= 2, "a page holds at most its limit");
 			if (page.isEmpty()) {
@@ -163,7 +168,8 @@ class ListingPublicListPersistencePostgresTest {
 		jdbc.update("UPDATE listings SET freshness_confirmed_on = ?, freshness_latest_valid = true WHERE id = ?",
 				java.sql.Date.valueOf(BOUND.plusDays(1)), withoutRow);
 
-		List<PublicListCandidate> candidates = tx(() -> listings.findPublicListCandidates(BOUND, null, 10));
+		List<PublicListCandidate> candidates = tx(() -> listings.findPublicListCandidates(BOUND,
+				PublicListCriteria.NONE, null, 10));
 
 		assertAll(
 				() -> assertEquals(List.of(expectedCandidate(withoutFees, BOUND.plusDays(3)),
@@ -199,6 +205,154 @@ class ListingPublicListPersistencePostgresTest {
 						.filter(publication -> publication.listingId().equals(withFees))
 						.flatMap(publication -> publication.terms().fees().stream()).map(fee -> fee.name()).toList()),
 				() -> assertEquals(List.of(), tx(() -> listings.findPublications(List.of()))));
+	}
+
+	/**
+	 * listing-search E07-S8 spec S8-AC-1 (BR-3): the province keeps its listings only, the wards those wards only, both
+	 * with AND and the wards with OR; a ward of another province matches nothing under that province.
+	 */
+	@Test
+	void findPublicListCandidates_placeFilter_provinceAndWards() {
+		Instant liveAt = now().plusSeconds(10);
+		String haiChau = placed(shown(BOUND, liveAt), "48", "20194", 8_000_000);
+		String second = placed(shown(BOUND, liveAt), "48", "20242", 8_000_000);
+		String third = placed(shown(BOUND, liveAt), "48", "20197", 8_000_000);
+		placed(shown(BOUND, liveAt), "01", "00004", 8_000_000);
+
+		assertAll(
+				() -> assertEquals(sortedCodes(haiChau, second, third),
+						sorted(read(new PublicListCriteria("48", List.of(), PublicListOrder.LATEST_CONFIRMED)))),
+				() -> assertEquals(sortedCodes(haiChau, second), sorted(read(new PublicListCriteria("48",
+						List.of("20194", "20242"), PublicListOrder.LATEST_CONFIRMED)))),
+				() -> assertEquals(List.of(code(haiChau)), codes(read(new PublicListCriteria(null, List.of("20194"),
+						PublicListOrder.LATEST_CONFIRMED)))),
+				() -> assertEquals(List.of(), codes(read(new PublicListCriteria("01", List.of("20194"),
+						PublicListOrder.LATEST_CONFIRMED)))));
+	}
+
+	/** S8-AC-2 (BR-2): a listing without a place is listed without a place filter and never matches one. */
+	@Test
+	void findPublicListCandidates_noPlace_onlyUnfiltered() {
+		Instant liveAt = now().plusSeconds(10);
+		String withPlace = placed(shown(BOUND, liveAt), "48", "20194", 8_000_000);
+		String withoutPlace = placed(shown(BOUND, liveAt), null, null, 8_000_000);
+
+		assertAll(
+				() -> assertEquals(sortedCodes(withPlace, withoutPlace), sorted(read(PublicListCriteria.NONE))),
+				() -> assertEquals(List.of(code(withPlace)), codes(read(new PublicListCriteria("48", List.of(),
+						PublicListOrder.LATEST_CONFIRMED)))),
+				() -> assertEquals(List.of(code(withPlace)), codes(read(new PublicListCriteria(null,
+						List.of("20194"), PublicListOrder.LATEST_CONFIRMED)))));
+	}
+
+	/**
+	 * S8-AC-3 (BR-4 order 2, US-5 AC-2): seven rows, four at one rent across chunk boundaries, read two at a time from each
+	 * chunk's last: the same rows in the same order as one read, rent ascending, then the default order.
+	 */
+	@Test
+	void findPublicListCandidates_rentAscKeyset_noGapNoRepeat() {
+		List<String> seeded = sevenWithEqualRents();
+		PublicListCriteria criteria = new PublicListCriteria(null, List.of(), PublicListOrder.RENT_ASC);
+		List<PublicListCandidate> whole = tx(() -> listings.findPublicListCandidates(BOUND, criteria, null, 50));
+
+		List<String> walked = walkedTwoAtATime(criteria);
+
+		List<String> expected = whole.stream()
+				.sorted(Comparator.comparingLong(ListingPublicListPersistencePostgresTest::rentOf)
+						.thenComparing(LIST_ORDER))
+				.map(PublicListCandidate::code).toList();
+		assertAll(
+				() -> assertEquals(seeded.stream().map(this::code).sorted().toList(), sorted(whole),
+						"the seven rows, no other"),
+				() -> assertEquals(List.of(5_000_000L, 6_000_000L, 6_500_000L, 6_500_000L, 6_500_000L, 6_500_000L,
+						7_000_000L), whole.stream().map(ListingPublicListPersistencePostgresTest::rentOf).toList(),
+						"rent ascending"),
+				() -> assertEquals(expected, codes(whole), "then the default order"),
+				() -> assertEquals(codes(whole), walked, "every row once, in order"));
+	}
+
+	/** S8-AC-3 (BR-4 order 3): the same seven rows, rent descending, then the default order, without a gap or a repeat. */
+	@Test
+	void findPublicListCandidates_rentDescKeyset_noGapNoRepeat() {
+		List<String> seeded = sevenWithEqualRents();
+		PublicListCriteria criteria = new PublicListCriteria(null, List.of(), PublicListOrder.RENT_DESC);
+		List<PublicListCandidate> whole = tx(() -> listings.findPublicListCandidates(BOUND, criteria, null, 50));
+
+		List<String> walked = walkedTwoAtATime(criteria);
+
+		List<String> expected = whole.stream()
+				.sorted(Comparator.comparingLong(ListingPublicListPersistencePostgresTest::rentOf).reversed()
+						.thenComparing(LIST_ORDER))
+				.map(PublicListCandidate::code).toList();
+		assertAll(
+				() -> assertEquals(seeded.stream().map(this::code).sorted().toList(), sorted(whole),
+						"the seven rows, no other"),
+				() -> assertEquals(List.of(7_000_000L, 6_500_000L, 6_500_000L, 6_500_000L, 6_500_000L, 6_000_000L,
+						5_000_000L), whole.stream().map(ListingPublicListPersistencePostgresTest::rentOf).toList(),
+						"rent descending"),
+				() -> assertEquals(expected, codes(whole), "then the default order"),
+				() -> assertEquals(codes(whole), walked, "every row once, in order"));
+	}
+
+	/**
+	 * Seven shown rows: four at 6,500,000 on three confirmation dates and two live times (two of them alike in both, so
+	 * the code decides), and one each at 5,000,000, 6,000,000 and 7,000,000.
+	 */
+	private List<String> sevenWithEqualRents() {
+		Instant early = now().plusSeconds(10);
+		Instant late = early.plusSeconds(60);
+		return List.of(
+				placed(shown(BOUND.plusDays(1), early), "48", "20194", 6_500_000),
+				placed(shown(BOUND.plusDays(3), early), "48", "20194", 6_500_000),
+				placed(shown(BOUND.plusDays(3), late), "48", "20194", 6_500_000),
+				placed(shown(BOUND.plusDays(3), early), "48", "20194", 6_500_000),
+				placed(shown(BOUND, late), "48", "20194", 6_000_000),
+				placed(shown(BOUND.plusDays(2), early), "48", "20194", 7_000_000),
+				placed(shown(BOUND.plusDays(2), late), "48", "20194", 5_000_000));
+	}
+
+	/** The codes read with {@code limit} 2 from each chunk's last until a short chunk. */
+	private List<String> walkedTwoAtATime(PublicListCriteria criteria) {
+		List<String> walked = new ArrayList<>();
+		PublicListCursor cursor = null;
+		while (true) {
+			PublicListCursor after = cursor;
+			List<PublicListCandidate> chunk = tx(() -> listings.findPublicListCandidates(BOUND, criteria, after, 2));
+			assertTrue(chunk.size() <= 2, "a chunk holds at most its limit");
+			walked.addAll(codes(chunk));
+			if (chunk.size() < 2) {
+				return walked;
+			}
+			cursor = PublicListCursor.after(chunk.getLast());
+		}
+	}
+
+	/**
+	 * listing-search E07-S8 spec 7.7 (E07S8-P17): the publication's place and rent set after the put live, both place
+	 * codes together or both null (ck_listing_publications_place). Read here by the repository alone, which reads no ward
+	 * of the catalog and runs no display rule.
+	 */
+	private String placed(String listingId, String provinceOrNull, String wardOrNull, long monthlyRent) {
+		assertEquals(1, jdbc.update("UPDATE listing_publications SET province_code = ?, ward_code = ?, monthly_rent = ?"
+				+ " WHERE listing_id = ?", provinceOrNull, wardOrNull, monthlyRent, listingId));
+		return listingId;
+	}
+
+	private List<PublicListCandidate> read(PublicListCriteria criteria) {
+		return tx(() -> listings.findPublicListCandidates(BOUND, criteria, null, 50));
+	}
+
+	private List<String> sortedCodes(String... listingIds) {
+		return List.of(listingIds).stream().map(this::code).sorted().toList();
+	}
+
+	private static List<String> sorted(List<PublicListCandidate> candidates) {
+		return codes(candidates).stream().sorted().toList();
+	}
+
+	/** The published monthly rent of a candidate, the first key of the two rent orders. */
+	private static long rentOf(PublicListCandidate candidate) {
+		return candidate.publishedTerms().monthlyRent();
 	}
 
 	/** The candidate the existing reads describe: the row as findRow reads it, the terms as findPublication reads them. */
