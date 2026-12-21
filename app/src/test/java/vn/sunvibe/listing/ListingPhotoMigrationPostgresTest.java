@@ -79,7 +79,8 @@ class ListingPhotoMigrationPostgresTest {
 						"size_bytes bigint - NO", "content_sha256 character 64 NO", "status character varying 20 NO",
 						"created_at timestamp with time zone - NO", "upload_deadline timestamp with time zone - NO",
 						"claim_token character 26 YES", "claimed_until timestamp with time zone - YES",
-						"received_at timestamp with time zone - YES", "quarantine_key character varying 80 YES"),
+						"received_at timestamp with time zone - YES", "quarantine_key character varying 80 YES",
+						"rejection_reason character varying 40 YES", "finished_at timestamp with time zone - YES"),
 				columnsOf("listing_photos"));
 		assertEquals(List.of(
 						"listing_id character varying 26 NO", "revision_no integer - NO", "photo_id character varying 26 NO",
@@ -100,7 +101,8 @@ class ListingPhotoMigrationPostgresTest {
 		refused("ck_listing_photos_size", photo(listing), Map.of("size_bytes", 0L));
 		refused("ck_listing_photos_size", photo(listing), Map.of("size_bytes", 20_971_521L));
 		refused("ck_listing_photos_content_sha256", photo(listing), Map.of("content_sha256", "A".repeat(64)));
-		refused("ck_listing_photos_status", photo(listing), Map.of("status", "READY"));
+		refused("ck_listing_photos_status", photo(listing), Map.of("status", "PROCESSED", "received_at", AT,
+				"quarantine_key", "k"));
 		refused("ck_listing_photos_claim_pair", photo(listing), Map.of("claim_token", "C".repeat(26)));
 		refused("ck_listing_photos_claim_pair", photo(listing), Map.of("claimed_until", DEADLINE));
 		refused("ck_listing_photos_received_at", photo(listing), Map.of("status", "RECEIVED"));
@@ -122,7 +124,9 @@ class ListingPhotoMigrationPostgresTest {
 		refused("fk_listing_photos_listing", photo("01PHOMIGNOLISTING000000001"), Map.of());
 
 		assertEquals(List.of(
+						"idx_listing_photos_content_sha256 (content_sha256) false",
 						"idx_listing_photos_listing (listing_id) false",
+						"idx_listing_photos_received_waiting (received_at) WHERE ((status)::text = 'RECEIVED'::text) false",
 						"idx_listing_photos_uploader (uploaded_by, created_at) false",
 						"listing_photos_pkey (id) true",
 						"uq_listing_photos_listing (id, listing_id) true",
@@ -173,7 +177,7 @@ class ListingPhotoMigrationPostgresTest {
 
 	@Test
 	void constraints_allValidIndexesValid() {
-		assertEquals(16 + 4, jdbc.queryForObject("SELECT count(*) FROM pg_constraint WHERE contype <> 'n' AND conrelid IN"
+		assertEquals(19 + 4, jdbc.queryForObject("SELECT count(*) FROM pg_constraint WHERE contype <> 'n' AND conrelid IN"
 				+ " ('listing_photos'::regclass, 'listing_revision_photos'::regclass)", Integer.class));
 		assertEquals(List.of(), jdbc.queryForList("SELECT conname FROM pg_constraint WHERE NOT convalidated AND conrelid IN"
 				+ " ('listing_photos'::regclass, 'listing_revision_photos'::regclass)", String.class));
