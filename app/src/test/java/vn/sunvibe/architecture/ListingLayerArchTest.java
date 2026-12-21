@@ -80,6 +80,18 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * SV-356 item 1 (listing-publish E06-S11 spec 5.10): the library's scanner and store for dev, test and lan are chosen
+	 * by listing's configuration only, never named by a rule, a service or a controller.
+	 */
+	@Test
+	void mainLayers_useNoDevOnlyMediaClient() {
+		noClasses().that().resideInAnyPackage(DOMAIN, APPLICATION, PRESENTATION)
+				.should().dependOnClassesThat(name("vn.sunvibe.media.scan.StubMalwareScanner")
+						.or(name("vn.sunvibe.media.store.LocalMediaObjectStore")))
+				.check(classes);
+	}
+
+	/**
 	 * listing-publish E06-S7 spec E06S7-D6, PB-12 (ADR-012 decision 1, the architecture test): the anonymous controller
 	 * reaches only its use case and the view it answers, the response DTOs, its converter and shared or framework
 	 * types, so no repository, aggregate or staff read can feed the public answer.
