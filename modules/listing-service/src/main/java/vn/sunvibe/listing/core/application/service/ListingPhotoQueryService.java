@@ -72,9 +72,9 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         boolean draft = revision.status() == RevisionStatus.DRAFT;
         // a Draft's photo whose bytes never came leaves the list when its time is over; from the submission on only the
-        // received ones belong to the revision (E06-S11 spec 4.5)
+        // photos whose bytes arrived belong to the revision (E06-S11 spec 4.5, E06-S12 spec 3.6)
         List<ListingPhotoDomainRepository.Member> shown = photos.findMembers(listingId, revision.revisionNo()).stream()
-                .filter(member -> draft ? member.photo().isLive(now) : member.photo().status() == PhotoStatus.RECEIVED)
+                .filter(member -> draft ? member.photo().isLive(now) : member.photo().hasContent())
                 .toList();
         Map<String, String> names = staff.displayNames(
                 shown.stream().map(member -> member.photo().photographerId()).distinct().toList());
@@ -86,7 +86,7 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
         return new RevisionPhotosView(revision.revisionNo(),
                 shown.stream()
                         .map(member -> viewOf(member.photo(), member.entry(),
-                                names.get(member.photo().photographerId())))
+                                names.get(member.photo().photographerId()), now))
                         .toList(),
                 interior, review.map(AdvertisingReviewFacts::exteriorPhotos).orElse(false),
                 ListingPhotoRules.MAX_PHOTOS, mayUpload);
@@ -106,11 +106,16 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                 .toList());
     }
 
-    /** A photo as every photo answer shows it; its deadline only while its bytes are still to come. */
-    static ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry, String photographerNameOrNull) {
+    /**
+     * A photo as every photo answer shows it at that time: its deadline only while its bytes are still to come, whether
+     * its processing is late as of now (E06-S12 spec 3.3).
+     */
+    static ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry, String photographerNameOrNull,
+                                   Instant now) {
         return new ListingPhotoView(photo.id(), photo.status(), photo.spaceLabel(), photo.captionOrNull(),
                 photo.capturedOn(), photo.photographerId(), photographerNameOrNull, entry.addedAt(),
-                photo.status() == PhotoStatus.AWAITING_CONTENT ? photo.uploadDeadline() : null, photo.sizeBytes());
+                photo.status() == PhotoStatus.AWAITING_CONTENT ? photo.uploadDeadline() : null, photo.sizeBytes(),
+                photo.rejectionReasonOrNull(), photo.isProcessingDelayed(now));
     }
 
     /** The current assignee of the agreement's basis lead; null when unassigned or E05 no longer returns a standing. */

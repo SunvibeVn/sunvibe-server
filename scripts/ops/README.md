@@ -127,12 +127,22 @@ encode the run's outcome and the next due time.
 
 Before uploads are turned on in production (spec 9.4), and at each deploy where noted:
 
-- **clamd timeout and threads** (deployed values, not the committed ones; `ClamdTimeoutRelationTest` checks only the
-  defaults): the API's `app.survey.media.clamav.timeout` (default 30 s) is at least clamd's `MaxScanTime` + 10 s
-  (`docker/clamav/clamd.conf`: 20000 ms), and clamd's `MaxThreads` (there 8) is at least the scans that can run at once
-  plus 1 for the probe: the worker concurrency (`app.survey.media.worker.concurrency`, default 2) times the number of
-  API instances, + 1. A scan waiting for a clamd thread counts against the client timeout. Read the deployed values
-  with `docker exec <clamd container> clamconf | grep -E 'MaxScanTime|MaxThreads'` and the API's environment.
+- **clamd timeout and threads** (deployed values, not the committed ones; `ClamdTimeoutRelationTest` and
+  `ListingMediaDeploymentFilesTest` check only those): the API's `app.survey.media.clamav.timeout` and
+  `app.listing.media.clamav.timeout` (default 30 s each) are at least clamd's `MaxScanTime` + 10 s
+  (`docker/clamav/clamd.conf`: 20000 ms), and clamd's `MaxThreads` (there 10) is at least the scans and probes that can
+  run at once: survey's worker concurrency (`app.survey.media.worker.concurrency`, default 2) + 1 probe + 1 listing photo
+  scan + 1 listing probe, so 5, times the number of API instances (10 for two). A scan waiting for a clamd thread counts
+  against the client timeout. Read the deployed values with
+  `docker exec <clamd container> clamconf | grep -E 'MaxScanTime|MaxThreads'` and the API's environment.
+- **The two image processors apart** (ADR-013 decision 2; `ListingMediaDeploymentFilesTest` checks only the committed
+  files): survey's and the listing's container never run a file under the same uid of the host and never share a network.
+  While each has a run (upload a survey photo and a listing photo; repeat the command, a run lasts a second or two),
+  list the uids of both containers' processes and compare: `docker top <container> -eo uid,pid,comm`. Beside uid 0,
+  survey's shows only 10101 to 10103 and the listing's only 10201 and 10202. No name may be in both answers of
+  `docker inspect -f '{{range $name, $network := .NetworkSettings.Networks}}{{$name}} {{end}}' <container>`. If a uid or
+  a network is in both, stop the listing's processor and correct its `--slot-uid-base` or its networks first
+  (`docker/media-processor/compose.yaml`); listing photos wait meanwhile, for 50 minutes at most, then they fail.
 - **`survey_access_logs` size before `V202611021403`** (the deploy that brings the media-list index): the index is
   built inside the migration's transaction and holds a SHARE lock on the table (writes wait, reads go on) while it
   builds; it took about 5 s on 12 M rows. The migration waits at most 5 s for that lock (`lock_timeout`), during which
@@ -213,6 +223,21 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   `listing_takedowns.reinstated_at IS NULL`, and no row in `listing_takedown_handlings`, whose listing is archived) and
   hold the reviews of the later listings of those units until the slice is deployed again; rolling forward needs
   nothing, and the job's next run stores the archives the older code left effective only.
+- **Listing photos before a rollback below E06-S11** (listing-publish E06-S12 spec section 5.10; SV-386): code older than
+  E06-S11 cannot read the history actions `PHOTO_ADDED` and `PHOTO_REMOVED`, and it submits a revision without looking at
+  its photos. Turn uploads and processing off first (`app.listing.media.upload-enabled` and
+  `app.listing.media.processing-enabled` false on every instance), so that nothing is added after the count. The rollback
+  is allowed only while no photo row exists; a photo removed from a revision keeps its row. This must answer 0, otherwise
+  roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photos;"`
+- **Listing photos before a rollback below E06-S12** (the same section): code of E06-S11 cannot read the statuses
+  `READY`, `REJECTED` and `FAILED`. Turn uploads and processing off first, as above, and count once every instance has
+  stopped: with processing off the sweep still ends a photo as `FAILED` that has waited 50 minutes. The rollback is
+  allowed only while no photo row holds one of the three. This must answer 0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photos WHERE status IN ('READY',
+  'REJECTED', 'FAILED');"`
+  In both cases the columns, the tables `listing_photo_jobs` and `listing_photo_variants` and the wider checks stay: they
+  do not disturb the older code.
 - **The public read after a rollback** (listing-publish E06-S7 spec R-7, E06S7-D19; SV-339): on a server rollback below
   E06-S7, the older code never writes `listing_publications`, so a later put live or change leaves its rows stale; and
   the outbox rows of the consumer `listing-unit-advertising` (E05's unit advertising event) go `DEAD` with

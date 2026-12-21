@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -12,8 +14,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoJpaRepository;
 
 /**
@@ -27,6 +31,9 @@ import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhot
 class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 
 	private static final int ANSWER = 30_000;
+
+	@Autowired
+	private ListingPhotoCommandUseCase photoCommands;
 
 	@Override
 	String phonePrefix() {
@@ -67,6 +74,8 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 			}
 			assertEquals("DRAFT", revisionStatus(listingId));
 			assertEquals(1, storedKeys(photoId).size());
+			// the next pass sends the same bytes for a listing of another property
+			deleteListing(listingId);
 		}
 	}
 
@@ -313,6 +322,182 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 		assertEquals(0, photoCount(other));
 	}
 
+	/**
+	 * S12-AC-4, listing-publish BR-5: one file arrives for listings of two properties at once. Both uploads are seen
+	 * waiting for the lock of the file's hash, so neither has read the other's photo; the second reads it behind the lock.
+	 */
+	@Test
+	void twoCommits_sameBytesTwoProperties_oneReceivedOtherRefused() throws Exception {
+		String one = photoDraft().listingId();
+		String other = photoDraft().listingId();
+		String receivedPhoto = recorded(one);
+		String refusedPhoto = recorded(other);
+		RawPhotoUpload first;
+		RawPhotoUpload second;
+		try (Hold content = new Hold("select pg_advisory_xact_lock(?, hashtext(?))",
+				ListingPhotoJpaRepository.CONTENT_LOCK_NAMESPACE, sha256(PHOTO))) {
+			first = sent(one, receivedPhoto);
+			awaitWaiters(1);
+			second = sent(other, refusedPhoto);
+			awaitWaiters(2);
+		}
+
+		try (first; second) {
+			assertReceived(first.answer(ANSWER));
+			assertCode(409, "PHOTO_SAME_AS_OTHER_PROPERTY", second.answer(ANSWER));
+		}
+		assertEquals(List.of(receivedPhoto), jdbc.queryForList("select p.id from listing_photos p join listing_photo_jobs j"
+				+ " on j.photo_id = p.id where p.listing_id in (?, ?)", String.class, one, other));
+		assertEquals("RECEIVED", photoRow(receivedPhoto).get("status"));
+		assertEquals(1, storedKeys(receivedPhoto).size());
+		assertAwaitingUnclaimed(refusedPhoto);
+		assertEquals(List.of(), storedKeys(refusedPhoto));
+		assertEquals(List.of(), photoHistory(other));
+	}
+
+	/** E06-S12 spec 5.5, SV-387: the receipt whose answer was lost commits while the settle waits; its object stays. */
+	@Test
+	void settleBehindReceipt_keyHeld_answersKept() throws Exception {
+		String listingId = photoDraft().listingId();
+		String photoId = recorded(listingId);
+		claim(photoId, now().plusSeconds(900));
+		String token = (String) photoRow(photoId).get("claim_token");
+		String key = photoId + "/" + token;
+		Future<Boolean> kept;
+		try (Hold receipt = holdListing(listingId).beforeCommit(() -> assertEquals(1, jdbc.update("update listing_photos"
+				+ " set status = 'RECEIVED', received_at = ?, quarantine_key = ?, claim_token = null, claimed_until = null"
+				+ " where id = ?", Timestamp.from(now()), key, photoId)))) {
+			kept = started(() -> photoCommands.settleContentClaim(listingId, photoId, token, key));
+			awaitWaiters(1);
+		}
+
+		assertTrue(answerOf(kept));
+		assertEquals("RECEIVED", photoRow(photoId).get("status"));
+		assertEquals(key, photoRow(photoId).get("quarantine_key"));
+	}
+
+	/** E06-S12 spec 5.5, SV-387: the photo still awaits its bytes behind the lock; the claim goes, then the object. */
+	@Test
+	void settleBehindRow_stillAwaiting_claimReleasedObjectToDelete() throws Exception {
+		String listingId = photoDraft().listingId();
+		String photoId = recorded(listingId);
+		claim(photoId, now().plusSeconds(900));
+		String token = (String) photoRow(photoId).get("claim_token");
+		Future<Boolean> kept;
+		try (Hold row = holdListing(listingId)) {
+			kept = started(() -> photoCommands.settleContentClaim(listingId, photoId, token, photoId + "/" + token));
+			awaitWaiters(1);
+			assertEquals(token, photoRow(photoId).get("claim_token"));
+		}
+
+		assertFalse(answerOf(kept));
+		assertAwaitingUnclaimed(photoId);
+	}
+
+	/** S12-AC-13, listing BR-16: the lead went to another Sale while the former one's create waited for the row. */
+	@Test
+	void createBehindReassignment_formerSale_notFoundNothingWritten() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+
+		assertCode(404, "NOT_FOUND", answerOf(behindReassignment(draft,
+				() -> createPhoto(sale, draft.listingId(), "1", photoBody(sale.userId(), PHOTO)))));
+
+		assertEquals(before, rowsOf(draft.listingId()));
+	}
+
+	/** S12-AC-13: the same for the start of an upload; its body is never read. */
+	@Test
+	void claimBehindReassignment_formerSale_notFoundNothingWritten() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = recorded(draft.listingId());
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+
+		assertClosed(404, "NOT_FOUND", answerOf(behindReassignment(draft, () -> {
+			try (RawPhotoUpload head = announced(draft.listingId(), photoId)) {
+				return head.answer(ANSWER);
+			}
+		})));
+
+		assertEquals(before, rowsOf(draft.listingId()));
+		assertAwaitingUnclaimed(photoId);
+	}
+
+	/** S12-AC-13: the same for its end; the bytes were stored before the row was held, and go again. */
+	@Test
+	void commitBehindReassignment_formerSale_notFoundObjectDeleted() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = recorded(draft.listingId());
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+		PutGate gate = photoStore.holdNextPut();
+		try (RawPhotoUpload upload = sent(draft.listingId(), photoId)) {
+			gate.awaitHeld();
+			assertEquals(1, storedKeys(photoId).size());
+
+			assertCode(404, "NOT_FOUND", answerOf(behindReassignment(draft, () -> {
+				gate.release();
+				return upload.answer(ANSWER);
+			})));
+		}
+
+		assertAwaitingUnclaimed(photoId);
+		assertEquals(before, rowsOf(draft.listingId()));
+		assertEquals(List.of(), storedKeys(photoId));
+	}
+
+	/** S12-AC-13: the same for a removal; the received photo stays in the revision. */
+	@Test
+	void removeBehindReassignment_formerSale_notFoundNothingWritten() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = insertPhotos(draft.listingId(), 1, sale.userId(), "RECEIVED", 1).getFirst();
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+
+		assertCode(404, "NOT_FOUND",
+				answerOf(behindReassignment(draft, () -> removePhoto(sale, draft.listingId(), "1", photoId))));
+
+		assertEquals(before, rowsOf(draft.listingId()));
+	}
+
+	/** S12-AC-13, listing-publish US-9 AC-3: the agreement ended while the create waited; its Sale reads "archived". */
+	@Test
+	void createBehindAgreementEnd_sale_409Archived() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+		Future<Result> create;
+		try (Hold row = holdListing(draft.listingId())) {
+			create = started(() -> createPhoto(sale, draft.listingId(), "1", photoBody(sale.userId(), PHOTO)));
+			awaitWaiters(1);
+			Result ended = terminate(sale, draft.chain().agreementId(), ownerWithdrew());
+			assertEquals(204, ended.status(), ended.rawBody());
+		}
+
+		assertCode(409, "LISTING_ARCHIVED", answerOf(create));
+		assertEquals(before, rowsOf(draft.listingId()));
+	}
+
+	/**
+	 * The command while the listing's row is held: once it is seen waiting, the leader gives the lead to another Sale,
+	 * and that is committed before the row is let go.
+	 */
+	private <T> Future<T> behindReassignment(ListingRevisionApiTestBase.Drafting draft, Callable<T> command)
+			throws Exception {
+		try (Hold row = holdListing(draft.listingId())) {
+			Future<T> answer = started(command);
+			awaitWaiters(1);
+			fixture.checklists().reassign(leader, draft.chain().leadId(), otherSale);
+			return answer;
+		}
+	}
+
+	/** The listing's photo, membership, job and history rows as stored. */
+	private List<List<Map<String, Object>>> rowsOf(String listingId) {
+		return List.of(jdbc.queryForList("select * from listing_photos where listing_id = ? order by id", listingId),
+				jdbc.queryForList("select * from listing_revision_photos where listing_id = ? order by photo_id", listingId),
+				jdbc.queryForList("select j.* from listing_photo_jobs j join listing_photos p on p.id = j.photo_id"
+						+ " where p.listing_id = ? order by j.photo_id", listingId),
+				jdbc.queryForList("select * from listing_history where listing_id = ? order by id", listingId));
+	}
+
 	/** The listing's row held as the photo commands and the submission lock it. */
 	private Hold holdListing(String listingId) throws Exception {
 		return new Hold("select 1 from listings where id = ? for update", listingId);
@@ -323,15 +508,17 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 	 * first, and commits.
 	 */
 	private <T> Future<T> behindDeletion(String listingId, Callable<T> command) throws Exception {
-		try (Hold row = holdListing(listingId).beforeCommit(() -> {
-			jdbc.update("delete from listing_history where listing_id = ?", listingId);
-			jdbc.update("delete from listing_revisions where listing_id = ?", listingId);
-			jdbc.update("delete from listings where id = ?", listingId);
-		})) {
+		try (Hold row = holdListing(listingId).beforeCommit(() -> deleteListing(listingId))) {
 			Future<T> answer = started(command);
 			awaitWaiters(1);
 			return answer;
 		}
+	}
+
+	private void deleteListing(String listingId) {
+		jdbc.update("delete from listing_history where listing_id = ?", listingId);
+		jdbc.update("delete from listing_revisions where listing_id = ?", listingId);
+		jdbc.update("delete from listings where id = ?", listingId);
 	}
 
 	private <T> Future<T> started(Callable<T> command) {

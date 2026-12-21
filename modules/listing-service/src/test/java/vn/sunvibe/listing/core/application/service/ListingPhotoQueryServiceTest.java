@@ -14,6 +14,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -43,6 +45,7 @@ import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SALE_VIEWER;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SIZE;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.awaiting;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.claimed;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.finished;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.listing;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.member;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.photoId;
@@ -99,10 +102,61 @@ class ListingPhotoQueryServiceTest {
         assertEquals(List.of(uploading.id(), sameTime.id(), received.id()),
                 view.photos().stream().map(ListingPhotoView::photoId).toList());
         assertEquals(new ListingPhotoView(photoId(3), PhotoStatus.AWAITING_CONTENT, SpaceLabel.BEDROOM, null,
-                CAPTURED_ON, SALE, "Bình", sameTime.createdAt(), sameTime.uploadDeadline(), SIZE), view.photos().get(1));
+                CAPTURED_ON, SALE, "Bình", sameTime.createdAt(), sameTime.uploadDeadline(), SIZE, null, false),
+                view.photos().get(1));
         assertEquals(new ListingPhotoView(photoId(4), PhotoStatus.RECEIVED, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE,
-                "Bình", received.createdAt(), null, SIZE), view.photos().get(2));
+                "Bình", received.createdAt(), null, SIZE, null, true), view.photos().get(2));
         assertEquals(List.of(List.of(SALE)), namesAsked);
+    }
+
+    /** E06-S12 spec 4.1: the reason exactly for a rejected photo, no deadline and no delay once the work is over. */
+    @Test
+    void revisionPhotos_eachFinishedStatus_reasonAndNoDeadline() {
+        Instant created = now.minus(Duration.ofMinutes(30));
+        stored(finished(1, PhotoStatus.READY, null, created));
+        stored(finished(2, PhotoStatus.REJECTED, PhotoRejectionReason.MOTION_PHOTO, created));
+        stored(finished(3, PhotoStatus.FAILED, null, created));
+
+        List<ListingPhotoView> shown = service.revisionPhotos(LISTING, 1, SALE_VIEWER).photos();
+
+        assertEquals(List.of(
+                new ListingPhotoView(photoId(1), PhotoStatus.READY, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE, "Bình",
+                        created, null, SIZE, null, false),
+                new ListingPhotoView(photoId(2), PhotoStatus.REJECTED, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE,
+                        "Bình", created, null, SIZE, PhotoRejectionReason.MOTION_PHOTO, false),
+                new ListingPhotoView(photoId(3), PhotoStatus.FAILED, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE,
+                        "Bình", created, null, SIZE, null, false)), shown);
+    }
+
+    /** E06-S12 spec 3.3: a photo received three minutes ago is said to take longer; a younger one is not. */
+    @Test
+    void revisionPhotos_receivedThreeMinutes_delayed() {
+        stored(received(1, now.minusSeconds(60 + 180)));
+        stored(received(2, now.minusSeconds(60 + 60)));
+        stored(awaiting(3, now.minus(Duration.ofMinutes(30))));
+
+        Map<String, Boolean> delayed = service.revisionPhotos(LISTING, 1, SALE_VIEWER).photos().stream()
+                .collect(Collectors.toMap(ListingPhotoView::photoId, ListingPhotoView::processingDelayed));
+
+        assertEquals(Map.of(photoId(1), true, photoId(2), false, photoId(3), false), delayed);
+    }
+
+    /** E06-S12 spec 3.6: from the submission on, every photo whose bytes arrived belongs to the revision. */
+    @Test
+    void revisionPhotos_submittedRevision_everyPhotoWithBytes() {
+        InMemoryListingRepository submitted = new InMemoryListingRepository();
+        submitted.put(listing(LISTING, ListingState.UNPUBLISHED, pending(1)));
+        stored(received(1, now.minusSeconds(900)));
+        stored(finished(2, PhotoStatus.READY, null, now.minusSeconds(800)));
+        stored(finished(3, PhotoStatus.REJECTED, PhotoRejectionReason.ANIMATED, now.minusSeconds(700)));
+        stored(finished(4, PhotoStatus.FAILED, null, now.minusSeconds(600)));
+        stored(awaiting(5, now.minusSeconds(500)));
+
+        RevisionPhotosView view = new ListingPhotoQueryService(submitted, photos, rights, photographers, staff,
+                settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER);
+
+        assertEquals(List.of(photoId(1), photoId(2), photoId(3), photoId(4)),
+                view.photos().stream().map(ListingPhotoView::photoId).toList());
     }
 
     @Test

@@ -6,8 +6,10 @@
 # profile dev, uploads and processing on, the local store under a fresh temporary directory (created before the start
 # and deleted on exit), the stub scanner and the dev processing container of docker/media-processor/compose.dev.yaml
 # (published on 127.0.0.1:7300 only). It prints the store root and the profile, never a secret.
-# Listing photo uploads are on too, with a local store and a spool of their own beside survey's in the same directory
-# (a listing root inside survey's, or around it, stops the start-up).
+# Listing photo uploads and processing are on too (listing-publish E06-S12), with a local store and a spool of their own
+# beside survey's in the same directory (a listing root inside survey's, or around it, stops the start-up), the stub
+# scanner and a processing container of their own: the second service of the same compose file, listing-media-processor,
+# published on 127.0.0.1:7301 only.
 # It serves `npm run e2e:workspace`, so the inventory intake is on and the direct create off, as after turn-on
 # (property-create intake A-11): the inventory-intake project runs behind the photo projects.
 #
@@ -29,7 +31,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "survey-media e2e: profile dev, store root $root/store, processor $PROCESSOR_VERSION on 127.0.0.1:7300"
+echo "survey-media e2e: profile dev, store root $root/store, processor $PROCESSOR_VERSION on 127.0.0.1:7300 (survey) and 127.0.0.1:7301 (listing photos)"
 docker compose -f "$COMPOSE" up --build -d
 
 ./gradlew :app:bootRun --args="--spring.profiles.active=dev \
@@ -47,6 +49,12 @@ docker compose -f "$COMPOSE" up --build -d
 --app.survey.media.processor.port=7300 \
 --app.survey.media.processor.version=$PROCESSOR_VERSION \
 --app.listing.media.upload-enabled=true \
+--app.listing.media.processing-enabled=true \
 --app.listing.media.store=local \
 --app.listing.media.local.root=$root/listing-store \
---app.listing.media.spool-dir=$root/listing-spool"
+--app.listing.media.spool-dir=$root/listing-spool \
+--app.listing.media.scanner=stub \
+--app.listing.media.processor.kind=isolated \
+--app.listing.media.processor.host=127.0.0.1 \
+--app.listing.media.processor.port=7301 \
+--app.listing.media.processor.version=$PROCESSOR_VERSION"

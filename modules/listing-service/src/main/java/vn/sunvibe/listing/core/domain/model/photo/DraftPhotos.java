@@ -5,8 +5,8 @@ import java.util.Objects;
 
 /**
  * What a submission and a Draft's read need of the revision's photos (listing-publish US-2 AC-4; E06-S11 spec 3.4,
- * 5.1): how many are live, and the captions of the received ones in the order the photos were added. A received photo is
- * always live, so there are never more captions than live photos.
+ * 5.1): how many are live, and the captions of those whose bytes arrived, whatever their processing made of them, in the
+ * order the photos were added. Such a photo is always live, so there are never more captions than live photos.
  */
 public record DraftPhotos(int liveCount, List<String> receivedCaptions) {
 

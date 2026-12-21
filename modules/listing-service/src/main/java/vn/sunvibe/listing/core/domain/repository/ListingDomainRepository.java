@@ -319,8 +319,8 @@ public interface ListingDomainRepository {
 
     /**
      * What a submission and a Draft's read need of the revision's photos at {@code now} (listing-publish E06-S11 spec
-     * 5.4): the live ones not taken out, by the rule of {@code ListingPhoto.isLive}, and the captions of the received
-     * ones in (added time, photo id) order; {@link DraftPhotos#NONE} without any. One statement.
+     * 5.4): the live ones not taken out, by the rule of {@code ListingPhoto.isLive}, and the captions of those whose
+     * bytes arrived in (added time, photo id) order; {@link DraftPhotos#NONE} without any. One statement.
      */
     DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now);
 }

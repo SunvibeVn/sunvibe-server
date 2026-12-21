@@ -13,9 +13,11 @@ import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoBodySlots;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
+import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.shared.external.media.ListingPhotoStorePort;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoBodySpoolPort;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoBodySpoolPort.SpooledBody;
+import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase.ContentClaim;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoContentUseCase;
@@ -32,9 +34,11 @@ import java.time.temporal.ChronoUnit;
  * header checks, the instance's body slot, the claim, the body read into the private spool and compared with its
  * digest, one create-only write to the quarantine, the commit.
  *
- * <p>It is not transactional on purpose (ADR-011): the claim, the commit and the release are short transactions of the
- * command use case, and none is open while bytes come or go. Whatever fails after the claim gives the photo back, and
- * whatever fails after the write deletes the attempt's own object first; the slot is given back on every way out.
+ * <p>It is not transactional on purpose (ADR-011): the claim, the commit, the release and the settle are short
+ * transactions of the command use case, and none is open while bytes come or go. Whatever fails after the claim gives the
+ * photo back. The attempt's own object goes when the store did not answer its write, and after a commit without a result
+ * once the database says that the photo does not hold it (E06-S12 spec 5.5). Each of these steps is logged when it fails,
+ * and the caller gets the first failure; the slot is given back on every way out.
  */
 @Service
 @RequiredArgsConstructor
@@ -67,18 +71,28 @@ public class ListingPhotoContentService implements ListingPhotoContentUseCase {
 
     private PhotoContentResult receiveAndCommit(PhotoContentCommand command, PhotoBodyInput body,
                                                 ContentHeaders declared, ContentClaim claim, ListingViewer viewer) {
-        String keyOrNull = null;
-        boolean committed = false;
+        String key = receiveOrGiveBack(body, declared, claim);
         try {
-            keyOrNull = receive(body, declared, claim);
             Instant receivedAt = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
-            PhotoContentResult result = commands.commitContent(command, claim.token(), keyOrNull, receivedAt, viewer);
-            committed = true;
-            return result;
-        } finally {
-            if (!committed) {
-                giveBack(claim, keyOrNull);
-            }
+            return commands.commitContent(command, claim.token(), key, receivedAt, viewer);
+        } catch (RuntimeException | Error e) {
+            settle(command.listingId(), claim, key);
+            throw e;
+        }
+    }
+
+    private String receiveOrGiveBack(PhotoBodyInput body, ContentHeaders declared, ContentClaim claim) {
+        try {
+            return receive(body, declared, claim);
+        } catch (PhotoStoreUnavailableException e) {
+            release(claim);
+            // the store may hold the bytes although its answer was lost
+            delete(claim, PhotoObjectKeys.source(claim.photoId(), claim.token()));
+            throw e;
+        } catch (RuntimeException | Error e) {
+            // no object of this attempt: it wrote nothing, or the key it met is not its own
+            release(claim);
+            throw e;
         }
     }
 
@@ -107,22 +121,40 @@ public class ListingPhotoContentService implements ListingPhotoContentUseCase {
     }
 
     /**
-     * The end of an upload that was not committed. Neither step hides the reason it failed: an object left behind is
-     * private and named by nothing, and a claim left behind ends by itself.
+     * The end of an upload whose commit gave no result. A refusal rolled back; anything else may have been committed, so
+     * the database is asked in every case and no exception is sorted into one of the two (E06-S12 spec 5.5). When it
+     * does not answer either, the object stays: it may be the photo's only source, and the sweep decides.
      */
-    private void giveBack(ContentClaim claim, String keyOrNull) {
-        if (keyOrNull != null) {
-            try {
-                store.delete(keyOrNull);
-            } catch (RuntimeException e) {
-                log.warn("The object of an upload of listing photo {} could not be deleted ({})", claim.photoId(),
-                        e.getClass().getSimpleName());
-            }
+    private void settle(String listingId, ContentClaim claim, String key) {
+        boolean kept;
+        try {
+            kept = commands.settleContentClaim(listingId, claim.photoId(), claim.token(), key);
+        } catch (RuntimeException e) {
+            log.warn("The upload of listing photo {} could not be settled ({})", claim.photoId(),
+                    e.getClass().getSimpleName());
+            return;
         }
+        if (!kept) {
+            delete(claim, key);
+        }
+    }
+
+    /** A claim left behind ends by itself. */
+    private void release(ContentClaim claim) {
         try {
             commands.releaseContentClaim(claim.photoId(), claim.token());
         } catch (RuntimeException e) {
             log.warn("The upload claim of listing photo {} could not be released ({})", claim.photoId(),
+                    e.getClass().getSimpleName());
+        }
+    }
+
+    /** An object left behind is private and named by nothing until the sweep takes it. */
+    private void delete(ContentClaim claim, String key) {
+        try {
+            store.delete(key);
+        } catch (RuntimeException e) {
+            log.warn("The object of an upload of listing photo {} could not be deleted ({})", claim.photoId(),
                     e.getClass().getSimpleName());
         }
     }

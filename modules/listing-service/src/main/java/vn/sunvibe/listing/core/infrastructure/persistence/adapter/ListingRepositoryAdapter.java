@@ -1409,7 +1409,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
 
     /**
      * listing-publish E06-S11 spec 5.4: one statement over the revision's memberships not removed; a row per live photo,
-     * the captions of the received ones in the order they were added.
+     * the captions of those whose bytes arrived in the order they were added.
      */
     @Override
     public DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now) {
@@ -1418,7 +1418,8 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             return DraftPhotos.NONE;
         }
         return new DraftPhotos(live.size(), live.stream()
-                .filter(row -> PhotoStatus.valueOf(row.getStatus()) == PhotoStatus.RECEIVED && row.getCaption() != null)
+                .filter(row -> PhotoStatus.valueOf(row.getStatus()) != PhotoStatus.AWAITING_CONTENT
+                        && row.getCaption() != null)
                 .map(ListingPhotoJpaRepository.DraftPhotoRow::getCaption)
                 .toList());
     }

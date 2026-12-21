@@ -47,10 +47,21 @@ The reader in the API enforces the output caps of spec A-28 while reading (FULL 
 (spec 4.5 last row) and takes `processor_version` from its own configuration, never from this reply.
 
 ## Runs
-Each request is one run in one of the supervisor's 3 run slots (two worker runs and the probe, spec A-27; the
-container's memory limit covers them). Slot n has its own uid and gid (10100 + n) and its own 0700 directory
-`/work/slot-n`, created by the supervisor and given to that uid; the work area itself (0711, root) takes no entry from a
-slot uid, so concurrent runs never share a uid or a file (security review M-1, SV-069). The child (`pipeline.py`)
+Each request is one run in one of the supervisor's run slots (`--max-runs`, default 3: two worker runs and the probe,
+spec A-27; the container's memory limit covers them). Slot n has its own uid and gid (`--slot-uid-base` + n) and its own
+0700 directory `/work/slot-n`, created by the supervisor and given to that uid; the work area itself (0711, root) takes no
+entry from a slot uid, so concurrent runs never share a uid or a file (security review M-1, SV-069).
+
+Two containers of one host share the kernel, which counts the processes of a uid over all of them, so each instance has
+its own uid range (ADR-013 decision 2). A third instance takes the next free hundred (base 10300). The supervisor refuses
+to start with a base below 10100 or above 60000.
+
+| Instance | Base | Runs | Slot uids |
+|---|---|---|---|
+| survey (`media-processor`) | 10100, the default | 3 | 10101 to 10103 |
+| listing (`listing-media-processor`) | 10200 | 2: one worker run and the probe | 10201 to 10202 |
+
+The child (`pipeline.py`)
 starts as the slot's uid without supplementary groups or capabilities (`setpriv`), under `prlimit` (60 s CPU, 1.5 GiB
 address space, 64 MiB file size, no core, 64 open files, 16 processes of the uid), with one decoder thread (`VIPS_CONCURRENCY=1`) and the
 untrusted loaders blocked (`VIPS_BLOCK_UNTRUSTED=1`). It reads the source from stdin into a random-named file of its

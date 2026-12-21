@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 
@@ -19,8 +20,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * JPA Entity - one photo of a listing (listing-publish E06-S11 spec 5.4). Inserted once; every later change is a guarded
- * update of {@code ListingPhotoJpaRepository}. A caption never reaches a log, so {@link #toString()} shows the id only.
+ * JPA Entity - one photo of a listing (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4). Inserted once; every later
+ * change is a guarded update of {@code ListingPhotoJpaRepository}. A caption never reaches a log, so {@link #toString()}
+ * shows the id only.
  */
 @Entity
 @Table(name = "listing_photos")
@@ -95,6 +97,13 @@ public class ListingPhotoEntity {
 
     @Column(name = "quarantine_key", length = 80)
     private String quarantineKey;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "rejection_reason", length = 40)
+    private PhotoRejectionReason rejectionReason;
+
+    @Column(name = "finished_at")
+    private Instant finishedAt;
 
     @Override
     public String toString() {

@@ -25,7 +25,11 @@ public final class ListingPhotoRefusedException extends RuntimeException {
         IDEMPOTENCY_KEY_REUSED(409, "This upload key was already used for another photo."),
         MEDIA_CONTENT_ALREADY_RECEIVED(409, "This photo already received its bytes."),
         MEDIA_UPLOAD_EXPIRED(409, "This photo waited too long for its bytes. Add it again."),
-        MEDIA_UPLOAD_IN_PROGRESS(409, "This photo is being uploaded.");
+        MEDIA_UPLOAD_IN_PROGRESS(409, "This photo is being uploaded."),
+        /** ADR-013 decision 1, listing-publish BR-5: a survey photo never becomes a listing photo. */
+        PHOTO_SAME_AS_SURVEY(409, "This file is a survey photo and cannot be used in a listing."),
+        /** listing-publish BR-5: one file shows one property; which other listing has it is not said. */
+        PHOTO_SAME_AS_OTHER_PROPERTY(409, "This file was already added to a listing of another property.");
 
         private final int status;
         private final String message;

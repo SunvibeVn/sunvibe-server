@@ -1,8 +1,9 @@
 """Survey-media processing supervisor (ADR-011 decision 4, form (a); survey-media spec 4.5, A-27, A-28).
 
 Reads one framed request per connection (PROTOCOL.md) and runs it in one of its run slots (--max-runs). Each slot has
-its own uid (SLOT_UID_BASE + slot) and its own 0700 directory of the tmpfs work area, created here and given to that
-uid, so concurrent runs never share a uid or a file (security review M-1, SV-069). The child of a run starts as the
+its own uid (--slot-uid-base + slot; each instance has its own range, PROTOCOL.md) and its own 0700 directory of the
+tmpfs work area, created here and given to that uid, so concurrent runs never share a uid or a file, within one
+instance or across two of one host (security review M-1, SV-069; ADR-013 decision 2). The child of a run starts as the
 slot's uid without capabilities (setpriv) under OS limits (prlimit: CPU seconds, address space, file size, no core;
 one decoder thread; a wall clock enforced here); it receives the source on stdin and answers on stdout, so the
 supervisor never opens a file a child wrote (N-2). Before a run, before its answer and at start-up the supervisor kills
@@ -54,6 +55,8 @@ CHILD_OUTPUT_CAP = len(MAGIC_CHILD) + 4 + RESULT_CAP + sum(4 + cap for cap in VA
 CHILD_ERROR_CAP = 64 * 1024
 BODY_TIMEOUT_SECONDS = 60
 SLOT_UID_BASE = 10100
+# no slot gets the image's own account (uid 10001), a system uid or one past the usual range of accounts
+MAX_SLOT_UID_BASE = 60000
 # processes and threads of one slot's uid (RLIMIT_NPROC is per uid): a run cannot take the container's pids
 SLOT_PROCESSES = 16
 CODE = re.compile(r"[A-Z0-9_]{1,32}")
@@ -77,6 +80,7 @@ class Settings:
     memory_bytes = 1536 * 1024 * 1024
     file_bytes = 64 * 1024 * 1024
     max_runs = 3
+    slot_uid_base = SLOT_UID_BASE
     test_requests = False
 
 
@@ -89,7 +93,7 @@ def log(message):
 
 
 def slot_uid(slot):
-    return SLOT_UID_BASE + slot
+    return Settings.slot_uid_base + slot
 
 
 def slot_dir(slot):
@@ -411,6 +415,14 @@ class UnixServer(socketserver.ThreadingUnixStreamServer):
     daemon_threads = True
 
 
+def allowed_uid_base(text):
+    """The value of --slot-uid-base; argparse names the option and ends the start when it is outside the range."""
+    base = int(text)
+    if not SLOT_UID_BASE <= base <= MAX_SLOT_UID_BASE:
+        raise argparse.ArgumentTypeError("must be from %d to %d" % (SLOT_UID_BASE, MAX_SLOT_UID_BASE))
+    return base
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--listen", default="tcp:0.0.0.0:7300", help="tcp:HOST:PORT or unix:PATH")
@@ -419,6 +431,8 @@ def main():
     parser.add_argument("--cpu-seconds", type=int, default=60)
     parser.add_argument("--memory-bytes", type=int, default=1536 * 1024 * 1024)
     parser.add_argument("--max-runs", type=int, default=3)
+    parser.add_argument("--slot-uid-base", type=allowed_uid_base, default=SLOT_UID_BASE,
+                        help="slot n runs as this uid plus n; two instances of one host never share a range")
     parser.add_argument("--enable-test-requests", action="store_true",
                         help="test-only: accept the test requests; never in compose.yaml")
     parser.add_argument("--sweep-only", action="store_true", help="reset the work area and exit")
@@ -428,6 +442,7 @@ def main():
     Settings.cpu_seconds = args.cpu_seconds
     Settings.memory_bytes = args.memory_bytes
     Settings.max_runs = args.max_runs
+    Settings.slot_uid_base = args.slot_uid_base
     Settings.test_requests = args.enable_test_requests
     if args.sweep_only:
         sweep_only()

@@ -20,10 +20,11 @@ import java.time.Instant;
 
 /**
  * Use Case - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5). Each runs in
- * its own short transaction, and each but {@link #releaseContentClaim} is the assigned Sale's and answers first, in this
- * order: {@link ListingNotFoundException} for an unknown, malformed or out-of-scope listing, revision or photo;
- * {@link ListingRefusedException} {@code LISTING_ARCHIVED}; {@link ListingChangedException} when the listing's row is
- * gone behind its lock; {@link RevisionStateException} {@code REVISION_NOT_DRAFT}. The command's own refusals follow.
+ * its own short transaction, and each but {@link #releaseContentClaim} and {@link #settleContentClaim} is the assigned
+ * Sale's and answers first, in this order: {@link ListingNotFoundException} for an unknown, malformed or out-of-scope
+ * listing, revision or photo; {@link ListingRefusedException} {@code LISTING_ARCHIVED}; {@link ListingChangedException}
+ * when the listing's row is gone behind its lock; {@link RevisionStateException} {@code REVISION_NOT_DRAFT}. The
+ * command's own refusals follow.
  */
 public interface ListingPhotoCommandUseCase {
 
@@ -67,6 +68,13 @@ public interface ListingPhotoCommandUseCase {
 
     /** Gives a photo back after an upload that did not finish; a claim of another token stays. */
     void releaseContentClaim(String photoId, String token);
+
+    /**
+     * After a commit that did not answer: whether the photo holds this object, so that the object must stay. When it does
+     * not, or the listing or the photo is gone, the object may go; a claim this upload still has is given back. It asks
+     * what the row holds and not who may, so it is nobody's command and refuses nothing (E06-S12 spec 5.5).
+     */
+    boolean settleContentClaim(String listingId, String photoId, String token, String quarantineKey);
 
     /** One content upload's hold of a photo: its token, and until when the whole body must have come. */
     record ContentClaim(String photoId, String token, Instant bodyDeadline) {

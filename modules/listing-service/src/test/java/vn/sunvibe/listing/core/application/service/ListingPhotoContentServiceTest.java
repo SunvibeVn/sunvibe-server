@@ -6,14 +6,21 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import vn.sunvibe.listing.core.application.command.PhotoBodyInput;
 import vn.sunvibe.listing.core.application.command.PhotoContentCommand;
+import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
+import vn.sunvibe.listing.core.application.command.PhotoRemoveCommand;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingPhotoRefusedException;
 import vn.sunvibe.listing.core.application.exception.PhotoContentTooLargeException;
 import vn.sunvibe.listing.core.application.exception.PhotoRequestMalformedException;
 import vn.sunvibe.listing.core.application.exception.PhotoServerBusyException;
 import vn.sunvibe.listing.core.application.query.PhotoContentResult;
+import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.PhotoBodySlots;
+import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
+import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase;
+import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
@@ -21,12 +28,14 @@ import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingListingPhotoStorePort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotoBodySpoolPort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
+import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -41,12 +50,14 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.LISTING;
@@ -77,13 +88,14 @@ class ListingPhotoContentServiceTest {
 
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
     private final List<String> order = new ArrayList<>();
-    private final InMemoryListingRepository listings = new InMemoryListingRepository();
+    private final VanishingListings listings = new VanishingListings();
     private final InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository(order);
     private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final RecordingPhotoBodySpoolPort spool = new RecordingPhotoBodySpoolPort(order);
     private final StoreThenEvent store = new StoreThenEvent(order);
     private final PhotoBodySlots slots = new PhotoBodySlots(settings(true));
     private final AtomicInteger nextId = new AtomicInteger();
+    private final UnclearCommands commands = new UnclearCommands(realCommands());
     private final ListingPhotoContentService service = serviceWith(true);
 
     @BeforeEach
@@ -248,6 +260,96 @@ class ListingPhotoContentServiceTest {
         assertTrue(order.stream().noneMatch(call -> call.startsWith("store.delete")), order.toString());
     }
 
+    /** SV-387: the store may have kept the bytes although its answer was lost. */
+    @Test
+    void upload_storeUnavailableOnPut_releasedAndAttemptObjectDeleted() {
+        List<String> tokens = new ArrayList<>();
+        PhotoStoreUnavailableException lost = new PhotoStoreUnavailableException(null);
+        store.thenRun(() -> {
+            tokens.add(photos.stored(photoId(1)).orElseThrow().claimTokenOrNull());
+            throw lost;
+        });
+
+        assertSame(lost, assertThrows(PhotoStoreUnavailableException.class,
+                () -> service.upload(CONTENT, valid(), SALE_VIEWER)));
+
+        assertEquals(List.of("store.delete " + photoId(1) + "/" + tokens.getFirst()), deletes());
+        assertAwaitingUnclaimed();
+        assertFalse(order.contains("markReceived"));
+    }
+
+    /** SV-387: the database committed and only its answer was lost, so the photo keeps its source. */
+    @Test
+    void upload_commitUnclearButReceived_objectKept() {
+        commands.commitUnclear(true);
+
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        ListingPhoto photo = photos.stored(photoId(1)).orElseThrow();
+        assertEquals(PhotoStatus.RECEIVED, photo.status());
+        assertEquals(List.of(photo.quarantineKeyOrNull()), List.copyOf(store.objects().keySet()));
+        assertEquals(List.of(), deletes());
+        assertEquals(1, photos.writtenHistory().size());
+    }
+
+    @Test
+    void upload_commitUnclearNotReceived_objectDeletedReleased() {
+        commands.commitUnclear(false);
+
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        assertEquals(1, deletes().size());
+        assertAwaitingUnclaimed();
+    }
+
+    @Test
+    void upload_commitUnclearListingGone_objectDeleted() {
+        commands.commitUnclear(false);
+        store.thenRun(() -> listings.gone = true);
+
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        assertEquals(1, deletes().size());
+        assertEquals(Map.of(), store.objects());
+    }
+
+    /** Nobody knows what the row holds, so nothing is deleted; the sweep decides (E06-S12 spec 5.8). */
+    @Test
+    void upload_settleFails_objectKept() {
+        commands.commitUnclear(true);
+        commands.settleDown = true;
+
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        assertEquals(List.of(photos.stored(photoId(1)).orElseThrow().quarantineKeyOrNull()),
+                List.copyOf(store.objects().keySet()));
+        assertEquals(List.of(), deletes());
+    }
+
+    @Test
+    void upload_eachFailure_firstFailureReachesTheCaller() {
+        PhotoStoreUnavailableException lost = new PhotoStoreUnavailableException(null);
+        Executable lostPut = () -> {
+            store.thenRun(() -> {
+                throw lost;
+            });
+            service.upload(CONTENT, valid(), SALE_VIEWER);
+        };
+
+        commands.releaseDown = true;
+        assertSame(lost, assertThrows(RuntimeException.class, lostPut));
+        commands.releaseDown = false;
+
+        store.deleteDown();
+        assertSame(lost, assertThrows(RuntimeException.class, lostPut));
+        commands.commitUnclear(false);
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        // the last one: its claim stays, so the photo takes no other upload here
+        commands.settleDown = true;
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+    }
+
     @Test
     void upload_valid_received202OneRow() {
         PhotoContentResult result = service.upload(CONTENT, valid(), SALE_VIEWER);
@@ -291,10 +393,23 @@ class ListingPhotoContentServiceTest {
     }
 
     private ListingPhotoContentService serviceWith(boolean uploadEnabled) {
-        ListingPhotoCommandService commands = new ListingPhotoCommandService(listings, photos, rights,
-                new RecordingPhotographerDirectoryPort(), ids -> Map.of(), () -> "01ID" + nextId.incrementAndGet(),
-                settings(uploadEnabled));
         return new ListingPhotoContentService(commands, slots, spool, store, settings(uploadEnabled));
+    }
+
+    private ListingPhotoCommandService realCommands() {
+        return new ListingPhotoCommandService(listings, photos, new InMemoryListingPhotoJobRepository(),
+                new ListingPhotoDuplicates(photos, sha256 -> false, new StubUnitInventoryPort()), rights,
+                new RecordingPhotographerDirectoryPort(), ids -> Map.of(), () -> "01ID" + nextId.incrementAndGet(),
+                settings(true));
+    }
+
+    /** The keys the upload asked the store to delete, each as the call it was. */
+    private List<String> deletes() {
+        return order.stream().filter(call -> call.startsWith("store.delete")).toList();
+    }
+
+    private void assertCommitFailureReaches(Executable upload) {
+        assertSame(commands.commitFailure, assertThrows(RuntimeException.class, upload));
     }
 
     private ListingPhoto photoOf(byte[] bytes) {
@@ -341,6 +456,84 @@ class ListingPhotoContentServiceTest {
 
     private static void refused(ListingPhotoRefusedException.Reason reason, Executable upload) {
         assertEquals(reason, assertThrows(ListingPhotoRefusedException.class, upload).reason());
+    }
+
+    /** Listings whose rows can be gone when a command locks them. */
+    private static final class VanishingListings extends InMemoryListingRepository {
+
+        private boolean gone;
+
+        @Override
+        protected Optional<Long> lockedVersion(String listingId) {
+            return gone ? Optional.empty() : super.lockedVersion(listingId);
+        }
+    }
+
+    /**
+     * The real commands, whose commit can go through or not and then fail as a lost connection does, and whose release
+     * and settle can fail. A release fails after its work, so the photo is free for the next upload of the test; a settle
+     * that fails did nothing.
+     */
+    private static final class UnclearCommands implements ListingPhotoCommandUseCase {
+
+        private final ListingPhotoCommandUseCase real;
+        private final RuntimeException commitFailure = new IllegalStateException("the commit did not answer");
+        private boolean unclear;
+        private boolean commits;
+        private boolean releaseDown;
+        private boolean settleDown;
+
+        private UnclearCommands(ListingPhotoCommandUseCase real) {
+            this.real = real;
+        }
+
+        private void commitUnclear(boolean goesThrough) {
+            unclear = true;
+            commits = goesThrough;
+        }
+
+        @Override
+        public PhotoCreateResult create(PhotoCreateCommand command, ListingViewer viewer) {
+            return real.create(command, viewer);
+        }
+
+        @Override
+        public void remove(PhotoRemoveCommand command, ListingViewer viewer) {
+            real.remove(command, viewer);
+        }
+
+        @Override
+        public ContentClaim claimContent(PhotoContentCommand command, ContentHeaders declared, ListingViewer viewer) {
+            return real.claimContent(command, declared, viewer);
+        }
+
+        @Override
+        public PhotoContentResult commitContent(PhotoContentCommand command, String token, String quarantineKey,
+                                                Instant receivedAt, ListingViewer viewer) {
+            if (!unclear) {
+                return real.commitContent(command, token, quarantineKey, receivedAt, viewer);
+            }
+            if (commits) {
+                real.commitContent(command, token, quarantineKey, receivedAt, viewer);
+            }
+            throw commitFailure;
+        }
+
+        @Override
+        public void releaseContentClaim(String photoId, String token) {
+            real.releaseContentClaim(photoId, token);
+            if (releaseDown) {
+                throw new IllegalStateException("the release did not answer");
+            }
+        }
+
+        @Override
+        public boolean settleContentClaim(String listingId, String photoId, String token, String quarantineKey) {
+            if (settleDown) {
+                throw new IllegalStateException("the settle did not answer");
+            }
+            return real.settleContentClaim(listingId, photoId, token, quarantineKey);
+        }
     }
 
     /** A store after whose next successful put something happens, before the upload commits. */

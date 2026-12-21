@@ -8,9 +8,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -154,6 +156,29 @@ class ListingLayerArchTest {
 				() -> classes().that().haveSimpleName("ListingEvaluationJob")
 						.should().resideInAPackage(ROOT + ".infrastructure.scheduling")
 						.check(all));
+	}
+
+	/**
+	 * listing-publish E06-S12 spec 5.9: the photo run and the sweep have no user, so each use case is used only by its job
+	 * and its service; no controller, other service or module reaches a photo of another Sale through them.
+	 */
+	@Test
+	void photoProcessingUseCases_dependedOnOnlyByTheirJobAndService() {
+		JavaClasses all = mainClassesOfTheApp();
+
+		assertAll(Stream.of("ListingPhotoProcessing", "ListingPhotoSweep").flatMap(topic -> {
+			String useCase = ROOT + ".application.usecase." + topic + "UseCase";
+			return Stream.<Executable>of(
+					() -> assertThat(all.contain(useCase)).isTrue(),
+					() -> noClasses().that().doNotHaveSimpleName(topic + "Job")
+							.and().doNotHaveSimpleName(topic + "Service")
+							.and().doNotHaveFullyQualifiedName(useCase)
+							.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+							.check(all),
+					() -> classes().that().haveSimpleName(topic + "Job")
+							.should().resideInAPackage(ROOT + ".infrastructure.scheduling")
+							.check(all));
+		}));
 	}
 
 	/**

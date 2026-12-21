@@ -6,27 +6,36 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingPhotoEntity;
+import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingPhotoVariantEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevisionPhotoEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.mapper.manual.ListingEntityMapper;
 import vn.sunvibe.listing.core.infrastructure.persistence.mapper.manual.ListingPhotoEntityMapper;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingHistoryJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoVariantJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionPhotoJpaRepository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
- * Repository Implementation - the photos of listings (listing-publish E06-S11 spec 5.4). Every change after the insert is
- * one guarded update whose row count is the answer, with its history row written only when it changed a row; no entity
- * stays managed, so a read after a lock or an update sees the stored row.
+ * Repository Implementation - the photos of listings (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4). Every change
+ * after the insert is one guarded update whose row count is the answer, with its history row or its processed copies
+ * written only when it changed a row; no entity stays managed, so a read after a lock or an update sees the stored row.
  */
 @Service
 @RequiredArgsConstructor
@@ -37,6 +46,7 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
 
     private final ListingPhotoJpaRepository photos;
     private final ListingRevisionPhotoJpaRepository memberships;
+    private final ListingPhotoVariantJpaRepository variants;
     private final ListingHistoryJpaRepository history;
     private final ListingPhotoEntityMapper mapper;
 
@@ -153,6 +163,76 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
             writeHistory(listingId, entryOrNull);
         }
         return true;
+    }
+
+    @Override
+    public Optional<ListingPhoto> find(String photoId) {
+        return photos.findById(photoId).map(this::detachedPhoto);
+    }
+
+    /** Refused without a transaction, as {@link #lockUploader} is. */
+    @Override
+    public void lockContent(String contentSha256) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("The content's lock needs an active transaction.");
+        }
+        photos.lockContent(contentSha256);
+    }
+
+    @Override
+    public List<String> findUnitsHoldingContent(String contentSha256, String exceptUnitId) {
+        return photos.findUnitsHoldingContent(contentSha256, exceptUnitId);
+    }
+
+    /** The copies are persisted, not merged: a row that exists already is refused and never written over. */
+    @Override
+    public boolean finishReady(String photoId, Instant finishedAt, List<ListingPhotoVariant> newVariants) {
+        if (photos.finish(photoId, PhotoStatus.READY, null, finishedAt) == 0) {
+            return false;
+        }
+        List<ListingPhotoVariantEntity> rows = newVariants.stream().map(variant -> mapper.toEntity(photoId, variant))
+                .toList();
+        rows.forEach(entityManager::persist);
+        entityManager.flush();
+        rows.forEach(entityManager::detach);
+        return true;
+    }
+
+    @Override
+    public boolean finishRejected(String photoId, PhotoRejectionReason reason, Instant finishedAt) {
+        return photos.finish(photoId, PhotoStatus.REJECTED, reason, finishedAt) == 1;
+    }
+
+    @Override
+    public boolean finishFailed(String photoId, Instant finishedAt) {
+        return photos.finish(photoId, PhotoStatus.FAILED, null, finishedAt) == 1;
+    }
+
+    @Override
+    public List<ReceivedSource> findReceivedBefore(Instant before, int limit) {
+        return photos.findReceivedBefore(before, limit).stream()
+                .map(row -> new ReceivedSource(row.getPhotoId(), row.getQuarantineKey()))
+                .toList();
+    }
+
+    /** One read by the photo ids of the keys; a photo needs one object, and the key asked for must be that one. */
+    @Override
+    public Set<String> findWaitingSourceKeys(Collection<String> keys, Instant now) {
+        Set<String> photoIds = keys.stream().flatMap(key -> PhotoObjectKeys.sourceOf(key).stream())
+                .map(PhotoObjectKeys.SourceObject::photoId).collect(Collectors.toSet());
+        if (photoIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> needed = photos.findNeededSources(photoIds, now).stream()
+                .map(row -> row.getQuarantineKey() != null ? row.getQuarantineKey()
+                        : PhotoObjectKeys.source(row.getPhotoId(), row.getClaimToken()))
+                .collect(Collectors.toSet());
+        return keys.stream().filter(needed::contains).collect(Collectors.toUnmodifiableSet());
+    }
+
+    @Override
+    public Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds) {
+        return photoIds.isEmpty() ? Set.of() : Set.copyOf(variants.findKeysOf(photoIds));
     }
 
     private void writeHistory(String listingId, ListingHistoryEntry entry) {

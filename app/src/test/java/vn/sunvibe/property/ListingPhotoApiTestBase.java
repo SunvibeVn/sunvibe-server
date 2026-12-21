@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -54,6 +55,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.listing.core.application.shared.external.media.ListingPhotoStorePort;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
+import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.survey.MediaTestStoreReset;
 
 /**
@@ -77,6 +79,8 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 	private static final Path FOLDER = folder();
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
+	private final Map<String, String> sqlListings = new LinkedHashMap<>();
+
 	@Autowired
 	GatedPhotoStore photoStore;
 
@@ -93,6 +97,17 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 	@AfterEach
 	void resetPhotoStore() {
 		photoStore.reset();
+	}
+
+	/** The listings and units {@link #otherListingOfProperty} wrote; the photos of a listing go with it. */
+	@AfterEach
+	void deleteSqlListings() {
+		sqlListings.forEach((listingId, unitId) -> {
+			jdbc.update("delete from listing_revisions where listing_id = ?", listingId);
+			jdbc.update("delete from listings where id = ?", listingId);
+			jdbc.update("delete from units where id = ?", unitId);
+		});
+		sqlListings.clear();
 	}
 
 	// ==================== the photo calls over HTTP ====================
@@ -362,6 +377,24 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		return new ListingRevisionApiTestBase.Drafting(chain, newListing(sale, chain.agreementId()));
 	}
 
+	/**
+	 * A listing with a Draft for a second unit of the chain's property, written by SQL (after
+	 * {@code ListingArchiveApiTestBase}) under an agreement E05 does not know; its id. This base deletes the listing and
+	 * the unit after the test.
+	 */
+	String otherListingOfProperty(Chain chain) {
+		String listingId = ids.generateId();
+		String unitId = unit(chain.propertyId(), "U" + listingId.substring(20), "AVAILABLE");
+		Timestamp at = Timestamp.from(now());
+		jdbc.update("insert into listings (id, code, unit_id, transaction_type, agreement_id, state, created_by,"
+				+ " created_at, updated_at, row_version) values (?, ?, ?, 'LONG_TERM_RENT', ?, 'UNPUBLISHED', ?, ?, ?, 0)",
+				listingId, ListingCode.draw(new SecureRandom()).value(), unitId, ids.generateId(), sale.userId(), at, at);
+		jdbc.update("insert into listing_revisions (id, listing_id, revision_no, status, created_by, created_at, updated_at)"
+				+ " values (?, ?, 1, 'DRAFT', ?, ?, ?)", ids.generateId(), listingId, sale.userId(), at, at);
+		sqlListings.put(listingId, unitId);
+		return listingId;
+	}
+
 	/** The listing's data version as stored. */
 	long dataVersion(String listingId) {
 		return jdbc.queryForObject("select row_version from listings where id = ?", Long.class, listingId);
@@ -424,6 +457,23 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 			photoIds.add(id);
 		}
 		return photoIds;
+	}
+
+	/**
+	 * {@link #insertPhotos} of one photo whose processing ended now with the status; its id. The time to start its upload
+	 * is over, so only its bytes keep it in the revision.
+	 */
+	String finishedPhoto(String listingId, String status, String reasonOrNull) {
+		String photoId = insertPhotos(listingId, 1, sale.userId(), "RECEIVED", 1).getFirst();
+		assertEquals(1, jdbc.update("update listing_photos set status = ?, rejection_reason = ?, finished_at = ?"
+				+ " where id = ?", status, reasonOrNull, Timestamp.from(now()), photoId));
+		expire(photoId);
+		return photoId;
+	}
+
+	/** The photo's bytes arrived at that time. */
+	void setReceivedAt(String photoId, Instant at) {
+		setPhoto(photoId, "received_at = ?", Timestamp.from(at));
 	}
 
 	/** The time to start the photo's upload ended a minute ago. */

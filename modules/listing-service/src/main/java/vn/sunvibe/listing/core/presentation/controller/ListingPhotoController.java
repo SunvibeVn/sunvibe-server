@@ -88,7 +88,8 @@ public class ListingPhotoController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "MEDIA_UPLOAD_DISABLED, " + LISTING_STATE
                     + ", IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), PHOTO_PERMISSION_OFF,"
-                    + " EXTERIOR_PERMISSION_OFF or PHOTO_LIMIT_REACHED (20 photos)",
+                    + " EXTERIOR_PERMISSION_OFF, PHOTO_LIMIT_REACHED (20 photos), PHOTO_SAME_AS_SURVEY (the file is a"
+                    + " survey photo) or PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has the file)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "413", description = "PAYLOAD_TOO_LARGE: the JSON body is larger than 16 KiB",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -5927,7 +5927,7 @@
                 }
               }
             },
-            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, MEDIA_CONTENT_ALREADY_RECEIVED, MEDIA_UPLOAD_EXPIRED (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, PHOTO_PERMISSION_OFF or EXTERIOR_PERMISSION_OFF"
+            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, MEDIA_CONTENT_ALREADY_RECEIVED, MEDIA_UPLOAD_EXPIRED (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, PHOTO_PERMISSION_OFF, EXTERIOR_PERMISSION_OFF, PHOTO_SAME_AS_SURVEY (the file is a survey photo) or PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has received the file)"
           },
           "413" : {
             "content" : {
@@ -7012,7 +7012,7 @@
                 }
               }
             },
-            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), PHOTO_PERMISSION_OFF, EXTERIOR_PERMISSION_OFF or PHOTO_LIMIT_REACHED (20 photos)"
+            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), PHOTO_PERMISSION_OFF, EXTERIOR_PERMISSION_OFF, PHOTO_LIMIT_REACHED (20 photos), PHOTO_SAME_AS_SURVEY (the file is a survey photo) or PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has the file)"
           },
           "413" : {
             "content" : {
@@ -23068,6 +23068,15 @@
             "type" : [ "string", "null" ],
             "description" : "The photographer's display name; null for an account the directory does not know"
           },
+          "processingDelayed" : {
+            "type" : "boolean",
+            "description" : "True exactly when status is RECEIVED and the bytes arrived 3 minutes ago or more"
+          },
+          "rejectionReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Why the file was not accepted; set exactly when status is REJECTED",
+            "enum" : [ "UNSUPPORTED_FORMAT", "UNREADABLE", "ANIMATED", "MOTION_PHOTO", "COMPOSITE_FILE", "TOO_MANY_PIXELS", "MALWARE_DETECTED", "SCAN_LIMIT_EXCEEDED", null ]
+          },
           "sizeBytes" : {
             "type" : "integer",
             "format" : "int64"
@@ -23078,8 +23087,8 @@
           },
           "status" : {
             "type" : "string",
-            "description" : "AWAITING_CONTENT until the bytes were received",
-            "enum" : [ "AWAITING_CONTENT", "RECEIVED" ]
+            "description" : "AWAITING_CONTENT until the bytes were received; RECEIVED while they are checked; then READY, REJECTED with its reason, or FAILED",
+            "enum" : [ "AWAITING_CONTENT", "RECEIVED", "READY", "REJECTED", "FAILED" ]
           },
           "uploadDeadline" : {
             "type" : [ "string", "null" ],
@@ -23087,7 +23096,7 @@
             "description" : "Until when the upload of the bytes may start; null once they were received"
           }
         },
-        "required" : [ "addedAt", "caption", "capturedOn", "photoId", "photographerId", "photographerName", "sizeBytes", "spaceLabel", "status", "uploadDeadline" ]
+        "required" : [ "addedAt", "caption", "capturedOn", "photoId", "photographerId", "photographerName", "processingDelayed", "rejectionReason", "sizeBytes", "spaceLabel", "status", "uploadDeadline" ]
       },
       "ListingPhotographer" : {
         "type" : "object",

@@ -25,6 +25,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 
@@ -115,7 +116,7 @@ class ListingPhotoOpenApiTest {
 		assertCodes("post", PHOTOS, "400", "VALIDATION_FAILED", "MALFORMED_REQUEST");
 		assertCodes("post", PHOTOS, "409", state.toArray(String[]::new));
 		assertCodes("post", PHOTOS, "409", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "PHOTO_PERMISSION_OFF",
-				"EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED");
+				"EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY");
 		assertCodes("post", PHOTOS, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("post", PHOTOS, "415", "MALFORMED_REQUEST");
 		assertCodes("post", PHOTOS, "422", "PHOTO_DETAILS_REFUSED", "capturedOn.IN_FUTURE", "capturedOn.TOO_EARLY",
@@ -125,7 +126,8 @@ class ListingPhotoOpenApiTest {
 		assertCodes("put", CONTENT, "400", "MALFORMED_REQUEST", "Content-Length", "Content-Digest", "body");
 		assertCodes("put", CONTENT, "409", state.toArray(String[]::new));
 		assertCodes("put", CONTENT, "409", "MEDIA_UPLOAD_DISABLED", "MEDIA_CONTENT_ALREADY_RECEIVED",
-				"MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF");
+				"MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF",
+				"PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY");
 		assertCodes("put", CONTENT, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("put", CONTENT, "415", "MALFORMED_REQUEST", "Content-Type");
 		assertCodes("put", CONTENT, "422", "PHOTO_DETAILS_REFUSED", "capturedOn.TOO_EARLY");
@@ -190,6 +192,8 @@ class ListingPhotoOpenApiTest {
 		item.put("addedAt", "string date-time");
 		item.put("uploadDeadline", "string null date-time");
 		item.put("sizeBytes", "integer int64");
+		item.put("rejectionReason", "string null");
+		item.put("processingDelayed", "boolean");
 		assertSchema("ListingPhotoItem", item);
 
 		assertSchema("ListingRevisionPhotos", Map.of("revisionNo", "integer int32", "photos",
@@ -202,6 +206,10 @@ class ListingPhotoOpenApiTest {
 		assertEquals(LABELS, enumOf("ListingPhotoCreateRequest", "spaceLabel"));
 		assertEquals(LABELS, enumOf("ListingPhotoItem", "spaceLabel"));
 		assertEquals(Arrays.stream(PhotoStatus.values()).map(Enum::name).toList(), enumOf("ListingPhotoItem", "status"));
+		List<String> reasonsOrNull = new ArrayList<>();
+		Arrays.stream(PhotoRejectionReason.values()).map(Enum::name).forEach(reasonsOrNull::add);
+		reasonsOrNull.add("null");
+		assertEquals(reasonsOrNull, enumOf("ListingPhotoItem", "rejectionReason"));
 		JsonNode size = property("ListingPhotoCreateRequest", "sizeBytes");
 		assertEquals(1, size.path("minimum").asLong(), size.toString());
 		assertEquals(20_971_520, size.path("maximum").asLong(), size.toString());
@@ -248,7 +256,7 @@ class ListingPhotoOpenApiTest {
 
 	private List<String> enumOf(String schema, String property) {
 		List<String> values = new ArrayList<>();
-		property(schema, property).path("enum").forEach(value -> values.add(value.asString()));
+		property(schema, property).path("enum").forEach(value -> values.add(value.isNull() ? "null" : value.asString()));
 		return values;
 	}
 

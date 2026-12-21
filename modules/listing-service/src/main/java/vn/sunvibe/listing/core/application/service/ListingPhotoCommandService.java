@@ -15,6 +15,7 @@ import vn.sunvibe.listing.core.application.exception.PhotoRequestMalformedExcept
 import vn.sunvibe.listing.core.application.query.ListingPhotoView;
 import vn.sunvibe.listing.core.application.query.PhotoContentResult;
 import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
 import vn.sunvibe.listing.core.application.shared.external.account.PhotographerDirectoryPort;
@@ -34,7 +35,6 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
-import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoViolation;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
@@ -43,6 +43,7 @@ import vn.sunvibe.listing.core.domain.policy.photo.ListingPhotoRules;
 import vn.sunvibe.listing.core.domain.policy.photo.PhotoPermissionPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.shared.generator.id.IdGenerator;
@@ -57,13 +58,13 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Use Case Implementation - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5).
- * One short read-write transaction each, under READ COMMITTED; none is open while bytes come.
+ * Use Case Implementation - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5;
+ * E06-S12 spec 3.5, 5.5). One short read-write transaction each, under READ COMMITTED; none is open while bytes come.
  *
- * <p>Lock order: the listing's row, then E05's agreement row, then the uploader. A photo does not move the listing's
- * data version, so the row lock alone orders these commands and the submission: whatever is decided about the revision
- * and its photos is read after the lock, and a create or a receipt that waited behind a submission finds the revision
- * no longer a Draft.
+ * <p>Lock order: the listing's row, then E05's agreement row, then the uploader (a create, a claim) or the content's hash
+ * (a receipt), behind which nothing is waited for. A photo does not move the listing's data version, so the row lock
+ * alone orders these commands and the submission: whatever is decided about the revision and its photos is read after the
+ * lock, and a create or a receipt that waited behind a submission finds the revision no longer a Draft.
  */
 @Service
 @Transactional
@@ -80,6 +81,8 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
 
     private final ListingDomainRepository listings;
     private final ListingPhotoDomainRepository photos;
+    private final ListingPhotoJobDomainRepository jobs;
+    private final ListingPhotoDuplicates duplicates;
     private final AdvertisingRightPort rights;
     private final PhotographerDirectoryPort photographers;
     private final StaffDirectoryPort staff;
@@ -111,6 +114,8 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!violations.isEmpty()) {
             throw new PhotoDetailsException(violations);
         }
+        // the Sale learns it before the upload; the receipt asks again, behind the content's lock
+        requireNoDuplicate(listing.row(), command.contentSha256());
         requireRecordLeft(viewer.userId(), now);
         ListingPhoto photo = ListingPhoto.create(ids.generateId(), command.listingId(), viewer.userId(),
                 command.uploadKey(), command.photographerId(), command.capturedOn(), command.spaceLabel(), caption,
@@ -119,7 +124,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         RevisionPhotoEntry entry = RevisionPhotoEntry.added(command.listingId(), revisionNo, photo.id(), now);
         // no history row: the photo joins visibly when its bytes are received (E06-S11 spec 3.2)
         photos.insert(photo, entry);
-        return new PhotoCreateResult(viewOf(photo, entry), false);
+        return new PhotoCreateResult(viewOf(photo, entry, now), false);
     }
 
     @Override
@@ -139,8 +144,9 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (photo.hasLiveClaim(now)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
-        // listing BR-3: only a photo that joined visibly leaves a row (E06-S11 spec 3.3)
-        ListingHistoryEntry entryOrNull = photo.status() == PhotoStatus.RECEIVED
+        // listing BR-3: only a photo that joined visibly leaves a row, whatever its processing made of it (E06-S11 spec
+        // 3.3, E06-S12 spec 3.6)
+        ListingHistoryEntry entryOrNull = photo.hasContent()
                 ? history(ListingHistoryAction.PHOTO_REMOVED, revisionNo, viewer, now) : null;
         if (!photos.markRemoved(command.listingId(), revisionNo, photo.id(), viewer.userId(), now, entryOrNull)) {
             throw new ListingNotFoundException();
@@ -152,7 +158,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         Instant now = now();
         UploadedPhoto uploaded = lockForUpload(command, viewer);
         ListingPhoto photo = uploaded.photo();
-        if (photo.status() == PhotoStatus.RECEIVED) {
+        if (photo.hasContent()) {
             throw refused(Reason.MEDIA_CONTENT_ALREADY_RECEIVED);
         }
         if (photo.isPastDeadline(now)) {
@@ -195,6 +201,9 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!violations.isEmpty()) {
             throw new PhotoDetailsException(violations);
         }
+        // two receipts of one file for two properties take turns, and the second reads the first's photo
+        photos.lockContent(photo.contentSha256());
+        requireNoDuplicate(uploaded.listing().row(), photo.contentSha256());
         photo.receive(token, receivedAt, quarantineKey);
         // listing BR-3, listing-publish US-4 AC-4: the row makes the uploader an author of the revision
         ListingHistoryEntry entry = history(ListingHistoryAction.PHOTO_ADDED, uploaded.membership().revisionNo(),
@@ -202,12 +211,31 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!photos.markReceived(photo.listingId(), photo.id(), token, receivedAt, quarantineKey, entry)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
-        return new PhotoContentResult(viewOf(photo, uploaded.membership()));
+        // with the receipt or not at all, whether processing is on or off (E06-S12 spec 3.2)
+        jobs.enqueue(photo.id(), photo.uploadedBy(), receivedAt);
+        return new PhotoContentResult(viewOf(photo, uploaded.membership(), now()));
     }
 
     @Override
     public void releaseContentClaim(String photoId, String token) {
         photos.release(photoId, token);
+    }
+
+    @Override
+    public boolean settleContentClaim(String listingId, String photoId, String token, String quarantineKey) {
+        // a commit still on its way holds this lock, so the photo is read as that commit leaves it
+        if (listings.lockRow(listingId).isEmpty()) {
+            return false;
+        }
+        Optional<ListingPhoto> photo = photos.findInListing(listingId, photoId);
+        if (photo.isEmpty()) {
+            return false;
+        }
+        if (quarantineKey.equals(photo.get().quarantineKeyOrNull())) {
+            return true;
+        }
+        photos.release(photoId, token);
+        return false;
     }
 
     /**
@@ -222,32 +250,37 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         RevisionPhotoEntry entry = photos.findMembership(command.listingId(), revisionNo, photo.id())
                 .filter(found -> same && !found.removed() && photo.isLive(now))
                 .orElseThrow(() -> refused(Reason.IDEMPOTENCY_KEY_REUSED));
-        return new PhotoCreateResult(viewOf(photo, entry), true);
+        return new PhotoCreateResult(viewOf(photo, entry, now), true);
     }
 
     /**
-     * The scope of every photo command, then the listing's row lock. A malformed id was refused before; the listing and
-     * its agreement's standing name the caller as the assignee (a standing E05 no longer returns names nobody). When
-     * another command moved the row while this one waited, the row is read again. The archived check waits for the
-     * command's own "not found" ({@link #requireDraft}), except when there is no row left to read.
+     * The listing's row lock, then the scope of every photo command. A malformed id was refused before, and an unknown
+     * listing is refused without waiting. When another command moved the row while this one waited, the row is read
+     * again.
+     *
+     * <p>The agreement's standing names the caller as the assignee (a standing E05 no longer returns names nobody). It is
+     * read once and only behind the lock (E06-S12 spec 5.5): the lead's assignee is a managed entity of acquisition, so a
+     * read before the wait would be answered again after it, with the assignee of before. When the row is gone, the
+     * standing of the agreement the first read named still says who asks. The archived check waits for the command's own
+     * "not found" ({@link #requireDraft}), except when there is no row left to read.
      */
     private LockedListing lockForDrafting(String listingId, ListingViewer viewer) {
         ListingRow read = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
+        Optional<Long> locked = listings.lockRow(listingId);
+        ListingRow row = locked.isEmpty() || locked.get() == read.rowVersion() ? read
+                : listings.findRow(listingId).orElseThrow(ListingChangedException::new);
         // listing BR-16, listing-publish section 2: only the SALE or SALE_LEADER who holds the basis lead now drafts;
         // anyone else in those roles reads "not found" (listing BR-5)
-        AgreementStandingFacts standing = rights.standings(List.of(read.agreementId())).stream()
-                .filter(found -> read.agreementId().equals(found.agreementId()))
+        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId())).stream()
+                .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .filter(found -> ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(),
                         found.basisLeadAssigneeIdOrNull()))
                 .orElseThrow(ListingNotFoundException::new);
-        Optional<Long> locked = listings.lockRow(listingId);
         if (locked.isEmpty()) {
-            requireNotArchived(read, standing.ended());
+            requireNotArchived(row, standing.ended());
             throw new ListingChangedException();
         }
-        ListingRow row = locked.get() == read.rowVersion() ? read
-                : listings.findRow(listingId).orElseThrow(ListingChangedException::new);
         return new LockedListing(row, standing.ended());
     }
 
@@ -305,6 +338,13 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         }
     }
 
+    /** ADR-013 decision 1, listing-publish BR-5: the answer names the group of the other photo, never the photo. */
+    private void requireNoDuplicate(ListingRow row, String contentSha256) {
+        duplicates.reasonAgainst(row.unitId(), contentSha256).ifPresent(reason -> {
+            throw refused(reason);
+        });
+    }
+
     private void requireRecordLeft(String uploaderId, Instant now) {
         photos.lockUploader(uploaderId);
         Instant since = now.minus(HOUR);
@@ -332,9 +372,9 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         return new ListingHistoryEntry(ids.generateId(), action, revisionNo, viewer.userId(), at);
     }
 
-    private ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry) {
+    private ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry, Instant now) {
         Map<String, String> names = staff.displayNames(List.of(photo.photographerId()));
-        return ListingPhotoQueryService.viewOf(photo, entry, names.get(photo.photographerId()));
+        return ListingPhotoQueryService.viewOf(photo, entry, names.get(photo.photographerId()), now);
     }
 
     private static ListingPhotoRefusedException refused(Reason reason) {
