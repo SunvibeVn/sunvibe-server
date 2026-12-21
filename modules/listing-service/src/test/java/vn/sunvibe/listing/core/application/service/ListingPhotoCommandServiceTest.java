@@ -57,6 +57,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -104,6 +105,8 @@ class ListingPhotoCommandServiceTest {
     private static final String CAPTION = "Phòng ngủ có cửa sổ lớn";
     private static final ContentHeaders DECLARED = new ContentHeaders(SIZE, SHA256);
     private static final PhotoContentCommand CONTENT = new PhotoContentCommand(LISTING, photoId(1));
+    /** A receipt two days after the fixtures' capture date, whatever today is: the date of a photo is checked again. */
+    private static final Instant ARRIVED = CAPTURED_ON.plusDays(2).atStartOfDay().toInstant(ZoneOffset.UTC);
 
     private final Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
     private final LocalDate today = FreshnessPolicy.today(now);
@@ -127,6 +130,86 @@ class ListingPhotoCommandServiceTest {
         rights.standing(standing(false, SALE));
         rights.answer(answer());
         rights.review(review(true, true));
+    }
+
+    // the scope behind the row lock: E06-S12 spec 5.5, S12-AC-13
+
+    /** listing BR-16: the lead was given to another Sale while the command waited for the row. */
+    @Test
+    void eachCommand_assigneeChangedWhileWaiting_notFoundNothingWritten() {
+        photosOfEachCommand();
+        List<RevisionPhotoEntry> before = photos.entries();
+        listings.whileWaiting = () -> rights.standing(standing(false, OTHER_SALE.userId()));
+
+        assertAll(eachCommand().stream().map(command -> () -> {
+            rights.standing(standing(false, SALE));
+            notFound(command);
+        }));
+        assertNoWrite(before);
+    }
+
+    /** listing-publish US-9 AC-3: the agreement ended while the command waited; its own "not found" still comes first. */
+    @Test
+    void eachCommand_agreementEndedWhileWaiting_archivedNothingWritten() {
+        photosOfEachCommand();
+        List<RevisionPhotoEntry> before = photos.entries();
+        listings.whileWaiting = () -> rights.standing(standing(true, SALE));
+
+        assertAll(eachCommand().stream().map(command -> () -> {
+            rights.standing(standing(false, SALE));
+            archived(command);
+        }));
+        List<Executable> unknown = List.of(
+                () -> service.create(new Request().revision(2).build(), SALE_VIEWER),
+                () -> service.claimContent(content(9), DECLARED, SALE_VIEWER),
+                () -> service.commitContent(content(9), TOKEN, OBJECT, ARRIVED, SALE_VIEWER),
+                () -> service.remove(removal(9), SALE_VIEWER),
+                () -> service.remove(new PhotoRemoveCommand(LISTING, 2, photoId(3)), SALE_VIEWER));
+        assertAll(unknown.stream().map(command -> () -> {
+            rights.standing(standing(false, SALE));
+            notFound(command);
+        }));
+        assertNoWrite(before);
+    }
+
+    /** A read before the lock would be answered again after it, with the assignee of before (E06-S12 spec 5.5). */
+    @Test
+    void eachCommand_standing_askedOnceAfterTheRowLock() throws Throwable {
+        photosOfEachCommand();
+        for (Executable command : eachCommand()) {
+            long before = standingsAsked();
+            AtomicLong atTheLock = new AtomicLong(-1);
+            listings.whileWaiting = () -> atTheLock.set(standingsAsked());
+
+            command.execute();
+
+            assertEquals(before, atTheLock.get(), "asked before the row was held");
+            assertEquals(before + 1, standingsAsked());
+        }
+    }
+
+    /** The listing was deleted while the command waited: who asks still decides what they may read of it. */
+    @Test
+    void rowGoneAtTheLock_threeCallers_threeAnswers() {
+        photosOfEachCommand();
+        List<RevisionPhotoEntry> before = photos.entries();
+        listings.rowGone = true;
+
+        listings.whileWaiting = () -> rights.standing(standing(false, OTHER_SALE.userId()));
+        assertAll(eachCommand().stream().map(command -> () -> {
+            rights.standing(standing(false, SALE));
+            notFound(command);
+        }));
+        listings.whileWaiting = () -> rights.standing(standing(true, SALE));
+        assertAll(eachCommand().stream().map(command -> () -> {
+            rights.standing(standing(false, SALE));
+            archived(command);
+        }));
+        listings.whileWaiting = () -> { };
+        rights.standing(standing(false, SALE));
+        assertAll(eachCommand().stream()
+                .map(command -> () -> assertThrows(ListingChangedException.class, command)));
+        assertNoWrite(before);
     }
 
     // create: spec 4.2 rows 5 to 16
@@ -864,6 +947,25 @@ class ListingPhotoCommandServiceTest {
         service.commitContent(CONTENT, TOKEN, OBJECT, now, SALE_VIEWER);
     }
 
+    /** What {@link #eachCommand} works on: photo 1 awaits its upload, 2 is being uploaded, 3 is received. */
+    private void photosOfEachCommand() {
+        stored(awaiting(1, now));
+        stored(claimed(2, ARRIVED.minusSeconds(600), TOKEN, ARRIVED.plusSeconds(300)));
+        stored(received(3, now.minusSeconds(600)));
+    }
+
+    /** The four commands of the Sale, each valid on the photos of {@link #photosOfEachCommand}. */
+    private List<Executable> eachCommand() {
+        return List.of(() -> service.create(new Request().build(), SALE_VIEWER),
+                () -> service.claimContent(CONTENT, DECLARED, SALE_VIEWER),
+                () -> service.commitContent(content(2), TOKEN, OBJECT, ARRIVED, SALE_VIEWER),
+                () -> service.remove(removal(3), SALE_VIEWER));
+    }
+
+    private long standingsAsked() {
+        return rights.calls().stream().filter(call -> call.startsWith("standings")).count();
+    }
+
     private static PhotoContentCommand content(int number) {
         return new PhotoContentCommand(LISTING, photoId(number));
     }
@@ -893,6 +995,14 @@ class ListingPhotoCommandServiceTest {
     private void assertNothingSaved(int photosBefore) {
         assertEquals(photosBefore, photos.stored().size());
         assertEquals(photosBefore, photos.entries().size());
+        assertEquals(List.of(), photos.writtenHistory());
+    }
+
+    /** No command wrote a photo, a membership or a history row. */
+    private void assertNoWrite(List<RevisionPhotoEntry> membershipsBefore) {
+        assertEquals(List.of(), order.stream()
+                .filter(Set.of("insert", "claim", "markReceived", "markRemoved")::contains).toList());
+        assertEquals(membershipsBefore, photos.entries());
         assertEquals(List.of(), photos.writtenHistory());
     }
 

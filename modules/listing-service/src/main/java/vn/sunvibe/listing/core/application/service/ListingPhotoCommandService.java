@@ -226,28 +226,33 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     }
 
     /**
-     * The scope of every photo command, then the listing's row lock. A malformed id was refused before; the listing and
-     * its agreement's standing name the caller as the assignee (a standing E05 no longer returns names nobody). When
-     * another command moved the row while this one waited, the row is read again. The archived check waits for the
-     * command's own "not found" ({@link #requireDraft}), except when there is no row left to read.
+     * The listing's row lock, then the scope of every photo command. A malformed id was refused before, and an unknown
+     * listing is refused without waiting. When another command moved the row while this one waited, the row is read
+     * again.
+     *
+     * <p>The agreement's standing names the caller as the assignee (a standing E05 no longer returns names nobody). It is
+     * read once and only behind the lock (E06-S12 spec 5.5): the lead's assignee is a managed entity of acquisition, so a
+     * read before the wait would be answered again after it, with the assignee of before. When the row is gone, the
+     * standing of the agreement the first read named still says who asks. The archived check waits for the command's own
+     * "not found" ({@link #requireDraft}), except when there is no row left to read.
      */
     private LockedListing lockForDrafting(String listingId, ListingViewer viewer) {
         ListingRow read = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
+        Optional<Long> locked = listings.lockRow(listingId);
+        ListingRow row = locked.isEmpty() || locked.get() == read.rowVersion() ? read
+                : listings.findRow(listingId).orElseThrow(ListingChangedException::new);
         // listing BR-16, listing-publish section 2: only the SALE or SALE_LEADER who holds the basis lead now drafts;
         // anyone else in those roles reads "not found" (listing BR-5)
-        AgreementStandingFacts standing = rights.standings(List.of(read.agreementId())).stream()
-                .filter(found -> read.agreementId().equals(found.agreementId()))
+        AgreementStandingFacts standing = rights.standings(List.of(row.agreementId())).stream()
+                .filter(found -> row.agreementId().equals(found.agreementId()))
                 .findFirst()
                 .filter(found -> ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(),
                         found.basisLeadAssigneeIdOrNull()))
                 .orElseThrow(ListingNotFoundException::new);
-        Optional<Long> locked = listings.lockRow(listingId);
         if (locked.isEmpty()) {
-            requireNotArchived(read, standing.ended());
+            requireNotArchived(row, standing.ended());
             throw new ListingChangedException();
         }
-        ListingRow row = locked.get() == read.rowVersion() ? read
-                : listings.findRow(listingId).orElseThrow(ListingChangedException::new);
         return new LockedListing(row, standing.ended());
     }
 

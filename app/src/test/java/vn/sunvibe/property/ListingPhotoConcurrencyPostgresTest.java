@@ -315,6 +315,110 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 		assertEquals(0, photoCount(other));
 	}
 
+	/** S12-AC-13, listing BR-16: the lead went to another Sale while the former one's create waited for the row. */
+	@Test
+	void createBehindReassignment_formerSale_notFoundNothingWritten() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+
+		assertCode(404, "NOT_FOUND", answerOf(behindReassignment(draft,
+				() -> createPhoto(sale, draft.listingId(), "1", photoBody(sale.userId(), PHOTO)))));
+
+		assertEquals(before, rowsOf(draft.listingId()));
+	}
+
+	/** S12-AC-13: the same for the start of an upload; its body is never read. */
+	@Test
+	void claimBehindReassignment_formerSale_notFoundNothingWritten() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = recorded(draft.listingId());
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+
+		assertClosed(404, "NOT_FOUND", answerOf(behindReassignment(draft, () -> {
+			try (RawPhotoUpload head = announced(draft.listingId(), photoId)) {
+				return head.answer(ANSWER);
+			}
+		})));
+
+		assertEquals(before, rowsOf(draft.listingId()));
+		assertAwaitingUnclaimed(photoId);
+	}
+
+	/** S12-AC-13: the same for its end; the bytes were stored before the row was held, and go again. */
+	@Test
+	void commitBehindReassignment_formerSale_notFoundObjectDeleted() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = recorded(draft.listingId());
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+		PutGate gate = photoStore.holdNextPut();
+		try (RawPhotoUpload upload = sent(draft.listingId(), photoId)) {
+			gate.awaitHeld();
+			assertEquals(1, storedKeys(photoId).size());
+
+			assertCode(404, "NOT_FOUND", answerOf(behindReassignment(draft, () -> {
+				gate.release();
+				return upload.answer(ANSWER);
+			})));
+		}
+
+		assertAwaitingUnclaimed(photoId);
+		assertEquals(before, rowsOf(draft.listingId()));
+		assertEquals(List.of(), storedKeys(photoId));
+	}
+
+	/** S12-AC-13: the same for a removal; the received photo stays in the revision. */
+	@Test
+	void removeBehindReassignment_formerSale_notFoundNothingWritten() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = insertPhotos(draft.listingId(), 1, sale.userId(), "RECEIVED", 1).getFirst();
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+
+		assertCode(404, "NOT_FOUND",
+				answerOf(behindReassignment(draft, () -> removePhoto(sale, draft.listingId(), "1", photoId))));
+
+		assertEquals(before, rowsOf(draft.listingId()));
+	}
+
+	/** S12-AC-13, listing-publish US-9 AC-3: the agreement ended while the create waited; its Sale reads "archived". */
+	@Test
+	void createBehindAgreementEnd_sale_409Archived() throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		List<List<Map<String, Object>>> before = rowsOf(draft.listingId());
+		Future<Result> create;
+		try (Hold row = holdListing(draft.listingId())) {
+			create = started(() -> createPhoto(sale, draft.listingId(), "1", photoBody(sale.userId(), PHOTO)));
+			awaitWaiters(1);
+			Result ended = terminate(sale, draft.chain().agreementId(), ownerWithdrew());
+			assertEquals(204, ended.status(), ended.rawBody());
+		}
+
+		assertCode(409, "LISTING_ARCHIVED", answerOf(create));
+		assertEquals(before, rowsOf(draft.listingId()));
+	}
+
+	/**
+	 * The command while the listing's row is held: once it is seen waiting, the leader gives the lead to another Sale,
+	 * and that is committed before the row is let go.
+	 */
+	private <T> Future<T> behindReassignment(ListingRevisionApiTestBase.Drafting draft, Callable<T> command)
+			throws Exception {
+		try (Hold row = holdListing(draft.listingId())) {
+			Future<T> answer = started(command);
+			awaitWaiters(1);
+			fixture.checklists().reassign(leader, draft.chain().leadId(), otherSale);
+			return answer;
+		}
+	}
+
+	/** The listing's photo, membership, job and history rows as stored. */
+	private List<List<Map<String, Object>>> rowsOf(String listingId) {
+		return List.of(jdbc.queryForList("select * from listing_photos where listing_id = ? order by id", listingId),
+				jdbc.queryForList("select * from listing_revision_photos where listing_id = ? order by photo_id", listingId),
+				jdbc.queryForList("select j.* from listing_photo_jobs j join listing_photos p on p.id = j.photo_id"
+						+ " where p.listing_id = ? order by j.photo_id", listingId),
+				jdbc.queryForList("select * from listing_history where listing_id = ? order by id", listingId));
+	}
+
 	/** The listing's row held as the photo commands and the submission lock it. */
 	private Hold holdListing(String listingId) throws Exception {
 		return new Hold("select 1 from listings where id = ? for update", listingId);
