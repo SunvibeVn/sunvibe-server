@@ -1,0 +1,223 @@
+package vn.sunvibe.listing.core.application.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
+import vn.sunvibe.listing.core.application.query.ListingPhotoView;
+import vn.sunvibe.listing.core.application.query.PhotographersView;
+import vn.sunvibe.listing.core.application.query.RevisionPhotosView;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
+import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
+import vn.sunvibe.listing.core.application.usecase.ListingViewer;
+import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
+import vn.sunvibe.listing.core.domain.model.listing.ListingState;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
+import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
+import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
+import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.CAPTURED_ON;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.LISTING;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.OTHER_LISTING;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.OTHER_SALE;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SALE;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SALE_VIEWER;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SIZE;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.awaiting;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.claimed;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.listing;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.member;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.photoId;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.received;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.removedMember;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.review;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.settings;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.standing;
+import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.draft;
+import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.pending;
+import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.withStatus;
+
+/**
+ * A revision's photos and the photographers to choose from (listing-publish US-3, listing BR-5, BR-16; E06-S11 spec 4.5,
+ * 4.6), with fakes. The clock is the real one, so stored times are set around it.
+ */
+class ListingPhotoQueryServiceTest {
+
+    private static final String MALFORMED = "not-an-id";
+
+    private final Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    private final InMemoryListingRepository listings = new InMemoryListingRepository();
+    private final InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository();
+    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
+    private final RecordingPhotographerDirectoryPort photographers = new RecordingPhotographerDirectoryPort()
+            .with("01ZOE", "Ánh").with(SALE, "Bình").with("01ALPHA", "Ánh");
+    private final List<List<String>> namesAsked = new ArrayList<>();
+    private final StaffDirectoryPort staff = ids -> {
+        namesAsked.add(List.copyOf(ids));
+        return ids.contains(SALE) ? Map.of(SALE, "Bình") : Map.of();
+    };
+    private final ListingPhotoQueryService service = serviceWith(settings(true));
+
+    @BeforeEach
+    void draftOfTheSaleWithInteriorPermission() {
+        listings.put(listing(LISTING, ListingState.UNPUBLISHED, draft(1)));
+        rights.standing(standing(false, SALE));
+        rights.review(review(true, false));
+    }
+
+    @Test
+    void revisionPhotos_draft_liveMembersInOrder() {
+        Instant first = now.minus(Duration.ofMinutes(90));
+        ListingPhoto uploading = stored(claimed(5, first, "TOKEN-5", now.plusSeconds(300)));
+        ListingPhoto received = stored(received(4, now.minus(Duration.ofMinutes(30))));
+        ListingPhoto sameTime = stored(awaiting(3, now.minus(Duration.ofMinutes(30))));
+        stored(awaiting(2, first));
+        ListingPhoto removed = received(1, first);
+        photos.put(removed, removedMember(removed));
+
+        RevisionPhotosView view = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
+
+        assertEquals(1, view.revisionNo());
+        assertEquals(List.of(uploading.id(), sameTime.id(), received.id()),
+                view.photos().stream().map(ListingPhotoView::photoId).toList());
+        assertEquals(new ListingPhotoView(photoId(3), PhotoStatus.AWAITING_CONTENT, SpaceLabel.BEDROOM, null,
+                CAPTURED_ON, SALE, "Bình", sameTime.createdAt(), sameTime.uploadDeadline(), SIZE), view.photos().get(1));
+        assertEquals(new ListingPhotoView(photoId(4), PhotoStatus.RECEIVED, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE,
+                "Bình", received.createdAt(), null, SIZE), view.photos().get(2));
+        assertEquals(List.of(List.of(SALE)), namesAsked);
+    }
+
+    @Test
+    void revisionPhotos_submitted_receivedMembersOnly() {
+        List<ListingRevision> others = List.of(pending(1), withStatus(1, RevisionStatus.APPROVED),
+                withStatus(1, RevisionStatus.LIVE), withStatus(1, RevisionStatus.CANCELLED));
+        ListingPhoto received = stored(received(1, now.minusSeconds(600)));
+        stored(awaiting(2, now.minusSeconds(500)));
+        ListingPhoto removed = received(3, now.minusSeconds(400));
+        photos.put(removed, removedMember(removed));
+
+        for (ListingRevision revision : others) {
+            InMemoryListingRepository submitted = new InMemoryListingRepository();
+            submitted.put(listing(LISTING, ListingState.UNPUBLISHED, revision));
+            RevisionPhotosView view = new ListingPhotoQueryService(submitted, photos, rights, photographers, staff,
+                    settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER);
+
+            assertEquals(List.of(received.id()), view.photos().stream().map(ListingPhotoView::photoId).toList(),
+                    revision.status().name());
+            assertFalse(view.mayUpload(), revision.status().name());
+        }
+    }
+
+    @Test
+    void revisionPhotos_consentLimitMayUpload() {
+        RevisionPhotosView open = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, 20, true), open);
+        assertTrue(rights.calls().stream().noneMatch(call -> call.startsWith("answerUnderShareLock")));
+
+        ListingViewer leaderNotDrafter = new ListingViewer("01LEADER", Set.of("ROLE_SALE_LEADER"));
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, 20, false),
+                service.revisionPhotos(LISTING, 1, leaderNotDrafter));
+        assertFalse(serviceWith(settings(false)).revisionPhotos(LISTING, 1, SALE_VIEWER).mayUpload());
+
+        rights.review(review(false, false));
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, 20, false),
+                service.revisionPhotos(LISTING, 1, SALE_VIEWER));
+        StubAdvertisingRightPort silent = new StubAdvertisingRightPort();
+        silent.standing(standing(false, SALE));
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, 20, false), new ListingPhotoQueryService(
+                listings, photos, silent, photographers, staff, settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER));
+
+        rights.review(review(true, true));
+        for (int number = 1; number <= 19; number++) {
+            stored(received(number, now.minusSeconds(600 + number)));
+        }
+        stored(awaiting(21, now.minus(Duration.ofMinutes(61))));
+        RevisionPhotosView nineteen = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
+        assertEquals(19, nineteen.photos().size());
+        assertTrue(nineteen.exterior());
+        assertTrue(nineteen.mayUpload());
+        stored(awaiting(20, now));
+        RevisionPhotosView full = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
+        assertEquals(20, full.photos().size());
+        assertFalse(full.mayUpload());
+    }
+
+    @Test
+    void revisionPhotos_outOfScopeOrUnknown_notFound() {
+        assertAll(
+                () -> notFound(() -> service.revisionPhotos(MALFORMED, 1, SALE_VIEWER)),
+                () -> notFound(() -> service.revisionPhotos(null, 1, SALE_VIEWER)),
+                () -> notFound(() -> service.revisionPhotos(LISTING, null, SALE_VIEWER)));
+        assertEquals(List.of(), listings.calls());
+
+        notFound(() -> service.revisionPhotos(LISTING, 1, OTHER_SALE));
+        notFound(() -> service.revisionPhotos(OTHER_LISTING, 1, SALE_VIEWER));
+        notFound(() -> service.revisionPhotos(LISTING, 2, SALE_VIEWER));
+        assertEquals(List.of(), photos.calls());
+
+        for (String role : List.of("ROLE_SALE_LEADER", "ROLE_SALES_MANAGER", "ROLE_ADMIN", "ROLE_LISTING_REVIEWER")) {
+            ListingViewer reader = new ListingViewer("01READER", Set.of(role));
+            assertFalse(service.revisionPhotos(LISTING, 1, reader).mayUpload(), role);
+        }
+    }
+
+    @Test
+    void photographers_drafterOnly_listInDirectoryOrder() {
+        assertEquals(new PhotographersView(List.of(new PhotographersView.Item("01ZOE", "Ánh"),
+                        new PhotographersView.Item(SALE, "Bình"), new PhotographersView.Item("01ALPHA", "Ánh"))),
+                service.photographers(LISTING, SALE_VIEWER));
+
+        listings.put(listing("01JLISTING0000000000000003", ListingState.UNPUBLISHED, draft(1)));
+        notFound(() -> service.photographers(MALFORMED, SALE_VIEWER));
+        notFound(() -> service.photographers(null, SALE_VIEWER));
+        notFound(() -> service.photographers(OTHER_LISTING, SALE_VIEWER));
+        notFound(() -> service.photographers(LISTING, OTHER_SALE));
+        for (String role : List.of("ROLE_SALE_LEADER", "ROLE_SALES_MANAGER", "ROLE_ADMIN", "ROLE_LISTING_REVIEWER")) {
+            notFound(() -> service.photographers(LISTING, new ListingViewer("01READER", Set.of(role))));
+        }
+        notFound(() -> service.photographers(LISTING, new ListingViewer(SALE, Set.of("ROLE_ADMIN"))));
+    }
+
+    @Test
+    void views_text_noCaptionOrName() {
+        stored(received(1, now.minusSeconds(600)));
+
+        String photo = service.revisionPhotos(LISTING, 1, SALE_VIEWER).toString();
+        String names = service.photographers(LISTING, SALE_VIEWER).toString();
+
+        assertTrue(photo.contains(photoId(1)));
+        assertFalse(photo.contains("Bình"));
+        assertFalse(names.contains("Bình"));
+    }
+
+    private ListingPhotoQueryService serviceWith(ListingPhotoSettings settings) {
+        return new ListingPhotoQueryService(listings, photos, rights, photographers, staff, settings);
+    }
+
+    private ListingPhoto stored(ListingPhoto photo) {
+        photos.put(photo, member(photo));
+        return photo;
+    }
+
+    private static void notFound(Executable read) {
+        assertThrows(ListingNotFoundException.class, read);
+    }
+}

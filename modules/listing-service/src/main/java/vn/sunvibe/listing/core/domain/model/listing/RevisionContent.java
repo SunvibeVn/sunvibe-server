@@ -15,6 +15,8 @@ public record RevisionContent(String titleOrNull, String descriptionOrNull, Revi
     public static final int TITLE_MAX = 90;
     /** listing-publish BR-2: a description of at most 3,000 characters. */
     public static final int DESCRIPTION_MAX = 3000;
+    /** listing-publish BR-2: a photo caption of at most 100 characters. */
+    public static final int CAPTION_MAX = 100;
 
     /** A new Draft: no text, no feature chosen. */
     public static final RevisionContent EMPTY = new RevisionContent(null, null, RevisionFeatures.NONE_CHOSEN);
@@ -47,10 +49,23 @@ public record RevisionContent(String titleOrNull, String descriptionOrNull, Revi
 
     /** listing-publish BR-2: at most 90 characters on one line, no control or format character; null is storable. */
     public static boolean titleStorable(String normalized) {
+        return oneLineStorable(normalized, TITLE_MAX);
+    }
+
+    /**
+     * listing-publish BR-2, E06-S11 spec 4.1: a photo's caption, at most 100 characters on one line, no control or
+     * format character; null is storable. The caption belongs to the photo; its stored form and bounds are kept here
+     * with those of the other listing text.
+     */
+    public static boolean captionStorable(String normalized) {
+        return oneLineStorable(normalized, CAPTION_MAX);
+    }
+
+    private static boolean oneLineStorable(String normalized, int maximum) {
         if (normalized == null) {
             return true;
         }
-        return codePoints(normalized) <= TITLE_MAX && normalized.codePoints().allMatch(codePoint ->
+        return codePoints(normalized) <= maximum && normalized.codePoints().allMatch(codePoint ->
                 codePoint != '\n' && codePoint != 0x2028 && codePoint != 0x2029 && !isControlOrFormat(codePoint));
     }
 

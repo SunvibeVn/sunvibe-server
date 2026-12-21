@@ -273,6 +273,28 @@ app:
       # owner's): trimmed, at most 40 characters without control characters, else the start-up stops. Empty (the
       # default) means none, and the answer carries null.
       value: ${LISTING_COMPANY_CHANNEL:}
+    media:
+      # Listing photos (listing-publish E06-S11 spec 5.6): uploads stay off in every committed profile; opening them in
+      # an environment is the owner's act and needs a store and a spool folder. ListingPhotoConfig checks these at
+      # start-up: a local store only in dev, test and lan, and no bucket, access key or local root shared with
+      # app.survey.media (ADR-013 decision 2).
+      upload-enabled: false
+      # none, local or s3
+      store: none
+      local:
+        root: ""
+      # The private folder a photo body passes through before it is stored
+      spool-dir: ""
+      s3:
+        endpoint: ""
+        quarantine-bucket: ""
+        media-bucket: ""
+        region: auto
+        # ADR-002: the listing's own R2 token only from env vars; empty while the store is none
+        access-key-id: ${LISTING_MEDIA_S3_ACCESS_KEY_ID:}
+        secret-access-key: ${LISTING_MEDIA_S3_SECRET_ACCESS_KEY:}
+      # How many photo bodies one instance takes at a time; an uploader holds at most 3 of them
+      bodies-per-instance: 16
   survey:
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;

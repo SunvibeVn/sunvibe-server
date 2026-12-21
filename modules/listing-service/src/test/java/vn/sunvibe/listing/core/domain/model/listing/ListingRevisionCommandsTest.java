@@ -3,6 +3,7 @@ package vn.sunvibe.listing.core.domain.model.listing;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.listing.core.domain.exception.RevisionNotSubmittableException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 
 import java.util.List;
@@ -165,6 +166,58 @@ class ListingRevisionCommandsTest {
         RevisionStateException refused = assertThrows(RevisionStateException.class,
                 () -> listing.submit(1, RevisionFixtures.unitSnapshot(), "H1", "S1", NOW));
         assertEquals(RevisionStateException.Reason.REVISION_NOT_DRAFT, refused.reason());
+    }
+
+    /** listing-publish US-2 AC-4 (E06-S11 spec 5.3, E06S11-D17): no cover can be chosen yet, so a live photo refuses. */
+    @Test
+    void requireSubmittable_livePhoto_coverEntryStaysDraft() {
+        Listing listing = forCommand(1, completeDraft(1));
+
+        RevisionNotSubmittableException refused = assertThrows(RevisionNotSubmittableException.class,
+                () -> listing.requireSubmittable(1, new DraftPhotos(1, List.of("Bếp"))));
+
+        assertEquals(List.of(new RevisionViolation(RevisionPart.PHOTO_COVER, RevisionRule.REQUIRED)),
+                refused.violations());
+        assertEquals(RevisionStatus.DRAFT, listing.revision(1).orElseThrow().status());
+        listing.requireSubmittable(1, DraftPhotos.NONE);
+        RevisionStateException notDraft = assertThrows(RevisionStateException.class,
+                () -> forCommand(1, pending(1)).requireSubmittable(1, DraftPhotos.NONE));
+        assertEquals(RevisionStateException.Reason.REVISION_NOT_DRAFT, notDraft.reason());
+    }
+
+    /** E06-S11 spec 5.3: the aggregate holds the rule itself, so a caller that skips the first check cannot submit. */
+    @Test
+    void submit_livePhoto_refusedNoSubmittedHistory() {
+        Listing listing = forCommand(1, completeDraft(1));
+
+        assertThrows(RevisionNotSubmittableException.class, () -> listing.submit(1, new DraftPhotos(1, List.of()),
+                RevisionFixtures.unitSnapshot(), "H1", "S2", NOW));
+
+        assertEquals(RevisionStatus.DRAFT, listing.revision(1).orElseThrow().status());
+        assertTrue(listing.pendingHistory().isEmpty());
+        assertTrue(listing.pendingRevisionChanges().isEmpty());
+    }
+
+    @Test
+    void submit_draftPhotosNone_asOldOverload() {
+        Listing old = forCommand(1, completeDraft(1));
+        Listing listing = forCommand(1, completeDraft(1));
+        UnitSnapshot unit = RevisionFixtures.unitSnapshot();
+        old.submit(1, unit, "H1", "S2", NOW);
+
+        ListingRevision submitted = listing.submit(1, DraftPhotos.NONE, unit, "H1", "S2", NOW);
+
+        ListingRevision expected = old.revision(1).orElseThrow();
+        assertAll(
+                () -> assertEquals(RevisionStatus.PENDING_REVIEW, submitted.status()),
+                () -> assertSame(unit, submitted.unitSnapshotOrNull()),
+                () -> assertEquals(expected.submittedAtOrNull(), submitted.submittedAtOrNull()),
+                () -> assertEquals(expected.submittedByOrNull(), submitted.submittedByOrNull()),
+                () -> assertEquals(expected.content(), submitted.content()),
+                () -> assertSame(submitted, listing.revision(1).orElseThrow()),
+                () -> assertEquals(old.pendingHistory(), listing.pendingHistory()),
+                () -> assertEquals(List.of(new RevisionChange(submitted, RevisionChangeKind.UPDATED)),
+                        listing.pendingRevisionChanges()));
     }
 
     @Test
