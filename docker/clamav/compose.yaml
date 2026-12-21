@@ -4,7 +4,7 @@
 # the signatures volume. The API sets app.survey.media.scanner=clamav, clamav.host=clamd, clamav.port=3310.
 services:
   clamd:
-    image: clamav/clamav:1.5.4@sha256:6d87c712e3391e13c1ba6e05dfb074d4b1ddb5a6834b23bb9da990d2a4ef042a
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     entrypoint: ["clamd", "--foreground", "--config-file=/etc/clamav-sunvibe/clamd.conf"]
     read_only: true
     tmpfs:
@@ -25,7 +25,7 @@ services:
   # The only part with egress, writing the signatures clamd trusts (security review M-4, SV-069): the image's clamav
   # user (100:101), every capability dropped, a read-only root with its log and temporary files on tmpfs, limits.
   freshclam:
-    image: clamav/clamav:1.5.4@sha256:6d87c712e3391e13c1ba6e05dfb074d4b1ddb5a6834b23bb9da990d2a4ef042a
+    image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
     entrypoint: ["freshclam", "--daemon", "--foreground", "--checks=12"]
     user: "100:101"
     read_only: true
