@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# The local API for the survey-media E2E run (survey-media spec 6.4, plan PD-5). DEV ONLY.
+# The local API for the survey-media E2E run (survey-media spec 6.4, plan PD-5) and the listing photo E2E run
+# (listing-publish E06-S11). DEV ONLY.
 #
 # No committed profile turns photo uploads on; this script passes the overrides on the bootRun command line:
 # profile dev, uploads and processing on, the local store under a fresh temporary directory (created before the start
 # and deleted on exit), the stub scanner and the dev processing container of docker/media-processor/compose.dev.yaml
 # (published on 127.0.0.1:7300 only). It prints the store root and the profile, never a secret.
+# Listing photo uploads are on too, with a local store and a spool of their own beside survey's in the same directory
+# (a listing root inside survey's, or around it, stops the start-up).
 # It serves `npm run e2e:workspace`, so the inventory intake is on and the direct create off, as after turn-on
 # (property-create intake A-11): the inventory-intake project runs behind the photo projects.
 #
@@ -17,7 +20,7 @@ COMPOSE=docker/media-processor/compose.dev.yaml
 PROCESSOR_VERSION=${SURVEY_MEDIA_PROCESSOR_VERSION:-dev-8.16.1}
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/sunvibe-e2e-media.XXXXXX")
-mkdir -p "$root/store" "$root/spool"
+mkdir -p "$root/store" "$root/spool" "$root/listing-store" "$root/listing-spool"
 
 cleanup() {
   docker compose -f "$COMPOSE" down >/dev/null 2>&1 || true
@@ -42,4 +45,8 @@ docker compose -f "$COMPOSE" up --build -d
 --app.survey.media.processor.kind=isolated \
 --app.survey.media.processor.host=127.0.0.1 \
 --app.survey.media.processor.port=7300 \
---app.survey.media.processor.version=$PROCESSOR_VERSION"
+--app.survey.media.processor.version=$PROCESSOR_VERSION \
+--app.listing.media.upload-enabled=true \
+--app.listing.media.store=local \
+--app.listing.media.local.root=$root/listing-store \
+--app.listing.media.spool-dir=$root/listing-spool"
