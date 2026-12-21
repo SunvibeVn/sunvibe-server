@@ -3,6 +3,7 @@ package vn.sunvibe.listing.core.domain.model.listing;
 import vn.sunvibe.listing.core.domain.exception.ListingStateException;
 import vn.sunvibe.listing.core.domain.exception.RevisionNotSubmittableException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.RevisionSubmitRules;
 
@@ -199,6 +200,20 @@ public final class Listing {
     }
 
     /**
+     * A Draft that meets every submission rule with its photos (listing-publish US-2 AC-4; E06-S11 spec 5.3): otherwise
+     * every violation, in order, and never the text that broke one.
+     */
+    public void requireSubmittable(int revisionNo, DraftPhotos photos) {
+        requireDraft(revisionNo);
+        ListingRevision draft = target(revisionNo);
+        List<RevisionViolation> violations =
+                RevisionSubmitRules.violations(draft.content(), draft.termsOrNull(), photos);
+        if (!violations.isEmpty()) {
+            throw new RevisionNotSubmittableException(violations);
+        }
+    }
+
+    /**
      * A new empty Draft numbered after the greatest number, created by the actor (listing-publish US-2 AC-6), refused
      * while a Draft or Pending review revision is open (listing-publish BR-6, listing section 3.3: one open revision).
      */
@@ -245,6 +260,19 @@ public final class Listing {
     public ListingRevision submit(int revisionNo, UnitSnapshot unitSnapshot, String historyId, String actorId,
                                   Instant now) {
         requireSubmittable(revisionNo);
+        ListingRevision submitted = target(revisionNo).submitted(unitSnapshot, actorId, now);
+        replace(submitted);
+        record(ListingHistoryAction.REVISION_SUBMITTED, submitted, RevisionChangeKind.UPDATED, historyId, actorId, now);
+        return submitted;
+    }
+
+    /**
+     * listing-publish US-2 AC-4, AC-5 (E06-S11 spec 5.3): as the submission without photos, with the photo rules held
+     * here too, so no caller submits a revision the rules refuse.
+     */
+    public ListingRevision submit(int revisionNo, DraftPhotos photos, UnitSnapshot unitSnapshot, String historyId,
+                                  String actorId, Instant now) {
+        requireSubmittable(revisionNo, photos);
         ListingRevision submitted = target(revisionNo).submitted(unitSnapshot, actorId, now);
         replace(submitted);
         record(ListingHistoryAction.REVISION_SUBMITTED, submitted, RevisionChangeKind.UPDATED, historyId, actorId, now);

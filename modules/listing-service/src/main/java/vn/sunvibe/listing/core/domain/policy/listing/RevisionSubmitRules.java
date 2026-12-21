@@ -5,9 +5,12 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionPart;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionViolation;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * What a revision needs to be submitted for review (listing-publish US-2 AC-4, BR-2, BR-4, E-4; E06-S2 spec E06S2-D7):
@@ -47,6 +50,23 @@ public final class RevisionSubmitRules {
                         .forEach(rule -> violations.add(new RevisionViolation(RevisionPart.FEE_NAME, rule, position)));
             }
         }
+        return List.copyOf(violations);
+    }
+
+    /**
+     * The rules of a revision with its photos (listing-publish US-2 AC-4, BR-2; E06-S11 spec 5.2, E06S11-D17): the
+     * violations above, then the missing cover once while any photo is live, since no cover can be chosen yet, then each
+     * machine rule a received caption breaks, once over all captions, in {@link RevisionRule} order, naming no photo.
+     */
+    public static List<RevisionViolation> violations(RevisionContent content, RevisionTerms termsOrNull,
+                                                     DraftPhotos photos) {
+        List<RevisionViolation> violations = new ArrayList<>(violations(content, termsOrNull));
+        if (photos.liveCount() > 0) {
+            violations.add(new RevisionViolation(RevisionPart.PHOTO_COVER, RevisionRule.REQUIRED));
+        }
+        Set<RevisionRule> broken = EnumSet.noneOf(RevisionRule.class);
+        photos.receivedCaptions().forEach(caption -> broken.addAll(ListingTextRules.broken(caption)));
+        broken.forEach(rule -> violations.add(new RevisionViolation(RevisionPart.PHOTO_CAPTION, rule)));
         return List.copyOf(violations);
     }
 

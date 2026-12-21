@@ -10,14 +10,18 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionViolation;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.DESCRIPTION;
+import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.PHOTO_CAPTION;
+import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.PHOTO_COVER;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.TERMS;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.TITLE;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.EMAIL;
@@ -143,6 +147,44 @@ class RevisionSubmitRulesTest {
 
         assertEquals(List.of(), RevisionSubmitRules.violations(content(TITLE_OK, DESCRIPTION_OK),
                 withFees(clean100, "Đ", "Internet")));
+    }
+
+    /** listing-publish E06-S11 spec 5.2: a revision without photos breaks exactly what it broke before photos. */
+    @Test
+    void violations_draftPhotosNone_sameAsTwoArgument() {
+        String everyRule = "0905123456 nhatro@gmail.com www.abc.vn zalo uy tín";
+        for (RevisionContent content : List.of(RevisionContent.EMPTY, content(TITLE_OK, DESCRIPTION_OK),
+                content(everyRule, "Mô tả: " + everyRule), content("a".repeat(14), null))) {
+            for (RevisionTerms terms : Arrays.asList(null, TERMS_IN_EFFECT, withFees("Điện", "zalo"))) {
+                assertEquals(RevisionSubmitRules.violations(content, terms),
+                        RevisionSubmitRules.violations(content, terms, DraftPhotos.NONE));
+            }
+        }
+    }
+
+    /**
+     * listing-publish US-2 AC-4 (E06-S11 spec N-3, E06S11-D17): no cover can be chosen yet, so any live photo is one
+     * missing cover, answered once after the fee names.
+     */
+    @Test
+    void violations_livePhotos_oneCoverEntryAfterFeeNames() {
+        RevisionContent complete = content(TITLE_OK, DESCRIPTION_OK);
+        for (int live : new int[]{1, 20}) {
+            assertEquals(List.of(v(PHOTO_COVER, REQUIRED)),
+                    RevisionSubmitRules.violations(complete, TERMS_IN_EFFECT, new DraftPhotos(live, List.of())));
+        }
+        assertEquals(List.of(v(DESCRIPTION, REQUIRED), fee(PHONE_NUMBER, 2), v(PHOTO_COVER, REQUIRED)),
+                RevisionSubmitRules.violations(content(TITLE_OK, null), withFees("Điện", "gọi 0905 123 456"),
+                        new DraftPhotos(1, List.of())));
+    }
+
+    /** listing-publish BR-2, E-4 (E06-S11 spec 5.2): the union of the captions' rules, naming no photo. */
+    @Test
+    void violations_brokenCaptions_onePerRuleInRuleOrderAfterCover() {
+        DraftPhotos photos = new DraftPhotos(4, List.of("www.abc.vn", "Phòng ngủ", "abc.vn", "0905 123 456"));
+
+        assertEquals(List.of(v(PHOTO_COVER, REQUIRED), v(PHOTO_CAPTION, PHONE_NUMBER), v(PHOTO_CAPTION, LINK)),
+                RevisionSubmitRules.violations(content(TITLE_OK, DESCRIPTION_OK), TERMS_IN_EFFECT, photos));
     }
 
     private static RevisionTerms withFees(String... names) {

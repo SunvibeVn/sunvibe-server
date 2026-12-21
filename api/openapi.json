@@ -23293,7 +23293,7 @@
         "properties" : {
           "part" : {
             "type" : "string",
-            "enum" : [ "TITLE", "DESCRIPTION", "TERMS", "FEE_NAME" ]
+            "enum" : [ "TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER", "PHOTO_CAPTION" ]
           },
           "position" : {
             "type" : [ "integer", "null" ],

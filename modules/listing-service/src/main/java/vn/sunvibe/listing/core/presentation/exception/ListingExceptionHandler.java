@@ -152,7 +152,8 @@ public class ListingExceptionHandler {
     /**
      * listing-publish US-2 AC-4, E-4 (E06-S2 spec E06S2-D7, plan E06S2-P8): 422 with one entry per violation, in order,
      * its field {@code <part>.<rule>} and a fixed message per rule; never the text that broke a rule. A fee name's entry
-     * is {@code feeName.<position>.<rule>} (E06-S7 spec 4.3, E06S7-D10, E-20).
+     * is {@code feeName.<position>.<rule>} (E06-S7 spec 4.3, E06S7-D10, E-20); the photos' entries are
+     * {@code photoCover.REQUIRED} and {@code photoCaption.<rule>}, naming no photo (E06-S11 spec 3.4).
      */
     @ExceptionHandler(RevisionNotSubmittableException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotSubmittable(RevisionNotSubmittableException e) {
@@ -288,7 +289,16 @@ public class ListingExceptionHandler {
         if (violation.part() == RevisionPart.FEE_NAME) {
             return "feeName." + violation.feePositionOrNull() + "." + violation.rule().name();
         }
-        return violation.part().name().toLowerCase(Locale.ROOT) + "." + violation.rule().name();
+        return lowerCamel(violation.part()) + "." + violation.rule().name();
+    }
+
+    /** {@code photoCover} for PHOTO_COVER (listing-publish E06-S11 spec 5.9); a part of one word in lower case. */
+    private static String lowerCamel(RevisionPart part) {
+        StringBuilder name = new StringBuilder();
+        for (String word : part.name().toLowerCase(Locale.ROOT).split("_")) {
+            name.append(name.isEmpty() ? word : word.substring(0, 1).toUpperCase(Locale.ROOT) + word.substring(1));
+        }
+        return name.toString();
     }
 
     /** One fixed message per submission rule (plan E06S2-P8). */
