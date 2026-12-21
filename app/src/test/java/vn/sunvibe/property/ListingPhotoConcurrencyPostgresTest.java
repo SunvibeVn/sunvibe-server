@@ -67,6 +67,8 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 			}
 			assertEquals("DRAFT", revisionStatus(listingId));
 			assertEquals(1, storedKeys(photoId).size());
+			// the next pass sends the same bytes for a listing of another property
+			deleteListing(listingId);
 		}
 	}
 
@@ -323,15 +325,17 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 	 * first, and commits.
 	 */
 	private <T> Future<T> behindDeletion(String listingId, Callable<T> command) throws Exception {
-		try (Hold row = holdListing(listingId).beforeCommit(() -> {
-			jdbc.update("delete from listing_history where listing_id = ?", listingId);
-			jdbc.update("delete from listing_revisions where listing_id = ?", listingId);
-			jdbc.update("delete from listings where id = ?", listingId);
-		})) {
+		try (Hold row = holdListing(listingId).beforeCommit(() -> deleteListing(listingId))) {
 			Future<T> answer = started(command);
 			awaitWaiters(1);
 			return answer;
 		}
+	}
+
+	private void deleteListing(String listingId) {
+		jdbc.update("delete from listing_history where listing_id = ?", listingId);
+		jdbc.update("delete from listing_revisions where listing_id = ?", listingId);
+		jdbc.update("delete from listings where id = ?", listingId);
 	}
 
 	private <T> Future<T> started(Callable<T> command) {
