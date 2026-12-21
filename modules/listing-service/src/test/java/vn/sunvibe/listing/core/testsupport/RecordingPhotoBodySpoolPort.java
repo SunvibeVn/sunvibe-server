@@ -23,6 +23,7 @@ public class RecordingPhotoBodySpoolPort implements PhotoBodySpoolPort {
     private final List<String> calls;
     private final List<Instant> deadlines = new ArrayList<>();
     private int open;
+    private int openStreams;
 
     public RecordingPhotoBodySpoolPort() {
         this(new ArrayList<>());
@@ -45,6 +46,11 @@ public class RecordingPhotoBodySpoolPort implements PhotoBodySpoolPort {
     /** How many received bodies are not closed yet. */
     public int open() {
         return open;
+    }
+
+    /** How many streams of received bodies are not closed yet; a real one holds its file open. */
+    public int openStreams() {
+        return openStreams;
     }
 
     @Override
@@ -89,7 +95,18 @@ public class RecordingPhotoBodySpoolPort implements PhotoBodySpoolPort {
 
         @Override
         public InputStream open() {
-            return new ByteArrayInputStream(bytes);
+            openStreams++;
+            return new ByteArrayInputStream(bytes) {
+                private boolean closed;
+
+                @Override
+                public void close() {
+                    if (!closed) {
+                        closed = true;
+                        openStreams--;
+                    }
+                }
+            };
         }
 
         @Override
