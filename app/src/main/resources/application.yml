@@ -295,6 +295,31 @@ app:
         secret-access-key: ${LISTING_MEDIA_S3_SECRET_ACCESS_KEY:}
       # How many photo bodies one instance takes at a time; an uploader holds at most 3 of them
       bodies-per-instance: 16
+      # The scan and the processing of listing photos (listing-publish E06-S12 spec 5.6) stay off in every committed
+      # profile. Turning them on in an environment is the owner's act, before uploads are opened there: it needs the
+      # store above, a scanner and a processor instance of the listing's own. ListingPhotoProcessingConfig checks these at
+      # start-up: outside dev, test and lan no stub scanner, no uploads without processing and not survey's processor.
+      processing-enabled: false
+      # none, stub (dev, test and lan only) or clamav
+      scanner: none
+      clamav:
+        host: ""
+        port: 3310
+        timeout: 30s
+      processor:
+        # none or isolated
+        kind: none
+        host: ""
+        port: 7300
+        # The processing image digest, or dev-<libvips version>; stored on every variant
+        version: ""
+      worker:
+        # How long one instance waits between two looks for a photo to check
+        poll: 5s
+      sweep:
+        # The sweep of photos that never finished and of objects nothing names; it runs wherever a store is configured
+        start-delay: 2m
+        interval: 5m
   survey:
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;

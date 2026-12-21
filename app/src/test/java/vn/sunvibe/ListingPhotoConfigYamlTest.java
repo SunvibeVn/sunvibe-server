@@ -43,6 +43,44 @@ class ListingPhotoConfigYamlTest {
 		}
 	}
 
+	/**
+	 * listing-publish E06-S12 spec 5.6: the checking of photos is off and names no scanner and no processor in the base
+	 * file; the one value a profile sets is the test profile's first sweep, so no test meets a sweep it did not start.
+	 */
+	@Test
+	void processingKeys_everyProfileFile_shippedDefaults() throws IOException {
+		Map<String, String> shipped = shippedProcessing();
+		List<PropertySource<?>> base = load("application.yml");
+		Map<String, String> found = new LinkedHashMap<>();
+		shipped.keySet().forEach(key -> found.put(key, String.valueOf(rawValue(base, PREFIX + key))));
+		assertEquals(shipped, found);
+
+		for (String profile : List.of("prod", "dev", "test", "lan")) {
+			List<PropertySource<?>> sources = load("application-" + profile + ".yml");
+			for (String key : shipped.keySet()) {
+				String expected = "test".equals(profile) && "sweep.start-delay".equals(key) ? "24h" : null;
+				assertEquals(expected, rawValue(sources, PREFIX + key), PREFIX + key + " in the " + profile + " profile");
+			}
+		}
+	}
+
+	private static Map<String, String> shippedProcessing() {
+		Map<String, String> shipped = new LinkedHashMap<>();
+		shipped.put("processing-enabled", "false");
+		shipped.put("scanner", "none");
+		shipped.put("clamav.host", "");
+		shipped.put("clamav.port", "3310");
+		shipped.put("clamav.timeout", "30s");
+		shipped.put("processor.kind", "none");
+		shipped.put("processor.host", "");
+		shipped.put("processor.port", "7300");
+		shipped.put("processor.version", "");
+		shipped.put("worker.poll", "5s");
+		shipped.put("sweep.start-delay", "2m");
+		shipped.put("sweep.interval", "5m");
+		return shipped;
+	}
+
 	private static Map<String, String> shipped() {
 		Map<String, String> shipped = new LinkedHashMap<>();
 		shipped.put("upload-enabled", "false");

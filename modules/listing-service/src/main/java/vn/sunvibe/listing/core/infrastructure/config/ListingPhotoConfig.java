@@ -37,7 +37,10 @@ import java.util.Set;
 @Configuration
 public class ListingPhotoConfig {
 
-    /** This slice reads no object back; the slice that serves photos sets its own value. */
+    /**
+     * The upload reads no object back. The holder of the run that checks photos has a store and connections of its own
+     * ({@link ListingPhotoProcessingConfig}); the slice that serves photos sets its own value.
+     */
     static final int GET_CONNECTIONS = 4;
     static final Duration ACQUISITION_TIMEOUT = Duration.ofSeconds(2);
     static final Duration SOCKET_TIMEOUT = Duration.ofSeconds(30);
@@ -126,7 +129,8 @@ public class ListingPhotoConfig {
                 ACQUISITION_TIMEOUT, SOCKET_TIMEOUT);
     }
 
-    private static MediaObjectStore storeOf(ListingPhotoSettings settings) {
+    /** A new store of the listing's own; each caller holds and closes its instance. */
+    static MediaObjectStore storeOf(ListingPhotoSettings settings) {
         return switch (settings.store()) {
             case NONE -> new UnconfiguredMediaObjectStore();
             case LOCAL -> new LocalMediaObjectStore(Path.of(settings.localRootOrNull()));
@@ -195,7 +199,7 @@ public class ListingPhotoConfig {
     }
 
     /** The same rule as survey's start-up guard: an empty set of profiles counts as production. */
-    private static boolean isNonProduction(String[] profiles) {
+    static boolean isNonProduction(String[] profiles) {
         return profiles.length > 0 && Arrays.stream(profiles).allMatch(NON_PRODUCTION_PROFILES::contains);
     }
 
@@ -203,7 +207,7 @@ public class ListingPhotoConfig {
         return Path.of(folder).toAbsolutePath().normalize();
     }
 
-    private static String textOrNull(String text) {
+    static String textOrNull(String text) {
         String stripped = text.strip();
         return stripped.isEmpty() ? null : stripped;
     }
