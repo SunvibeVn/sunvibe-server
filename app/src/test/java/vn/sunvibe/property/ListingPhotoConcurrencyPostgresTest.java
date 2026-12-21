@@ -315,6 +315,39 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 		assertEquals(0, photoCount(other));
 	}
 
+	/**
+	 * S12-AC-4, listing-publish BR-5: one file arrives for listings of two properties at once. Both uploads are seen
+	 * waiting for the lock of the file's hash, so neither has read the other's photo; the second reads it behind the lock.
+	 */
+	@Test
+	void twoCommits_sameBytesTwoProperties_oneReceivedOtherRefused() throws Exception {
+		String one = photoDraft().listingId();
+		String other = photoDraft().listingId();
+		String receivedPhoto = recorded(one);
+		String refusedPhoto = recorded(other);
+		RawPhotoUpload first;
+		RawPhotoUpload second;
+		try (Hold content = new Hold("select pg_advisory_xact_lock(?, hashtext(?))",
+				ListingPhotoJpaRepository.CONTENT_LOCK_NAMESPACE, sha256(PHOTO))) {
+			first = sent(one, receivedPhoto);
+			awaitWaiters(1);
+			second = sent(other, refusedPhoto);
+			awaitWaiters(2);
+		}
+
+		try (first; second) {
+			assertReceived(first.answer(ANSWER));
+			assertCode(409, "PHOTO_SAME_AS_OTHER_PROPERTY", second.answer(ANSWER));
+		}
+		assertEquals(List.of(receivedPhoto), jdbc.queryForList("select p.id from listing_photos p join listing_photo_jobs j"
+				+ " on j.photo_id = p.id where p.listing_id in (?, ?)", String.class, one, other));
+		assertEquals("RECEIVED", photoRow(receivedPhoto).get("status"));
+		assertEquals(1, storedKeys(receivedPhoto).size());
+		assertAwaitingUnclaimed(refusedPhoto);
+		assertEquals(List.of(), storedKeys(refusedPhoto));
+		assertEquals(List.of(), photoHistory(other));
+	}
+
 	/** S12-AC-13, listing BR-16: the lead went to another Sale while the former one's create waited for the row. */
 	@Test
 	void createBehindReassignment_formerSale_notFoundNothingWritten() throws Exception {

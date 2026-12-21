@@ -15,6 +15,7 @@ import vn.sunvibe.listing.core.application.exception.PhotoRequestMalformedExcept
 import vn.sunvibe.listing.core.application.query.ListingPhotoView;
 import vn.sunvibe.listing.core.application.query.PhotoContentResult;
 import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
 import vn.sunvibe.listing.core.application.shared.external.account.PhotographerDirectoryPort;
@@ -42,6 +43,7 @@ import vn.sunvibe.listing.core.domain.policy.photo.ListingPhotoRules;
 import vn.sunvibe.listing.core.domain.policy.photo.PhotoPermissionPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.shared.generator.id.IdGenerator;
@@ -56,13 +58,13 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Use Case Implementation - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5).
- * One short read-write transaction each, under READ COMMITTED; none is open while bytes come.
+ * Use Case Implementation - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5;
+ * E06-S12 spec 3.5, 5.5). One short read-write transaction each, under READ COMMITTED; none is open while bytes come.
  *
- * <p>Lock order: the listing's row, then E05's agreement row, then the uploader. A photo does not move the listing's
- * data version, so the row lock alone orders these commands and the submission: whatever is decided about the revision
- * and its photos is read after the lock, and a create or a receipt that waited behind a submission finds the revision
- * no longer a Draft.
+ * <p>Lock order: the listing's row, then E05's agreement row, then the uploader (a create, a claim) or the content's hash
+ * (a receipt), behind which nothing is waited for. A photo does not move the listing's data version, so the row lock
+ * alone orders these commands and the submission: whatever is decided about the revision and its photos is read after the
+ * lock, and a create or a receipt that waited behind a submission finds the revision no longer a Draft.
  */
 @Service
 @Transactional
@@ -79,6 +81,8 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
 
     private final ListingDomainRepository listings;
     private final ListingPhotoDomainRepository photos;
+    private final ListingPhotoJobDomainRepository jobs;
+    private final ListingPhotoDuplicates duplicates;
     private final AdvertisingRightPort rights;
     private final PhotographerDirectoryPort photographers;
     private final StaffDirectoryPort staff;
@@ -110,6 +114,8 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!violations.isEmpty()) {
             throw new PhotoDetailsException(violations);
         }
+        // the Sale learns it before the upload; the receipt asks again, behind the content's lock
+        requireNoDuplicate(listing.row(), command.contentSha256());
         requireRecordLeft(viewer.userId(), now);
         ListingPhoto photo = ListingPhoto.create(ids.generateId(), command.listingId(), viewer.userId(),
                 command.uploadKey(), command.photographerId(), command.capturedOn(), command.spaceLabel(), caption,
@@ -195,6 +201,9 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!violations.isEmpty()) {
             throw new PhotoDetailsException(violations);
         }
+        // two receipts of one file for two properties take turns, and the second reads the first's photo
+        photos.lockContent(photo.contentSha256());
+        requireNoDuplicate(uploaded.listing().row(), photo.contentSha256());
         photo.receive(token, receivedAt, quarantineKey);
         // listing BR-3, listing-publish US-4 AC-4: the row makes the uploader an author of the revision
         ListingHistoryEntry entry = history(ListingHistoryAction.PHOTO_ADDED, uploaded.membership().revisionNo(),
@@ -202,6 +211,8 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!photos.markReceived(photo.listingId(), photo.id(), token, receivedAt, quarantineKey, entry)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
+        // with the receipt or not at all, whether processing is on or off (E06-S12 spec 3.2)
+        jobs.enqueue(photo.id(), photo.uploadedBy(), receivedAt);
         return new PhotoContentResult(viewOf(photo, uploaded.membership(), now()));
     }
 
@@ -308,6 +319,13 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
                 review.map(AdvertisingReviewFacts::exteriorPhotos).orElse(false))) {
             throw refused(Reason.EXTERIOR_PERMISSION_OFF);
         }
+    }
+
+    /** ADR-013 decision 1, listing-publish BR-5: the answer names the group of the other photo, never the photo. */
+    private void requireNoDuplicate(ListingRow row, String contentSha256) {
+        duplicates.reasonAgainst(row.unitId(), contentSha256).ifPresent(reason -> {
+            throw refused(reason);
+        });
     }
 
     private void requireRecordLeft(String uploaderId, Instant now) {

@@ -12,6 +12,7 @@ import vn.sunvibe.listing.core.application.exception.PhotoContentTooLargeExcepti
 import vn.sunvibe.listing.core.application.exception.PhotoRequestMalformedException;
 import vn.sunvibe.listing.core.application.exception.PhotoServerBusyException;
 import vn.sunvibe.listing.core.application.query.PhotoContentResult;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.PhotoBodySlots;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
@@ -21,12 +22,14 @@ import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingListingPhotoStorePort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotoBodySpoolPort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
+import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -291,7 +294,9 @@ class ListingPhotoContentServiceTest {
     }
 
     private ListingPhotoContentService serviceWith(boolean uploadEnabled) {
-        ListingPhotoCommandService commands = new ListingPhotoCommandService(listings, photos, rights,
+        ListingPhotoCommandService commands = new ListingPhotoCommandService(listings, photos,
+                new InMemoryListingPhotoJobRepository(),
+                new ListingPhotoDuplicates(photos, sha256 -> false, new StubUnitInventoryPort()), rights,
                 new RecordingPhotographerDirectoryPort(), ids -> Map.of(), () -> "01ID" + nextId.incrementAndGet(),
                 settings(uploadEnabled));
         return new ListingPhotoContentService(commands, slots, spool, store, settings(uploadEnabled));

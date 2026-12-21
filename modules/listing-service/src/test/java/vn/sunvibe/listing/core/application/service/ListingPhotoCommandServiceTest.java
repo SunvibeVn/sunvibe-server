@@ -14,11 +14,13 @@ import vn.sunvibe.listing.core.application.exception.PhotoRequestMalformedExcept
 import vn.sunvibe.listing.core.application.query.ListingPhotoView;
 import vn.sunvibe.listing.core.application.query.PhotoContentResult;
 import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
 import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
+import vn.sunvibe.listing.core.application.shared.external.property.UnitPlacementFacts;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase.ContentClaim;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
@@ -40,11 +42,13 @@ import vn.sunvibe.listing.core.domain.model.photo.PhotoViolation;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
+import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -52,6 +56,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -74,6 +79,7 @@ import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SALE;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SALE_VIEWER;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SHA256;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SIZE;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.UNIT;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.answer;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.awaiting;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.claimed;
@@ -83,6 +89,7 @@ import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.member;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.photo;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.photoId;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.received;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.receivedElsewhere;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.removedMember;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.review;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.settings;
@@ -121,6 +128,10 @@ class ListingPhotoCommandServiceTest {
         Map<String, String> names = Map.of(SALE, "Sale Một", PHOTOGRAPHER, "Người Chụp");
         return ids.stream().filter(names::containsKey).distinct().collect(Collectors.toMap(id -> id, names::get));
     };
+    /** The hashes survey answers yes for. */
+    private final Set<String> surveyPhotos = new HashSet<>();
+    private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final InMemoryListingPhotoJobRepository jobs = new InMemoryListingPhotoJobRepository();
     private final AtomicInteger nextId = new AtomicInteger();
     private final ListingPhotoCommandService service = serviceOver(photos, settings(true));
 
@@ -249,8 +260,9 @@ class ListingPhotoCommandServiceTest {
 
     @Test
     void create_standingGone_notFound() {
-        ListingPhotoCommandService noStanding = new ListingPhotoCommandService(listings, photos,
-                new StubAdvertisingRightPort(), photographers, staff, this::generateId, settings(true));
+        ListingPhotoCommandService noStanding = new ListingPhotoCommandService(listings, photos, jobs,
+                duplicatesOver(photos), new StubAdvertisingRightPort(), photographers, staff, this::generateId,
+                settings(true));
 
         notFound(() -> noStanding.create(new Request().build(), SALE_VIEWER));
         assertNothingSaved(0);
@@ -350,8 +362,8 @@ class ListingPhotoCommandServiceTest {
         InMemoryListingRepository twoRevisions = new InMemoryListingRepository();
         twoRevisions.put(listing(LISTING, ListingState.UNPUBLISHED,
                 RevisionFixtures.withStatus(1, RevisionStatus.CANCELLED), draft(2)));
-        ListingPhotoCommandService second = new ListingPhotoCommandService(twoRevisions, photos, rights, photographers,
-                staff, this::generateId, settings(true));
+        ListingPhotoCommandService second = new ListingPhotoCommandService(twoRevisions, photos, jobs,
+                duplicatesOver(photos), rights, photographers, staff, this::generateId, settings(true));
         ListingPhoto earlier = stored(received(2, now.minusSeconds(600)));
 
         keyReused(() -> second.create(sameAs(earlier, 2), SALE_VIEWER));
@@ -422,8 +434,8 @@ class ListingPhotoCommandServiceTest {
         noReview.answer(answer());
 
         for (StubAdvertisingRightPort silent : List.of(noLock, noReview)) {
-            ListingPhotoCommandService unanswered = new ListingPhotoCommandService(listings, photos, silent,
-                    photographers, staff, this::generateId, settings(true));
+            ListingPhotoCommandService unanswered = new ListingPhotoCommandService(listings, photos, jobs,
+                    duplicatesOver(photos), silent, photographers, staff, this::generateId, settings(true));
             refused(ListingPhotoRefusedException.Reason.PHOTO_PERMISSION_OFF,
                     () -> unanswered.create(new Request().build(), SALE_VIEWER));
         }
@@ -545,6 +557,57 @@ class ListingPhotoCommandServiceTest {
 
         assertEquals(List.of("lockRow", "findByUploadKey", "answerUnderShareLock", "review", "countLive",
                 "lockUploader " + SALE, "countCreatedSince", "insert"), order);
+    }
+
+    /** ADR-013 decision 1, listing-publish BR-5; E06-S12 spec 4.2 rows 14a and 14b: after the details, before the limit. */
+    @Test
+    void create_duplicate_refusedAfterDetailsBeforeRecordLimit() {
+        for (int number = 1; number <= 60; number++) {
+            ListingPhoto stored = received(number, now.minusSeconds(number));
+            photos.put(stored, removedMember(stored));
+        }
+        Request brokenDate = new Request().capturedOn(today.plusDays(2));
+
+        surveyPhotos.add(SHA256);
+        assertThrows(PhotoDetailsException.class, () -> service.create(brokenDate.build(), SALE_VIEWER));
+        refused(ListingPhotoRefusedException.Reason.PHOTO_SAME_AS_SURVEY,
+                () -> service.create(new Request().build(), SALE_VIEWER));
+
+        surveyPhotos.clear();
+        sameFileAtOtherProperty();
+        assertThrows(PhotoDetailsException.class, () -> service.create(brokenDate.build(), SALE_VIEWER));
+        refused(ListingPhotoRefusedException.Reason.PHOTO_SAME_AS_OTHER_PROPERTY,
+                () -> service.create(new Request().build(), SALE_VIEWER));
+
+        assertFalse(order.contains("insert"));
+        assertEquals(61, photos.stored().size());
+        // another file is no duplicate: the limit is what refuses it
+        assertThrows(PhotoRateLimitedException.class,
+                () -> service.create(new Request().sha256("b".repeat(64)).build(), SALE_VIEWER));
+    }
+
+    /** E06-S12 spec 4.2: the photo passed the check when it was recorded; the same request only reads it again. */
+    @Test
+    void create_replayOfPhotoNowDuplicate_answeredWithoutTheCheck() {
+        PhotoCreateResult first = service.create(new Request().build(), SALE_VIEWER);
+        surveyPhotos.add(SHA256);
+        sameFileAtOtherProperty();
+        int asked = photos.contentCalls().size();
+
+        PhotoCreateResult again = service.create(new Request().build(), SALE_VIEWER);
+
+        assertEquals(new PhotoCreateResult(first.photo(), true), again);
+        assertEquals(asked, photos.contentCalls().size());
+        assertEquals(List.of(), units.calls());
+    }
+
+    /** E06-S12 spec 5.5: only a receipt takes the content's lock and queues the work. */
+    @Test
+    void create_neitherLocksContentNorQueues() {
+        service.create(new Request().build(), SALE_VIEWER);
+
+        assertEquals(List.of("findUnitsHoldingContent"), photos.contentCalls());
+        assertEquals(List.of(), jobs.calls());
     }
 
     // claim: spec 4.3 rows 8 to 15
@@ -797,6 +860,64 @@ class ListingPhotoCommandServiceTest {
         assertEquals(List.of(), photographers.asked());
     }
 
+    /** E06-S12 spec 4.3 rows 21a and 21b: another listing may have received the file since the create. */
+    @Test
+    void commit_duplicate_refusedNothingWritten() {
+        stored(claimed(1, ARRIVED.minusSeconds(600), TOKEN, ARRIVED.plusSeconds(300)));
+        Instant windowEnd = CAPTURED_ON.plusDays(60).atTime(17, 0).toInstant(ZoneOffset.UTC);
+
+        surveyPhotos.add(SHA256);
+        assertThrows(PhotoDetailsException.class,
+                () -> service.commitContent(CONTENT, TOKEN, OBJECT, windowEnd, SALE_VIEWER));
+        refused(ListingPhotoRefusedException.Reason.PHOTO_SAME_AS_SURVEY,
+                () -> service.commitContent(CONTENT, TOKEN, OBJECT, ARRIVED, SALE_VIEWER));
+
+        surveyPhotos.clear();
+        sameFileAtOtherProperty();
+        assertThrows(PhotoDetailsException.class,
+                () -> service.commitContent(CONTENT, TOKEN, OBJECT, windowEnd, SALE_VIEWER));
+        refused(ListingPhotoRefusedException.Reason.PHOTO_SAME_AS_OTHER_PROPERTY,
+                () -> service.commitContent(CONTENT, TOKEN, OBJECT, ARRIVED, SALE_VIEWER));
+
+        assertNotReceived();
+        assertFalse(order.contains("markReceived"));
+        assertEquals(List.of(), jobs.calls());
+    }
+
+    /** E06-S12 spec 5.5: what two uploads of one file decide is decided behind the lock of its hash. */
+    @Test
+    void commit_accepted_lockThenChecksThenReceiptThenJob() {
+        List<String> steps = new ArrayList<>();
+        InMemoryListingPhotoRepository recorded = new InMemoryListingPhotoRepository(steps) {
+            @Override
+            public void lockContent(String contentSha256) {
+                steps.add("lockContent " + contentSha256);
+            }
+
+            @Override
+            public List<String> findUnitsHoldingContent(String contentSha256, String exceptUnitId) {
+                steps.add("units " + contentSha256 + " but " + exceptUnitId);
+                return super.findUnitsHoldingContent(contentSha256, exceptUnitId);
+            }
+        };
+        ListingPhoto photo = claimed(1, ARRIVED.minusSeconds(600), TOKEN, ARRIVED.plusSeconds(300));
+        recorded.put(photo, member(photo));
+        InMemoryListingPhotoJobRepository queue = new InMemoryListingPhotoJobRepository(steps);
+        ListingPhotoDuplicates duplicates = new ListingPhotoDuplicates(recorded, sha256 -> {
+            steps.add("survey " + sha256);
+            return false;
+        }, units);
+        ListingPhotoCommandService recordedService = new ListingPhotoCommandService(listings, recorded, queue, duplicates,
+                rights, photographers, staff, this::generateId, settings(true));
+
+        recordedService.commitContent(CONTENT, TOKEN, OBJECT, ARRIVED, SALE_VIEWER);
+
+        assertEquals(List.of("findInListing", "findFirstMembership", "lockContent " + SHA256, "survey " + SHA256,
+                "units " + SHA256 + " but " + UNIT, "markReceived", "enqueue"), steps);
+        assertEquals(Optional.of(new InMemoryListingPhotoJobRepository.Job(photoId(1), SALE, true, 0, 0, ARRIVED, null,
+                null, null, null)), queue.job(photoId(1)));
+    }
+
     @Test
     void release_otherToken_noChange() {
         stored(claimed(1, now, TOKEN, now.plusSeconds(900)));
@@ -930,8 +1051,21 @@ class ListingPhotoCommandServiceTest {
 
     private ListingPhotoCommandService serviceOver(InMemoryListingPhotoRepository repository,
                                                    ListingPhotoSettings settings) {
-        return new ListingPhotoCommandService(listings, repository, rights, photographers, staff, this::generateId,
-                settings);
+        return new ListingPhotoCommandService(listings, repository, jobs, duplicatesOver(repository), rights,
+                photographers, staff, this::generateId, settings);
+    }
+
+    private ListingPhotoDuplicates duplicatesOver(InMemoryListingPhotoRepository repository) {
+        return new ListingPhotoDuplicates(repository, surveyPhotos::contains, units);
+    }
+
+    /** The fixtures' file is a received photo of a listing for a unit of another property. */
+    private void sameFileAtOtherProperty() {
+        ListingPhoto elsewhere = receivedElsewhere(800, now.minusSeconds(600));
+        photos.put(elsewhere, member(elsewhere));
+        photos.unitOf(OTHER_LISTING, "01FARUNIT");
+        units.placement(new UnitPlacementFacts(UNIT, null, "01PROPERTY"));
+        units.placement(new UnitPlacementFacts("01FARUNIT", null, "01OTHERPROPERTY"));
     }
 
     private String generateId() {

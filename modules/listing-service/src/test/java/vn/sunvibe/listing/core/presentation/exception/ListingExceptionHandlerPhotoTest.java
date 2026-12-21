@@ -60,7 +60,8 @@ class ListingExceptionHandlerPhotoTest {
         Set<Reason> thrown = EnumSet.complementOf(EnumSet.of(Reason.PHOTO_DETAILS_REFUSED));
         assertEquals(Set.of("PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED",
                         "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "MEDIA_CONTENT_ALREADY_RECEIVED",
-                        "MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS"),
+                        "MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_SAME_AS_SURVEY",
+                        "PHOTO_SAME_AS_OTHER_PROPERTY"),
                 Set.copyOf(thrown.stream().map(Enum::name).toList()));
 
         for (Reason reason : thrown) {

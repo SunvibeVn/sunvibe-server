@@ -95,6 +95,14 @@ public final class PhotoFixtures {
                 photoId(number) + "/T" + number, null, null);
     }
 
+    /** The file of {@link #received} as a received photo of {@link #OTHER_LISTING}. */
+    public static ListingPhoto receivedElsewhere(int number, Instant createdAt) {
+        return ListingPhoto.load(photoId(number), OTHER_LISTING, SALE, uploadKey(number), SALE, CAPTURED_ON,
+                SpaceLabel.BEDROOM, null, true, true, true, SIZE, SHA256, PhotoStatus.RECEIVED, createdAt,
+                createdAt.plus(ListingPhoto.UPLOAD_WINDOW), null, null, createdAt.plusSeconds(60),
+                photoId(number) + "/T" + number, null, null);
+    }
+
     /** {@link #received} whose processing ended two minutes after the receipt. */
     public static ListingPhoto finished(int number, PhotoStatus status, PhotoRejectionReason reasonOrNull,
                                         Instant createdAt) {
