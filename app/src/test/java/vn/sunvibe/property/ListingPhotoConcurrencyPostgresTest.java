@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -12,8 +14,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoJpaRepository;
 
 /**
@@ -27,6 +31,9 @@ import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhot
 class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 
 	private static final int ANSWER = 30_000;
+
+	@Autowired
+	private ListingPhotoCommandUseCase photoCommands;
 
 	@Override
 	String phonePrefix() {
@@ -346,6 +353,45 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 		assertAwaitingUnclaimed(refusedPhoto);
 		assertEquals(List.of(), storedKeys(refusedPhoto));
 		assertEquals(List.of(), photoHistory(other));
+	}
+
+	/** E06-S12 spec 5.5, SV-387: the receipt whose answer was lost commits while the settle waits; its object stays. */
+	@Test
+	void settleBehindReceipt_keyHeld_answersKept() throws Exception {
+		String listingId = photoDraft().listingId();
+		String photoId = recorded(listingId);
+		claim(photoId, now().plusSeconds(900));
+		String token = (String) photoRow(photoId).get("claim_token");
+		String key = photoId + "/" + token;
+		Future<Boolean> kept;
+		try (Hold receipt = holdListing(listingId).beforeCommit(() -> assertEquals(1, jdbc.update("update listing_photos"
+				+ " set status = 'RECEIVED', received_at = ?, quarantine_key = ?, claim_token = null, claimed_until = null"
+				+ " where id = ?", Timestamp.from(now()), key, photoId)))) {
+			kept = started(() -> photoCommands.settleContentClaim(listingId, photoId, token, key));
+			awaitWaiters(1);
+		}
+
+		assertTrue(answerOf(kept));
+		assertEquals("RECEIVED", photoRow(photoId).get("status"));
+		assertEquals(key, photoRow(photoId).get("quarantine_key"));
+	}
+
+	/** E06-S12 spec 5.5, SV-387: the photo still awaits its bytes behind the lock; the claim goes, then the object. */
+	@Test
+	void settleBehindRow_stillAwaiting_claimReleasedObjectToDelete() throws Exception {
+		String listingId = photoDraft().listingId();
+		String photoId = recorded(listingId);
+		claim(photoId, now().plusSeconds(900));
+		String token = (String) photoRow(photoId).get("claim_token");
+		Future<Boolean> kept;
+		try (Hold row = holdListing(listingId)) {
+			kept = started(() -> photoCommands.settleContentClaim(listingId, photoId, token, photoId + "/" + token));
+			awaitWaiters(1);
+			assertEquals(token, photoRow(photoId).get("claim_token"));
+		}
+
+		assertFalse(answerOf(kept));
+		assertAwaitingUnclaimed(photoId);
 	}
 
 	/** S12-AC-13, listing BR-16: the lead went to another Sale while the former one's create waited for the row. */

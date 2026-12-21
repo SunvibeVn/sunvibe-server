@@ -221,6 +221,23 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         photos.release(photoId, token);
     }
 
+    @Override
+    public boolean settleContentClaim(String listingId, String photoId, String token, String quarantineKey) {
+        // a commit still on its way holds this lock, so the photo is read as that commit leaves it
+        if (listings.lockRow(listingId).isEmpty()) {
+            return false;
+        }
+        Optional<ListingPhoto> photo = photos.findInListing(listingId, photoId);
+        if (photo.isEmpty()) {
+            return false;
+        }
+        if (quarantineKey.equals(photo.get().quarantineKeyOrNull())) {
+            return true;
+        }
+        photos.release(photoId, token);
+        return false;
+    }
+
     /**
      * E06-S11 spec 4.2 check 10: the same request answers the photo it recorded, while that is still one of the
      * revision's live photos; any other use of the key is refused.

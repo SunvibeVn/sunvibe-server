@@ -932,6 +932,54 @@ class ListingPhotoCommandServiceTest {
         assertEquals(List.of(), listings.calls());
     }
 
+    // settle: what a commit that did not answer left (E06-S12 spec 5.5, SV-387)
+
+    @Test
+    void settle_photoHoldsTheKey_trueNothingWritten() {
+        ListingPhoto received = stored(received(1, now.minusSeconds(600)));
+        ListingPhoto finished = stored(finished(2, PhotoStatus.READY, null, now.minusSeconds(600)));
+        // who is in charge now does not matter: the question is only what the row holds
+        rights.standing(standing(true, OTHER_SALE.userId()));
+
+        for (ListingPhoto photo : List.of(received, finished)) {
+            order.clear();
+
+            assertTrue(service.settleContentClaim(LISTING, photo.id(), TOKEN, photo.quarantineKeyOrNull()));
+
+            assertEquals(List.of("lockRow", "findInListing"), order);
+        }
+        assertEquals(0, standingsAsked());
+    }
+
+    @Test
+    void settle_awaitingOrTakenOver_falseOnlyThisClaimReleased() {
+        stored(claimed(1, now, TOKEN, now.plusSeconds(900)));
+        stored(claimed(2, now, "TOKEN-2", now.plusSeconds(900)));
+        ListingPhoto ofAnotherUpload = stored(received(3, now));
+
+        for (int number = 1; number <= 3; number++) {
+            assertFalse(service.settleContentClaim(LISTING, photoId(number), TOKEN, OBJECT));
+        }
+
+        ListingPhoto released = photos.stored(photoId(1)).orElseThrow();
+        assertEquals(PhotoStatus.AWAITING_CONTENT, released.status());
+        assertNull(released.claimTokenOrNull());
+        assertEquals("TOKEN-2", photos.stored(photoId(2)).orElseThrow().claimTokenOrNull());
+        assertEquals(ofAnotherUpload.quarantineKeyOrNull(),
+                photos.stored(photoId(3)).orElseThrow().quarantineKeyOrNull());
+        assertNotReceived();
+    }
+
+    @Test
+    void settle_listingOrPhotoGone_false() {
+        ListingPhoto photo = stored(received(1, now));
+
+        assertFalse(service.settleContentClaim(LISTING, photoId(9), TOKEN, OBJECT));
+        assertFalse(service.settleContentClaim(OTHER_LISTING, photo.id(), TOKEN, photo.quarantineKeyOrNull()));
+        listings.rowGone = true;
+        assertFalse(service.settleContentClaim(LISTING, photo.id(), TOKEN, photo.quarantineKeyOrNull()));
+    }
+
     // remove: spec 4.4
 
     @Test
