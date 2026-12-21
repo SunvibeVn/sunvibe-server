@@ -10,6 +10,8 @@ import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ScannerKind;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings.StoreKind;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoProcessingJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoSweepJob;
 import vn.sunvibe.media.processor.ImageNormalizer;
 import vn.sunvibe.media.processor.IsolatedProcessorClient;
 import vn.sunvibe.media.scan.ClamAvScanner;
@@ -87,6 +89,12 @@ public class ListingPhotoProcessingConfig {
             return new ListingPhotoClients(store, null, null);
         }
         return new ListingPhotoClients(store, newScanner(settings), newNormalizer(settings));
+    }
+
+    @Bean
+    ListingPhotoScheduling listingPhotoScheduling(ListingPhotoSettings uploads, ListingPhotoProcessingSettings settings,
+                                                  ListingPhotoProcessingJob run, ListingPhotoSweepJob sweep) {
+        return new ListingPhotoScheduling(uploads, settings, run, sweep);
     }
 
     /** The configured settings when nothing refuses them. */

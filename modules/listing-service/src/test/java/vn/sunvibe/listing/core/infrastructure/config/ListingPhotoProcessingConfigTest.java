@@ -11,6 +11,8 @@ import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ProcessorKind;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ScannerKind;
 import vn.sunvibe.listing.core.application.shared.external.media.ListingPhotoStorePort;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoProcessingJob;
+import vn.sunvibe.listing.core.infrastructure.scheduling.ListingPhotoSweepJob;
 import vn.sunvibe.media.processor.ImageNormalizer;
 import vn.sunvibe.media.processor.IsolatedProcessorClient;
 import vn.sunvibe.media.scan.ClamAvScanner;
@@ -259,6 +261,9 @@ class ListingPhotoProcessingConfigTest {
         // as Spring Boot reads a time such as 5s
         context.getBeanFactory().setConversionService(ApplicationConversionService.getSharedInstance());
         context.register(ListingPhotoConfig.class, ListingPhotoProcessingConfig.class);
+        // the two jobs are components of the application; these find no work
+        context.registerBean(ListingPhotoProcessingJob.class, () -> new ListingPhotoProcessingJob(() -> false));
+        context.registerBean(ListingPhotoSweepJob.class, () -> new ListingPhotoSweepJob(() -> { }));
         try {
             context.refresh();
         } catch (RuntimeException e) {
