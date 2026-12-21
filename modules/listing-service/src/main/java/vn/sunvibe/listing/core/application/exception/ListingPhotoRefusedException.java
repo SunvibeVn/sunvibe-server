@@ -1,0 +1,57 @@
+package vn.sunvibe.listing.core.application.exception;
+
+import java.io.Serial;
+
+/**
+ * A photo command refused by a rule or by the photo's state, with its status and its stable code, the reason's name
+ * (listing-publish E06-S11 spec 4.2 to 4.4, 4.7). No message quotes a value of the request or of a row.
+ */
+public final class ListingPhotoRefusedException extends RuntimeException {
+
+    @Serial
+    private static final long serialVersionUID = 1L;
+
+    /** Why the command was refused: the name is the error code. */
+    public enum Reason {
+        /** listing-publish US-3 AC-1, BR-5: the unit's current permission does not allow listing photos. */
+        PHOTO_PERMISSION_OFF(409, "Listing photos of this unit are not permitted now."),
+        /** listing-publish US-3 AC-1, BR-5: it does not allow photos of the outside. */
+        EXTERIOR_PERMISSION_OFF(409, "Photos of the outside of this unit are not permitted now."),
+        /** listing-publish US-3 AC-4, BR-5: at most 20 photos per revision. */
+        PHOTO_LIMIT_REACHED(409, "The revision has the most photos allowed."),
+        /** The name and status of a {@code PhotoDetailsException}'s answer; never thrown with this exception. */
+        PHOTO_DETAILS_REFUSED(422, "The photo's details are not accepted."),
+        MEDIA_UPLOAD_DISABLED(409, "Photo uploads are switched off."),
+        IDEMPOTENCY_KEY_REUSED(409, "This upload key was already used for another photo."),
+        MEDIA_CONTENT_ALREADY_RECEIVED(409, "This photo already received its bytes."),
+        MEDIA_UPLOAD_EXPIRED(409, "This photo waited too long for its bytes. Add it again."),
+        MEDIA_UPLOAD_IN_PROGRESS(409, "This photo is being uploaded.");
+
+        private final int status;
+        private final String message;
+
+        Reason(int status, String message) {
+            this.status = status;
+            this.message = message;
+        }
+
+        public int status() {
+            return status;
+        }
+
+        public String message() {
+            return message;
+        }
+    }
+
+    private final Reason reason;
+
+    public ListingPhotoRefusedException(Reason reason) {
+        super(reason.message());
+        this.reason = reason;
+    }
+
+    public Reason reason() {
+        return reason;
+    }
+}
