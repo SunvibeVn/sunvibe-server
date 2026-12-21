@@ -32,6 +32,8 @@ public final class InMemoryMediaStore implements MediaObjectStore {
     public Consumer<String> onCall = call -> { };
     /** The bytes read so far from the objects that were opened. */
     public long bytesRead;
+    /** Whether the connection of an opened object breaks at its first read. */
+    public boolean readBreaks;
 
     public InMemoryMediaStore(List<String> calls) {
         this.calls = calls;
@@ -135,6 +137,9 @@ public final class InMemoryMediaStore implements MediaObjectStore {
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
+            if (readBreaks) {
+                throw new IOException("connection reset");
+            }
             int read = super.read(buffer, offset, length);
             bytesRead += Math.max(read, 0);
             return read;
