@@ -1,0 +1,262 @@
+package vn.sunvibe.listing;
+
+import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.security.SecureRandom;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.listing.core.application.service.ListingPhotoSweepService;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ProcessorKind;
+import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ScannerKind;
+import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
+import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
+import vn.sunvibe.media.common.VariantKind;
+import vn.sunvibe.media.store.LocalMediaObjectStore;
+import vn.sunvibe.media.store.MediaObjectStore.Bucket;
+import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.survey.MediaTestStoreReset;
+
+/**
+ * What the sweep of the listing photos ends and deletes, and what it leaves, decided by the real queries on a real
+ * PostgreSQL (listing-publish E06-S12 spec 5.8, S12-AC-11, SV-387 item 3): each case that goes stands beside the cases
+ * that stay. The buckets are a local store in a new folder, whose files get the ages the test needs. The annotations are
+ * those of {@link ListingPhotoPersistencePostgresTest}, so this class shares its context; times come from the JVM clock.
+ * Needs Docker.
+ */
+@SpringBootTest(properties = {
+		"spring.flyway.enabled=true",
+		"spring.jpa.hibernate.ddl-auto=validate" })
+@ActiveProfiles("test")
+@Import(PostgresContainerConfig.class)
+class ListingPhotoSweepPostgresTest {
+
+	private static final byte[] BYTES = {1, 2, 3, 4, 5};
+	private static final Map<Bucket, String> FOLDERS = Map.of(Bucket.QUARANTINE, "quarantine-bucket", Bucket.MEDIA,
+			"media-bucket");
+
+	@Autowired
+	private ListingPhotoDomainRepository photos;
+
+	@Autowired
+	private ListingPhotoJobDomainRepository jobs;
+
+	@Autowired
+	private TransactionTemplate transactions;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private IdGenerator<String> ids;
+
+	private final Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+	private Path root;
+	private LocalMediaObjectStore store;
+	private String listing;
+
+	@BeforeEach
+	void prepare() throws IOException {
+		root = Files.createTempDirectory(Files.createDirectories(MediaTestStoreReset.root()), "listing-sweep-");
+		store = new LocalMediaObjectStore(root);
+		listing = insertListing();
+	}
+
+	@AfterEach
+	void deleteRows() {
+		jdbc.update("DELETE FROM listing_revisions WHERE listing_id = ?", listing);
+		jdbc.update("DELETE FROM listings WHERE id = ?", listing);
+	}
+
+	/** The objects are young, so what goes here goes with its photo. */
+	@Test
+	void stepOne_ages_onlyFiftyMinutesFails() {
+		ListingPhoto expired = receivedWithSource(now.minus(Duration.ofMinutes(50)));
+		ListingPhoto inTime = receivedWithSource(now.minus(Duration.ofMinutes(49)));
+		ListingPhoto awaiting = insert(awaiting(now.minus(Duration.ofHours(2))));
+		ListingPhoto finished = receivedWithSource(now.minus(Duration.ofHours(2)));
+		Instant finishedAt = now.minus(Duration.ofMinutes(90));
+		transactions.executeWithoutResult(status -> {
+			assertTrue(jobs.close(finished.id(), null, finishedAt));
+			assertTrue(photos.finishReady(finished.id(), finishedAt, copies(1, VariantKind.values())));
+		});
+
+		sweep();
+
+		assertAll(
+				() -> assertEquals(state("FAILED", now), photoRow(expired)),
+				() -> assertEquals(Map.of("state", "DONE", "last_code", "SOURCE_EXPIRED"), jobRow(expired)),
+				() -> assertEquals(state("RECEIVED", null), photoRow(inTime)),
+				() -> assertEquals(Map.of("state", "PENDING", "last_code", "-"), jobRow(inTime)),
+				() -> assertEquals(state("AWAITING_CONTENT", null), photoRow(awaiting)),
+				() -> assertEquals(state("READY", finishedAt), photoRow(finished)),
+				() -> assertEquals(Map.of("state", "DONE", "last_code", "-"), jobRow(finished)),
+				() -> assertEquals(Set.of(inTime.quarantineKeyOrNull(), finished.quarantineKeyOrNull()),
+						keys(Bucket.QUARANTINE)));
+	}
+
+	@Test
+	void stepTwo_eachNaming_staysOrGoes() {
+		ListingPhoto waiting = insert(received(now.minus(Duration.ofMinutes(49))));
+		String uploading = insert(awaiting(now)).id();
+		String stopped = insert(awaiting(now)).id();
+		ListingPhoto finished = insert(received(now.minus(Duration.ofMinutes(49))));
+		String token = ids.generateId();
+		String endedToken = ids.generateId();
+		transactions.executeWithoutResult(status -> {
+			assertTrue(photos.claim(uploading, token, now, now.plusSeconds(60)));
+			assertTrue(photos.claim(stopped, endedToken, now.minusSeconds(900), now));
+			assertTrue(photos.finishFailed(finished.id(), now));
+		});
+		Set<String> stays = Set.of(waiting.quarantineKeyOrNull(), PhotoObjectKeys.source(uploading, token));
+		List<String> goes = List.of(finished.quarantineKeyOrNull(), PhotoObjectKeys.source(stopped, endedToken),
+				PhotoObjectKeys.source(waiting.id(), token), PhotoObjectKeys.source(uploading, endedToken),
+				PhotoObjectKeys.source(ids.generateId(), token));
+		Stream.concat(stays.stream(), goes.stream())
+				.forEach(key -> stored(Bucket.QUARANTINE, key, now.minus(Duration.ofMinutes(55))));
+
+		sweep();
+
+		assertEquals(stays, keys(Bucket.QUARANTINE));
+	}
+
+	@Test
+	void stepThree_eachNaming_staysOrGoes() {
+		String ready = insert(received(now.minus(Duration.ofMinutes(2)))).id();
+		transactions.executeWithoutResult(status -> assertTrue(
+				photos.finishReady(ready, now, copies(2, VariantKind.FULL, VariantKind.THUMBNAIL))));
+		Set<String> stays = Set.of(PhotoObjectKeys.variant(ready, 2, VariantKind.FULL),
+				PhotoObjectKeys.variant(ready, 2, VariantKind.THUMBNAIL));
+		List<String> goes = List.of(PhotoObjectKeys.variant(ready, 1, VariantKind.FULL),
+				PhotoObjectKeys.variant(ready, 2, VariantKind.PREVIEW),
+				PhotoObjectKeys.variant(ids.generateId(), 2, VariantKind.FULL));
+		Stream.concat(stays.stream(), goes.stream())
+				.forEach(key -> stored(Bucket.MEDIA, key, now.minus(Duration.ofMinutes(60))));
+
+		sweep();
+
+		assertEquals(stays, keys(Bucket.MEDIA));
+	}
+
+	private void sweep() {
+		ListingPhotoProcessingSettings settings = new ListingPhotoProcessingSettings(false, ScannerKind.NONE, null, 3310,
+				Duration.ofSeconds(30), ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5), Duration.ofMinutes(2),
+				Duration.ofMinutes(5));
+		new ListingPhotoSweepService(photos, jobs, new ListingPhotoClients(store, null, null), settings, transactions,
+				() -> now).sweep();
+	}
+
+	private static Map<String, Object> state(String status, Instant finishedAt) {
+		return Map.of("status", status, "finished_at", finishedAt == null ? "-" : Timestamp.from(finishedAt));
+	}
+
+	private Map<String, Object> photoRow(ListingPhoto photo) {
+		return row("SELECT status, finished_at FROM listing_photos WHERE id = ?", photo);
+	}
+
+	private Map<String, Object> jobRow(ListingPhoto photo) {
+		return row("SELECT state, last_code FROM listing_photo_jobs WHERE photo_id = ?", photo);
+	}
+
+	/** The row with "-" for each NULL. */
+	private Map<String, Object> row(String sql, ListingPhoto photo) {
+		return jdbc.queryForMap(sql, photo.id()).entrySet().stream()
+				.collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue() == null ? "-" : entry.getValue()));
+	}
+
+	/** A photo received then, with its waiting job and its source, which was written a moment ago. */
+	private ListingPhoto receivedWithSource(Instant receivedAt) {
+		ListingPhoto photo = insert(received(receivedAt));
+		transactions.executeWithoutResult(status -> jobs.enqueue(photo.id(), photo.uploadedBy(), receivedAt));
+		stored(Bucket.QUARANTINE, photo.quarantineKeyOrNull(), now);
+		return photo;
+	}
+
+	private ListingPhoto received(Instant receivedAt) {
+		ListingPhoto photo = awaiting(receivedAt);
+		String token = ids.generateId();
+		photo.claim(token, receivedAt);
+		photo.receive(token, receivedAt, PhotoObjectKeys.source(photo.id(), token));
+		return photo;
+	}
+
+	private ListingPhoto awaiting(Instant createdAt) {
+		String uploader = ids.generateId();
+		return ListingPhoto.create(ids.generateId(), listing, uploader, ids.generateId(), uploader,
+				LocalDate.of(2026, 12, 20), SpaceLabel.KITCHEN, null, true, true, true, BYTES.length, "a".repeat(64),
+				createdAt);
+	}
+
+	private ListingPhoto insert(ListingPhoto photo) {
+		transactions.executeWithoutResult(status -> photos.insert(photo,
+				RevisionPhotoEntry.added(listing, 1, photo.id(), photo.createdAt())));
+		return photo;
+	}
+
+	private List<ListingPhotoVariant> copies(int attempt, VariantKind... kinds) {
+		return Stream.of(kinds).map(kind -> new ListingPhotoVariant(kind, attempt, "b".repeat(64), BYTES.length, 400, 300,
+				"test-12", now)).toList();
+	}
+
+	private void stored(Bucket bucket, String key, Instant writtenAt) {
+		store.putCreateOnly(bucket, key, new ByteArrayInputStream(BYTES), BYTES.length);
+		try {
+			Files.setLastModifiedTime(root.resolve(FOLDERS.get(bucket)).resolve(key), FileTime.from(writtenAt));
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
+	}
+
+	private Set<String> keys(Bucket bucket) {
+		return store.list(bucket, "", null, 1_000).objects().stream().map(object -> object.key())
+				.collect(Collectors.toSet());
+	}
+
+	/** A listing with its revision 1, a Draft. */
+	private String insertListing() {
+		String id = ids.generateId();
+		Timestamp at = Timestamp.from(now);
+		jdbc.update("INSERT INTO listings (id, code, unit_id, transaction_type, agreement_id, state, created_by,"
+						+ " created_at, updated_at) VALUES (?, ?, ?, 'LONG_TERM_RENT', ?, 'UNPUBLISHED', ?, ?, ?)",
+				id, ListingCode.draw(new SecureRandom()).value(), ids.generateId(), ids.generateId(), ids.generateId(), at,
+				at);
+		jdbc.update("INSERT INTO listing_revisions (id, listing_id, revision_no, status, created_by, created_at, updated_at)"
+				+ " VALUES (?, ?, 1, 'DRAFT', ?, ?, ?)", ids.generateId(), id, ids.generateId(), at, at);
+		return id;
+	}
+}
