@@ -25,6 +25,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 
@@ -190,6 +191,8 @@ class ListingPhotoOpenApiTest {
 		item.put("addedAt", "string date-time");
 		item.put("uploadDeadline", "string null date-time");
 		item.put("sizeBytes", "integer int64");
+		item.put("rejectionReason", "string null");
+		item.put("processingDelayed", "boolean");
 		assertSchema("ListingPhotoItem", item);
 
 		assertSchema("ListingRevisionPhotos", Map.of("revisionNo", "integer int32", "photos",
@@ -202,6 +205,10 @@ class ListingPhotoOpenApiTest {
 		assertEquals(LABELS, enumOf("ListingPhotoCreateRequest", "spaceLabel"));
 		assertEquals(LABELS, enumOf("ListingPhotoItem", "spaceLabel"));
 		assertEquals(Arrays.stream(PhotoStatus.values()).map(Enum::name).toList(), enumOf("ListingPhotoItem", "status"));
+		List<String> reasonsOrNull = new ArrayList<>();
+		Arrays.stream(PhotoRejectionReason.values()).map(Enum::name).forEach(reasonsOrNull::add);
+		reasonsOrNull.add("null");
+		assertEquals(reasonsOrNull, enumOf("ListingPhotoItem", "rejectionReason"));
 		JsonNode size = property("ListingPhotoCreateRequest", "sizeBytes");
 		assertEquals(1, size.path("minimum").asLong(), size.toString());
 		assertEquals(20_971_520, size.path("maximum").asLong(), size.toString());
@@ -248,7 +255,7 @@ class ListingPhotoOpenApiTest {
 
 	private List<String> enumOf(String schema, String property) {
 		List<String> values = new ArrayList<>();
-		property(schema, property).path("enum").forEach(value -> values.add(value.asString()));
+		property(schema, property).path("enum").forEach(value -> values.add(value.isNull() ? "null" : value.asString()));
 		return values;
 	}
 

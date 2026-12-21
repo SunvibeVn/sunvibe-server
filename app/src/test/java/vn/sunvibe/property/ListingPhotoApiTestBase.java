@@ -426,6 +426,23 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		return photoIds;
 	}
 
+	/**
+	 * {@link #insertPhotos} of one photo whose processing ended now with the status; its id. The time to start its upload
+	 * is over, so only its bytes keep it in the revision.
+	 */
+	String finishedPhoto(String listingId, String status, String reasonOrNull) {
+		String photoId = insertPhotos(listingId, 1, sale.userId(), "RECEIVED", 1).getFirst();
+		assertEquals(1, jdbc.update("update listing_photos set status = ?, rejection_reason = ?, finished_at = ?"
+				+ " where id = ?", status, reasonOrNull, Timestamp.from(now()), photoId));
+		expire(photoId);
+		return photoId;
+	}
+
+	/** The photo's bytes arrived at that time. */
+	void setReceivedAt(String photoId, Instant at) {
+		setPhoto(photoId, "received_at = ?", Timestamp.from(at));
+	}
+
 	/** The time to start the photo's upload ended a minute ago. */
 	void expire(String photoId) {
 		setPhoto(photoId, "upload_deadline = ?", Timestamp.from(now().minusSeconds(60)));

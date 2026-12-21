@@ -10,6 +10,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
@@ -92,6 +93,15 @@ public final class PhotoFixtures {
                 SpaceLabel.BEDROOM, null, true, true, true, SIZE, SHA256, PhotoStatus.RECEIVED, createdAt,
                 createdAt.plus(ListingPhoto.UPLOAD_WINDOW), null, null, createdAt.plusSeconds(60),
                 photoId(number) + "/T" + number, null, null);
+    }
+
+    /** {@link #received} whose processing ended two minutes after the receipt. */
+    public static ListingPhoto finished(int number, PhotoStatus status, PhotoRejectionReason reasonOrNull,
+                                        Instant createdAt) {
+        return ListingPhoto.load(photoId(number), LISTING, SALE, uploadKey(number), SALE, CAPTURED_ON,
+                SpaceLabel.BEDROOM, null, true, true, true, SIZE, SHA256, status, createdAt,
+                createdAt.plus(ListingPhoto.UPLOAD_WINDOW), null, null, createdAt.plusSeconds(60),
+                photoId(number) + "/T" + number, reasonOrNull, createdAt.plusSeconds(180));
     }
 
     /** The photo's membership of revision 1, added when the photo was created. */

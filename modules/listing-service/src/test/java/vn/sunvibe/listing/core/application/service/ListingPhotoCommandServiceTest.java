@@ -33,6 +33,7 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRule;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoViolation;
@@ -75,6 +76,7 @@ import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SIZE;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.answer;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.awaiting;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.claimed;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.finished;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.listing;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.member;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.photo;
@@ -216,6 +218,25 @@ class ListingPhotoCommandServiceTest {
         assertEquals(new PhotoCreateResult(first.photo(), true), again);
         assertEquals(1, photos.stored().size());
         assertEquals(1, photos.entries().size());
+    }
+
+    /** E06-S12 spec 3.6: a finished photo is still the one the key recorded; the answer says what became of it. */
+    @Test
+    void create_replayOfFinishedPhoto_answersItsStatus() {
+        // the time to start the upload is long over: only its bytes keep a finished photo in the revision
+        Instant created = now.minus(Duration.ofHours(3));
+        List<ListingPhoto> each = List.of(stored(finished(1, PhotoStatus.READY, null, created)),
+                stored(finished(2, PhotoStatus.REJECTED, PhotoRejectionReason.UNREADABLE, created)),
+                stored(finished(3, PhotoStatus.FAILED, null, created)));
+
+        for (ListingPhoto photo : each) {
+            PhotoCreateResult again = service.create(sameAs(photo), SALE_VIEWER);
+
+            assertEquals(new PhotoCreateResult(new ListingPhotoView(photo.id(), photo.status(), SpaceLabel.BEDROOM,
+                    null, CAPTURED_ON, SALE, "Sale Một", created, null, SIZE, photo.rejectionReasonOrNull(), false),
+                    true), again);
+        }
+        assertEquals(3, photos.stored().size());
     }
 
     @Test
@@ -429,7 +450,7 @@ class ListingPhotoCommandServiceTest {
         assertEquals(List.of(RevisionPhotoEntry.added(LISTING, 1, stored.id(), stored.createdAt())), photos.entries());
         assertEquals(new PhotoCreateResult(new ListingPhotoView(stored.id(), PhotoStatus.AWAITING_CONTENT,
                 SpaceLabel.BEDROOM, CAPTION, today.minusDays(5), PHOTOGRAPHER, "Người Chụp", stored.createdAt(),
-                stored.uploadDeadline(), SIZE), false), result);
+                stored.uploadDeadline(), SIZE, null, false), false), result);
         assertEquals(List.of(), photos.writtenHistory());
         assertEquals(List.of(), listings.writtenHistory());
         assertFalse(result.toString().contains(CAPTION));
@@ -504,6 +525,21 @@ class ListingPhotoCommandServiceTest {
                 () -> service.claimContent(content(3), wrong, SALE_VIEWER));
         refused(ListingPhotoRefusedException.Reason.MEDIA_UPLOAD_EXPIRED,
                 () -> service.claimContent(content(4), wrong, SALE_VIEWER));
+        assertNoClaim();
+    }
+
+    /** E06-S12 spec 3.6: what the processing made of the bytes changes nothing, they arrived. */
+    @Test
+    void claim_finishedPhoto_alreadyReceived() {
+        stored(finished(1, PhotoStatus.READY, null, now.minusSeconds(600)));
+        stored(finished(2, PhotoStatus.REJECTED, PhotoRejectionReason.UNREADABLE, now.minusSeconds(600)));
+        stored(finished(3, PhotoStatus.FAILED, null, now.minus(Duration.ofHours(3))));
+
+        for (int number = 1; number <= 3; number++) {
+            PhotoContentCommand content = content(number);
+            refused(ListingPhotoRefusedException.Reason.MEDIA_CONTENT_ALREADY_RECEIVED,
+                    () -> service.claimContent(content, DECLARED, SALE_VIEWER));
+        }
         assertNoClaim();
     }
 
@@ -666,8 +702,9 @@ class ListingPhotoCommandServiceTest {
         assertEquals(receivedAt, photo.receivedAtOrNull());
         assertEquals(OBJECT, photo.quarantineKeyOrNull());
         assertNull(photo.claimTokenOrNull());
+        // this receipt lies weeks back, so the answer calls its processing delayed
         assertEquals(new PhotoContentResult(new ListingPhotoView(photoId(1), PhotoStatus.RECEIVED, SpaceLabel.BEDROOM,
-                null, CAPTURED_ON, SALE, "Sale Một", createdAt, null, SIZE)), result);
+                null, CAPTURED_ON, SALE, "Sale Một", createdAt, null, SIZE, null, true)), result);
         assertEquals(1, photos.writtenHistory().size());
         ListingHistoryEntry row = photos.writtenHistory().getFirst();
         assertEquals(new ListingHistoryEntry(row.id(), ListingHistoryAction.PHOTO_ADDED, 1, SALE, receivedAt), row);
@@ -766,6 +803,25 @@ class ListingPhotoCommandServiceTest {
         assertEquals(List.of("lockRow", "findMembership", "findInListing", "markRemoved"), order);
         notFound(() -> service.remove(removal(1), SALE_VIEWER));
         assertEquals(1, photos.writtenHistory().size());
+    }
+
+    /** E06-S12 spec 3.6: a photo that joined visibly leaves its row, whatever its processing made of it. */
+    @Test
+    void remove_finishedPhoto_oneRemovedRow() {
+        List<ListingPhoto> each = List.of(stored(finished(1, PhotoStatus.READY, null, now.minusSeconds(600))),
+                stored(finished(2, PhotoStatus.REJECTED, PhotoRejectionReason.UNREADABLE, now.minusSeconds(600))),
+                stored(finished(3, PhotoStatus.FAILED, null, now.minusSeconds(600))));
+
+        for (int number = 1; number <= 3; number++) {
+            service.remove(removal(number), SALE_VIEWER);
+
+            assertEquals(number, photos.writtenHistory().size(), each.get(number - 1).toString());
+            ListingHistoryEntry row = photos.writtenHistory().getLast();
+            assertEquals(new ListingHistoryEntry(row.id(), ListingHistoryAction.PHOTO_REMOVED, 1, SALE,
+                    row.occurredAt()), row);
+            assertEquals(each.get(number - 1).status(), photos.stored(photoId(number)).orElseThrow().status());
+        }
+        assertTrue(photos.entries().stream().allMatch(RevisionPhotoEntry::removed));
     }
 
     @Test

@@ -34,7 +34,6 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
-import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoViolation;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
@@ -119,7 +118,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         RevisionPhotoEntry entry = RevisionPhotoEntry.added(command.listingId(), revisionNo, photo.id(), now);
         // no history row: the photo joins visibly when its bytes are received (E06-S11 spec 3.2)
         photos.insert(photo, entry);
-        return new PhotoCreateResult(viewOf(photo, entry), false);
+        return new PhotoCreateResult(viewOf(photo, entry, now), false);
     }
 
     @Override
@@ -139,8 +138,9 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (photo.hasLiveClaim(now)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
-        // listing BR-3: only a photo that joined visibly leaves a row (E06-S11 spec 3.3)
-        ListingHistoryEntry entryOrNull = photo.status() == PhotoStatus.RECEIVED
+        // listing BR-3: only a photo that joined visibly leaves a row, whatever its processing made of it (E06-S11 spec
+        // 3.3, E06-S12 spec 3.6)
+        ListingHistoryEntry entryOrNull = photo.hasContent()
                 ? history(ListingHistoryAction.PHOTO_REMOVED, revisionNo, viewer, now) : null;
         if (!photos.markRemoved(command.listingId(), revisionNo, photo.id(), viewer.userId(), now, entryOrNull)) {
             throw new ListingNotFoundException();
@@ -152,7 +152,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         Instant now = now();
         UploadedPhoto uploaded = lockForUpload(command, viewer);
         ListingPhoto photo = uploaded.photo();
-        if (photo.status() == PhotoStatus.RECEIVED) {
+        if (photo.hasContent()) {
             throw refused(Reason.MEDIA_CONTENT_ALREADY_RECEIVED);
         }
         if (photo.isPastDeadline(now)) {
@@ -202,7 +202,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!photos.markReceived(photo.listingId(), photo.id(), token, receivedAt, quarantineKey, entry)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
-        return new PhotoContentResult(viewOf(photo, uploaded.membership()));
+        return new PhotoContentResult(viewOf(photo, uploaded.membership(), now()));
     }
 
     @Override
@@ -222,7 +222,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         RevisionPhotoEntry entry = photos.findMembership(command.listingId(), revisionNo, photo.id())
                 .filter(found -> same && !found.removed() && photo.isLive(now))
                 .orElseThrow(() -> refused(Reason.IDEMPOTENCY_KEY_REUSED));
-        return new PhotoCreateResult(viewOf(photo, entry), true);
+        return new PhotoCreateResult(viewOf(photo, entry, now), true);
     }
 
     /**
@@ -332,9 +332,9 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         return new ListingHistoryEntry(ids.generateId(), action, revisionNo, viewer.userId(), at);
     }
 
-    private ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry) {
+    private ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry, Instant now) {
         Map<String, String> names = staff.displayNames(List.of(photo.photographerId()));
-        return ListingPhotoQueryService.viewOf(photo, entry, names.get(photo.photographerId()));
+        return ListingPhotoQueryService.viewOf(photo, entry, names.get(photo.photographerId()), now);
     }
 
     private static ListingPhotoRefusedException refused(Reason reason) {

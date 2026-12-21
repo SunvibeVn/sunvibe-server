@@ -17,7 +17,9 @@ public class ListingPhotoResponseConverter {
     public ListingPhotoItemResponse toItem(ListingPhotoView photo) {
         return new ListingPhotoItemResponse(photo.photoId(), photo.status().name(), photo.spaceLabel().name(),
                 photo.captionOrNull(), photo.capturedOn(), photo.photographerId(), photo.photographerNameOrNull(),
-                photo.addedAt(), photo.uploadDeadlineOrNull(), photo.sizeBytes());
+                photo.addedAt(), photo.uploadDeadlineOrNull(), photo.sizeBytes(),
+                photo.rejectionReasonOrNull() == null ? null : photo.rejectionReasonOrNull().name(),
+                photo.processingDelayed());
     }
 
     public ListingRevisionPhotosResponse toRevisionPhotos(RevisionPhotosView view) {
