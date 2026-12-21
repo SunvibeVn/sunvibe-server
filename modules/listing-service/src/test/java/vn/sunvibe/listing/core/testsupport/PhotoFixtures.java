@@ -83,7 +83,7 @@ public final class PhotoFixtures {
                                      Instant createdAt, String claimTokenOrNull, Instant claimedUntilOrNull) {
         return ListingPhoto.load(photoId(number), LISTING, uploadedBy, uploadKey(number), SALE, capturedOn, label, null,
                 true, true, true, SIZE, SHA256, PhotoStatus.AWAITING_CONTENT, createdAt,
-                createdAt.plus(ListingPhoto.UPLOAD_WINDOW), claimTokenOrNull, claimedUntilOrNull, null, null);
+                createdAt.plus(ListingPhoto.UPLOAD_WINDOW), claimTokenOrNull, claimedUntilOrNull, null, null, null, null);
     }
 
     /** {@link #awaiting} whose bytes came one minute after the create. */
@@ -91,7 +91,7 @@ public final class PhotoFixtures {
         return ListingPhoto.load(photoId(number), LISTING, SALE, uploadKey(number), SALE, CAPTURED_ON,
                 SpaceLabel.BEDROOM, null, true, true, true, SIZE, SHA256, PhotoStatus.RECEIVED, createdAt,
                 createdAt.plus(ListingPhoto.UPLOAD_WINDOW), null, null, createdAt.plusSeconds(60),
-                photoId(number) + "/T" + number);
+                photoId(number) + "/T" + number, null, null);
     }
 
     /** The photo's membership of revision 1, added when the photo was created. */

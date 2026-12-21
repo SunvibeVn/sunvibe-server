@@ -33,6 +33,8 @@ public class ListingPhotoEntityMapper {
                 .claimedUntil(photo.claimedUntilOrNull())
                 .receivedAt(photo.receivedAtOrNull())
                 .quarantineKey(photo.quarantineKeyOrNull())
+                .rejectionReason(photo.rejectionReasonOrNull())
+                .finishedAt(photo.finishedAtOrNull())
                 .build();
     }
 
@@ -41,7 +43,8 @@ public class ListingPhotoEntityMapper {
                 entity.getPhotographerId(), entity.getCapturedOn(), entity.getSpaceLabel(), entity.getCaption(),
                 entity.isTakenAtUnit(), entity.isUnitUnoccupied(), entity.isTakenWhilePermitted(), entity.getSizeBytes(),
                 entity.getContentSha256(), entity.getStatus(), entity.getCreatedAt(), entity.getUploadDeadline(),
-                entity.getClaimToken(), entity.getClaimedUntil(), entity.getReceivedAt(), entity.getQuarantineKey());
+                entity.getClaimToken(), entity.getClaimedUntil(), entity.getReceivedAt(), entity.getQuarantineKey(),
+                entity.getRejectionReason(), entity.getFinishedAt());
     }
 
     public ListingRevisionPhotoEntity toEntity(RevisionPhotoEntry entry) {

@@ -1,13 +1,19 @@
 package vn.sunvibe.listing.core.domain.model.photo;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import vn.sunvibe.media.common.MediaStatusReason;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -18,8 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The photo aggregate (listing-publish E06-S11 spec 3.5, 5.1): what it holds, when it is live, and which claim, receipt
- * and release it takes.
+ * The photo aggregate (listing-publish E06-S11 spec 3.5, 5.1; E06-S12 spec 5.1): what it holds, when it is live, which
+ * claim, receipt and release it takes, and how its processing ends.
  */
 class ListingPhotoTest {
 
@@ -34,6 +40,8 @@ class ListingPhotoTest {
     private static final String QUARANTINE_KEY = PHOTO_ID + "/" + TOKEN;
     private static final LocalDate CAPTURED = LocalDate.of(2026, 12, 20);
     private static final String SHA = "a".repeat(64);
+    private static final List<PhotoStatus> FINISHED = List.of(PhotoStatus.READY, PhotoStatus.REJECTED,
+            PhotoStatus.FAILED);
 
     @Test
     void create_validRecord_awaitingContentDeadlineSixtyMinutes() {
@@ -98,6 +106,32 @@ class ListingPhotoTest {
                 () -> assertRefused(PhotoStatus.AWAITING_CONTENT, null, null, NOW, QUARANTINE_KEY),
                 () -> assertRefused(PhotoStatus.RECEIVED, TOKEN, NOW, NOW, QUARANTINE_KEY),
                 () -> assertRefused(null, null, null, null, null));
+    }
+
+    /** Each rule of E06-S12 spec 5.1 broken alone, from every status it names; what is not broken is a stored row. */
+    @Test
+    void load_eachBrokenInvariant_refused() {
+        List<Executable> checks = new ArrayList<>();
+        for (PhotoStatus status : PhotoStatus.values()) {
+            boolean content = status != PhotoStatus.AWAITING_CONTENT;
+            Instant receivedAt = content ? NOW : null;
+            String key = content ? QUARANTINE_KEY : null;
+            PhotoRejectionReason reason = status == PhotoStatus.REJECTED ? PhotoRejectionReason.UNREADABLE : null;
+            Instant finishedAt = FINISHED.contains(status) ? NOW : null;
+            PhotoRejectionReason otherReason = reason == null ? PhotoRejectionReason.UNREADABLE : null;
+
+            checks.add(() -> assertEquals(status, loaded(status, null, null, receivedAt, key, reason, finishedAt)
+                    .status()));
+            checks.add(() -> assertRefused(status, null, null, content ? null : NOW, key, reason, finishedAt));
+            checks.add(() -> assertRefused(status, null, null, receivedAt, content ? null : QUARANTINE_KEY, reason,
+                    finishedAt));
+            checks.add(() -> assertRefused(status, null, null, receivedAt, key, otherReason, finishedAt));
+            checks.add(() -> assertRefused(status, null, null, receivedAt, key, reason, finishedAt == null ? NOW : null));
+            if (content) {
+                checks.add(() -> assertRefused(status, TOKEN, NOW, receivedAt, key, reason, finishedAt));
+            }
+        }
+        assertAll(checks);
     }
 
     @Test
@@ -200,6 +234,97 @@ class ListingPhotoTest {
         assertFalse(photo.hasLiveClaim(NOW));
     }
 
+    /** A finished photo stays one of its revision's photos until it is taken out (E06-S12 spec 3.6, 5.1). */
+    @ParameterizedTest
+    @EnumSource(value = PhotoStatus.class, names = {"READY", "REJECTED", "FAILED"})
+    void isLive_eachFinishedStatus_live(PhotoStatus status) {
+        ListingPhoto finished = finished(status);
+
+        assertTrue(finished.isLive(NOW));
+        assertTrue(finished.isLive(DEADLINE.plus(Duration.ofDays(400))));
+        assertFalse(finished.isExpired(DEADLINE.plus(Duration.ofDays(400))));
+    }
+
+    @Test
+    void hasContent_eachStatus_allButAwaiting() {
+        assertFalse(photo().hasContent());
+        assertTrue(received().hasContent());
+        FINISHED.forEach(status -> assertTrue(finished(status).hasContent(), status.name()));
+    }
+
+    @Test
+    void isProcessingDelayed_threeMinuteBound_onlyReceived() {
+        Instant threeMinutesLater = NOW.plus(Duration.ofMinutes(3));
+
+        assertFalse(received().isProcessingDelayed(threeMinutesLater.minus(TICK)));
+        assertTrue(received().isProcessingDelayed(threeMinutesLater));
+        assertFalse(photo().isProcessingDelayed(threeMinutesLater));
+        FINISHED.forEach(status -> assertFalse(finished(status).isProcessingDelayed(threeMinutesLater), status.name()));
+    }
+
+    @Test
+    void readyRejectFail_fromReceived_statusReasonAndTime() {
+        Instant later = NOW.plus(Duration.ofMinutes(2));
+        ListingPhoto ready = received();
+        ListingPhoto rejected = received();
+        ListingPhoto failed = received();
+
+        ready.ready(later);
+        rejected.reject(PhotoRejectionReason.MALWARE_DETECTED, later);
+        failed.fail(later);
+
+        assertAll(
+                () -> assertOutcome(ready, PhotoStatus.READY, null, later),
+                () -> assertOutcome(rejected, PhotoStatus.REJECTED, PhotoRejectionReason.MALWARE_DETECTED, later),
+                () -> assertOutcome(failed, PhotoStatus.FAILED, null, later),
+                () -> assertEquals(QUARANTINE_KEY, ready.quarantineKeyOrNull(), "the record of where its source was"),
+                () -> assertThrows(IllegalArgumentException.class, () -> received().reject(null, later)));
+    }
+
+    @Test
+    void readyRejectFail_fromEveryOtherStatus_refused() {
+        Instant later = NOW.plus(Duration.ofMinutes(2));
+        List<ListingPhoto> others = new ArrayList<>(FINISHED.stream().map(ListingPhotoTest::finished).toList());
+        others.add(photo());
+
+        for (ListingPhoto photo : others) {
+            PhotoStatus status = photo.status();
+            PhotoRejectionReason reason = photo.rejectionReasonOrNull();
+            Instant finishedAt = photo.finishedAtOrNull();
+            assertThrows(IllegalStateException.class, () -> photo.ready(later), status.name());
+            assertThrows(IllegalStateException.class, () -> photo.reject(PhotoRejectionReason.ANIMATED, later),
+                    status.name());
+            assertThrows(IllegalStateException.class, () -> photo.fail(later), status.name());
+            assertOutcome(photo, status, reason, finishedAt);
+        }
+    }
+
+    /** The claim is asked for inside the 60 minutes of the upload, so only the status can refuse it. */
+    @ParameterizedTest
+    @EnumSource(value = PhotoStatus.class, names = {"READY", "REJECTED", "FAILED"})
+    void claimReceiveRelease_finishedPhoto_refusedOrUnchanged(PhotoStatus status) {
+        ListingPhoto photo = finished(status);
+        Instant inTime = NOW.plus(Duration.ofMinutes(1));
+
+        assertThrows(IllegalStateException.class, () -> photo.claim(TOKEN, inTime));
+        assertThrows(IllegalStateException.class, () -> photo.receive(TOKEN, inTime, QUARANTINE_KEY));
+        photo.release(TOKEN);
+
+        assertOutcome(photo, status, status == PhotoStatus.REJECTED ? PhotoRejectionReason.UNREADABLE : null, NOW);
+        assertNull(photo.claimTokenOrNull());
+        assertEquals(NOW, photo.receivedAtOrNull());
+    }
+
+    @Test
+    void rejectionReason_everyLibraryReason_mappedByName() {
+        for (MediaStatusReason reason : MediaStatusReason.values()) {
+            assertEquals(reason.name(), PhotoRejectionReason.of(reason).name());
+        }
+        assertEquals(List.of("UNSUPPORTED_FORMAT", "UNREADABLE", "ANIMATED", "MOTION_PHOTO", "COMPOSITE_FILE",
+                        "TOO_MANY_PIXELS", "MALWARE_DETECTED", "SCAN_LIMIT_EXCEEDED"),
+                Arrays.stream(PhotoRejectionReason.values()).map(Enum::name).toList());
+    }
+
     @Test
     void sameRequest_eachFieldDiffers_false() {
         ListingPhoto photo = photo();
@@ -230,9 +355,34 @@ class ListingPhotoTest {
 
     private static void assertRefused(PhotoStatus status, String claimToken, Instant claimedUntil, Instant receivedAt,
                                       String quarantineKey) {
-        assertThrows(IllegalArgumentException.class, () -> ListingPhoto.load(PHOTO_ID, LISTING_ID, "sale-1", KEY,
-                "staff-1", CAPTURED, SpaceLabel.BEDROOM, null, true, true, true, 1_024, SHA, status, NOW, DEADLINE,
-                claimToken, claimedUntil, receivedAt, quarantineKey));
+        assertRefused(status, claimToken, claimedUntil, receivedAt, quarantineKey, null, null);
+    }
+
+    private static void assertRefused(PhotoStatus status, String claimToken, Instant claimedUntil, Instant receivedAt,
+                                      String quarantineKey, PhotoRejectionReason reason, Instant finishedAt) {
+        assertThrows(IllegalArgumentException.class, () -> loaded(status, claimToken, claimedUntil, receivedAt,
+                quarantineKey, reason, finishedAt), () -> status + " " + claimToken + " " + receivedAt + " "
+                + quarantineKey + " " + reason + " " + finishedAt);
+    }
+
+    private static void assertOutcome(ListingPhoto photo, PhotoStatus status, PhotoRejectionReason reason,
+                                      Instant finishedAt) {
+        assertEquals(status, photo.status());
+        assertEquals(reason, photo.rejectionReasonOrNull());
+        assertEquals(finishedAt, photo.finishedAtOrNull());
+    }
+
+    private static ListingPhoto loaded(PhotoStatus status, String claimToken, Instant claimedUntil, Instant receivedAt,
+                                       String quarantineKey, PhotoRejectionReason reason, Instant finishedAt) {
+        return ListingPhoto.load(PHOTO_ID, LISTING_ID, "sale-1", KEY, "staff-1", CAPTURED, SpaceLabel.BEDROOM, null,
+                true, true, true, 1_024, SHA, status, NOW, DEADLINE, claimToken, claimedUntil, receivedAt, quarantineKey,
+                reason, finishedAt);
+    }
+
+    /** Received and finished at {@link #NOW}; a rejected one is unreadable. */
+    private static ListingPhoto finished(PhotoStatus status) {
+        return loaded(status, null, null, NOW, QUARANTINE_KEY,
+                status == PhotoStatus.REJECTED ? PhotoRejectionReason.UNREADABLE : null, NOW);
     }
 
     private static ListingPhoto photo() {
@@ -243,6 +393,6 @@ class ListingPhotoTest {
     private static ListingPhoto received() {
         return ListingPhoto.load(PHOTO_ID, LISTING_ID, "sale-1", KEY, "staff-1", CAPTURED, SpaceLabel.BEDROOM,
                 "Phòng ngủ", true, true, true, 1_024, SHA, PhotoStatus.RECEIVED, NOW, DEADLINE, null, null, NOW,
-                QUARANTINE_KEY);
+                QUARANTINE_KEY, null, null);
     }
 }

@@ -3,6 +3,7 @@ package vn.sunvibe.listing.core.testsupport;
 import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
@@ -217,15 +218,23 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
 
     private static ListingPhoto copy(ListingPhoto photo) {
         return loaded(photo, photo.status(), photo.claimTokenOrNull(), photo.claimedUntilOrNull(),
-                photo.receivedAtOrNull(), photo.quarantineKeyOrNull());
+                photo.receivedAtOrNull(), photo.quarantineKeyOrNull(), photo.rejectionReasonOrNull(),
+                photo.finishedAtOrNull());
+    }
+
+    /** The photo before its processing ended: with this claim, or received. */
+    private static ListingPhoto loaded(ListingPhoto photo, PhotoStatus status, String claimToken, Instant claimedUntil,
+                                       Instant receivedAt, String quarantineKey) {
+        return loaded(photo, status, claimToken, claimedUntil, receivedAt, quarantineKey, null, null);
     }
 
     private static ListingPhoto loaded(ListingPhoto photo, PhotoStatus status, String claimToken, Instant claimedUntil,
-                                       Instant receivedAt, String quarantineKey) {
+                                       Instant receivedAt, String quarantineKey, PhotoRejectionReason rejectionReason,
+                                       Instant finishedAt) {
         return ListingPhoto.load(photo.id(), photo.listingId(), photo.uploadedBy(), photo.uploadKey(),
                 photo.photographerId(), photo.capturedOn(), photo.spaceLabel(), photo.captionOrNull(),
                 photo.takenAtUnit(), photo.unitUnoccupied(), photo.takenWhilePermitted(), photo.sizeBytes(),
                 photo.contentSha256(), status, photo.createdAt(), photo.uploadDeadline(), claimToken, claimedUntil,
-                receivedAt, quarantineKey);
+                receivedAt, quarantineKey, rejectionReason, finishedAt);
     }
 }
