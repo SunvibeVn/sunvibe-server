@@ -52,6 +52,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ShareMode;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingCreatePolicy;
@@ -76,8 +77,9 @@ import java.util.regex.Pattern;
  * spec 3.1 to 3.6). One read-write transaction each, with one {@code now}. The create reads E05's answer under its share
  * lock and writes the listing, its first revision and its history row. A revision command checks, in this order
  * (E06S2-D3): the listing exists and the agreement's standing names the caller as the assignee; the listing is not
- * archived; the data version; the revision; the status; and only then reads E05's terms or property's profile. No
- * revision command reads E05's right or takes its share lock. Nothing else: no outbox event, no row of another module,
+ * archived; the data version; the revision; the status; and only then reads E05's terms or property's profile. A
+ * submission also locks the listing row and reads the Draft's photos behind it (E06-S11 spec 5.5). No revision command
+ * reads E05's right or takes its share lock. Nothing else: no outbox event, no row of another module,
  * no access log, no log of a value. A valid freshness record with an approved revision waiting tries the put live
  * (E06S6-D7): the listing row lock, E05's share lock and terms, property's availability, and, when the revision goes
  * live, the listing's state and the listing event.
@@ -213,12 +215,21 @@ public class ListingCommandService implements ListingCommandUseCase {
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
                 viewer);
         int revisionNo = targetOf(listing, command.revisionNoOrNull());
+        // listing-publish US-2 AC-5 (E06-S11 spec 5.5): a photo command does not move the data version, so the
+        // submission takes the row lock those commands take and reads the photos after it: a photo either joined before
+        // and is checked here, or finds the revision no longer a Draft
+        long locked = listings.lockRow(listing.id()).orElseThrow(ListingChangedException::new);
+        if (locked != listing.rowVersion()) {
+            throw new ListingChangedException();
+        }
+        DraftPhotos photos = listings.findDraftPhotos(listing.id(), revisionNo, now);
         // listing-publish US-2 AC-4: every violation answers before property is read, so a broken profile cannot hide
         // one (plan E06S2-P6)
-        listing.requireSubmittable(revisionNo);
+        listing.requireSubmittable(revisionNo, photos);
         UnitSnapshot snapshot = snapshotOf(units.profile(listing.unitId())
                 .orElseThrow(() -> new IllegalStateException("property answers no profile for the listing's unit")));
-        ListingRevision submitted = listing.submit(revisionNo, snapshot, ids.generateId(), viewer.userId(), now);
+        ListingRevision submitted = listing.submit(revisionNo, photos, snapshot, ids.generateId(), viewer.userId(),
+                now);
         return written(listing, submitted);
     }
 
