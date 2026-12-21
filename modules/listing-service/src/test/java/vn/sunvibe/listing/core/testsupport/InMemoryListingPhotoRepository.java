@@ -1,8 +1,10 @@
 package vn.sunvibe.listing.core.testsupport;
 
+import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
@@ -10,23 +12,30 @@ import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
  * In-memory photos for the service tests: the live rule, the guarded updates' answers and the upload key's conflict of
  * the adapter, each call recorded in order. A photo handed out is a copy, so only the repository's methods change what is
- * stored.
+ * stored. What E06-S12 added records in {@link #contentCalls()}, so the older tests compare the calls they always did.
  */
 public class InMemoryListingPhotoRepository implements ListingPhotoDomainRepository {
 
     private final Map<String, ListingPhoto> photos = new LinkedHashMap<>();
     private final List<RevisionPhotoEntry> entries = new ArrayList<>();
     private final List<ListingHistoryEntry> writtenHistory = new ArrayList<>();
+    private final Map<String, List<ListingPhotoVariant>> variants = new LinkedHashMap<>();
+    private final Map<String, String> unitsOfListings = new LinkedHashMap<>();
+    private final List<String> contentCalls = new ArrayList<>();
     private final List<String> calls;
 
     public InMemoryListingPhotoRepository() {
@@ -63,6 +72,21 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
 
     public List<String> calls() {
         return List.copyOf(calls);
+    }
+
+    /** The calls of the content's lock and lookups, the outcomes and the sweep's reads, in order. */
+    public List<String> contentCalls() {
+        return List.copyOf(contentCalls);
+    }
+
+    /** The unit of a listing; one never named here is for {@link PhotoFixtures#UNIT}. */
+    public void unitOf(String listingId, String unitId) {
+        unitsOfListings.put(listingId, unitId);
+    }
+
+    /** The processed copies recorded for the photo. */
+    public List<ListingPhotoVariant> variantsOf(String photoId) {
+        return variants.getOrDefault(photoId, List.of());
     }
 
     @Override
@@ -200,6 +224,92 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
             }
         }
         return false;
+    }
+
+    @Override
+    public Optional<ListingPhoto> find(String photoId) {
+        contentCalls.add("find");
+        return stored(photoId);
+    }
+
+    @Override
+    public void lockContent(String contentSha256) {
+        contentCalls.add("lockContent " + contentSha256);
+    }
+
+    @Override
+    public List<String> findUnitsHoldingContent(String contentSha256, String exceptUnitId) {
+        contentCalls.add("findUnitsHoldingContent");
+        return photos.values().stream()
+                .filter(ListingPhoto::hasContent)
+                .filter(photo -> photo.contentSha256().equals(contentSha256) || variantsOf(photo.id()).stream()
+                        .anyMatch(variant -> variant.sha256().equals(contentSha256)))
+                .map(photo -> unitsOfListings.getOrDefault(photo.listingId(), PhotoFixtures.UNIT))
+                .filter(unitId -> !unitId.equals(exceptUnitId))
+                .distinct()
+                .toList();
+    }
+
+    @Override
+    public boolean finishReady(String photoId, Instant finishedAt, List<ListingPhotoVariant> newVariants) {
+        contentCalls.add("finishReady");
+        if (!finish(photoId, photo -> photo.ready(finishedAt))) {
+            return false;
+        }
+        variants.put(photoId, List.copyOf(newVariants));
+        return true;
+    }
+
+    @Override
+    public boolean finishRejected(String photoId, PhotoRejectionReason reason, Instant finishedAt) {
+        contentCalls.add("finishRejected");
+        return finish(photoId, photo -> photo.reject(reason, finishedAt));
+    }
+
+    @Override
+    public boolean finishFailed(String photoId, Instant finishedAt) {
+        contentCalls.add("finishFailed");
+        return finish(photoId, photo -> photo.fail(finishedAt));
+    }
+
+    @Override
+    public List<ReceivedSource> findReceivedBefore(Instant before, int limit) {
+        contentCalls.add("findReceivedBefore");
+        return photos.values().stream()
+                .filter(photo -> photo.status() == PhotoStatus.RECEIVED && !photo.receivedAtOrNull().isAfter(before))
+                .sorted(Comparator.comparing(ListingPhoto::receivedAtOrNull).thenComparing(ListingPhoto::id))
+                .limit(limit)
+                .map(photo -> new ReceivedSource(photo.id(), photo.quarantineKeyOrNull()))
+                .toList();
+    }
+
+    @Override
+    public Set<String> findWaitingSourceKeys(Collection<String> keys, Instant now) {
+        contentCalls.add("findWaitingSourceKeys");
+        return photos.values().stream()
+                .filter(photo -> photo.status() == PhotoStatus.RECEIVED || photo.hasLiveClaim(now))
+                .map(photo -> photo.hasContent() ? photo.quarantineKeyOrNull()
+                        : PhotoObjectKeys.source(photo.id(), photo.claimTokenOrNull()))
+                .filter(keys::contains)
+                .collect(Collectors.toSet());
+    }
+
+    @Override
+    public Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds) {
+        contentCalls.add("findVariantKeysOf");
+        return photoIds.stream()
+                .flatMap(photoId -> variantsOf(photoId).stream()
+                        .map(variant -> new StoredVariant(photoId, variant.attempt(), variant.kind())))
+                .collect(Collectors.toSet());
+    }
+
+    private boolean finish(String photoId, Consumer<ListingPhoto> outcome) {
+        ListingPhoto photo = photos.get(photoId);
+        if (photo == null || photo.status() != PhotoStatus.RECEIVED) {
+            return false;
+        }
+        outcome.accept(photo);
+        return true;
     }
 
     private Stream<ListingPhoto> createdSince(String uploadedBy, Instant since) {

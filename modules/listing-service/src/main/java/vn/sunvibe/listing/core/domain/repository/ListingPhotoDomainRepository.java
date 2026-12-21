@@ -3,15 +3,20 @@ package vn.sunvibe.listing.core.domain.repository;
 import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
+import vn.sunvibe.media.common.VariantKind;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
- * Repository Interface - the photos of listings and their memberships of revisions (listing-publish E06-S11 spec 5.4).
- * A photo changes only through the guarded updates, each of which answers whether its row changed; a photo or a
- * membership is never deleted (listing-publish BR-5).
+ * Repository Interface - the photos of listings, their memberships of revisions and their processed copies
+ * (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4). A photo changes only through the guarded updates, each of which
+ * answers whether its row changed; a photo or a membership is never deleted (listing-publish BR-5).
  */
 public interface ListingPhotoDomainRepository {
 
@@ -75,7 +80,58 @@ public interface ListingPhotoDomainRepository {
     boolean markRemoved(String listingId, int revisionNo, String photoId, String removedBy, Instant removedAt,
                         ListingHistoryEntry entryOrNull);
 
+    /** The photo, whatever its listing: for its processing, which has no user (listing-publish E06-S12 spec 3.1). */
+    Optional<ListingPhoto> find(String photoId);
+
+    /**
+     * Holds the lock of these bytes until the transaction ends: two uploads of one file are checked against each other
+     * one at a time (listing-publish BR-5; E06-S12 spec 5.5).
+     */
+    void lockContent(String contentSha256);
+
+    /**
+     * The units, each once, whose listings hold a photo with this hash, as the file received or as one of its processed
+     * copies, except the unit given (listing-publish BR-5; E06-S12 spec 3.5). Only a photo whose bytes arrived counts;
+     * whether it was removed since, rejected or failed does not matter.
+     */
+    List<String> findUnitsHoldingContent(String contentSha256, String exceptUnitId);
+
+    /** Ends a received photo with its processed copies, once. */
+    boolean finishReady(String photoId, Instant finishedAt, List<ListingPhotoVariant> variants);
+
+    /** Ends a received photo whose file is the problem, once. */
+    boolean finishRejected(String photoId, PhotoRejectionReason reason, Instant finishedAt);
+
+    /** Ends a received photo that could not be processed, once. */
+    boolean finishFailed(String photoId, Instant finishedAt);
+
+    /** The photos still waiting that were received at that time or earlier, the oldest first, at most {@code limit}. */
+    List<ReceivedSource> findReceivedBefore(Instant before, int limit);
+
+    /**
+     * Which of these quarantine keys are still needed at {@code now}: the source of a photo that waits for its
+     * processing, or the object of an upload that is running.
+     */
+    Set<String> findWaitingSourceKeys(Collection<String> keys, Instant now);
+
+    /** The processed copies recorded for these photos. */
+    Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds);
+
     /** A photo of a revision with its membership. */
     record Member(RevisionPhotoEntry entry, ListingPhoto photo) {
+    }
+
+    /** A waiting photo and where its source is. */
+    record ReceivedSource(String photoId, String quarantineKey) {
+
+        /** A key never reaches a log through this text. */
+        @Override
+        public String toString() {
+            return "ReceivedSource[" + photoId + "]";
+        }
+    }
+
+    /** One processed copy: of which photo, made by which attempt, and which of the three it is. */
+    record StoredVariant(String photoId, int attempt, VariantKind kind) {
     }
 }
