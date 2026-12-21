@@ -1,0 +1,36 @@
+package vn.sunvibe.listing.core.infrastructure.persistence.repository;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevisionPhotoEntity;
+import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevisionPhotoKey;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+/** Spring Data JPA Repository - the photos' memberships of revisions (listing-publish E06-S11 spec 5.4). */
+public interface ListingRevisionPhotoJpaRepository
+        extends JpaRepository<ListingRevisionPhotoEntity, ListingRevisionPhotoKey> {
+
+    /** The photo's membership of the lowest numbered revision; on idx_listing_revision_photos_photo. */
+    Optional<ListingRevisionPhotoEntity> findFirstByIdPhotoIdAndIdListingIdOrderByIdRevisionNoAsc(String photoId,
+                                                                                                  String listingId);
+
+    /** Each membership not removed (0) with its photo (1), in (added time, photo id) order; one statement. */
+    @Query("select m, p from ListingRevisionPhotoEntity m join ListingPhotoEntity p on p.id = m.id.photoId"
+            + " where m.id.listingId = :listingId and m.id.revisionNo = :revisionNo and m.removedAt is null"
+            + " order by m.addedAt, m.id.photoId")
+    List<Object[]> findMembers(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo);
+
+    /** Takes the photo out of the revision once; answers the rows written (0 or 1). */
+    @Modifying
+    @Query(value = "UPDATE listing_revision_photos SET removed_at = :removedAt, removed_by = :removedBy"
+            + " WHERE listing_id = :listingId AND revision_no = :revisionNo AND photo_id = :photoId"
+            + " AND removed_at IS NULL", nativeQuery = true)
+    int markRemoved(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo,
+                    @Param("photoId") String photoId, @Param("removedBy") String removedBy,
+                    @Param("removedAt") Instant removedAt);
+}

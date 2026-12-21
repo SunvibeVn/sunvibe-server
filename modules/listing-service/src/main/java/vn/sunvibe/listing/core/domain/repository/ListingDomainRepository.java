@@ -13,6 +13,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -156,8 +157,9 @@ public interface ListingDomainRepository {
     /**
      * The authors of each revision (listing-publish E06-S4 spec E06S4-D3, plan E06S4-P4): its creator, the actors of its
      * authoring history rows ({@code CREATED}, {@code REVISION_STARTED}, {@code REVISION_SAVED}, {@code TERMS_CAPTURED},
-     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}), and the authors of any revision it was copied from, followed
-     * back through every copy. One statement for the set; none for an empty set. A revision unknown here is left out.
+     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}, {@code PHOTO_ADDED}, {@code PHOTO_REMOVED}), and the authors of
+     * any revision it was copied from, followed back through every copy. One statement for the set; none for an empty
+     * set. A revision unknown here is left out.
      */
     Map<String, Set<String>> findAuthors(Collection<String> revisionIds);
 
@@ -314,4 +316,11 @@ public interface ListingDomainRepository {
      * on {@code idx_listing_history_listing}.
      */
     List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit);
+
+    /**
+     * What a submission and a Draft's read need of the revision's photos at {@code now} (listing-publish E06-S11 spec
+     * 5.4): the live ones not taken out, by the rule of {@code ListingPhoto.isLive}, and the captions of the received
+     * ones in (added time, photo id) order; {@link DraftPhotos#NONE} without any. One statement.
+     */
+    DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now);
 }

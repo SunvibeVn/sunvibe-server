@@ -18,6 +18,7 @@ import vn.sunvibe.listing.core.domain.model.listing.StopChange;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownHandling;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
@@ -89,6 +90,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private int publicListCandidateReads;
     private String leaseToken;
     private Instant leaseUntil;
+    private DraftPhotos draftPhotos = DraftPhotos.NONE;
 
     /** Stores a listing as if an earlier command had, without recording an insert. */
     public void put(Listing listing) {
@@ -513,6 +515,18 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     /** The stored row version; override to answer what a concurrent command left behind the lock. */
     protected Optional<Long> lockedVersion(String listingId) {
         return stored(listingId).map(Listing::rowVersion);
+    }
+
+    /** What {@link #putDraftPhotos} set for every revision; none by default. */
+    @Override
+    public DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now) {
+        calls.add("findDraftPhotos " + listingId + " " + revisionNo + " " + now);
+        return draftPhotos;
+    }
+
+    /** The photos the next reads find in a Draft (listing-publish E06-S11 spec 5.4). */
+    public void putDraftPhotos(DraftPhotos photos) {
+        draftPhotos = photos;
     }
 
     @Override

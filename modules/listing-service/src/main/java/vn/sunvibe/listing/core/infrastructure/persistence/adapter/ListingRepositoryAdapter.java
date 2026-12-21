@@ -41,6 +41,8 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
@@ -68,6 +70,7 @@ import vn.sunvibe.listing.core.infrastructure.persistence.mapper.manual.ListingE
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingFreshnessRecordJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingHistoryJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPublicationFeeJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPublicationJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionFeeJpaRepository;
@@ -370,6 +373,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     private final ListingRevisionReviewJpaRepository reviews;
     private final ListingPublicationJpaRepository publications;
     private final ListingPublicationFeeJpaRepository publicationFees;
+    private final ListingPhotoJpaRepository photos;
     private final ListingEntityMapper mapper;
 
     @PersistenceContext
@@ -1403,7 +1407,24 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 ListingState.valueOf((String) row[offset + 4]));
     }
 
-    private static boolean violates(RuntimeException e, String constraintName) {
+    /**
+     * listing-publish E06-S11 spec 5.4: one statement over the revision's memberships not removed; a row per live photo,
+     * the captions of the received ones in the order they were added.
+     */
+    @Override
+    public DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now) {
+        List<ListingPhotoJpaRepository.DraftPhotoRow> live = photos.findDraftPhotos(listingId, revisionNo, now);
+        if (live.isEmpty()) {
+            return DraftPhotos.NONE;
+        }
+        return new DraftPhotos(live.size(), live.stream()
+                .filter(row -> PhotoStatus.valueOf(row.getStatus()) == PhotoStatus.RECEIVED && row.getCaption() != null)
+                .map(ListingPhotoJpaRepository.DraftPhotoRow::getCaption)
+                .toList());
+    }
+
+    /** Whether the constraint of that name refused the write; the photo adapter asks it too. */
+    static boolean violates(RuntimeException e, String constraintName) {
         Throwable current = e;
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
             if (current instanceof org.hibernate.exception.ConstraintViolationException violation
