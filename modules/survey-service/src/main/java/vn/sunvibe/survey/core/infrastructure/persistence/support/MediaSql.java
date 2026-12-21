@@ -48,6 +48,13 @@ public final class MediaSql {
             + " WHERE m.source_sha256 = :sha256 AND c.lead_id = :leadId AND m.content_received_at IS NOT NULL"
             + " AND c.visit_appointment_id <> (SELECT v.visit_appointment_id FROM survey_checklists v"
             + " WHERE v.id = :checklistId) ORDER BY m.id";
+    /**
+     * listing-publish E06-S12 spec 5.7: whether the hash is the source of a photo whose bytes arrived or one of its
+     * copies; each table through its own index.
+     */
+    public static final String EXISTS_WITH_CONTENT = "SELECT EXISTS (SELECT 1 FROM survey_media"
+            + " WHERE source_sha256 = :sha256 AND content_received_at IS NOT NULL"
+            + " UNION ALL SELECT 1 FROM survey_media_variants WHERE sha256 = :sha256)";
     /** survey-media spec 4.4 step 2: the claim of an upload, enforcing the 60-minute window. */
     public static final String CLAIM_IF_AWAITING = "UPDATE survey_media SET status = 'RECEIVING',"
             + " receive_token = :token, receive_key = :attemptKey, receive_started_at = :now, version = version + 1"
