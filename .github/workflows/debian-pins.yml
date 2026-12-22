@@ -1,0 +1,28 @@
+name: Debian pins
+
+# The image Dockerfiles install from snapshot.debian.org at a fixed date (SV-220), so a Debian security fix changes no
+# build and turns no pull request red. This job is what says that one is out: it fails and names the packages. It is no
+# required check and runs on no pull request. What to do when it is red: scripts/ops/README.md section 7.
+on:
+  schedule:
+    # Mondays 01:23 UTC, 08:23 in Vietnam; off the full hour, when GitHub delays scheduled runs
+    - cron: "23 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debian-pins
+  cancel-in-progress: false
+
+jobs:
+  debian-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No package of our images is behind the Debian security archive
+        run: bash scripts/ci/check-debian-pins.sh
