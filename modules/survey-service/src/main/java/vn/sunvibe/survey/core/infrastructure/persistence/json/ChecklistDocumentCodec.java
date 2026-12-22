@@ -62,12 +62,14 @@ import java.util.Set;
  * {@link EvidenceEntry}, changes:
  * <ol>
  * <li><b>A new field</b>, never a primitive: list it in {@link #ADDED_FIELDS}. A document without it reads as null and
- * is written back without it, so its bytes and the hash of a submitted revision stay what they were. Then:
+ * is written back without the key, so the hash of a submitted revision stays what it was. Then:
  * <ul>
- * <li>Make the readers accept the null. A missing {@code Field} or {@code SourcedField} becomes UNKNOWN in
- * {@code InputForm.ofStored}, as the shared wet areas do, never here or in the record: that would change the bytes. G1
- * is also read without it ({@code ReadinessCalculator}, {@code ChecklistViewAssembler}, {@code ChecklistSubmitter}).
- * Test an old document in the view, the readiness, a save that changes nothing and the submission.</li>
+ * <li>Make the readers accept the null. A missing {@code Field} or {@code SourcedField} becomes UNKNOWN in {@code
+ * InputForm.ofStored}, as the shared wet areas do, never here or in the record: that would change what is written and
+ * hashed. Some readers take the stored content as it is: G1 in {@code ReadinessCalculator}, {@code
+ * ChecklistViewAssembler} and {@code ChecklistSubmitter}, G4 where the photos a checklist needs are worked out, every
+ * group in {@code SurveyIntakeSourceService}. Test an old document in the view, the readiness, a save that changes
+ * nothing, the submission and the property intake.</li>
  * <li>In a plain nullable field null also means "left blank". Use a {@code Field} or {@code SourcedField} when it must
  * stay visible that the question was not asked yet.</li>
  * <li>Add it where records are copied by hand: {@code ChecklistUnits}, and for {@link UnitMeta} also {@link Tombstone}
@@ -76,7 +78,9 @@ import java.util.Set;
  * <li><b>A field removed, renamed or given another type or meaning, an enum value removed or renamed:</b> a new schema
  * number, and the content of every older schema converted before it is read into today's records. The branch of schema
  * 1 converts the envelope only. The hash of converted content is another one: keep the stored {@code contentSha256}.
- * Submitted spaces, group versions and corrected units carry no schema, so they only ever get new fields.</li>
+ * Submitted spaces, group versions and corrected units carry no schema, so they only ever get new fields. The round
+ * trips of {@code StoredChecklistDocumentTest} then end in the new schema: change what they expect, never the
+ * files.</li>
  * <li><b>In every case</b> add a frozen document with the new shape to {@code StoredChecklistDocumentTest} and change
  * none of those it has. An unknown key or enum value always fails: an older server must not read a newer document and
  * drop the key at its next save. So old and new instances do not run side by side over such a change, and there is no

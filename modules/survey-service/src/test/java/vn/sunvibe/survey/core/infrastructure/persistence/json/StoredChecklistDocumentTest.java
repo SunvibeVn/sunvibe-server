@@ -20,13 +20,21 @@ import vn.sunvibe.survey.core.domain.model.media.EvidenceCategory;
 import vn.sunvibe.survey.core.domain.policy.checklist.CorrectedUnit;
 import vn.sunvibe.survey.core.domain.policy.checklist.SubmissionHash;
 import vn.sunvibe.survey.core.infrastructure.persistence.json.ChecklistDocumentCodec.AddedField;
+import vn.sunvibe.survey.core.infrastructure.persistence.json.ChecklistDocumentCodec.StoredDocument;
+import vn.sunvibe.survey.core.infrastructure.persistence.json.ChecklistDocumentCodec.StoredGroup;
+import vn.sunvibe.survey.core.infrastructure.persistence.json.ChecklistDocumentCodec.StoredSnapshot;
+import vn.sunvibe.survey.core.infrastructure.persistence.json.ChecklistDocumentCodec.StoredTombstone;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -38,7 +46,6 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -58,16 +65,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class StoredChecklistDocumentTest {
 
     /** The frozen group documents by file name. Add one for each new shape. */
-    private static final Map<String, ChecklistGroup> DOCUMENTS = ChecklistGroup.stored().stream()
-            .collect(Collectors.toMap(ChecklistGroup::name, Function.identity()));
+    private static final Map<String, ChecklistGroup> DOCUMENTS = Map.of(
+            "IDENTIFICATION", ChecklistGroup.IDENTIFICATION, "PARTS", ChecklistGroup.PARTS,
+            "DIMENSIONS", ChecklistGroup.DIMENSIONS, "CONDITION", ChecklistGroup.CONDITION,
+            "AMENITIES", ChecklistGroup.AMENITIES, "SAFETY", ChecklistGroup.SAFETY, "TERMS", ChecklistGroup.TERMS);
 
     private static final ChecklistDocumentCodec CODEC = new ChecklistDocumentCodec();
     /** Stands for a field added today: documents stored before it do not have the key. */
     private static final AddedField ADDED = new AddedField(TermsCommon.class, "handoverMaintenance");
-    private static final ChecklistDocumentCodec AFTER_THE_ADDITION = new ChecklistDocumentCodec(
-            Stream.concat(ChecklistDocumentCodec.ADDED_FIELDS.stream(), Stream.of(ADDED)).collect(Collectors.toSet()));
+    private static final Set<AddedField> LISTED = Stream.concat(ChecklistDocumentCodec.ADDED_FIELDS.stream(),
+            Stream.of(ADDED)).collect(Collectors.toSet());
+    private static final ChecklistDocumentCodec AFTER_THE_ADDITION = new ChecklistDocumentCodec(LISTED);
     private static final JsonMapper TREE = JsonMapper.builder().enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).build();
+    /** The types of stored fields that hold no record or enum of their own. */
+    private static final Set<Type> PLAIN = Set.of(int.class, long.class, boolean.class, Integer.class, Long.class,
+            Boolean.class, BigDecimal.class, String.class, Instant.class, LocalDate.class, List.class, Map.class,
+            JsonNode.class);
     private static final List<EvidenceEntry> EVIDENCE = List.of(new EvidenceEntry("01JMEDIA000000000000000001",
             EvidenceCategory.EXTERIOR_ACCESS, "01JSPACE000000000000000001", "P101", "ab".repeat(32)));
     /** The {@code contentSha256} a submission of the frozen contents and that photo was stored with. */
@@ -108,7 +122,13 @@ class StoredChecklistDocumentTest {
             collectFilled(document.placeNamesOrNull(), filled);
             document.meta().values().forEach(meta -> collectFilled(meta, filled));
             document.tombstones().values().forEach(tombstone -> collectFilled(tombstone, filled));
+            JsonNode layout = TREE.readTree(stored(file));
+            collectFilled(StoredDocument.class, layout, filled);
+            layout.get("tombstones").forEach(unit -> collectFilled(StoredTombstone.class, unit, filled));
         });
+        JsonNode checkpoint = TREE.readTree(stored("CHECKPOINT"));
+        collectFilled(StoredSnapshot.class, checkpoint, filled);
+        checkpoint.get("groups").forEach(group -> collectFilled(StoredGroup.class, group, filled));
         collectFilled(CODEC.readSubmittedSpaces(stored("SUBMITTED_SPACES")), filled);
         collectFilled(CODEC.readCorrectedUnits(stored("CORRECTED_UNITS")), filled);
         collectFilled(EVIDENCE, filled);
@@ -132,7 +152,7 @@ class StoredChecklistDocumentTest {
     void everyStoredEnumValue_isStillKnown() {
         Map<String, Set<String>> known = new TreeMap<>();
         storedTypes().stream().filter(Class::isEnum).forEach(type -> known.put(type.getSimpleName(),
-                Arrays.stream(type.getEnumConstants()).map(value -> ((Enum<?>) value).name())
+                Arrays.stream(type.getEnumConstants()).map(Object::toString)
                         .collect(Collectors.toCollection(TreeSet::new))));
         Map<String, Set<String>> stored = new TreeMap<>();
         TREE.readTree(stored("ENUM_VALUES")).properties().forEach(entry -> {
@@ -210,19 +230,20 @@ class StoredChecklistDocumentTest {
         everyStoredShape((file, read) -> {
             JsonNode root = TREE.readTree(stored(file));
             for (String path : recordKeys(root, "")) {
-                if (path.endsWith("/content/common/" + ADDED.name())) {
+                int name = path.lastIndexOf('/');
+                JsonNode damaged = root.deepCopy();
+                ObjectNode item = (ObjectNode) damaged.at(path.substring(0, name));
+                if (isListed(item, path.substring(name + 1))) {
                     continue;
                 }
-                JsonNode damaged = root.deepCopy();
-                int name = path.lastIndexOf('/');
-                ((ObjectNode) damaged.at(path.substring(0, name))).remove(path.substring(name + 1));
+                item.remove(path.substring(name + 1));
 
                 assertThrows(IllegalStateException.class, () -> read.accept(damaged.toString()),
                         file + " without " + path);
                 removed[0]++;
             }
         });
-        assertTrue(removed[0] > 600, "keys tried: " + removed[0]);
+        assertTrue(removed[0] > 1400, "keys tried: " + removed[0]);
     }
 
     /** The key of a newer server: read by an older one it would be lost at the next save. */
@@ -249,8 +270,7 @@ class StoredChecklistDocumentTest {
     /** An old document would read as 0 or false, a value nobody gave. */
     @Test
     void addedField_ofAPrimitiveType_isRefused() {
-        assertThrows(IllegalArgumentException.class, () -> new AddedField(ChecklistDocumentCodec.StoredGroup.class,
-                "version"));
+        assertThrows(IllegalArgumentException.class, () -> new AddedField(StoredGroup.class, "version"));
     }
 
     // ==================== helpers ====================
@@ -261,6 +281,21 @@ class StoredChecklistDocumentTest {
         check.accept("CHECKPOINT", AFTER_THE_ADDITION::readSnapshot);
         check.accept("SUBMITTED_SPACES", AFTER_THE_ADDITION::readSubmittedSpaces);
         check.accept("CORRECTED_UNITS", AFTER_THE_ADDITION::readCorrectedUnits);
+    }
+
+    /** Whether the key is a listed field: the object has the shape of the record the field was added to. */
+    private static boolean isListed(ObjectNode item, String key) {
+        return LISTED.stream().filter(field -> field.name().equals(key)).anyMatch(field -> {
+            Set<String> components = Arrays.stream(field.type().getRecordComponents()).map(RecordComponent::getName)
+                    .collect(Collectors.toSet());
+            return components.containsAll(item.propertyNames());
+        });
+    }
+
+    /** The keys of one stored layout that have a value, as Type.field. */
+    private static void collectFilled(Class<? extends Record> layout, JsonNode item, Set<String> filled) {
+        item.properties().stream().filter(entry -> !entry.getValue().isNull())
+                .forEach(entry -> filled.add(layout.getSimpleName() + "." + entry.getKey()));
     }
 
     /** The fields that have a value in this record and below, as Type.field. */
@@ -282,23 +317,30 @@ class StoredChecklistDocumentTest {
         }
     }
 
-    /** Every record and enum the stored JSON is read into, found from the fields of the records. */
+    /** Every record and enum that is stored, found from the fields of the records; schema 1 is read only. */
     private static Set<Class<?>> storedTypes() {
         Set<Class<?>> types = new LinkedHashSet<>();
         Arrays.stream(GroupContent.class.getPermittedSubclasses()).forEach(type -> addTypes(type, types));
-        List.of(UnitMeta.class, Tombstone.class, ObservedPlaceNames.class, SubmittedSpace.class, CorrectedUnit.class,
+        List.of(StoredDocument.class, StoredTombstone.class, StoredSnapshot.class, StoredGroup.class, UnitMeta.class,
+                Tombstone.class, ObservedPlaceNames.class, SubmittedSpace.class, CorrectedUnit.class,
                 EvidenceEntry.class, ChecklistGroup.class).forEach(type -> addTypes(type, types));
         return types;
     }
 
+    /** A type this walk does not know fails the test: what is below it would go unchecked. */
     private static void addTypes(Type type, Set<Class<?>> types) {
         if (type instanceof ParameterizedType generic) {
             addTypes(generic.getRawType(), types);
             Arrays.stream(generic.getActualTypeArguments()).forEach(argument -> addTypes(argument, types));
-        } else if (type instanceof Class<?> found && (found.isRecord() || found.isEnum()) && types.add(found)
-                && found.isRecord()) {
-            Arrays.stream(found.getRecordComponents()).forEach(component -> addTypes(component.getGenericType(),
-                    types));
+        } else if (type instanceof Class<?> found && found.isRecord()) {
+            if (types.add(found)) {
+                Arrays.stream(found.getRecordComponents()).forEach(component -> addTypes(component.getGenericType(),
+                        types));
+            }
+        } else if (type instanceof Class<?> found && found.isEnum()) {
+            types.add(found);
+        } else if (!(type instanceof TypeVariable<?>) && !PLAIN.contains(type)) {
+            throw new AssertionError("Teach this test the stored type " + type.getTypeName());
         }
     }
 
