@@ -43,7 +43,8 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
 - Export API contract: ./gradlew exportOpenApi -> api/openapi.json (commit it; CI fails when the export differs from
   the committed file). Swagger UI (local): http://localhost:8081/swagger-ui/index.html
 - Migration history: bash scripts/ci/check-migration-history.sh origin/main --include-worktree (CI job
-  migration-history fails a PR that changes a migration of its base branch).
+  migration-history fails a PR that changes a migration of its base branch, or adds one whose version is not later than
+  every migration at the tip of that branch; for a PR into staging pass origin/staging).
 - Tooling tests (Claude/Codex hooks, CI scripts; temporary Git repos only): node --test "scripts/tests/*.test.mjs"
 
 ## Modules
@@ -53,14 +54,20 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
 - modules/auth-service: login by email or phone, refresh-token rotation, registration, email bind and replace, phone
   verification, password reset, audit, rate limit. A Java Flyway migration lives in src/main/java/db/migration.
 - modules/property-service: properties (prices, images, amenities, rules, documents, availability), units and
-  ownership, the province/ward catalog.
+  ownership, the inventory intake of a lead with the owner's confirmation, the province/ward catalog.
 - modules/acquisition-service: owner intake (public form), owner leads, ward territories, the staff lead queue
   and the requirement change of a lead.
 - modules/survey-service: survey appointments of owner leads (booking, change, confirmation, cancellation, visit,
-  re-survey, resume) and the staff survey list; it moves leads only through the use case acquisition publishes.
-- modules/brokerage-service, modules/listing-service, modules/notification-service: empty placeholders (target names, ADR-003). A new module must be added to settings.gradle.kts and app/build.gradle.kts.
+  re-survey, resume) and the staff survey list, the survey checklists and their review, the survey photos; it moves
+  leads only through the use case acquisition publishes.
+- modules/brokerage-service: brokerage agreements (E05): eligibility, drafts, sending, the owner's answers, activation,
+  suspension, termination.
+- modules/listing-service: listings (E06, E07): revisions and their review, publication, pauses, takedowns, freshness,
+  the public read and list, reports.
+- modules/notification-service: empty placeholder (target name, ADR-003).
 - modules/media-library (ADR-013): the stateless library of media clients for survey and listing, package
-  `vn.sunvibe.media` (.claude/rules/listing-media.md). It exists once the owner's build change registers it.
+  `vn.sunvibe.media` (.claude/rules/listing-media.md).
+- A new module must be added to settings.gradle.kts and app/build.gradle.kts.
 
 ## Architecture
 - DDD + Hexagonal + CQRS. Package root per module: vn.sunvibe.<module>.core.{domain,application,infrastructure,presentation,shared}.
@@ -73,7 +80,7 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
 - Cross-module calls (../docs/decisions/ADR-009-cross-module-ports.md): the consumer declares a port in its
   core/application/shared/external/<topic>/, the provider publishes a use case, and the adapter lives in app
   (vn.sunvibe.integration.<Provider><Topic>Adapter, with a unit test). No Gradle dependency between feature modules:
-  only feature -> shared-service and app -> any module, plus, once the build registers it, survey-service and
+  only feature -> shared-service and app -> any module, plus survey-service and
   listing-service -> media-library -> shared-service (amendment of 2026-11-14). ./gradlew checkModuleBoundaries (part of check/build) fails otherwise.
 - Full guide: docs/architecture/backend-architecture.md (overview, package tree, dependency rules)
   and docs/architecture/layer-guide.md (per-layer rules with examples). Cross-repo: ../docs/architecture.md
@@ -105,8 +112,9 @@ Each step is its own evidence; a passing compile (the Claude Stop hook) is not a
 1. ./gradlew build passes: unit and API tests, the PostgreSQL tests on Testcontainers (Docker must run), ArchUnit
    and checkModuleBoundaries.
 2. API changed: ./gradlew exportOpenApi and commit api/openapi.json; a second export leaves it unchanged.
-3. No migration of the base branch changed: bash scripts/ci/check-migration-history.sh origin/main --include-worktree
-   (it compares with the fork point; a migration committed earlier on this branch is protected only by review).
+3. No migration of the base branch changed, and every new one is later than its latest: git fetch, then
+   bash scripts/ci/check-migration-history.sh origin/main --include-worktree (origin/staging for a PR into staging;
+   changes are compared with the fork point, so one committed earlier on this branch is protected only by review).
 4. Independent review without open Blocker or Major findings, against ../docs/setup/checklists/be-review.md and
    .claude/rules/review-policy.md (Claude: code-reviewer, plus security-reviewer / migration-specialist when their
    triggers apply).

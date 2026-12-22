@@ -110,10 +110,13 @@ replaces its entry with the new classes. The list, with a reason per class, and 
 | Codec | object to stored text and back | |
 | Policy | a pure decision: may, must, which | |
 | Rules | pure checks of values that return violations | |
+| Checks | application: the checks of one command that need more than the values, such as a repository or a port (`ChecklistGroupChecks`) | beside its `*Service`, in the caller's transaction; a check of values alone is `Rules` |
+| Steps | application: the parts of one or more commands that run inside the transaction of the service that calls them (`MediaUploadSteps`, `ChecklistReviewSteps`) | beside its `*Service`; no `@Transactional`, no use case interface |
 | Normalizer | a pure function that reduces a text to the form it is compared in | |
 | Result | what a command returns | existing query results keep their name |
 | View | what a query returns | |
 | Facts | read snapshot passed across a port | |
+| Row | one row as it is stored or read; in a feature module a record in `domain/` (`StaffAccountRow`, the insert-only `ChecklistTakeoverRow`) or the projection interface of a JPA query (`CycleRow`), in the outbox the worker's `ClaimedRow` | a record or an interface, never an `*Entity` or a DTO |
 | Type | classification that is stored or exposed | |
 | Kind | a discriminator used only inside code | |
 | Input | nested part of a request DTO | top-level stays `*Request` |
