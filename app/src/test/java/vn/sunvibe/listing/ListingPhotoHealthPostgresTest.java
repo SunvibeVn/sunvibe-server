@@ -5,12 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason.NOT_STARTED;
+import static vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason.SCANNER;
 import static vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason.STORE;
 
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
@@ -33,7 +40,7 @@ import vn.sunvibe.listing.core.domain.repository.PhotoIntakeHealthDomainReposito
  * The one health row of the photo intake on a real PostgreSQL (listing-publish E06-S13 spec 5.4, 5.5, S13-AC-14): a pause
  * keeps its first time, every failure counts, and only a clean sweep that saw every failure opens the intake. The
  * annotations are those of {@link ListingPhotoJobPostgresTest}, so this class shares its context; the times come from the
- * JVM clock. Needs Docker.
+ * JVM clock. Needs Docker; a Linux run is the evidence of a race test.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
@@ -135,6 +142,52 @@ class ListingPhotoHealthPostgresTest {
 		assertFalse(tx(() -> health.finishSweep(0, false, now)));
 
 		assertEquals(new PhotoIntakeHealth(0, null, now, null, null, seededAt, NOT_STARTED), health.read());
+	}
+
+	/** Two instances: the close of a sweep that waits for a pause sees it, although it began before that one committed. */
+	@Test
+	void finishSweep_pauseOfAnotherInstanceStillOpen_waitsAndStaysPaused() {
+		long atStart = health.read().failureSeq();
+
+		assertFalse(behind(() -> health.pause(STORE, now), () -> health.finishSweep(atStart, true, now.plusSeconds(1))));
+
+		assertEquals(new PhotoIntakeHealth(1, now, now.plusSeconds(1), null, null, seededAt, STORE), health.read());
+	}
+
+	/** Two instances find the store down at once: one pause begins, and the later one knows that it goes on. */
+	@Test
+	void pause_pauseOfAnotherInstanceStillOpen_waitsAndGoesOn() {
+		open();
+
+		assertEquals(Optional.of(STORE),
+				behind(() -> health.pause(STORE, now), () -> health.pause(SCANNER, now.plusSeconds(1))));
+
+		assertEquals(new PhotoIntakeHealth(2, now.plusSeconds(1), null, null, null, now, SCANNER), health.read());
+	}
+
+	/** What the second write answers when the first one's transaction is open until the second is seen waiting for it. */
+	private <T> T behind(Supplier<?> first, Supplier<T> second) {
+		try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+			Future<T> later = tx(() -> {
+				first.get();
+				Future<T> waiting = executor.submit(() -> tx(second));
+				awaitWaiter(waiting);
+				return waiting;
+			});
+			return later.get(20, TimeUnit.SECONDS);
+		} catch (InterruptedException | ExecutionException | TimeoutException e) {
+			throw new AssertionError("the other transaction did not end", e);
+		}
+	}
+
+	private void awaitWaiter(Future<?> blocked) {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+		while (jdbc.queryForObject("SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted"
+				+ " AND transactionid = pg_current_xact_id()::xid", Integer.class) == 0) {
+			assertFalse(blocked.isDone(), "the other transaction did not wait");
+			assertTrue(System.nanoTime() < deadline, "nobody waits for the row");
+			Thread.onSpinWait();
+		}
 	}
 
 	private void open() {
