@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Computes where a lead's intake stands (property-create intake spec 4.1, 4.4, 4.10). Reads only: it stores nothing, so a GET
@@ -100,7 +101,7 @@ public class IntakeEvaluator {
         List<GateReason> gate = IntakeGate.reasons(new IntakeGate.Facts(lead.intent(), lead.status(), source.isPresent(),
                 source.map(IntakeSource::usable).orElse(false), source.map(IntakeEvaluator::assetType).orElse(null),
                 source.map(IntakeEvaluator::scope).orElse(null),
-                reconciliationRequired(latestCompleted, current, marks, caseFacts), wholeLeadRestricted(ofLead)));
+                reconciliationRequired(latestCompleted, rows, marks), wholeLeadRestricted(ofLead)));
         return new IntakeState(lead, source, marks, rows, sourceFacts, current, effective, latestRequest, proof, proofLive,
                 caseFacts, readings, forced, latestCompleted, ofLead, gate);
     }
@@ -223,23 +224,30 @@ public class IntakeEvaluator {
     }
 
     /**
-     * D5-12, property-create BR-20: the source of the lead's result carries a wrong-asset or wrong-owner mark, or a manager ruled the earlier
-     * result out for this row, so no legal target is left.
+     * D5-12, property-create BR-20: the source of the lead's result carries a wrong-asset or wrong-owner mark, or a manager
+     * ruled the result out, so no legal target is left and nothing lifts it.
      */
-    private static boolean reconciliationRequired(InventoryIntake latestCompleted, InventoryIntake current,
-                                                  List<IntakeSource.MarkedRevision> marks, List<CaseFacts> caseFacts) {
+    private boolean reconciliationRequired(InventoryIntake latestCompleted, List<InventoryIntake> rows,
+                                           List<IntakeSource.MarkedRevision> marks) {
         if (latestCompleted == null) {
             return false;
         }
         boolean wrongSource = marks.stream().anyMatch(mark -> mark.revisionId().equals(latestCompleted.getSourceChecklistId())
                 && reconciliationKind(mark.kind()));
-        if (wrongSource) {
-            return true;
-        }
-        boolean earlier = !latestCompleted.equals(current);
-        return earlier && caseFacts.stream().map(CaseFacts::row).anyMatch(row -> row.getStatus() == CaseStatus.DECIDED
-                && row.getOutcome() == CaseOutcome.DIFFERENT_ASSET
-                && Objects.equals(row.getCandidatePropertyId(), latestCompleted.getResultPropertyId()));
+        return wrongSource || ruledOut(latestCompleted, rows);
+    }
+
+    /**
+     * A DIFFERENT_ASSET ruling against the result on any intake made after it, whatever that row's scope or state (SV-302).
+     * A ruling on an earlier row does not count: it binds its own intake and scope (property-create intake spec 4.7), and the
+     * lead linked to the property lawfully after it. A completed row takes no ruling, because its open case reads closed.
+     */
+    private boolean ruledOut(InventoryIntake latestCompleted, List<InventoryIntake> rows) {
+        Set<String> laterRows = rows.stream().filter(row -> row.getIntakeNo() > latestCompleted.getIntakeNo())
+                .map(InventoryIntake::getId).collect(Collectors.toSet());
+        return cases.findForIntakes(laterRows).stream().anyMatch(item -> laterRows.contains(item.getIntakeId())
+                && item.getStatus() == CaseStatus.DECIDED && item.getOutcome() == CaseOutcome.DIFFERENT_ASSET
+                && Objects.equals(item.getCandidatePropertyId(), latestCompleted.getResultPropertyId()));
     }
 
 }

@@ -208,7 +208,7 @@ class ChecklistPersistencePostgresTest {
 				correction));
 		saves.save(new ChecklistSave(9102L, checklist.getId(), ChecklistGroup.DIMENSIONS, 1L, SALE_B, NOW, null));
 		securityEvents.save(new SurveySecurityEvent(9201L, SALE_B, LEAD, SecurityResourceType.CHECKPOINT,
-				checklist.getId().getValue() + ":2", SecurityAction.READ, SecurityOutcome.NOT_VISIBLE, "corr-1", NOW));
+				checklist.getId().getValue() + ":2", SecurityAction.READ, SecurityOutcome.NOT_VISIBLE, "corr-1", NOW, null));
 		accessLogs.save(SurveyAccessLog.create(9301L, LEAD, SALE_B, NOW, AccessResourceType.CHECKLIST,
 				checklist.getId().getValue()));
 		accessLogs.save(SurveyAccessLog.create(9302L, LEAD, SALE_B, NOW.plusSeconds(1)));

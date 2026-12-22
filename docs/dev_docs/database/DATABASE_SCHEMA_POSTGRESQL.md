@@ -45,7 +45,7 @@ CREATE EXTENSION IF NOT EXISTS "postgis";
 -- PHÂN HỆ 1: NGƯỜI DÙNG, PHÂN QUYỀN & NHÂN VIÊN (IDENTITY & RBAC)
 -- ============================================================================
 
--- Source of truth: Flyway migrations in modules/auth-service/src/main/resources/db/migration/; id_card_number holds AES-256-GCM ciphertext (blind index in id_card_number_hash).
+-- Source of truth: Flyway migrations in modules/auth-service/src/main/resources/db/migration/; id_card_number holds AES-256-GCM ciphertext (blind index in id_card_number_hash); both start with v1.<key id>. (scripts/ops/README.md section 15).
 CREATE TABLE users (
     id VARCHAR(26) NOT NULL PRIMARY KEY,
     full_name VARCHAR(100) NOT NULL,

@@ -8,6 +8,7 @@ import vn.sunvibe.survey.core.domain.model.media.HourlyUsage;
 import vn.sunvibe.survey.core.domain.model.media.MediaCounterKind;
 import vn.sunvibe.survey.core.domain.model.security.SecurityAction;
 import vn.sunvibe.survey.core.domain.model.security.SecurityOutcome;
+import vn.sunvibe.survey.core.domain.model.security.SecurityResourceType;
 import vn.sunvibe.survey.core.domain.repository.media.MediaCountersRepository;
 import vn.sunvibe.survey.core.infrastructure.persistence.support.MediaSql;
 
@@ -78,19 +79,20 @@ public class MediaCountersJdbcAdapter implements MediaCountersRepository {
     }
 
     @Override
-    public boolean tryLockEventKey(String userId, String resourceId, SecurityAction action,
-                                   SecurityOutcome outcome) {
+    public boolean tryLockEventKey(String userId, SecurityResourceType resourceType, String resourceId,
+                                   SecurityAction action, SecurityOutcome outcome) {
         return Boolean.TRUE.equals(jdbc.queryForObject(MediaSql.TRY_LOCK_EVENT_KEY, new MapSqlParameterSource(
-                "namespace", MediaSql.EVENT_LOCK_NAMESPACE).addValue("key", userId + "|" + resourceId + "|" + action
-                + "|" + outcome), Boolean.class));
+                "namespace", MediaSql.EVENT_LOCK_NAMESPACE).addValue("key", userId + "|" + resourceType + "|"
+                + resourceId + "|" + action + "|" + outcome), Boolean.class));
     }
 
     @Override
-    public boolean hasRecentEvent(String userId, String resourceId, SecurityAction action, SecurityOutcome outcome,
-                                  Instant since) {
+    public boolean hasRecentEvent(String userId, SecurityResourceType resourceType, String resourceId,
+                                  SecurityAction action, SecurityOutcome outcome, Instant since) {
         return Boolean.TRUE.equals(jdbc.queryForObject(MediaSql.HAS_RECENT_EVENT,
-                new MapSqlParameterSource("userId", userId).addValue("resourceId", resourceId)
-                        .addValue("action", action.name()).addValue("outcome", outcome.name())
+                new MapSqlParameterSource("userId", userId).addValue("resourceType", resourceType.name())
+                        .addValue("resourceId", resourceId).addValue("action", action.name())
+                        .addValue("outcome", outcome.name())
                         .addValue("since", time(since)), Boolean.class));
     }
 

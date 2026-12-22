@@ -85,6 +85,8 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
 
     /** survey-checklist submission spec 7.3: the field of a refusal by the survey record. */
     private static final String CHECKLIST = "checklist";
+    /** The refusal of a resumption: its default message names a booking. */
+    private static final String RESUME_REFUSED_MESSAGE = "The survey of this lead cannot be resumed now.";
 
     private final SurveyAppointmentDomainRepository appointments;
     private final SurveyResumptionDomainRepository resumptions;
@@ -285,7 +287,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
         SurveyAppointment visit = record.currentVisit().orElseThrow(NoCurrentVisitException::new);
         LeadMoveTarget target = records.resumeTarget(record, lead.intentCycle())
                 .map(resume -> LeadMoveTarget.valueOf(resume.name()))
-                .orElseThrow(() -> new SurveyNotAllowedException(CHECKLIST, List.of()));
+                .orElseThrow(() -> new SurveyNotAllowedException(CHECKLIST, List.of(), RESUME_REFUSED_MESSAGE));
         command.basis().requireWithin("basis",
                 lead.onHoldSince() == null ? null : SurveyTimeRules.vietnamDate(lead.onHoldSince()),
                 SurveyTimeRules.vietnamDate(now));

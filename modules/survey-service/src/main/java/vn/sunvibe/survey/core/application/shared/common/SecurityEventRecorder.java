@@ -12,7 +12,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.shared.logging.RequestId;
-import vn.sunvibe.shared.time.AppClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.domain.model.security.SecurityAction;
 import vn.sunvibe.survey.core.domain.model.security.SecurityOutcome;
@@ -24,32 +23,31 @@ import vn.sunvibe.survey.core.domain.repository.common.SurveySecurityEventDomain
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.time.temporal.ChronoUnit;
 
 /**
- * Writes the security events of the checklist boundary (survey-checklist BR-20, E-2 and spec 4.10, A-24, PD-6): after the
- * refused request's transaction has completed (also a rollback), in a short transaction of their own, so the refusal's
- * rollback cannot remove them. Outside a transaction they are written at once. A failing write is logged with ids only
- * and never changes the answer.
+ * Writes the security events of the survey boundary (survey-checklist BR-20, E-2 and spec 4.10, A-24, PD-6;
+ * survey-media spec A-19, 4.9), each with the client's correlation id and the server's request id.
  * <p>
- * Survey-media events (spec A-19, 4.9) also store the server request id. Its refusal events are throttled: at most
- * one per user, resource, action and outcome a minute, decided under that key's advisory lock in their own READ
- * COMMITTED transaction; a writer that finds the key's lock taken skips, so refusals never queue on it, and the media
- * services write them once their own transaction has released its connection. Its action events (HOLD, RELEASE, SCAN)
- * are written in the caller's transaction, never throttled, so they exist exactly when the action committed.
+ * Refusals are deferred while the refused transaction runs, so its rollback cannot remove them, and written by
+ * {@link #endRequest()} once the request holds no connection. They are throttled (SV-052): at most one per user,
+ * resource, action and outcome a minute, decided under that key's advisory lock in their own READ COMMITTED
+ * transaction; a writer that finds the key's lock taken skips, so refusals never queue on it. A failing write is
+ * logged with ids only and never changes the answer.
+ * <p>
+ * Action events (HOLD, RELEASE, SCAN) are written in the caller's transaction, never throttled, so they exist exactly
+ * when the action committed.
  */
 @Component
 public class SecurityEventRecorder {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityEventRecorder.class);
-    /** Throttled refusal events of this thread, written by {@link #flushDeferred()} (spec A-19). */
-    private static final ThreadLocal<List<SurveySecurityEvent>> DEFERRED = ThreadLocal.withInitial(ArrayList::new);
-    /** spec A-19: one refusal event of a key a minute. */
+    /** The refusal events of the request this thread serves, until the request ends; null outside a request. */
+    private static final ThreadLocal<List<SurveySecurityEvent>> DEFERRED = new ThreadLocal<>();
+    /** survey-media spec A-19: one refusal event of a key a minute. */
     private static final Duration THROTTLE = Duration.ofMinutes(1);
 
     private final SurveySecurityEventDomainRepository events;
     private final MediaCountersRepository counters;
-    private final TransactionTemplate ownTransaction;
     private final TransactionTemplate throttledTransaction;
     private final IdGenerator<Long> snowflakes;
     private final MediaClock clock;
@@ -59,8 +57,6 @@ public class SecurityEventRecorder {
                                  @Qualifier("Snowflake") IdGenerator<Long> snowflakes, MediaClock clock) {
         this.events = events;
         this.counters = counters;
-        this.ownTransaction = new TransactionTemplate(transactionManager);
-        this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.throttledTransaction = new TransactionTemplate(transactionManager);
         this.throttledTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.throttledTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -68,44 +64,57 @@ public class SecurityEventRecorder {
         this.clock = clock;
     }
 
-    /** A staff caller was refused on an existing resource of the lead (the checklist events; never throttled). */
-    public void refused(String userId, String leadId, SecurityResourceType resourceType, String resourceId,
-                        SecurityAction action, SecurityOutcome outcome) {
-        SurveySecurityEvent event = new SurveySecurityEvent(snowflakes.generateId(), userId, leadId, resourceType,
-                resourceId, action, outcome, CorrelationId.current(),
-                AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS));
-        afterCompletion(() -> write(event));
-    }
-
     /**
-     * survey-media spec A-19: a refusal a caller can provoke (NOT_VISIBLE, NOT_ASSIGNEE, BUDGET_EXCEEDED), written
-     * after completion and only when no event of the same user, resource, action and outcome exists in the last
-     * minute.
+     * A staff caller was refused on an existing resource of the lead (survey-checklist BR-20, survey-media spec A-19):
+     * written after completion and only when no event of the same user, resource, action and outcome exists in the last
+     * minute. In a request it waits for the end of the request, when the request has released its connection: a refusal
+     * never needs a second pooled connection while it holds one, so scripted refusals cannot starve the pool. Any other
+     * caller has no such end, so there it is written when the caller's transaction ends.
      */
     public void refusedThrottled(String userId, String leadId, SecurityResourceType resourceType, String resourceId,
                                  SecurityAction action, SecurityOutcome outcome) {
-        SurveySecurityEvent event = mediaEvent(userId, leadId, resourceType, resourceId, action, outcome,
+        SurveySecurityEvent event = event(userId, leadId, resourceType, resourceId, action, outcome,
                 CorrelationId.current());
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            // written by the media service once its transaction has released its connection: a refusal never needs a
-            // second pooled connection while it holds one, so scripted refusals cannot starve the pool
-            DEFERRED.get().add(event);
+        List<SurveySecurityEvent> ofRequest = DEFERRED.get();
+        if (ofRequest != null) {
+            ofRequest.add(event);
+        } else if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    writeThrottled(event);
+                }
+            });
         } else {
             writeThrottled(event);
         }
     }
 
+    /** The request's filter: from here to {@link #endRequest()} the refusals of this thread wait. */
+    public void beginRequest() {
+        DEFERRED.set(new ArrayList<>());
+    }
+
+    /** The request's filter, after the request, when open-in-view has given its connection back. */
+    public void endRequest() {
+        try {
+            flushDeferred();
+        } finally {
+            DEFERRED.remove();
+        }
+    }
+
     /**
-     * Writes this thread's deferred refusal events, each throttled in its own short transaction (spec A-19). The media
-     * services call it after their transactions, whatever the outcome.
+     * Writes the waiting refusal events, each throttled in its own short transaction (survey-media spec A-19). The photo
+     * content read, which runs without open-in-view, calls it as soon as its own transaction has ended.
      */
     public void flushDeferred() {
         List<SurveySecurityEvent> pending = DEFERRED.get();
-        if (pending.isEmpty()) {
+        if (pending == null || pending.isEmpty()) {
             return;
         }
         List<SurveySecurityEvent> writing = List.copyOf(pending);
-        DEFERRED.remove();
+        pending.clear();
         writing.forEach(this::writeThrottled);
     }
 
@@ -116,52 +125,42 @@ public class SecurityEventRecorder {
     public void recordInTransaction(String userId, String leadId, SecurityResourceType resourceType,
                                     String resourceId, SecurityAction action, SecurityOutcome outcome,
                                     String correlationIdOrNull) {
-        events.save(mediaEvent(userId, leadId, resourceType, resourceId, action, outcome,
+        events.save(event(userId, leadId, resourceType, resourceId, action, outcome,
                 correlationIdOrNull == null ? CorrelationId.current() : correlationIdOrNull));
     }
 
-    private SurveySecurityEvent mediaEvent(String userId, String leadId, SecurityResourceType resourceType,
-                                           String resourceId, SecurityAction action, SecurityOutcome outcome,
-                                           String correlationIdOrNull) {
+    private SurveySecurityEvent event(String userId, String leadId, SecurityResourceType resourceType,
+                                      String resourceId, SecurityAction action, SecurityOutcome outcome,
+                                      String correlationIdOrNull) {
         return new SurveySecurityEvent(snowflakes.generateId(), userId, leadId, resourceType, resourceId, action,
                 outcome, correlationIdOrNull, clock.now(), RequestId.current());
-    }
-
-    private static void afterCompletion(Runnable write) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCompletion(int status) {
-                    write.run();
-                }
-            });
-        } else {
-            write.run();
-        }
-    }
-
-    private void write(SurveySecurityEvent event) {
-        try {
-            ownTransaction.executeWithoutResult(status -> events.save(event));
-        } catch (RuntimeException e) {
-            // Ids only: the answer stays the plain 404 or 403 (survey-checklist spec A-24)
-            log.error("Could not write survey security event {} for lead {}", event.id(), event.leadId(), e);
-        }
     }
 
     private void writeThrottled(SurveySecurityEvent event) {
         try {
             throttledTransaction.executeWithoutResult(status -> {
-                // spec A-19: a writer of the same key holds the lock and writes or finds the event: skip, never wait
-                if (counters.tryLockEventKey(event.userId(), event.resourceId(), event.action(), event.outcome())
-                        && !counters.hasRecentEvent(event.userId(), event.resourceId(), event.action(), event.outcome(),
-                        event.occurredAt().minus(THROTTLE))) {
+                // survey-media spec A-19: a writer of the same key holds the lock and writes or finds the event: skip
+                String resourceId = throttledResource(event);
+                if (counters.tryLockEventKey(event.userId(), event.resourceType(), resourceId, event.action(),
+                        event.outcome())
+                        && !counters.hasRecentEvent(event.userId(), event.resourceType(), resourceId, event.action(),
+                        event.outcome(), event.occurredAt().minus(THROTTLE))) {
                     events.save(event);
                 }
             });
         } catch (RuntimeException e) {
-            // Ids only: the answer stays the plain 404 or 403 (survey-media spec A-19)
-            log.error("Could not write survey media security event {} for lead {}", event.id(), event.leadId(), e);
+            // Ids only: the answer stays the plain 404 or 403 (survey-checklist spec A-24, survey-media spec A-19)
+            log.error("Could not write survey security event {} for lead {}", event.id(), event.leadId(), e);
         }
+    }
+
+    /**
+     * The resource of the throttle key. A checkpoint is {@code <checklistId>:<takeoverNo>} and the caller chooses the
+     * number, so all checkpoints of a checklist share its key; else counting numbers up would write a row for each.
+     */
+    private static String throttledResource(SurveySecurityEvent event) {
+        String resourceId = event.resourceId();
+        int separator = event.resourceType() == SecurityResourceType.CHECKPOINT ? resourceId.indexOf(':') : -1;
+        return separator < 0 ? resourceId : resourceId.substring(0, separator);
     }
 }
