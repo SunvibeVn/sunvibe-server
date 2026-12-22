@@ -16,6 +16,8 @@
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+-- A parallel plan prints the lines in another order on a large table
+SET LOCAL max_parallel_workers_per_gather = 0;
 
 SELECT o.code, o.state, t.taken_down_at, t.reason_group, o.unit_id, l.code, l.state
 FROM listing_takedowns t
