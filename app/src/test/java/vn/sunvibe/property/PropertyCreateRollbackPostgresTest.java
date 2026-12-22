@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
@@ -8,7 +9,12 @@ import java.util.List;
 
 import jakarta.persistence.EntityManager;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -20,6 +26,8 @@ import org.springframework.test.context.ActiveProfiles;
 
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.property.core.application.command.PropertyCreateCommand;
+import vn.sunvibe.property.core.application.exception.PropertyServiceException;
+import vn.sunvibe.property.core.application.service.PropertyCreateService;
 import vn.sunvibe.property.core.application.shared.external.user.UserDirectoryPort;
 import vn.sunvibe.property.core.application.usecase.PropertyCreateUseCase;
 import vn.sunvibe.property.core.domain.exception.PropertyOwnerNotFoundException;
@@ -69,14 +77,41 @@ class PropertyCreateRollbackPostgresTest {
 		assertEquals(ownershipsBefore, countRows("select count(*) from property_ownerships"), "no ownership row");
 	}
 
+	/**
+	 * SV-270: the request has no length limits, so a text longer than its column reaches the database and comes back as
+	 * an unexpected error. The log names the error without its message and stack trace, which can quote the row.
+	 */
+	@Test
+	void execute_textLongerThanItsColumn_isAnUnexpectedErrorLoggedWithoutItsText() {
+		Logger logger = (Logger) LoggerFactory.getLogger(PropertyCreateService.class);
+		ListAppender<ILoggingEvent> logs = new ListAppender<>();
+		logs.start();
+		logger.addAppender(logs);
+		try {
+			assertThrows(PropertyServiceException.class,
+					() -> propertyCreateUseCase.execute(command("Call 0905123456 ".repeat(100))));
+		} finally {
+			logger.detachAppender(logs);
+		}
+
+		List<ILoggingEvent> errors = logs.list.stream().filter(event -> event.getLevel() == Level.ERROR).toList();
+		assertEquals(1, errors.size());
+		assertNull(errors.get(0).getThrowableProxy(), "a stack trace prints the message of every cause");
+		assertEquals(-1, errors.get(0).getFormattedMessage().indexOf("0905123456"));
+	}
+
 	private int countRows(String sql, Object... args) {
 		return jdbc.queryForObject(sql, Integer.class, args);
 	}
 
 	/** Every field valid, like PropertyCreateServiceOwnerTest: STUDIO, 1 bedroom, 1 bathroom, 35 m2. */
 	private static PropertyCreateCommand command() {
+		return command("Title");
+	}
+
+	private static PropertyCreateCommand command(String title) {
 		return new PropertyCreateCommand(
-				PROPERTY_CODE, "Title", "Description",
+				PROPERTY_CODE, title, "Description",
 				"1 Bach Dang", "Thach Thang", "Hai Chau", null, null, null, null,
 				PropertyType.STUDIO, 1, 1, 35.0,
 				new BigDecimal("5000000"), new BigDecimal("5000000"), 6,

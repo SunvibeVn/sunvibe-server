@@ -2,8 +2,10 @@ package vn.sunvibe.property.core.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
 import vn.sunvibe.property.core.application.command.PropertyCreateCommand;
 import vn.sunvibe.property.core.domain.exception.PropertyAlreadyExistsException;
 import vn.sunvibe.property.core.application.exception.PropertyServiceException;
@@ -27,12 +29,15 @@ import vn.sunvibe.property.core.domain.exception.PropertyAmenityNotFoundExceptio
 import vn.sunvibe.property.core.domain.exception.PropertyOwnerNotFoundException;
 import vn.sunvibe.property.core.domain.exception.PropertyRuleNotFoundException;
 import vn.sunvibe.property.core.domain.repository.AmenityTypeDomainRepository;
+import vn.sunvibe.shared.exception.ApiErrorSupport;
 import vn.sunvibe.shared.exception.ResourceNotFoundException;
+import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.property.core.domain.repository.PropertyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
 import vn.sunvibe.property.core.domain.repository.RuleCategoryDomainRepository;
 import vn.sunvibe.property.core.domain.repository.UnitDomainRepository;
 
+import java.sql.SQLException;
 import java.util.List;
 
 @Service
@@ -117,7 +122,13 @@ public class PropertyCreateService implements PropertyCreateUseCase {
             throw e;
         } catch (Exception e) {
             // The use case boundary: anything unexpected becomes one error, the cause kept for the log only
-            log.error("Unexpected error creating property", e);
+            if (ApiErrorSupport.anyInChain(e, PropertyCreateService::quotesRequestData)) {
+                log.error("Unexpected error creating property: {} (correlationId={})", e.getClass().getName(),
+                        CorrelationId.current());
+            } else {
+                log.error("Unexpected error creating property: {} (correlationId={})", e.getClass().getName(),
+                        CorrelationId.current(), e);
+            }
             throw new PropertyServiceException("Failed to create property", e);
         }
     }
@@ -163,5 +174,14 @@ public class PropertyCreateService implements PropertyCreateUseCase {
                 throw new PropertyValidationException(Property.FieldName.IMAGES, "Image URL cannot be blank.");
             }
         }
+    }
+
+    /**
+     * Database, JSON and validation errors may quote request data in their message, such as the whole row of a refused
+     * constraint, and a stack trace prints the messages of the whole chain. Same list as the exception handlers.
+     */
+    private static boolean quotesRequestData(Throwable e) {
+        return e instanceof DataAccessException || e instanceof SQLException || e instanceof JacksonException
+                || e instanceof jakarta.validation.ValidationException;
     }
 }
