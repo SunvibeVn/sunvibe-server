@@ -46,8 +46,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CREATED;
 
 /**
  * The approval's try to put live (listing-publish US-5 AC-1, AC-3 moment 1; E06-S6 spec E06S6-D7; PL-3 service half):
- * only an approval on an Unpublished or Published listing tries; its version compared with the locked row, E05 read
- * under its share lock; went live: status LIVE, the history of the approval then the put live without actor, one event;
+ * only an approval on an Unpublished or Published listing tries; its version compared with the row every decision locks
+ * once, before E05's standing (SV-394), and E05 read under its share lock; went live: status LIVE, the history of the approval then the put live without actor, one event;
  * reasons: APPROVED and no event; an unknown E05 group or availability code fails the whole decision.
  */
 class ListingApprovalPutLiveTest {
@@ -111,8 +111,19 @@ class ListingApprovalPutLiveTest {
                 () -> assertEquals(List.of(), events.events()));
     }
 
+    /** SV-394: the decision's own lock is the one the put live needs; it takes no second one. */
     @Test
-    void decide_returnOrReject_noLockNoShareLockNoUnitRead() {
+    void decide_approvalGoesLive_oneRowLock() {
+        world(ListingState.PUBLISHED, live(1), RevisionFixtures.pending(2));
+
+        RevisionCommandResult result = service().decide(approve(2), REVIEWER_VIEWER);
+
+        assertEquals(RevisionStatus.LIVE, result.status());
+        assertEquals(1, rowLocks());
+    }
+
+    @Test
+    void decide_returnOrReject_oneRowLockNoShareLockNoUnitRead() {
         for (RevisionDecisionCommand command : List.of(
                 new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.NEEDS_CHANGES, List.of(),
                         List.of(ChangeReason.OTHER), null, "Mô tả thiếu diện tích."),
@@ -123,7 +134,7 @@ class ListingApprovalPutLiveTest {
             service().decide(command, REVIEWER_VIEWER);
 
             assertAll(command.outcome().name(),
-                    () -> assertFalse(listings.calls().stream().anyMatch(call -> call.startsWith("lockRow"))),
+                    () -> assertEquals(1, rowLocks()),
                     () -> assertFalse(rights.calls().stream().anyMatch(call -> call.startsWith("answerUnderShareLock"))),
                     () -> assertEquals(List.of(), units.calls()),
                     () -> assertEquals(List.of(), events.events()));
@@ -131,14 +142,14 @@ class ListingApprovalPutLiveTest {
     }
 
     @Test
-    void decide_storedStatePaused_noTryNoOtherModuleRead() {
+    void decide_storedStatePaused_oneRowLockNoOtherModuleRead() {
         world(ListingState.PAUSED, RevisionFixtures.pending(1));
 
         RevisionCommandResult result = service().decide(approve(1), REVIEWER_VIEWER);
 
         assertAll(
                 () -> assertEquals(RevisionStatus.APPROVED, result.status()),
-                () -> assertFalse(listings.calls().stream().anyMatch(call -> call.startsWith("lockRow"))),
+                () -> assertEquals(1, rowLocks()),
                 () -> assertFalse(rights.calls().stream().anyMatch(call -> call.startsWith("answerUnderShareLock"))),
                 () -> assertEquals(List.of(), units.calls()),
                 () -> assertEquals(ListingState.PAUSED, listings.stored(LISTING).orElseThrow().state()),
@@ -202,6 +213,10 @@ class ListingApprovalPutLiveTest {
         rights.terms(UNIT, AGREEMENT, new AgreementTermsFacts(false, DisplayConditionsAssemblerTest.snapshotTerms(),
                 null, null));
         units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false));
+    }
+
+    private long rowLocks() {
+        return listings.calls().stream().filter(call -> call.startsWith("lockRow")).count();
     }
 
     private void assertNoDecision() {

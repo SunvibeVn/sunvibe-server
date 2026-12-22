@@ -3,6 +3,8 @@ package vn.sunvibe.listing.core.application.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.listing.core.application.command.RevisionSubmitCommand;
+import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
+import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.query.RevisionCommandResult;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitProfileFacts;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
@@ -27,6 +29,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.random.RandomGenerator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.LISTING;
+import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.OTHER_SALE;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SALE;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.SALE_VIEWER;
 import static vn.sunvibe.listing.core.testsupport.PhotoFixtures.UNIT;
@@ -46,8 +50,8 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.pending;
 
 /**
  * The photos of a Draft at its submission and in its read (listing-publish US-2 AC-4, BR-2; E06-S11 spec 3.4, 5.5,
- * S11-AC-7, S11-AC-17), with fakes: the listing row is locked before the photos are read, a live photo asks for a cover,
- * and a received caption passes the machine check again.
+ * S11-AC-7, S11-AC-17), with fakes: the listing row is locked before the standing, the working set and the photos are
+ * read (SV-394, S13-AC-17), a live photo asks for a cover, and a received caption passes the machine check again.
  */
 class ListingSubmitPhotoCaptionTest {
 
@@ -78,11 +82,12 @@ class ListingSubmitPhotoCaptionTest {
         service.submit(SUBMIT, SALE_VIEWER);
 
         List<String> calls = listings.calls();
+        int workingSet = calls.indexOf("findForCommand " + LISTING + " 1");
         int lock = calls.indexOf("lockRow " + LISTING);
-        assertTrue(lock > calls.indexOf("findForCommand " + LISTING + " 1"), calls.toString());
-        String read = calls.get(lock + 1);
+        assertTrue(0 <= lock && lock < workingSet, calls.toString());
+        String read = calls.get(workingSet + 1);
         assertTrue(read.startsWith("findDraftPhotos " + LISTING + " 1 "), calls.toString());
-        assertEquals("update " + LISTING, calls.get(lock + 2));
+        assertEquals("update " + LISTING, calls.get(workingSet + 2));
         // the photos are live or not at the time the submission records, never at another one
         Instant readAt = Instant.parse(read.substring(read.lastIndexOf(' ') + 1));
         ListingHistoryEntry entry = listings.writtenHistory().getFirst();
@@ -100,6 +105,49 @@ class ListingSubmitPhotoCaptionTest {
         assertThrows(ListingChangedException.class, () -> service.submit(SUBMIT, SALE_VIEWER));
         assertNothingSubmitted();
         assertTrue(listings.calls().stream().noneMatch(call -> call.startsWith("findDraftPhotos")));
+    }
+
+    /** SV-394, listing BR-16: the lead goes to another Sale while the submission waits for the listing's row. */
+    @Test
+    void submit_standing_askedOnceAfterTheRowLock() {
+        AtomicLong atTheLock = new AtomicLong(-1);
+        listings.whileWaiting = () -> {
+            atTheLock.set(standingsAsked());
+            rights.standing(standing(false, OTHER_SALE.userId()));
+        };
+        assertThrows(ListingNotFoundException.class, () -> service.submit(SUBMIT, SALE_VIEWER));
+        assertEquals(0, atTheLock.get());
+        assertEquals(1, standingsAsked());
+        assertNothingSubmitted();
+
+        listings.whileWaiting = () -> rights.standing(standing(false, SALE));
+        assertEquals(RevisionStatus.PENDING_REVIEW, service.submit(SUBMIT, SALE_VIEWER).status());
+        assertEquals(2, standingsAsked());
+    }
+
+    /** SV-394: without a row the caller still reads what the agreement of the first read says about them. */
+    @Test
+    void submit_rowGoneAtTheLock_scopeArchiveThenConcurrent() {
+        listings.locked = Optional.empty();
+
+        listings.whileWaiting = () -> rights.standing(standing(true, OTHER_SALE.userId()));
+        assertThrows(ListingNotFoundException.class, () -> service.submit(SUBMIT, SALE_VIEWER));
+        listings.whileWaiting = () -> rights.standing(standing(true, SALE));
+        assertArchived();
+        listings.whileWaiting = () -> rights.standing(standing(false, SALE));
+        assertThrows(ListingChangedException.class, () -> service.submit(SUBMIT, SALE_VIEWER));
+
+        assertNothingSubmitted();
+    }
+
+    /** SV-394, listing-publish US-9 AC-3: a row that moved while the submission waited is read again. */
+    @Test
+    void submit_archivedWhileWaiting_archivedNotConcurrent() {
+        listings.locked = Optional.of(VERSION + 1);
+        listings.whileWaiting = () -> listings.update(listing(LISTING, ListingState.ARCHIVED, completeDraft(1)));
+
+        assertArchived();
+        assertTrue(listings.calls().stream().noneMatch(call -> call.startsWith("findForCommand")));
     }
 
     @Test
@@ -177,6 +225,15 @@ class ListingSubmitPhotoCaptionTest {
                 .violations();
     }
 
+    private void assertArchived() {
+        assertEquals(ListingRefusedException.Reason.LISTING_ARCHIVED, assertThrows(ListingRefusedException.class,
+                () -> service.submit(SUBMIT, SALE_VIEWER)).reason());
+    }
+
+    private long standingsAsked() {
+        return rights.calls().stream().filter(call -> call.startsWith("standings")).count();
+    }
+
     private void assertNothingSubmitted() {
         assertEquals(RevisionStatus.DRAFT, listings.stored(LISTING).orElseThrow().revisions().getFirst().status());
         assertTrue(listings.calls().stream().noneMatch(call -> call.startsWith("update")));
@@ -184,13 +241,18 @@ class ListingSubmitPhotoCaptionTest {
         assertEquals(List.of(), units.calls());
     }
 
-    /** The row version a concurrent command left behind the lock; the stored one by default. */
+    /**
+     * The row version a concurrent command left behind the lock, the stored one by default, and what others commit while
+     * the submission waits for it.
+     */
     private static final class MovingListings extends InMemoryListingRepository {
 
         private Optional<Long> locked = Optional.of(VERSION);
+        private Runnable whileWaiting = () -> { };
 
         @Override
         protected Optional<Long> lockedVersion(String listingId) {
+            whileWaiting.run();
             return locked;
         }
     }

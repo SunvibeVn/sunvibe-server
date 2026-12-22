@@ -49,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -239,6 +240,57 @@ class ListingReviewCommandServiceTest {
         assertTrue(listings.decisions().isEmpty());
         assertEquals(RevisionStatus.PENDING_REVIEW,
                 listings.stored(LISTING).orElseThrow().revision(1).orElseThrow().status());
+    }
+
+    /** SV-394, listing-publish BR-7: the lead goes to the reviewer while their decision waits for the listing's row. */
+    @Test
+    void decide_standing_askedOnceAfterTheRowLock() {
+        for (RevisionDecisionCommand command : List.of(approve(LISTING, 1, VERSION),
+                new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.NEEDS_CHANGES, List.of(),
+                        List.of(ChangeReason.OTHER), null, NOTE))) {
+            rights = new StubAdvertisingRightPort();
+            world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+            AtomicLong atTheLock = new AtomicLong(-1);
+            atTheLock(false, () -> {
+                atTheLock.set(standingsAsked());
+                rights.standing(standing(false, REVIEWER));
+            });
+
+            ReviewerNotIndependentException refused = assertThrows(ReviewerNotIndependentException.class,
+                    () -> service().decide(command, REVIEWER_VIEWER));
+
+            assertAll(command.outcome().name(),
+                    () -> assertEquals(List.of(ReviewIneligibility.ASSIGNED_SALE), refused.reasons()),
+                    () -> assertEquals(0, atTheLock.get()),
+                    () -> assertEquals(1, standingsAsked()),
+                    this::assertNothingDecided);
+        }
+    }
+
+    /** SV-394: without a row the agreement of the first read still says whether the listing is archived. */
+    @Test
+    void decide_rowGoneAtTheLock_archiveThenConcurrent() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+
+        atTheLock(true, () -> rights.standing(standing(true, SALE)));
+        assertArchived();
+        assertNothingDecided();
+
+        atTheLock(true, () -> rights.standing(standing(false, SALE)));
+        assertThrows(ListingChangedException.class,
+                () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER));
+        assertNothingDecided();
+    }
+
+    /** SV-394, listing-publish US-9 AC-3: a row that moved while the decision waited is read again. */
+    @Test
+    void decide_archivedWhileWaiting_archivedNotConcurrent() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        atTheLock(false, () -> listings.update(Listing.load(LISTING, CODE, UNIT, TransactionType.LONG_TERM_RENT, AGREEMENT,
+                ListingState.ARCHIVED, SALE, CREATED, CREATED, VERSION, List.of(RevisionFixtures.pending(1)))));
+
+        assertArchived();
+        assertTrue(listings.decisions().isEmpty());
     }
 
     @Test
@@ -629,6 +681,40 @@ class ListingReviewCommandServiceTest {
         rights.standing(new AgreementStandingFacts(AGREEMENT, UNIT, "LONG_TERM_RENT", ended, assignee));
         rights.terms(UNIT, AGREEMENT, new AgreementTermsFacts(false, termsEqual ? snapshotTerms() : otherTerms(), null,
                 null));
+    }
+
+    /** The listing of the world, whose row lock waits while others commit; the row is gone behind it, or read as stored. */
+    private void atTheLock(boolean rowGone, Runnable whileWaiting) {
+        Listing stored = listings.stored(LISTING).orElseThrow();
+        listings = new InMemoryListingRepository() {
+            @Override
+            protected Optional<Long> lockedVersion(String listingId) {
+                whileWaiting.run();
+                return rowGone ? Optional.empty() : super.lockedVersion(listingId);
+            }
+        };
+        listings.put(stored);
+        listings.putAuthors("R1", Set.of(SALE));
+    }
+
+    private static AgreementStandingFacts standing(boolean ended, String assignee) {
+        return new AgreementStandingFacts(AGREEMENT, UNIT, "LONG_TERM_RENT", ended, assignee);
+    }
+
+    private long standingsAsked() {
+        return rights.calls().stream().filter(call -> call.startsWith("standings")).count();
+    }
+
+    private void assertArchived() {
+        assertEquals(ListingRefusedException.Reason.LISTING_ARCHIVED, assertThrows(ListingRefusedException.class,
+                () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER)).reason());
+    }
+
+    private void assertNothingDecided() {
+        assertTrue(listings.decisions().isEmpty());
+        assertFalse(listings.calls().stream().anyMatch(call -> call.startsWith("update")), listings.calls().toString());
+        assertEquals(RevisionStatus.PENDING_REVIEW,
+                listings.stored(LISTING).orElseThrow().revision(1).orElseThrow().status());
     }
 
     private static Listing listing(ListingRevision revision) {

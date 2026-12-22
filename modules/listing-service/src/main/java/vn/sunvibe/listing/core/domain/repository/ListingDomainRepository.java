@@ -82,7 +82,9 @@ public interface ListingDomainRepository {
 
     /**
      * The listing row locked {@code FOR UPDATE} until the transaction ends (listing-publish E06-S6 spec E06S6-D5 step
-     * (8)): its row version as locked; empty for an unknown listing. One statement.
+     * (8)): its row version as locked; empty for an unknown listing. One statement. A command whose answer depends on the
+     * lead's assignee asks E05 for the standing only after it (E06-S13 spec 5.7): a submission, a decision and every photo
+     * command. The agreement's row is always locked after this one.
      */
     Optional<Long> lockRow(String listingId);
 
