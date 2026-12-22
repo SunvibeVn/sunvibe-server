@@ -256,6 +256,8 @@ class PasswordForgotServiceTest {
         assertEquals(PasswordForgotService.GENERIC_SMS_MESSAGE, response.message());
         assertEquals(1, sms.sent.size());
         assertEquals(PHONE_KEY, sms.sent.getFirst().phoneNumber());
+        assertTrue(sms.sent.getFirst().message().startsWith("Ma dat lai mat khau 43space cua ban la " + sms.lastCode()
+                + "."), sms.sent.getFirst().message());
         var token = resetTokens.all().getFirst();
         assertEquals(VerificationChannel.PHONE, token.getChannel());
         assertEquals(token.getToken(), PasswordResetToken.hashToken(response.resetToken()));

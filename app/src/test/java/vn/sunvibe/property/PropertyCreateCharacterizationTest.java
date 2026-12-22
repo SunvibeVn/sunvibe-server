@@ -68,7 +68,9 @@ import vn.sunvibe.shared.time.AppClock;
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = {
 			"spring.flyway.enabled=true",
-			"spring.jpa.hibernate.ddl-auto=validate" })
+			"spring.jpa.hibernate.ddl-auto=validate",
+			// the legacy route is off by default (SV-217); these cases pin what it does where it is opened
+			"app.property.direct-create.enabled=true" })
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
