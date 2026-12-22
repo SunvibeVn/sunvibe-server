@@ -1,0 +1,49 @@
+name: TEMPORARY measure snapshot.debian.org
+# Removed before review (SV-220): times the image builds on GitHub's runners and shows that the pin check can fail.
+on:
+  push:
+    branches: [chore/health-and-pins]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          base=$(sed -n 's/^FROM //p' docker/media-processor/Dockerfile)
+          docker pull -q "$base"
+          for image in media-processor media-fixtures; do
+            for try in 1 2; do
+              start=$(date +%s); rc=0
+              docker build --no-cache --progress=plain -t "m:$image" "docker/$image" > "$image-$try.log" 2>&1 || rc=$?
+              echo "MEASURE snapshot $image try=$try rc=$rc seconds=$(( $(date +%s) - start )) $(grep -oE 'Fetched .*' "$image-$try.log" | tr '\n' ' ') retried=$(grep -cE 'Ign:|Err:' "$image-$try.log" || true)"
+              [ "$rc" = 0 ] || tail -20 "$image-$try.log"
+            done
+            sed -i 's#^RUN sed -i -E .*#RUN true \\#; /debian.sources \\$/d; /! grep -r "deb.debian.org"/d' "docker/$image/Dockerfile"
+            start=$(date +%s); rc=0
+            docker build --no-cache --progress=plain -t "m:$image-live" "docker/$image" > live.log 2>&1 || rc=$?
+            echo "MEASURE live $image rc=$rc seconds=$(( $(date +%s) - start )) $(grep -oE 'Fetched .*' live.log | tr '\n' ' ')"
+            [ "$rc" = 0 ] || tail -20 live.log
+          done
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: As committed
+        run: bash scripts/ci/check-debian-pins.sh
+      - name: The same images at an old date must fail with names
+        run: |
+          sed -i -E 's/^ARG DEBIAN_SNAPSHOT=.*/ARG DEBIAN_SNAPSHOT=20261105T000000Z/; s/^( +[a-z0-9.+-]+)=[^ ]+ \\$/\1 \\/' docker/*/Dockerfile
+          rc=0; bash scripts/ci/check-debian-pins.sh || rc=$?
+          echo "exit $rc"; test "$rc" = 1
