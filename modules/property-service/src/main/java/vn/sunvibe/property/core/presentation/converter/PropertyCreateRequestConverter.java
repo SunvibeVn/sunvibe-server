@@ -8,6 +8,7 @@ import vn.sunvibe.property.core.domain.model.property.enums.PropertyType;
 import vn.sunvibe.property.core.presentation.dto.request.PropertyCreateRequest;
 
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Converter - PropertyCreateRequestConverter (Record version)
@@ -96,7 +97,7 @@ public class PropertyCreateRequestConverter {
         }
 
         try {
-            return PropertyType.valueOf(typeStr.toUpperCase());
+            return PropertyType.valueOf(typeStr.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw new PropertyValidationException(Property.FieldName.TYPE, "Invalid property type.");
         }

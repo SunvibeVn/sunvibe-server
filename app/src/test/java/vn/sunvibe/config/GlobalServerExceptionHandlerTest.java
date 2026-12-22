@@ -2,23 +2,35 @@ package vn.sunvibe.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.EOFException;
+import java.io.IOException;
 import java.sql.SQLException;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotWritableException;
+import org.springframework.mock.web.MockHttpServletRequest;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import jakarta.mail.AuthenticationFailedException;
+import tools.jackson.core.exc.JacksonIOException;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
 import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.exception.ApplicationException;
 import vn.sunvibe.shared.exception.BaseBusinessException;
+import vn.sunvibe.shared.logging.CorrelationId;
 
 /**
  * The application-wide handler answers with a fixed message code, never the text of the exception or of its cause
@@ -29,13 +41,18 @@ class GlobalServerExceptionHandlerTest {
 
 	private static final String DETAIL = "user 0901234567 not found";
 	private static final String CAUSE_DETAIL = "duplicate key value violates unique constraint \"idx_user_phone\"";
+	private static final String CORRELATION_ID = "01J0000000000000000000TEST";
 
 	private final GlobalServerExceptionHandler handler = new GlobalServerExceptionHandler();
 	private final Logger logger = (Logger) LoggerFactory.getLogger(GlobalServerExceptionHandler.class);
 	private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+	private Level levelBefore;
 
 	@BeforeEach
 	void captureLogs() {
+		MDC.put(CorrelationId.MDC_KEY, CORRELATION_ID);
+		levelBefore = logger.getLevel();
+		logger.setLevel(Level.DEBUG);
 		logs.start();
 		logger.addAppender(logs);
 	}
@@ -43,6 +60,8 @@ class GlobalServerExceptionHandlerTest {
 	@AfterEach
 	void releaseLogs() {
 		logger.detachAppender(logs);
+		logger.setLevel(levelBefore);
+		MDC.remove(CorrelationId.MDC_KEY);
 	}
 
 	@Test
@@ -96,6 +115,58 @@ class GlobalServerExceptionHandlerTest {
 		handler.handleUserNotFoundException(new BaseBusinessException("USER_NOT_FOUND", DETAIL));
 
 		assertLoggedClassesOnly("BaseBusinessException");
+	}
+
+	/** SV-285: also the answer of the property, intake and role endpoints, whose advices leave the rest to this one. */
+	static Stream<Exception> givenUpByTheClient() {
+		return Stream.of(
+				new IOException("Broken pipe"),
+				new EOFException(),
+				new HttpMessageNotWritableException("Could not write JSON: Broken pipe",
+						JacksonIOException.construct(new IOException("Broken pipe"))));
+	}
+
+	@ParameterizedTest
+	@MethodSource("givenUpByTheClient")
+	void handleGlobalException_clientGaveUp_isNotAnErrorAndHasNoBody(Exception abort) {
+		ResponseEntity<BaseErrorModel> response = handler.handleGlobalException(abort, new MockHttpServletRequest());
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+		assertThat(response.getBody()).as("nobody reads it").isNull();
+		ILoggingEvent event = onlyEvent();
+		assertThat(event.getLevel()).isEqualTo(Level.DEBUG);
+		assertThat(event.getFormattedMessage()).isEqualTo("Client abandoned the request: " + abort.getClass().getName()
+				+ " (correlationId=" + CORRELATION_ID + ")");
+		assertThat(event.getThrowableProxy()).isNull();
+	}
+
+	/** SV-103 (CORE-13): one line, with the stack trace, for a failure that carries no request data. */
+	@Test
+	void handleGlobalException_unexpected_isLoggedOnceWithTheStackTrace() {
+		ResponseEntity<BaseErrorModel> response = handler.handleGlobalException(
+				new IOException("No space left on device"), new MockHttpServletRequest());
+
+		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, SystemErrorMessage.INTERNAL_ERROR);
+		ILoggingEvent event = onlyEvent();
+		assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+		assertThat(event.getFormattedMessage()).isEqualTo(
+				"Unexpected error: java.io.IOException (correlationId=" + CORRELATION_ID + ")");
+		assertThat(event.getThrowableProxy()).isNotNull();
+	}
+
+	/** SV-103 (CORE-13): a database message quotes the submitted value, in the exception or in one of its causes. */
+	@Test
+	void handleGlobalException_databaseErrorInTheChain_logsNoStackTrace() {
+		handler.handleGlobalException(new IllegalStateException("wrapper", new DataIntegrityViolationException(DETAIL,
+				new SQLException(CAUSE_DETAIL))), new MockHttpServletRequest());
+
+		assertLoggedClassesOnly("IllegalStateException", "DataIntegrityViolationException", "SQLException",
+				CORRELATION_ID);
+	}
+
+	private ILoggingEvent onlyEvent() {
+		assertThat(logs.list).hasSize(1);
+		return logs.list.getFirst();
 	}
 
 	private void assertLoggedClassesOnly(String... classNames) {
