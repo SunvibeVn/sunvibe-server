@@ -593,8 +593,11 @@ class ChecklistRequalificationApiPostgresTest extends MediaApiTestBase {
 		hold(ready.leadId());
 		ok(requalify(manager, ready.checklistId()));
 
-		assertError(resume(ready.leadId()), 409, "SURVEY_NOT_ALLOWED", "checklist");
+		Result refused = resume(ready.leadId());
 
+		assertError(refused, 409, "SURVEY_NOT_ALLOWED", "checklist");
+		// SV-105 (SCH-05): the refusal names the resumption, not a booking
+		assertEquals("The survey of this lead cannot be resumed now.", refused.body().path("message").asString());
 		assertEquals("ON_HOLD", survey.leadStatus(ready.leadId()));
 		assertFalse(block(manager, ready.leadId()).body().path("resumeAllowed").asBoolean());
 	}
