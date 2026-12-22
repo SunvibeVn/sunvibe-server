@@ -313,6 +313,26 @@ class MediaUploadHttpStackPostgresTest {
 		}
 	}
 
+	/** SV-280: a JSON body without a length (chunked) is counted while it is read, through the real container. */
+	@Test
+	void chunkedJsonBodyOver16KiB_is413PayloadTooLarge() throws Exception {
+		Draft draft = draft(saleA);
+		String body = "{\"uploads\":\"" + "a".repeat(17 * 1024) + "\"}";
+		try (java.net.Socket socket = new java.net.Socket("localhost", port)) {
+			socket.setSoTimeout(10_000);
+			String request = "POST " + ChecklistApiTestSupport.CHECKLISTS + "/" + draft.id() + "/media HTTP/1.1\r\n"
+					+ "Host: localhost\r\nAuthorization: Bearer " + saleA.secret() + "\r\n"
+					+ "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+					+ Integer.toHexString(body.length()) + "\r\n" + body + "\r\n0\r\n\r\n";
+			socket.getOutputStream().write(request.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+			socket.getOutputStream().flush();
+			String answer = new String(socket.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+
+			assertTrue(answer.startsWith("HTTP/1.1 413"), answer);
+			assertTrue(answer.contains("\"code\":\"PAYLOAD_TOO_LARGE\"") && answer.contains("\"correlationId\":"), answer);
+		}
+	}
+
 	// ==================== SM-20 ====================
 
 	@Test
