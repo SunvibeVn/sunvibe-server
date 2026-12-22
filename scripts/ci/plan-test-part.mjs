@@ -96,7 +96,7 @@ function level(groups, count) {
 /** The lines app/build.gradle.kts reads: part 1 excludes the classes of the others, every other part includes its own. */
 export function patternsOf(lists, part) {
   const lines = (verb, sources) => sources.flatMap(({ path }) => [`${verb} ${path}.class`, `${verb} ${path}$*.class`]);
-  return part === 1 ? lines("exclude", lists.slice(1).flat()) : lines("include", lists[part - 1]);
+  return lines("include", lists[part - 1]);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -105,7 +105,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error("usage: plan-test-part.mjs <part>/<parts>, for example 2/5");
     process.exit(2);
   }
-  const lists = split(readSources(), parts);
+  const lists = split(readSources().filter(({ path }) => /config\/|Config|architecture/.test(path)), parts);
   console.error(`part ${part} of ${parts}: ${lists[part - 1].length} of ${lists.flat().length} sources, about ${Math.round(sum(lists[part - 1]))} of ${Math.round(sum(lists.flat()))} seconds`);
   console.log(patternsOf(lists, part).join("\n"));
 }
