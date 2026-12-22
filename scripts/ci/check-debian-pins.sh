@@ -9,7 +9,7 @@
 # Exits 0 when none is behind; 1 when one is, naming the packages; 2 when it could not tell (no answer from Debian, a
 # build that fails, an empty list). Every run first asks the same about an image that is known to be behind: if that one
 # passes, the check is blind and says so with 2.
-# Needs Docker and the network. The weekly job debian-pins.yml runs it; scripts/ops/README.md section 7 says what to do.
+# Needs Docker and the network. The weekly job debian-pins.yml runs it; scripts/ops/README.md section 12 says what to do.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Git Bash on Windows must not rewrite the paths inside the container's script

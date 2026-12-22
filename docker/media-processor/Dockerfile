@@ -8,7 +8,7 @@
 FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4
 
 # Both archives as they were on this day, so a build gives the same packages on any day (SV-220). A security fix is a new
-# date here and new pins below for what moved: scripts/ops/README.md section 7. The weekly job debian-pins.yml says when
+# date here and new pins below for what moved: scripts/ops/README.md section 12. The weekly job debian-pins.yml says when
 # one is out. Plain http, as in the base image: apt checks the signature. The lists are old on purpose, hence
 # Check-Valid-Until.
 ARG DEBIAN_SNAPSHOT=20261222T000000Z
