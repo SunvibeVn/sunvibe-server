@@ -99,9 +99,12 @@ class IntakeSwitchesApiTest {
 	@Test
 	void directCreate_onTheDefaults_404WithToken_401Without() throws Exception {
 		for (TestUser caller : new TestUser[]{sale, customer}) {
-			Result withToken = api.post(caller, "/api/v1/properties", Map.of());
-			assertEquals(404, withToken.status(), withToken.rawBody());
-			assertEquals("NOT_FOUND", withToken.body().path("code").asString());
+			// the encoded letter reaches the same controller, so it must meet the same closed switch
+			for (String path : new String[]{"/api/v1/properties", "/api/v1/propertie%73"}) {
+				Result withToken = api.post(caller, path, Map.of());
+				assertEquals(404, withToken.status(), withToken.rawBody());
+				assertEquals("NOT_FOUND", withToken.body().path("code").asString());
+			}
 		}
 		Result without = api.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/properties"))
 				.timeout(Duration.ofSeconds(30)).header("Content-Type", "application/json")
@@ -109,7 +112,7 @@ class IntakeSwitchesApiTest {
 		assertEquals(401, without.status());
 	}
 
-	/** T-3: the two turn over together; running both would let a legacy property dodge the intake. */
+	/** The two never run together: that would let a legacy property dodge the intake. */
 	@Test
 	void bothOn_failsStart() {
 		MockEnvironment both = new MockEnvironment().withProperty("app.property.intake.enabled", "true")

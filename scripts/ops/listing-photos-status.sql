@@ -12,6 +12,8 @@
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+-- A parallel plan prints the lines in another order on a large table
+SET LOCAL max_parallel_workers_per_gather = 0;
 
 SELECT 'survey_media_variants', count(*)::text, 'before V202612211105: STOP above 1000000 (spec 5.4)'
 FROM survey_media_variants

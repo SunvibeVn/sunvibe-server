@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -53,12 +54,14 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaDomainRepositor
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaJobDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaVariantDomainRepository;
+import vn.sunvibe.survey.core.infrastructure.persistence.adapter.media.IntakeHealthJdbcAdapter;
 
 /**
  * Intake pauses and resumes (survey-media spec A-18, 4.4 step 4; SM-14; plan Task A21): every cause pauses create and
  * content on every instance through the shared health row, a sweep resumes only with the failure sequence it read
  * first, overdue deletions open one incident that the resuming sweep closes, and reads, removal and hold go on while
- * paused. A second instance is a second gate and a second sweeper over the same database. Needs Docker.
+ * paused. A second instance is a second gate with its own health adapter, or a second sweeper, over the same database.
+ * Needs Docker.
  */
 class MediaIntakePausePostgresTest extends MediaApiTestBase {
 
@@ -486,12 +489,17 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 		assertEquals("MEDIA_INTAKE_PAUSED", created.body().path("code").asString());
 		Result content = media.put(sale, pending.mediaId(), pending.bytes());
 		assertEquals(503, content.status(), content.rawBody());
-		assertThrows(MediaIntakePausedException.class, () -> new IntakeGate(health, clock).requireOpen(),
-				"a second instance reads the same row");
+		assertThrows(MediaIntakePausedException.class, () -> new IntakeGate(healthOfASecondInstance(), clock)
+				.requireOpen(), "a second instance reads the same row");
 		if (reasonOrNull != null) {
 			assertEquals(reasonOrNull, jdbc.queryForObject("select pause_reason from survey_media_health where id = 1",
 					String.class));
 		}
+	}
+
+	/** An adapter of its own, so nothing this instance's beans remember can answer for the row. */
+	private IntakeHealthRepository healthOfASecondInstance() {
+		return new IntakeHealthJdbcAdapter(new NamedParameterJdbcTemplate(jdbc), transactionManager);
 	}
 
 	private void assertOpen(String message) {
