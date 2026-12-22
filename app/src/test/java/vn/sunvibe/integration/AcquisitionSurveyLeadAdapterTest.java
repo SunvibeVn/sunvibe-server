@@ -122,7 +122,8 @@ class AcquisitionSurveyLeadAdapterTest {
 		}
 
 		@Override
-		public List<SurveyLeadCycle> visibleOpenLeadCycles(SurveyLeadViewer viewer) {
+		public List<SurveyLeadCycle> visibleOpenLeadCycles(Collection<String> leadIds, SurveyLeadViewer viewer) {
+			calls.add(leadIds);
 			calls.add(viewer);
 			return List.of(new SurveyLeadCycle(LEAD, 2, "ON_HOLD", "01JSALE", "SV-1"));
 		}
@@ -220,9 +221,9 @@ class AcquisitionSurveyLeadAdapterTest {
 
 	@Test
 	void visibleOpenLeadCycles_mapsTheCycles() {
-		assertEquals(List.of(new LeadCycle(LEAD, 2, "ON_HOLD", "01JSALE", "SV-1")), adapter.visibleOpenLeadCycles(new SurveyViewer(SALE,
-				ViewerAccess.ALL)));
-		assertEquals(new SurveyLeadViewer(SALE, SurveyLeadAccess.ALL), calls.get(0));
+		assertEquals(List.of(new LeadCycle(LEAD, 2, "ON_HOLD", "01JSALE", "SV-1")), adapter.visibleOpenLeadCycles(
+				List.of(LEAD), new SurveyViewer(SALE, ViewerAccess.ALL)));
+		assertEquals(List.of(List.of(LEAD), new SurveyLeadViewer(SALE, SurveyLeadAccess.ALL)), calls);
 	}
 
 	@Test

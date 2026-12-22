@@ -61,9 +61,30 @@ public interface OwnerLeadJpaRepository
         String getRequestCode();
     }
 
-    List<CycleRow> findByStatusIn(Collection<OwnerLeadStatus> statuses);
-
     List<CycleRow> findByStatusInAndAssignedUserId(Collection<OwnerLeadStatus> statuses, String assignedUserId);
+
+    /**
+     * The rows of these leads in these statuses. Native: the ids and the statuses are one array bind each, so any
+     * number of ids is one statement of two parameters.
+     */
+    @Query(value = """
+            select l.id as "id", l.intent_cycle as "intentCycle", l.status as "status",
+                   l.assigned_user_id as "assignedUserId", l.request_code as "requestCode"
+            from owner_leads l
+            where l.id = any(cast(:ids as varchar[])) and l.status = any(cast(:statuses as varchar[]))
+            """, nativeQuery = true)
+    List<CycleRow> findCyclesByIds(@Param("ids") String[] ids, @Param("statuses") String[] statuses);
+
+    /** The same of one assignee: a query of its own, so that the index on the assignee can serve it. */
+    @Query(value = """
+            select l.id as "id", l.intent_cycle as "intentCycle", l.status as "status",
+                   l.assigned_user_id as "assignedUserId", l.request_code as "requestCode"
+            from owner_leads l
+            where l.assigned_user_id = :assignedUserId
+              and l.id = any(cast(:ids as varchar[])) and l.status = any(cast(:statuses as varchar[]))
+            """, nativeQuery = true)
+    List<CycleRow> findCyclesByIdsAndAssignedUserId(@Param("ids") String[] ids, @Param("statuses") String[] statuses,
+                                                    @Param("assignedUserId") String assignedUserId);
 
     /**
      * The leads submitted with this phone, intent, ward and address key at or after the given time, newest first. The

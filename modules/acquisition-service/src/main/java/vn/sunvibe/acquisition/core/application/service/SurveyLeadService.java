@@ -214,8 +214,10 @@ public class SurveyLeadService implements SurveyLeadUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public List<SurveyLeadCycle> visibleOpenLeadCycles(SurveyLeadViewer viewer) {
-        return leads.findCycles(REVIEW_QUEUE_STATUSES, LeadVisibility.candidateViewer(leadViewer(viewer))).stream()
+    public List<SurveyLeadCycle> visibleOpenLeadCycles(Collection<String> leadIds, SurveyLeadViewer viewer) {
+        List<OwnerLeadId> ids = leadIds.stream().filter(Ulid::isValid).map(OwnerLeadId::of).toList();
+        return leads.findCyclesOf(ids, REVIEW_QUEUE_STATUSES, LeadVisibility.candidateViewer(leadViewer(viewer)))
+                .stream()
                 .map(cycle -> new SurveyLeadCycle(cycle.leadId(), cycle.intentCycle(), cycle.status().name(),
                         cycle.assignedUserIdOrNull(), cycle.requestCode())).toList();
     }

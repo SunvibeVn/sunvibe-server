@@ -48,10 +48,16 @@ public interface OwnerLeadDomainRepository {
     Optional<OwnerLead> findByIdForUpdate(OwnerLeadId id);
 
     /**
-     * The lead and intent cycle of every lead in these statuses, of this assignee when one is given (survey-checklist
-     * submission plan PD-4), without loading the leads.
+     * The lead and intent cycle of every lead of this assignee in these statuses, without loading the leads.
      */
-    List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, Optional<String> assigneeUserId);
+    List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, String assigneeUserId);
+
+    /**
+     * The lead and intent cycle of those of these leads that are in one of the statuses and, when an assignee is given,
+     * theirs (survey-checklist submission plan PD-4), in no particular order, without loading the leads.
+     */
+    List<LeadCycle> findCyclesOf(Collection<OwnerLeadId> ids, Collection<OwnerLeadStatus> statuses,
+                                 Optional<String> assigneeUserId);
 
     /** Whether a lead with this id exists, whoever may see it. */
     boolean existsById(OwnerLeadId id);

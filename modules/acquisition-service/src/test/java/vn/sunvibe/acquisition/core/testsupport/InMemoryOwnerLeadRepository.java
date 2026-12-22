@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Hand-written fake of the lead repository, keyed by lead id. Like the real adapter it keeps its own copy of each
@@ -111,7 +113,18 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
     }
 
     @Override
-    public List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, Optional<String> assigneeUserId) {
+    public List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, String assigneeUserId) {
+        return cycles(statuses, Optional.of(assigneeUserId));
+    }
+
+    @Override
+    public List<LeadCycle> findCyclesOf(Collection<OwnerLeadId> ids, Collection<OwnerLeadStatus> statuses,
+                                        Optional<String> assigneeUserId) {
+        Set<String> wanted = ids.stream().map(OwnerLeadId::getValue).collect(Collectors.toSet());
+        return cycles(statuses, assigneeUserId).stream().filter(cycle -> wanted.contains(cycle.leadId())).toList();
+    }
+
+    private List<LeadCycle> cycles(Collection<OwnerLeadStatus> statuses, Optional<String> assigneeUserId) {
         return leads.values().stream().filter(lead -> statuses.contains(lead.getStatus()))
                 .filter(lead -> assigneeUserId.isEmpty() || assigneeUserId.get().equals(lead.getAssignedUserId()))
                 .map(lead -> new LeadCycle(lead.getId().getValue(), lead.getIntentCycle(), lead.getStatus(),
