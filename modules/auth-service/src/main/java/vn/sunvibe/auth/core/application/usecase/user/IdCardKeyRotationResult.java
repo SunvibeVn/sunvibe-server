@@ -6,7 +6,8 @@ import java.util.List;
  * One run of the ID card key rotation. Accounts are user ids, never a number.
  *
  * @param rewritten  accounts now under the active keys
- * @param skipped    accounts in use at that moment; the next pass takes them
+ * @param skipped    accounts in use at that moment, or whose number another account took at that moment; the next pass
+ *                   meets them again
  * @param duplicates accounts left as they are, because another live account holds the same number
  * @param unreadable accounts left as they are, because no configured key reads their number
  * @param remaining  accounts not under the active keys after this run; 0 means the retired keys are no longer needed

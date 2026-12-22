@@ -556,7 +556,8 @@ root's, so git needs `sudo`) that the pull added that key; only then run
 `sudo /opt/sunvibe/server/scripts/ops/test-env/gen-secrets.sh --new <KEY> /opt/sunvibe/test.env`. A key the pull did not
 add is a lost line: the owner puts back its old value (never the example's `<generated>` line, which the script would fill
 anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the build and the `up`
-command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
+command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the new one
+runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
 (to go back, build the old commit again; not one from before SV-223 once an ID card number is stored, section 15).
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
@@ -800,8 +801,9 @@ then a look at the new `ID_CARD_KEYS` line.
    where the database publishes no port
    `sudo docker compose $F exec -T postgres sh -c 'psql -X -q -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < scripts/ops/id-card-key-usage.sql`.
    It prints `purpose|key id|live rows|deleted rows`, no value. Every id must be in the `ID_CARD_KEYS` line, or that key is
-   missing. The rows of `encryption` and of `index` add up to the same number. Note these ids with the backup: it needs
-   their keys.
+   missing. Two entries are no ids and never stand in that line: `untagged`, a value from before SV-223, whose key shows only
+   in step 4 (`unreadable` when it is missing), and `other`, a form the API never wrote: look at what did. The rows of
+   `encryption` and of `index` add up to the same number. Note these ids with the backup: it needs their keys.
 2. Make two new keys, each with `openssl rand -base64 32`, straight into the secret store. In the env file, with an editor
    and never on a command line: move the two active keys to the front of the retired lists, put the new ones in their
    place, set `ID_CARD_CRYPTO_ROTATION_ENABLED=true`. **Renew the copy of the env file outside the host now**: once the new
@@ -837,16 +839,25 @@ An `index` count that stays while `remaining=0` is a hash without a number. The 
 
 **A leaked key.** The encryption key with a copy of the database or a backup gives every number. The index key is as serious:
 there are few enough ID card numbers to try them all. A rotation protects the live rows from then on, not the copies that
-are already out, nor what still holds the old values: older backups, `_lost_` volumes (section 10), and the freed space in
-the table's own files until `VACUUM FULL users` in a quiet hour. Delete what the owner does not need. Whether people must be
-told is the owner's decision.
+are already out, nor what still holds the old values: older backups, `_lost_` volumes (section 10), the freed space in
+the table's own files until `VACUUM FULL users` in a quiet hour, and the log of PostgreSQL. That log gets a hash whenever the
+unique index refuses one: when somebody signs up with a number at the moment the rotation moves it, and at every failed save
+of a `duplicate` account. Delete what the owner does not need. Whether people must be told is the owner's decision.
 
 **A lost key.**
 
-- The index key alone: no number is lost. Close the sign-up by phone (`AUTH_PHONE_MODE=off`), because a number in use is not
-  recognised until the end. Put a new active index key in, leave the lost one out of the list, and rotate, with
-  `ID_CARD_CRYPTO_ROTATION_INTERVAL=1s` for a short time. The hashes are built again from the numbers. Open the sign-up at
-  `remaining=0`.
+- The index key alone: no number is lost, but a number in use is not recognised until its hash is built again.
+  1. Where `AUTH_PHONE_MODE` is `on`, close the sign-up by phone, the only way a number comes in. Prefer `legacy-login`, with
+     `AUTH_PHONE_LEGACY_LOGIN_UNTIL` a few days ahead: accounts without a verified e-mail still sign in with phone and
+     password, the others by e-mail. `off` stops the sign-in by phone too, and so locks out accounts that hold a number. Both
+     also stop the phone confirmation and the password reset by SMS.
+  2. Put a new active index key in, leave the lost one out of the list, and rotate, with
+     `ID_CARD_CRYPTO_ROTATION_INTERVAL=1s` for a short time. The hashes are built again from the numbers.
+  3. Open the sign-up at `remaining=0`. When whole passes end with `rewritten=0 skipped=0` and rows remain, only the rows
+     named above are left. With `duplicate` rows alone it may open: `<b>` makes the number recognised, and the pair still has
+     to be settled. With `unreadable` rows it stays closed, because their numbers are not recognised: put their encryption
+     key back, or the owner has those accounts emptied.
+  4. To open it, set `AUTH_PHONE_MODE` back in the env file and start the API again; the changed line alone does nothing.
 - The encryption key: the numbers under it are gone, in every backup too. No script brings them back, and the accounts that
   hold one cannot sign in (500), because the API reads the whole account. First look in the secret store, the env files of
   the hosts and their backups, and put the key in the retired list: everything works again. Only when it is lost for good,
