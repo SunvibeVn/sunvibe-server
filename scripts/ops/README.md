@@ -78,9 +78,9 @@ Each line has to be true, with its evidence in the record:
 1. **The database is new and empty**: `SELECT count(*) FROM pg_tables WHERE schemaname = 'public';` answers 0. Otherwise
    this is no first start: do the deploy checks of section 7, and those of C1 and section 8 when the history ends before
    their migrations.
-2. Start one instance. Flyway runs every migration before the API answers; @@TIME@@. A failed file rolls back and the
-   start ends with its name in the log: fix the cause and start again. On a database that holds nothing yet, a new empty
-   one is the simplest way back.
+2. Start one instance. Flyway runs every migration before the API answers; the files themselves took 1 second on an
+   empty throw-away database (133 files, 2026-12-22). A failed file rolls back and the start ends with its name in the
+   log: fix the cause and start again. On a database that holds nothing yet, a new empty one is the simplest way back.
 3. `GET /api/v1/public/provinces` answers 200 with a list. There is no health path yet (SV-098); do not add one here:
    with today's settings it would show its details to anybody.
 4. **What is closed answers closed**, asked from outside: `GET /api/v1/public/listings` 404,
