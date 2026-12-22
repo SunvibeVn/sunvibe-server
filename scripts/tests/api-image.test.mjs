@@ -30,6 +30,11 @@ function withRepo(fn) {
     ".gitattributes": "* text=auto eol=lf\n",
   });
   try {
+    // Executable in the commit, as in this repo: build-api-image.sh runs the other script
+    const script = "scripts/ops/check-api-image.sh";
+    spawnSync("chmod", ["+x", join(repo.dir, script)]);
+    git(repo.dir, "update-index", "--chmod=+x", script);
+    git(repo.dir, "commit", "-q", "-m", "executable");
     const bin = join(repo.dir, "..", "bin");
     const log = join(repo.dir, "..", "calls.log").replace(/\\/g, "/");
     writeFile(
