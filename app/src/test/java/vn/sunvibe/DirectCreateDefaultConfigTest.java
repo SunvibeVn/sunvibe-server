@@ -25,8 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The legacy POST /api/v1/properties is closed in every environment that does not open it itself (SV-217): the shipped
  * default is off and no profile file sets it, in any of its documents or spellings. The profile files are found, not
- * listed, so one added later is covered. Reads the files, so it does not depend on the environment variables of the
- * machine it runs on.
+ * listed, so one added later is covered, also under config/, which Spring Boot reads after the root. Reads the files,
+ * so it does not depend on the environment variables of the machine it runs on.
  */
 class DirectCreateDefaultConfigTest {
 
@@ -43,13 +43,13 @@ class DirectCreateDefaultConfigTest {
 		assertEquals(List.of(), values(file), file.getFilename());
 	}
 
-	/** An empty search would pass the test above without reading anything. */
+	/** A search that misses the shipped files would leave them unchecked. */
 	@Test
 	void profileFiles_areFound() throws IOException {
 		List<String> names = profileFiles().stream().map(Resource::getFilename).toList();
 
 		assertTrue(names.containsAll(List.of("application-dev.yml", "application-lan.yml", "application-prod.yml",
-				"application-test.yml")), names.toString());
+				"application-test.yml", "application.yml")), names.toString());
 	}
 
 	/** Spring Boot reads a camel-case key and a second document too, so the search has to see them. */
@@ -72,8 +72,13 @@ class DirectCreateDefaultConfigTest {
 		}));
 	}
 
+	/** Every packaged file that can override the shipped default: the profile files and all of config/. */
 	static List<Resource> profileFiles() throws IOException {
-		return List.of(new PathMatchingResourcePatternResolver().getResources("classpath*:application-*.*"));
+		List<Resource> files = new ArrayList<>();
+		for (String pattern : List.of("application-*.*", "config/application.*", "config/application-*.*")) {
+			files.addAll(List.of(new PathMatchingResourcePatternResolver().getResources("classpath*:" + pattern)));
+		}
+		return files;
 	}
 
 	private static List<String> values(Resource file) throws IOException {
