@@ -169,6 +169,39 @@ class SurveyLeadLockPostgresTest {
 				assertTrue(surveyLeads.findVisibleForUpdate(leadId, viewer(otherSale)).isEmpty()));
 	}
 
+	/** SV-397: a lead the viewer may not see is not locked, so asking for it holds up nobody who works on it. */
+	@Test
+	void findVisibleForUpdate_hiddenLead_takesNoLock() throws Exception {
+		String leadId = scheduledLead();
+
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			assertTrue(surveyLeads.findVisibleForUpdate(leadId, viewer(otherSale)).isEmpty());
+			try (Connection other = dataSource.getConnection()) {
+				other.setAutoCommit(false);
+				assertTrue(probe(other, "select 1 from owner_leads where id = ? for update nowait", leadId));
+				other.rollback();
+			} catch (SQLException e) {
+				throw new IllegalStateException(e);
+			}
+		});
+	}
+
+	/** SV-397: it is not waited for either: the wait would tell that the lead exists. The lock timeout refuses a wait. */
+	@Test
+	void findVisibleForUpdate_hiddenLeadHeldByAnother_isEmptyWithoutWaiting() throws Exception {
+		String leadId = scheduledLead();
+
+		try (Connection holder = dataSource.getConnection()) {
+			holder.setAutoCommit(false);
+			assertTrue(probe(holder, "select 1 from owner_leads where id = ? for no key update", leadId));
+			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+				jdbc.execute("set local lock_timeout = '500ms'");
+				assertTrue(surveyLeads.findVisibleForUpdate(leadId, viewer(otherSale)).isEmpty());
+			});
+			holder.rollback();
+		}
+	}
+
 	@Test
 	void findVisibleForUpdate_outsideTransaction_isRefused() throws Exception {
 		String leadId = scheduledLead();

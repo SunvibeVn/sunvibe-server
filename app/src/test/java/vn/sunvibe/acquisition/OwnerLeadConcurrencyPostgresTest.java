@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -517,7 +518,144 @@ class OwnerLeadConcurrencyPostgresTest {
 		assertEquals(0, notes(lead));
 	}
 
+	/**
+	 * SV-397: the same for a DUPLICATE close, which locks two leads in ascending id order: whichever of the two comes
+	 * first, a lead of someone else is neither locked nor waited for, and nothing is written.
+	 */
+	@Test
+	void statusChange_duplicateOnALeadOfSomeoneElseThatIsBeingChanged_isNotFoundWithoutWaiting() throws Exception {
+		String before = submitAssignedTo(sale2);
+		String original = submitAssignedTo(sale1);
+		String after = submitAssignedTo(sale2);
+		assertTrue(before.compareTo(original) < 0 && original.compareTo(after) < 0, "one lead on each side");
+
+		for (String lead : List.of(before, after)) {
+			long version = version(lead);
+			try (ExecutorService pool = Executors.newCachedThreadPool();
+					Hold hold = new Hold(pool, "select id from owner_leads where id = ? for no key update", lead)) {
+				Result close = pool.submit(() -> closeAsDuplicate(sale1, lead, original, version))
+						.get(60, TimeUnit.SECONDS);
+
+				assertEquals(404, close.status(), close.rawBody());
+				assertEquals("NOT_FOUND", close.body().path("code").asString(), close.rawBody());
+			}
+			assertEquals("ASSIGNED", status(lead));
+			assertEquals(version, version(lead));
+		}
+	}
+
+	/**
+	 * SV-397, acquisition-owner-lead-queue BR-1, BR-2: a lead that a running command takes away from the caller is still
+	 * waited for, and is then the 404 of a lead of someone else, not a 409 on its version.
+	 */
+	@Test
+	void statusChange_duplicateWhileTheLeadIsReassigned_waitsAndIsNotFound() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		String original = submitAssignedTo(sale1);
+		long version = version(lead);
+
+		List<Result> results = behind(lead,
+				() -> api.post(saleLeader, LEADS + "/" + lead + "/assign",
+						Map.of("assigneeUserId", sale2.userId(), "expectedVersion", version)),
+				() -> closeAsDuplicate(sale1, lead, original, version));
+
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		assertEquals(404, results.get(1).status(), results.get(1).rawBody());
+		assertEquals("ASSIGNED", status(lead));
+		assertEquals(sale2.userId(), assignee(lead));
+	}
+
+	// ==================== ward territories (SV-104 ACQ-08) ====================
+
+	/**
+	 * acquisition-owner-lead-queue BR-10: every change of person names the person before it, so the changes of a ward
+	 * form a chain. Here two people are given a free ward: the second change starts while the first is not committed,
+	 * waits for it, and records the first person as the one it replaces.
+	 */
+	@Test
+	void put_territory_behindAnotherPut_recordsThePersonItReplaces() throws Exception {
+		List<Result> results = territoryChanges(() -> putTerritory(sale1), () -> putTerritory(sale2));
+
+		assertEquals(List.of(200, 200), statuses(results));
+		assertEquals(List.of("nobody > sale1", "sale1 > sale2"), territoryChain());
+		assertEquals(List.of(sale2.userId()), territoryHolders());
+	}
+
+	/** The same for a removal behind a change of person: it records the person it really removes. */
+	@Test
+	void delete_territory_behindAPut_recordsThePersonItRemoves() throws Exception {
+		assertEquals(200, putTerritory(sale1).status());
+
+		List<Result> results = territoryChanges(() -> putTerritory(sale2), this::deleteTerritory);
+
+		assertEquals(List.of(200, 204), statuses(results));
+		assertEquals(List.of("nobody > sale1", "sale1 > sale2", "sale2 > nobody"), territoryChain());
+		assertEquals(List.of(), territoryHolders());
+	}
+
+	/** An assignment behind the removal of the same person is not "nothing changes": the ward is theirs afterwards. */
+	@Test
+	void put_territory_behindTheRemovalOfTheSamePerson_givesTheWardBack() throws Exception {
+		assertEquals(200, putTerritory(sale1).status());
+
+		List<Result> results = territoryChanges(this::deleteTerritory, () -> putTerritory(sale1));
+
+		assertEquals(List.of(204, 200), statuses(results));
+		assertEquals(List.of("nobody > sale1", "sale1 > nobody", "nobody > sale1"), territoryChain());
+		assertEquals(List.of(sale1.userId()), territoryHolders());
+	}
+
+	/** Two removals at once: both answer 204 as one after the other does, and the change is recorded once. */
+	@Test
+	void delete_territory_behindAnotherDelete_recordsOneRemoval() throws Exception {
+		assertEquals(200, putTerritory(sale1).status());
+
+		List<Result> results = territoryChanges(this::deleteTerritory, this::deleteTerritory);
+
+		assertEquals(List.of(204, 204), statuses(results));
+		assertEquals(List.of("nobody > sale1", "sale1 > nobody"), territoryChain());
+		assertEquals(List.of(), territoryHolders());
+	}
+
 	// ==================== Helpers ====================
+
+	/**
+	 * Two changes of Hòa Vang in this order: the test holds the table of the changes, so the first command waits at its
+	 * last write with its own change of the ward not committed, and the second starts behind it.
+	 */
+	private List<Result> territoryChanges(Callable<Result> first, Callable<Result> second) throws Exception {
+		try (ExecutorService pool = Executors.newCachedThreadPool()) {
+			Future<Result> earlier;
+			Future<Result> later;
+			try (Hold hold = new Hold(pool, () -> jdbc.execute("lock table sale_territory_changes in share mode"))) {
+				earlier = pool.submit(first);
+				awaitWaiters(1);
+				later = pool.submit(second);
+				awaitWaiters(2);
+			}
+			return List.of(earlier.get(60, TimeUnit.SECONDS), later.get(60, TimeUnit.SECONDS));
+		}
+	}
+
+	private Result putTerritory(TestUser person) throws Exception {
+		return api.put(admin, TERRITORIES + "/" + HOA_VANG, Map.of("userId", person.userId()));
+	}
+
+	private Result deleteTerritory() throws Exception {
+		return api.delete(admin, TERRITORIES + "/" + HOA_VANG);
+	}
+
+	private List<String> territoryHolders() {
+		return jdbc.queryForList("select user_id from sale_territories where ward_code = ?", String.class, HOA_VANG);
+	}
+
+	/** The changes of Hòa Vang as "old > new", in the order they were written. */
+	private List<String> territoryChain() {
+		Map<String, String> names = Map.of(sale1.userId(), "sale1", sale2.userId(), "sale2");
+		return jdbc.query("select old_user_id, new_user_id from sale_territory_changes where ward_code = ? order by id",
+				(row, n) -> names.getOrDefault(Objects.toString(row.getString(1)), "nobody") + " > "
+						+ names.getOrDefault(Objects.toString(row.getString(2)), "nobody"), HOA_VANG);
+	}
 
 	/**
 	 * A row lock a test transaction takes on the pool and holds until it is closed (the Hold of
@@ -530,8 +668,12 @@ class OwnerLeadConcurrencyPostgresTest {
 		private final Future<?> owner;
 
 		Hold(ExecutorService pool, String sql, Object... arguments) throws Exception {
+			this(pool, () -> jdbc.query(sql, (RowCallbackHandler) row -> { }, arguments));
+		}
+
+		Hold(ExecutorService pool, Runnable lock) throws Exception {
 			owner = pool.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-				jdbc.query(sql, (RowCallbackHandler) row -> { }, arguments);
+				lock.run();
 				held.countDown();
 				try {
 					release.await(120, TimeUnit.SECONDS);
@@ -594,7 +736,12 @@ class OwnerLeadConcurrencyPostgresTest {
 
 	/** The leader closes the lead as a duplicate of the original on the version given. */
 	private Result closeAsDuplicate(String leadId, String originalId, long expectedVersion) throws Exception {
-		return api.post(saleLeader, LEADS + "/" + leadId + "/status-changes", Map.of("toStatus", "DUPLICATE",
+		return closeAsDuplicate(saleLeader, leadId, originalId, expectedVersion);
+	}
+
+	private Result closeAsDuplicate(TestUser caller, String leadId, String originalId, long expectedVersion)
+			throws Exception {
+		return api.post(caller, LEADS + "/" + leadId + "/status-changes", Map.of("toStatus", "DUPLICATE",
 				"expectedVersion", expectedVersion, "reason", "Trùng", "duplicateOfLeadId", originalId));
 	}
 

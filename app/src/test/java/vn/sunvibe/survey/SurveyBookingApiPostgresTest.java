@@ -64,6 +64,7 @@ class SurveyBookingApiPostgresTest {
 	private SurveyApiTestSupport survey;
 	private AcquisitionApiTestSupport api;
 	private TestUser sale;
+	private TestUser otherSale;
 	private TestUser leader;
 
 	@BeforeAll
@@ -71,6 +72,7 @@ class SurveyBookingApiPostgresTest {
 		api = new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ulidGenerator);
 		survey = new SurveyApiTestSupport(api, jdbc, "0972");
 		sale = survey.user("Survey Sale", "SALE");
+		otherSale = survey.user("Survey Other Sale", "SALE");
 		leader = survey.user("Survey Leader", "SALE_LEADER");
 	}
 
@@ -154,6 +156,25 @@ class SurveyBookingApiPostgresTest {
 		assertEquals(409, again.status(), again.rawBody());
 		assertEquals("SURVEY_ALREADY_SCHEDULED", again.body().path("code").asString());
 		assertEquals(0, again.body().path("errors").size());
+	}
+
+	/** survey-schedule BR-1: a lead of someone else answers like an unknown one, whatever version the body names. */
+	@Test
+	void book_anotherSalesLead_isNotFoundLikeAnUnknownLead() throws Exception {
+		String leadId = survey.lead(leader, sale, "CONTACTED");
+		Map<String, Object> booking = survey.booking(leadId, SurveyApiTestSupport.startIn(24));
+
+		Result unknown = survey.book(otherSale, ulidGenerator.generateId(), booking);
+		Result hidden = survey.book(otherSale, leadId, booking);
+		booking.put("expectedLeadVersion", survey.version(leadId) + 7);
+		Result hiddenAndStale = survey.book(otherSale, leadId, booking);
+
+		for (Result answer : List.of(unknown, hidden, hiddenAndStale)) {
+			assertEquals(404, answer.status(), answer.rawBody());
+			assertEquals("NOT_FOUND", answer.body().path("code").asString(), answer.rawBody());
+			assertEquals(unknown.body().path("message"), answer.body().path("message"));
+		}
+		assertEquals("CONTACTED", survey.leadStatus(leadId));
 	}
 
 	@Test
