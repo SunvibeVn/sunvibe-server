@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -18,6 +20,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.slf4j.LoggerFactory;
 
 import ch.qos.logback.classic.Level;
@@ -72,6 +75,7 @@ class MediaSchedulingStartupTest {
     private static final int RETRY_ATTEMPTS = 4;
     private static final Duration LATE_START_CHECK = Duration.ofMillis(20);
     private static final String WORKER = "media-worker";
+    private static final String INSTANCE = "01JSTARTUP0000000000000001";
     private static final MediaRuntimeMode ALL_REAL = new MediaRuntimeMode(true, false, true, true, true);
 
     /** How many times the registration read whether a processor probe passed. */
@@ -82,11 +86,18 @@ class MediaSchedulingStartupTest {
     private MediaScheduling scheduling;
     private MediaProbeRunner probes;
     private MediaWorkerRegistration registration;
+    private Duration sweepInterval = Duration.ofMinutes(5);
+    @TempDir
+    Path temp;
+    private MediaSpool spool;
 
     @AfterEach
     void stop() {
         if (scheduling != null) {
             scheduling.destroy();
+        }
+        if (spool != null) {
+            spool.stop();
         }
         detachers.forEach(Runnable::run);
     }
@@ -103,15 +114,30 @@ class MediaSchedulingStartupTest {
 
     @Test
     void allRealAdapters_schedulesAll() {
-        assertEquals(List.of("media-worker", "media-deletion", "media-sweeper", "media-probes", "media-full-listing"),
+        assertEquals(List.of("media-worker", "media-deletion", "media-sweeper", "media-probes", "media-full-listing",
+                "media-spool-sweep"),
                 start(new MediaRuntimeMode(true, false, true, true, true)));
     }
 
     @Test
     void processingOffRealAdapters_schedulesAllButWorker() {
-        assertEquals(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing"),
+        assertEquals(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing",
+                "media-spool-sweep"),
                 start(new MediaRuntimeMode(true, false, true, false, true)));
         assertEquals(0, normalizer.probes.get(), "processing off: no self-probe");
+    }
+
+    /** SV-106, survey-media spec A-17: left bodies are swept again and again while the instance runs. */
+    @Test
+    void realAdapters_leftBodiesSweptWhileTheInstanceRuns() throws Exception {
+        sweepInterval = Duration.ofMillis(20);
+        start(new MediaRuntimeMode(true, false, true, false, true));
+        Path own = temp.resolve("spool").resolve(INSTANCE);
+
+        Path first = Files.writeString(own.resolve("body-left-1.part"), "left");
+        await(() -> Files.notExists(first));
+        Path second = Files.writeString(own.resolve("body-left-2.part"), "left");
+        await(() -> Files.notExists(second));
     }
 
     /**
@@ -126,9 +152,11 @@ class MediaSchedulingStartupTest {
         List<String> tasks = start(new MediaRuntimeMode(true, false, true, true, true));
         await(() -> h.health.calls.contains("failure:PROCESSOR:pause"));
 
-        assertEquals(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing"), tasks);
+        assertEquals(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing",
+                "media-spool-sweep"), tasks);
         assertEquals(RETRY_ATTEMPTS, normalizer.probes.get(), "every attempt of the bounded retry was made");
-        assertEquals(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing"),
+        assertEquals(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing",
+                "media-spool-sweep"),
                 scheduling.registeredTasks(), "no worker after the last attempt");
         assertTrue(h.health.row.intakePausedSince() != null, "intake stays paused");
     }
@@ -141,7 +169,8 @@ class MediaSchedulingStartupTest {
 
         List<String> tasks = start(new MediaRuntimeMode(true, false, true, true, true));
         // the retry runs on its own thread: only membership is checked, never the order against a slow start
-        assertTrue(tasks.containsAll(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing")),
+        assertTrue(tasks.containsAll(List.of("media-deletion", "media-sweeper", "media-probes", "media-full-listing",
+                "media-spool-sweep")),
                 tasks.toString());
         await(() -> scheduling.registeredTasks().contains("media-worker"));
 
@@ -324,10 +353,13 @@ class MediaSchedulingStartupTest {
         h.health.pause(vn.sunvibe.survey.core.domain.model.media.PauseReason.NOT_STARTED, Instant.now());
         MediaProperties properties = new MediaProperties();
         properties.getHousekeeping().setSweepStartDelay(Duration.ofHours(1));
+        properties.getHousekeeping().setSweepInterval(sweepInterval);
         properties.getHousekeeping().setListingPoll(Duration.ofHours(1));
         properties.getHousekeeping().setDeletionPoll(Duration.ofHours(1));
         properties.getHousekeeping().setProbePoll(Duration.ofHours(1));
         scheduling = new MediaScheduling(mode, 2);
+        spool = new MediaSpool(temp.resolve("spool"), INSTANCE, h.clock);
+        spool.start();
         probes = new MediaProbeRunner(h.store, scanner, normalizer, h.health, h.clock) {
             @Override
             public boolean processorPassedSince(Instant since) {
@@ -354,7 +386,7 @@ class MediaSchedulingStartupTest {
                 RETRY_ATTEMPTS, Duration.ofMillis(20), LATE_START_CHECK);
         registration.register();
         new MediaDeletionRegistration(scheduling, deletion, properties).register();
-        new MediaHousekeepingRegistration(scheduling, sweeper, probes, listing, reconciliation, properties)
+        new MediaHousekeepingRegistration(scheduling, sweeper, probes, listing, reconciliation, spool, properties)
                 .register();
         return scheduling.registeredTasks();
     }
