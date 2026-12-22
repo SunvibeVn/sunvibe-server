@@ -60,6 +60,11 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
     }
 
     @Override
+    public Optional<OwnerLead> findAssignedByIdForShare(OwnerLeadId id, String assigneeUserId) {
+        return jpaRepository.findForShareByIdAndAssignedUserId(id.getValue(), assigneeUserId).map(mapper::toDomain);
+    }
+
+    @Override
     public Optional<OwnerLead> findByIdForUpdate(OwnerLeadId id) {
         return jpaRepository.findForNoKeyUpdateById(id.getValue()).map(mapper::toDomain);
     }

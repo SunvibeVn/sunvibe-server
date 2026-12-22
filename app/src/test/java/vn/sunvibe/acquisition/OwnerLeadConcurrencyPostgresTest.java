@@ -499,6 +499,24 @@ class OwnerLeadConcurrencyPostgresTest {
 		assertEquals(1, notes(lead));
 	}
 
+	/**
+	 * A lead the caller may not see is neither locked nor waited for: the 404 comes while another transaction still
+	 * holds the row, as fast as for an unknown id, and a note cannot hold up the work of others on it.
+	 */
+	@Test
+	void note_onALeadOfSomeoneElseThatIsBeingChanged_isNotFoundWithoutWaiting() throws Exception {
+		String lead = submitAssignedTo(sale2);
+
+		try (ExecutorService pool = Executors.newCachedThreadPool();
+				Hold hold = new Hold(pool, "select id from owner_leads where id = ? for no key update", lead)) {
+			Result note = pool.submit(() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+					Map.of("note", "Đã gọi"))).get(60, TimeUnit.SECONDS);
+
+			assertEquals(404, note.status(), note.rawBody());
+		}
+		assertEquals(0, notes(lead));
+	}
+
 	// ==================== Helpers ====================
 
 	/**

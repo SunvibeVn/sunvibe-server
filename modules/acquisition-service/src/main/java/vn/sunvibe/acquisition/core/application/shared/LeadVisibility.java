@@ -44,13 +44,16 @@ public class LeadVisibility {
 
     /**
      * The same as {@link #findVisible}, read with a {@code FOR SHARE} row lock that lasts until the caller's
-     * transaction ends (survey-checklist spec 5.3). An id that is not a ULID is neither looked up nor locked.
+     * transaction ends (survey-checklist spec 5.3). An id that is not a ULID is neither looked up nor locked, and a
+     * lead the viewer may not see is neither locked nor waited for: the wait would tell that it exists.
      */
     public Optional<OwnerLead> findVisibleForShare(LeadViewer viewer, String leadId) {
         if (leadId == null || !Ulid.isValid(leadId)) {
             return Optional.empty();
         }
-        return leads.findByIdForShare(OwnerLeadId.of(leadId)).filter(viewer::canSee);
+        OwnerLeadId id = OwnerLeadId.of(leadId);
+        return candidateViewer(viewer).map(assignee -> leads.findAssignedByIdForShare(id, assignee))
+                .orElseGet(() -> leads.findByIdForShare(id)).filter(viewer::canSee);
     }
 
     /**
@@ -66,7 +69,7 @@ public class LeadVisibility {
     }
 
     /**
-     * The viewer as the duplicate-candidate queries take it: the viewer's id when they see only their own leads,
+     * The viewer as the queries that filter by assignee take it: the viewer's id when they see only their own leads,
      * empty when they see every lead.
      */
     public static Optional<String> candidateViewer(LeadViewer viewer) {
