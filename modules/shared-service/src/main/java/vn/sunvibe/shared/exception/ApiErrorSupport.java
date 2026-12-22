@@ -1,5 +1,6 @@
 package vn.sunvibe.shared.exception;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -13,11 +14,14 @@ import java.util.Set;
 import java.util.function.Predicate;
 
 import org.springframework.core.MethodParameter;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.util.DisconnectedClientHelper;
 
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 
 /**
@@ -82,6 +86,18 @@ public final class ApiErrorSupport {
         }
         // Too many to check: assume the worst
         return !pending.isEmpty();
+    }
+
+    /**
+     * Whether {@code e} means the client closed the connection, so nobody reads the answer and no server fault happened
+     * (SV-268, SV-285). Only an I/O failure can be that: the one that reached the handler, or the one that stopped
+     * Spring's JSON converter, which wraps it in Jackson's own I/O exception. Any other wrapper (a lost database
+     * connection, a value that could not be read) stays a server error, whatever its cause says.
+     */
+    public static boolean isClientDisconnect(Exception e) {
+        Throwable failure = e instanceof HttpMessageNotWritableException
+                && e.getCause() instanceof JacksonIOException json ? json.getCause() : e;
+        return failure instanceof IOException && DisconnectedClientHelper.isClientDisconnectedException(failure);
     }
 
     /**
