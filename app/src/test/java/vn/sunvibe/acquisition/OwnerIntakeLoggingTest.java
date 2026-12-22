@@ -43,6 +43,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
+import vn.sunvibe.acquisition.core.domain.repository.LeadActivitySlice;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.adapter.OwnerLeadActivityRepositoryAdapter;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
@@ -102,6 +103,11 @@ class OwnerIntakeLoggingTest {
 				@Override
 				public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
 					return real.findByLeadIdOrderByOccurredAt(leadId);
+				}
+
+				@Override
+				public LeadActivitySlice findNewestFirst(OwnerLeadId leadId, Long beforeIdOrNull, int limit) {
+					return real.findNewestFirst(leadId, beforeIdOrNull, limit);
 				}
 
 				@Override

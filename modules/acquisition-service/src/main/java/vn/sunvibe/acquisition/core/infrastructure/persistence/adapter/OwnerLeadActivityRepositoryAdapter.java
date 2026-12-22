@@ -1,13 +1,16 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.adapter;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
+import vn.sunvibe.acquisition.core.domain.repository.LeadActivitySlice;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.mapper.manual.OwnerLeadActivityEntityMapper;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.repository.OwnerLeadActivityJpaRepository;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.repository.OwnerLeadActivityJpaRepository.CountedActivity;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -45,6 +48,20 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
         return jpaRepository.findByLeadIdOrderByOccurredAtAscIdAsc(leadId.getValue()).stream()
                 .map(mapper::toDomain)
                 .toList();
+    }
+
+    @Override
+    public LeadActivitySlice findNewestFirst(OwnerLeadId leadId, Long beforeIdOrNull, int limit) {
+        String lead = leadId.getValue();
+        List<CountedActivity> rows = beforeIdOrNull == null
+                ? jpaRepository.findNewest(lead, Limit.of(limit))
+                : jpaRepository.findByIdAndLeadId(beforeIdOrNull, lead)
+                        .map(cursor -> jpaRepository.findNewestAfterRow(lead, cursor.getOccurredAt(), cursor.getId(),
+                                Limit.of(limit)))
+                        .orElseGet(List::of);
+        // Without a row there is no row number a later commit could shift, so a second statement is fine
+        long total = rows.isEmpty() ? jpaRepository.countByLeadId(lead) : rows.get(0).getTotal();
+        return new LeadActivitySlice(rows.stream().map(row -> mapper.toDomain(row.getActivity())).toList(), total);
     }
 
     @Override

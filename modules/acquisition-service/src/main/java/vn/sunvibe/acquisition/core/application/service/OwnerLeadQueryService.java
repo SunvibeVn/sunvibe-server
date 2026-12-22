@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.acquisition.core.application.query.ConsentView;
 import vn.sunvibe.acquisition.core.application.query.DuplicateCandidateView;
 import vn.sunvibe.acquisition.core.application.query.IntentChangeView;
+import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityView;
 import vn.sunvibe.acquisition.core.application.query.LeadListQuery;
 import vn.sunvibe.acquisition.core.application.query.LeadScope;
@@ -27,6 +28,7 @@ import vn.sunvibe.acquisition.core.domain.model.log.OwnerLeadAccessLog;
 import vn.sunvibe.acquisition.core.domain.repository.ConsentRecordDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.DuplicateCandidateDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.LeadSearchCriteria;
+import vn.sunvibe.acquisition.core.domain.repository.LeadActivitySlice;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadAccessLogDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadDomainRepository;
@@ -46,13 +48,19 @@ import java.util.Set;
  * Use Case Implementation - OwnerLeadQueryService
  * <p>
  * Lists and opens owner leads for staff. Every lookup goes through {@link LeadVisibility}; duplicate candidates are
- * counted and shown only when the viewer can see them (acquisition-owner-lead-queue C-17). Opening a lead writes one
- * access-log row in the same transaction (acquisition-owner-lead-queue BR-7); listing writes nothing. Staff names
- * (acquisition-owner-lead-queue-ui C-18) are looked up once per answer, only for ids of rows the viewer may see.
+ * counted and shown only when the viewer can see them (acquisition-owner-lead-queue C-17). Opening a lead, or a page
+ * of its History, writes one access-log row in the same transaction (acquisition-owner-lead-queue BR-7); listing
+ * writes nothing. Staff names (acquisition-owner-lead-queue-ui C-18) are looked up once per answer, only for ids of
+ * rows the viewer may see.
  */
 @Service
 @Transactional
 public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
+
+    /** Rows of one page of the History (history-pages spec HP-D2). */
+    static final int HISTORY_PAGE_SIZE = 50;
+    /** Names no row: generated ids are positive. */
+    private static final long NO_ROW = -1;
 
     private final OwnerLeadDomainRepository leads;
     private final OwnerLeadActivityDomainRepository activities;
@@ -127,8 +135,7 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
     @Override
     public OwnerLeadDetail get(LeadViewer viewer, String leadId) {
         OwnerLead lead = visibility.requireVisible(viewer, leadId);
-        accessLogs.save(OwnerLeadAccessLog.create(idGenerator.generateId(), lead.getId(), viewer.userId(),
-                AppClock.currentUTC()));
+        recordAccess(viewer, lead);
 
         List<DuplicateCandidateView> candidates = duplicateCandidates
                 .findVisibleCandidates(lead.getId(), LeadVisibility.candidateViewer(viewer)).stream()
@@ -154,6 +161,41 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                 .toList();
         Instant lastActivityAt = rows.isEmpty() ? null : rows.get(rows.size() - 1).getOccurredAt();
         return detail(lead, candidates, duplicateOf, consent, history, changeViews, names, lastActivityAt);
+    }
+
+    @Override
+    public LeadActivityPageView history(LeadViewer viewer, String leadId, String cursorOrNull) {
+        OwnerLead lead = visibility.requireVisible(viewer, leadId);
+        recordAccess(viewer, lead);
+
+        // One row more than the page tells whether an older one exists
+        LeadActivitySlice slice = activities.findNewestFirst(lead.getId(), rowIdOf(cursorOrNull),
+                HISTORY_PAGE_SIZE + 1);
+        boolean hasMore = slice.items().size() > HISTORY_PAGE_SIZE;
+        List<OwnerLeadActivity> rows = hasMore ? slice.items().subList(0, HISTORY_PAGE_SIZE) : slice.items();
+        Map<String, String> names = staffNames.lookup(rows.stream()
+                .flatMap(row -> StaffNames.idsOf(row).stream())
+                .toList());
+        return new LeadActivityPageView(rows.stream().map(row -> LeadActivityView.of(row, names)).toList(),
+                slice.totalElements(), hasMore, hasMore ? rows.getLast().getId().toString() : null);
+    }
+
+    /** A cursor is the id of a row in digits; more digits than an id can have name no row, like an unknown id. */
+    private static Long rowIdOf(String cursorOrNull) {
+        if (cursorOrNull == null) {
+            return null;
+        }
+        try {
+            return Long.valueOf(cursorOrNull);
+        } catch (NumberFormatException tooLarge) {
+            return NO_ROW;
+        }
+    }
+
+    /** acquisition-owner-lead-queue BR-7: who read the data of a lead, and when. */
+    private void recordAccess(LeadViewer viewer, OwnerLead lead) {
+        accessLogs.save(OwnerLeadAccessLog.create(idGenerator.generateId(), lead.getId(), viewer.userId(),
+                AppClock.currentUTC()));
     }
 
     private static OwnerLeadDetail detail(OwnerLead lead, List<DuplicateCandidateView> candidates,

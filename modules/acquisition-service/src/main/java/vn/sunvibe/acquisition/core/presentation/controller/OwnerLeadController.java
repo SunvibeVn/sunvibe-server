@@ -42,6 +42,7 @@ import vn.sunvibe.acquisition.core.presentation.dto.request.AssignLeadsRequest;
 import vn.sunvibe.acquisition.core.presentation.dto.request.ChangeLeadIntentRequest;
 import vn.sunvibe.acquisition.core.presentation.dto.request.ChangeLeadStatusRequest;
 import vn.sunvibe.acquisition.core.presentation.dto.response.AssignLeadsResponse;
+import vn.sunvibe.acquisition.core.presentation.dto.response.LeadActivityPageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadNoteResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadPageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.OwnerLeadDetailResponse;
@@ -328,6 +329,39 @@ public class OwnerLeadController {
                                                                  @Valid @RequestBody ChangeLeadIntentRequest request) {
         return ResponseEntity.ok(responseConverter.toSummary(
                 commandUseCase.changeIntent(viewer(), requestConverter.toCommand(leadId, request))));
+    }
+
+    /**
+     * GET /api/v1/staff/owner-leads/{leadId}/activities
+     * <p>
+     * One page of the history, newest first, and one access-log row for the caller, as opening the lead does
+     * (acquisition-owner-lead-queue BR-7).
+     */
+    @GetMapping("/{leadId}/activities")
+    @Operation(operationId = "getOwnerLeadHistory", summary = "Read the history of an owner lead in pages (SALE: own "
+            + "leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
+            description = "50 entries a page, newest first. Entries added while the caller pages on change neither the "
+                    + "next pages nor their order. Every call is recorded in the access log. A lead the caller may not "
+                    + "see answers 404 like a lead that does not exist.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "One page of the history; empty when the cursor is no "
+                    + "entry of this lead",
+                    content = @Content(schema = @Schema(implementation = LeadActivityPageResponse.class))),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on cursor, checked before the lead",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "Caller is not sale staff or ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: no such lead, or the caller may not see it",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<LeadActivityPageResponse> history(
+            @PathVariable("leadId") String leadId,
+            @Parameter(description = "The nextCursor of the page before; leave it out for the newest entries")
+            @RequestParam(name = "cursor", required = false)
+            @Pattern(regexp = "^[0-9]{1,19}$", message = "Cursor must be the nextCursor of a page.") String cursor) {
+        return ResponseEntity.ok(responseConverter.toActivityPage(queryUseCase.history(viewer(), leadId, cursor)));
     }
 
     /**
