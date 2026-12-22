@@ -44,8 +44,8 @@ public class OwnerLeadRequestConverter {
                 request.duplicateOfLeadId(), request.note(), request.nextActionAt());
     }
 
-    public AddLeadNoteCommand toCommand(String leadId, AddLeadNoteRequest request) {
-        return new AddLeadNoteCommand(leadId, request.note(), request.nextActionAt(), null);
+    public AddLeadNoteCommand toCommand(String leadId, AddLeadNoteRequest request, String idempotencyKeyOrNull) {
+        return new AddLeadNoteCommand(leadId, request.note(), request.nextActionAt(), idempotencyKeyOrNull);
     }
 
     /**

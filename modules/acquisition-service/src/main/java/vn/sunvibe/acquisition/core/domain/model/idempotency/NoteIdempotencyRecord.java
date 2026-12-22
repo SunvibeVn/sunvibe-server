@@ -17,4 +17,10 @@ public record NoteIdempotencyRecord(String userId, String key, String requestHas
     public boolean isOlderThan(Duration age, Instant now) {
         return createdAt.plus(age).isBefore(now);
     }
+
+    /** The key and the hash of a staff text: never print them. */
+    @Override
+    public String toString() {
+        return "NoteIdempotencyRecord[hidden]";
+    }
 }

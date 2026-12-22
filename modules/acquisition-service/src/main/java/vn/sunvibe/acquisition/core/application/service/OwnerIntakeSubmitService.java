@@ -10,6 +10,7 @@ import vn.sunvibe.acquisition.core.application.exception.IdempotencyKeyReusedExc
 import vn.sunvibe.acquisition.core.application.exception.IntakeValidationException;
 import vn.sunvibe.acquisition.core.application.query.OwnerIntakeResult;
 import vn.sunvibe.acquisition.core.application.shared.IntakeLocationRules;
+import vn.sunvibe.acquisition.core.application.shared.RequestHash;
 import vn.sunvibe.acquisition.core.application.shared.external.area.AdministrativeAreaPort;
 import vn.sunvibe.acquisition.core.application.shared.external.area.AdministrativeWard;
 import vn.sunvibe.acquisition.core.application.shared.external.security.ConsentHasher;
@@ -39,13 +40,9 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -295,8 +292,7 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
      * spacing has the same hash. Each value is length-prefixed so no two different commands encode alike.
      */
     private static String requestHash(OwnerIntakeCommand command, PhoneNumber phone) {
-        StringBuilder canonical = new StringBuilder();
-        for (Object part : new Object[]{
+        return RequestHash.of(
                 OwnerLead.normalizeText(command.contactName()), phone.getValue(), optionalText(command.email()),
                 command.intent(), OwnerLead.normalizeText(command.provinceCode()),
                 OwnerLead.normalizeText(command.wardCode()), OwnerLead.normalizeText(command.addressDetail()),
@@ -304,21 +300,7 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
                 command.askingPriceAmount(), OwnerLead.normalizeText(command.askingPriceCurrency()),
                 command.askingPriceUnit(), command.availableFrom(), optionalText(command.notes()),
                 optionalText(command.preferredCallbackTime()), command.consentAccepted(),
-                OwnerLead.normalizeText(command.consentNoticeVersion())}) {
-            if (part == null) {
-                canonical.append("-|");
-            } else {
-                String text = part.toString();
-                canonical.append(text.length()).append(':').append(text).append('|');
-            }
-        }
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256")
-                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 is not available.", e);
-        }
+                OwnerLead.normalizeText(command.consentNoticeVersion()));
     }
 
     /**

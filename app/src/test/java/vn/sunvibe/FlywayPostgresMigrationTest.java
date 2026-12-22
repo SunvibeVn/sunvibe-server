@@ -44,7 +44,6 @@ class FlywayPostgresMigrationTest {
 	private static final String NOTE_KEYS_MIGRATION =
 			"V202612222350__create_owner_lead_note_idempotency_keys.sql";
 
-
 	@Autowired
 	private JdbcTemplate jdbc;
 

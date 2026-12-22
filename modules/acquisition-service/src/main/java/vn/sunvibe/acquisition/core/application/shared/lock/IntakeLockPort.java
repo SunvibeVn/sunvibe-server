@@ -14,6 +14,11 @@ public interface IntakeLockPort {
     /** Waits until no other transaction holds the lock for this normalized phone, then holds it. */
     void lockPhone(String phoneNormalized);
 
-    /** Waits until no other transaction holds the lock for this note key of this user, then holds it. */
+    /**
+     * Waits until no other transaction holds the lock for this note key of this user, then holds it.
+     *
+     * @throws org.springframework.dao.PessimisticLockingFailureException the lock was not free within 3 seconds; the
+     *         transaction can only be rolled back
+     */
     void lockNoteKey(String userId, String key);
 }

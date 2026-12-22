@@ -45,7 +45,7 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
 
     @Override
     public Optional<OwnerLeadActivity> findById(long id) {
-        return Optional.empty();
+        return jpaRepository.findById(id).map(mapper::toDomain);
     }
 
     @Override

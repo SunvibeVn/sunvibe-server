@@ -2,6 +2,7 @@ package vn.sunvibe.acquisition.core.application.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import vn.sunvibe.acquisition.core.application.command.AddLeadNoteCommand;
 import vn.sunvibe.acquisition.core.application.command.AssignLeadCommand;
@@ -1402,10 +1403,39 @@ class OwnerLeadCommandServiceTest {
         service.changeStatus(ALL_LEADER, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.CONTACTED, 40L, null,
                 null, null, null));
 
-        assertEquals(41, activities.all().size());
+        for (int other = 0; other < 20; other++) {
+            service.changeIntent(OWN_A, intentChange(stored(OwnerLeadStatus.CONTACTED, SALE_A)));
+        }
+
+        assertEquals(61, activities.all().size());
         for (OwnerLeadActivity row : activities.all()) {
             assertEquals(row.getOccurredAt().truncatedTo(ChronoUnit.MICROS), row.getOccurredAt());
         }
+        // The requirement change and its History entry carry one time
+        assertEquals(activities.all().subList(41, 61).stream().map(OwnerLeadActivity::getOccurredAt).toList(),
+                intentChanges.all().stream().map(OwnerLeadIntentChange::getOccurredAt).toList());
+    }
+
+    /** A key that is not free in time is the conflict of a note: no field, nothing saved. */
+    @Test
+    void addNote_keyNotFreeInTime_isAConflictAndSavesNothing() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
+        whileWaitingForTheKey = () -> {
+            throw new CannotAcquireLockException("busy");
+        };
+
+        ConcurrentLeadModificationException refused = assertThrows(ConcurrentLeadModificationException.class,
+                () -> service.addNote(OWN_A, keyed(lead, "Called", null)));
+
+        assertNull(refused.getField());
+        assertTrue(activities.all().isEmpty());
+        assertTrue(noteKeys.all().isEmpty());
+    }
+
+    @Test
+    void noteIdempotencyRecord_toString_hidesTheKeyAndTheHash() {
+        assertEquals("NoteIdempotencyRecord[hidden]",
+                new NoteIdempotencyRecord(SALE_A, KEY, "a".repeat(64), 1L, NEXT).toString());
     }
 
     /** HP-17: after 24 hours the key is new again, as in the intake form (acquisition-owner-intake BR-10). */

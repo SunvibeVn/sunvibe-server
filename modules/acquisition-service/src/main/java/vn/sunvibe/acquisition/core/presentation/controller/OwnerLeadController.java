@@ -2,6 +2,7 @@ package vn.sunvibe.acquisition.core.presentation.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -21,10 +22,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.sunvibe.acquisition.core.application.query.LeadListQuery;
+import vn.sunvibe.acquisition.core.application.query.LeadNoteResult;
 import vn.sunvibe.acquisition.core.application.query.LeadScope;
 import vn.sunvibe.acquisition.core.application.usecase.OwnerLeadCommandUseCase;
 import vn.sunvibe.acquisition.core.application.usecase.OwnerLeadQueryUseCase;
@@ -367,18 +370,26 @@ public class OwnerLeadController {
     /**
      * POST /api/v1/staff/owner-leads/{leadId}/activities
      * <p>
-     * Record a note, optionally with the next action time (acquisition-owner-lead-queue BR-8).
+     * Record a note, optionally with the next action time (acquisition-owner-lead-queue BR-8). With an Idempotency-Key,
+     * a note sent again is answered with the first one (SV-245).
      */
     @PostMapping("/{leadId}/activities")
     @Operation(summary = "Add a note to an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, "
             + "SUPER_ADMIN)",
             description = "A note with nextActionAt also updates the lead (new version); without it the lead "
-                    + "row is unchanged.")
+                    + "row is unchanged. A client that may send a note again sends an Idempotency-Key: the same key "
+                    + "and body from the same user within 24 hours save nothing more and return the first entry, with "
+                    + "the lead as it is now and the header Idempotent-Replayed: true. Without the key every call "
+                    + "saves a note.")
     @ApiResponses({
-            @ApiResponse(responseCode = "201", description = "The new history entry and the lead after it",
+            @ApiResponse(responseCode = "201", description = "The history entry (of a replay the first one) "
+                    + "and the lead as it is now",
+                    headers = @Header(name = OwnerIntakeController.REPLAYED_HEADER, description = "true when the entry "
+                            + "of an earlier request is returned", schema = @Schema(type = "string",
+                            allowableValues = "true")),
                     content = @Content(schema = @Schema(implementation = LeadNoteResponse.class))),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on note or nextActionAt; "
-                    + "MALFORMED_REQUEST",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on note, nextActionAt "
+                    + "or Idempotency-Key; MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -387,14 +398,31 @@ public class OwnerLeadController {
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: no such lead, or the caller may not see it",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_STATE_TRANSITION (field status): the lead is "
-                    + "closed; or CONCURRENT_MODIFICATION (no field): a note with nextActionAt lost to a change "
-                    + "saved at the same time",
+                    + "closed; CONCURRENT_MODIFICATION (no field): a note with nextActionAt lost to a change "
+                    + "saved at the same time, or an earlier sending with the same key is still running; or "
+                    + "IDEMPOTENCY_KEY_REUSED (no field): the caller used the key within "
+                    + "24 hours for another lead, note or nextActionAt",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<LeadNoteResponse> addNote(@PathVariable("leadId") String leadId,
-                                                    @Valid @RequestBody AddLeadNoteRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(responseConverter.toNote(
-                commandUseCase.addNote(viewer(), requestConverter.toCommand(leadId, request))));
+                                                    @Valid @RequestBody AddLeadNoteRequest request,
+                                                    @Parameter(description = "Optional; 8 to 64 letters, digits, '-' "
+                                                            + "or '_' (the client sends a UUID)")
+                                                    @RequestHeader(name = OwnerIntakeController.IDEMPOTENCY_KEY_HEADER,
+                                                            required = false) String idempotencyKey) {
+        // Checked here and not by an annotation: one on this parameter would change how a bad body is answered
+        if (idempotencyKey != null && !OwnerIntakeController.IDEMPOTENCY_KEY.matcher(idempotencyKey).matches()) {
+            throw new InvalidLeadCommandException(OwnerIntakeController.IDEMPOTENCY_KEY_HEADER,
+                    "Idempotency-Key must be 8 to 64 letters, digits, '-' or '_'.");
+        }
+        LeadNoteResult result = commandUseCase.addNote(viewer(),
+                requestConverter.toCommand(leadId, request, idempotencyKey));
+
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.CREATED);
+        if (result.replayed()) {
+            response.header(OwnerIntakeController.REPLAYED_HEADER, "true");
+        }
+        return response.body(responseConverter.toNote(result));
     }
 
     private LeadViewer viewer() {

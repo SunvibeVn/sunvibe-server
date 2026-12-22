@@ -439,6 +439,11 @@ class AcquisitionSchemaPostgresTest {
 				"created_at", "timestamp with time zone NOT NULL"), columnsOf("owner_lead_note_idempotency_keys"));
 		assertEquals(List.of("user_id", "idempotency_key"), indexColumns("owner_lead_note_idempotency_keys_pkey"));
 		assertEquals(List.of("activity_id"), indexColumns("owner_lead_note_idempotency_keys_activity_id_key"));
+		assertEquals(List.of("fk_owner_lead_note_idempotency_keys_activity_id f",
+				"owner_lead_note_idempotency_keys_activity_id_key u", "owner_lead_note_idempotency_keys_pkey p"),
+				jdbc.queryForList("SELECT conname || ' ' || contype::text FROM pg_constraint "
+						+ "WHERE conrelid = 'owner_lead_note_idempotency_keys'::regclass AND contype <> 'n' "
+						+ "ORDER BY conname", String.class));
 		assertEquals(List.of("CASCADE"), jdbc.queryForList(
 				"SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_name = ?",
 				String.class, "fk_owner_lead_note_idempotency_keys_activity_id"));

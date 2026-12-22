@@ -2,7 +2,9 @@ package vn.sunvibe.acquisition.core.application.service;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.acquisition.core.application.command.AddLeadNoteCommand;
 import vn.sunvibe.acquisition.core.application.command.AssignLeadCommand;
@@ -10,6 +12,7 @@ import vn.sunvibe.acquisition.core.application.command.AssignLeadsCommand;
 import vn.sunvibe.acquisition.core.application.command.ChangeLeadIntentCommand;
 import vn.sunvibe.acquisition.core.application.command.ChangeLeadStatusCommand;
 import vn.sunvibe.acquisition.core.application.exception.ConcurrentLeadModificationException;
+import vn.sunvibe.acquisition.core.application.exception.IdempotencyKeyReusedException;
 import vn.sunvibe.acquisition.core.application.exception.IneligibleAssigneeException;
 import vn.sunvibe.acquisition.core.application.exception.OwnerLeadNotFoundException;
 import vn.sunvibe.acquisition.core.application.query.AssignLeadsResult;
@@ -17,6 +20,7 @@ import vn.sunvibe.acquisition.core.application.query.LeadActivityView;
 import vn.sunvibe.acquisition.core.application.query.LeadNoteResult;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadSummary;
 import vn.sunvibe.acquisition.core.application.shared.LeadVisibility;
+import vn.sunvibe.acquisition.core.application.shared.RequestHash;
 import vn.sunvibe.acquisition.core.application.shared.StaffNames;
 import vn.sunvibe.acquisition.core.application.shared.external.staff.LeadAssigneeDirectoryPort;
 import vn.sunvibe.acquisition.core.application.shared.external.survey.LeadSurveyPort;
@@ -30,6 +34,7 @@ import vn.sunvibe.acquisition.core.domain.exception.InvalidLeadCommandException;
 import vn.sunvibe.acquisition.core.domain.exception.InvalidLeadTransitionException;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
+import vn.sunvibe.acquisition.core.domain.model.idempotency.NoteIdempotencyRecord;
 import vn.sunvibe.acquisition.core.domain.model.lead.ConfirmationBasis;
 import vn.sunvibe.acquisition.core.domain.model.lead.IntentChange;
 import vn.sunvibe.acquisition.core.domain.model.lead.LeadChange;
@@ -46,7 +51,9 @@ import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadIntentChangeDomain
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -66,9 +73,10 @@ import java.util.Optional;
  * lists the statuses of the transition table, so it tells nothing about duplicates. A DUPLICATE close reads both
  * leads with a row lock before it checks them, the lead {@code FOR NO KEY UPDATE} and the original {@code FOR SHARE},
  * in ascending id order; every other status change reads the lead without a lock. A note without a next action time
- * writes no lead row, so no version guards it: it reads the lead {@code FOR SHARE}. The lead and its history entry are
- * saved in the same transaction, and every answer carries the version the saved lead now has, and names the lead's
- * assignee; a note answer also names the people of its history entry (acquisition-owner-lead-queue-ui C-18, one
+ * writes no lead row, so no version guards it: it reads the lead {@code FOR SHARE}. The key of a note is looked at
+ * between the 404 and the status, under a lock taken before the lead is read (SV-245). The lead and its history entry
+ * are saved in the same transaction, and every answer carries the version the saved lead now has, and names the
+ * lead's assignee; a note answer also names the people of its history entry (acquisition-owner-lead-queue-ui C-18, one
  * lookup per answer). An optimistic locking failure on save is left to the exception handler, except for a note, whose
  * request has no version to name.
  * <p>
@@ -81,6 +89,9 @@ import java.util.Optional;
 @Service
 @Transactional
 public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
+
+    /** How long the key of a note replays it; the clean-up deletes older keys. */
+    private static final Duration KEY_LIFETIME = IdempotencyKeyCleanupService.KEY_LIFETIME;
 
     private final OwnerLeadDomainRepository leads;
     private final OwnerLeadActivityDomainRepository activities;
@@ -187,7 +198,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
      */
     private void writeAssignment(LeadViewer viewer, OwnerLead lead, String assigneeUserId, String note) {
         LeadChange change = lead.assignTo(assigneeUserId, note).orElseThrow();
-        Instant now = AppClock.currentUTC();
+        Instant now = now();
         leads.save(lead);
         // survey-schedule US-2 AC-3: the scheduled appointment follows the lead to its new assignee
         if (change.type() == OwnerLeadActivityType.REASSIGNED) {
@@ -220,7 +231,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         OwnerLeadStatus from = lead.getStatus();
         LeadChange change = lead.changeStatus(command.toStatus(), command.reason(), duplicateOf, command.note(),
                 command.nextActionAt());
-        Instant now = AppClock.currentUTC();
+        Instant now = now();
         leads.save(lead);
         // survey-checklist D3-13: asked with the row written, so a running decision or submit is waited for first
         if (from == OwnerLeadStatus.ON_HOLD && command.toStatus() == OwnerLeadStatus.CONTACTED) {
@@ -254,7 +265,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         requireVersion(lead, command.expectedVersion());
         OwnerLeadStatus from = lead.getStatus();
         IntentChange change = lead.changeIntent(command.newIntent(), command.askingPrice(), basis);
-        Instant now = AppClock.currentUTC();
+        Instant now = now();
         leads.save(lead);
         // survey-checklist D3-13: a PASSED of the cycle that would end refuses the change, in any status; a SUBMITTED
         // revision does not, it ends with its cycle (D3-7)
@@ -269,24 +280,99 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         return summary(viewer, lead, assigneeNames(lead));
     }
 
+    // READ COMMITTED is stated because the key needs it: a request that waited for the lock must then see what the
+    // holder committed
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LeadNoteResult addNote(LeadViewer viewer, AddLeadNoteCommand command) {
         OwnerLead.checkNoteValues(command.note());
+        String key = command.idempotencyKey();
+        if (key != null) {
+            // Before any read. Nobody asks for this lock while holding a lead row, so it closes no lock cycle
+            lockNoteKey(viewer.userId(), key);
+        }
+        Instant nextActionAt = storedPrecision(command.nextActionAt());
         // Only a next action time changes the lead row; a plain note leaves it, and its version, as it is. The shared
         // lock makes a plain note wait for a running close or reassignment and be checked against its result
-        boolean changesLead = command.nextActionAt() != null;
+        boolean changesLead = nextActionAt != null;
         OwnerLead lead = changesLead ? visibility.requireVisible(viewer, command.leadId())
                 : visibility.findVisibleForShare(viewer, command.leadId()).orElseThrow(OwnerLeadNotFoundException::new);
-        LeadChange change = lead.addNote(command.note(), command.nextActionAt());
+        String requestHash = key == null ? null
+                : RequestHash.of(lead.getId().getValue(), command.note(), nextActionAt);
+        if (key != null) {
+            Optional<OwnerLeadActivity> first = firstNote(viewer.userId(), key, requestHash);
+            if (first.isPresent()) {
+                return noteResult(viewer, lead, first.get(), true);
+            }
+        }
+        LeadChange change = lead.addNote(command.note(), nextActionAt);
         if (changesLead) {
             saveForNote(lead);
         }
-        OwnerLeadActivity activity = activity(viewer, lead, change, AppClock.currentUTC());
+        OwnerLeadActivity activity = activity(viewer, lead, change, now());
         activities.save(activity);
+        if (key != null) {
+            noteKeys.save(new NoteIdempotencyRecord(viewer.userId(), key, requestHash, activity.getId(),
+                    activity.getOccurredAt()));
+        }
+        return noteResult(viewer, lead, activity, false);
+    }
+
+    /** A note that cannot get its key in time is refused like one that lost to another change: send it again. */
+    private void lockNoteKey(String userId, String key) {
+        try {
+            locks.lockNoteKey(userId, key);
+        } catch (PessimisticLockingFailureException e) {
+            throw ConcurrentLeadModificationException.withoutField();
+        }
+    }
+
+    /**
+     * The note this user already saved with this key, or empty when the key is new. A key older than 24 hours is
+     * forgotten first, as in the intake form (acquisition-owner-intake BR-10); the daily clean-up may have done so.
+     *
+     * @throws IdempotencyKeyReusedException the key was used for another request
+     */
+    private Optional<OwnerLeadActivity> firstNote(String userId, String key, String requestHash) {
+        Optional<NoteIdempotencyRecord> stored = noteKeys.find(userId, key);
+        if (stored.isEmpty()) {
+            return Optional.empty();
+        }
+        NoteIdempotencyRecord record = stored.get();
+        Instant now = now();
+        if (record.isOlderThan(KEY_LIFETIME, now)) {
+            noteKeys.deleteCreatedBefore(userId, key, now.minus(KEY_LIFETIME));
+            return Optional.empty();
+        }
+        if (!record.requestHash().equals(requestHash)) {
+            throw new IdempotencyKeyReusedException();
+        }
+        return Optional.of(activities.findById(record.activityId())
+                .orElseThrow(() -> new IllegalStateException("The note of an idempotency key is missing.")));
+    }
+
+    private LeadNoteResult noteResult(LeadViewer viewer, OwnerLead lead, OwnerLeadActivity activity,
+                                      boolean replayed) {
         List<String> staffIds = new ArrayList<>(StaffNames.idsOf(activity));
         staffIds.add(lead.getAssignedUserId());
         Map<String, String> names = staffNames.lookup(staffIds);
-        return new LeadNoteResult(LeadActivityView.of(activity, names), summary(viewer, lead, names), false);
+        return new LeadNoteResult(LeadActivityView.of(activity, names), summary(viewer, lead, names), replayed);
+    }
+
+    /**
+     * The time of a change, cut for every entry of this service: if the database rounded one entry up and the next one
+     * were cut, the two could change places in the History.
+     */
+    private static Instant now() {
+        return storedPrecision(AppClock.currentUTC());
+    }
+
+    /**
+     * PostgreSQL keeps microseconds: with more digits the answer would not equal the same entry read later, and a
+     * client would take the two for different entries.
+     */
+    private static Instant storedPrecision(Instant timeOrNull) {
+        return timeOrNull == null ? null : timeOrNull.truncatedTo(ChronoUnit.MICROS);
     }
 
     /**

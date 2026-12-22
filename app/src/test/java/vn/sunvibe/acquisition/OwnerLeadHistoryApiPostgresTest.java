@@ -23,9 +23,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -54,6 +57,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 			"app.security.rate-limit.enabled=false" })
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
+@ExtendWith(OutputCaptureExtension.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class OwnerLeadHistoryApiPostgresTest {
 
@@ -295,11 +299,27 @@ class OwnerLeadHistoryApiPostgresTest {
 		String lead = submit();
 		assertEquals(201, note(sale, lead, "other-body-0001", Map.of("note", "Đã gọi")).status());
 
-		assertKeyReused(note(sale, lead, "other-body-0001", Map.of("note", "Đã nhắn tin")));
+		assertKeyReused(note(sale, lead, "other-body-0001", Map.of("note", "Đã nhắn tin")), "other-body-0001");
 		assertKeyReused(note(sale, lead, "other-body-0001",
-				Map.of("note", "Đã gọi", "nextActionAt", "2027-01-20T03:00:00Z")));
+				Map.of("note", "Đã gọi", "nextActionAt", "2027-01-20T03:00:00Z")), "other-body-0001");
 
 		assertEquals(1, notes(lead));
+	}
+
+	/** Spec section 4: the log names neither a key nor a note, whatever becomes of the request. */
+	@Test
+	void note_withKey_logsNeitherKeyNorNote(CapturedOutput output) throws Exception {
+		String lead = submit();
+		int start = output.getAll().length();
+
+		assertEquals(201, note(sale, lead, "logged-key-0001", Map.of("note", "Chủ nhà đi vắng")).status());
+		assertEquals(201, note(sale, lead, "logged-key-0001", Map.of("note", "Chủ nhà đi vắng")).status());
+		assertEquals(409, note(sale, lead, "logged-key-0001", Map.of("note", "Chủ nhà đã về")).status());
+		assertEquals(400, note(sale, lead, "logged-key-0001;", Map.of("note", "Chủ nhà đi vắng")).status());
+
+		String logs = output.getAll().substring(start);
+		assertFalse(logs.contains("logged-key-0001"), logs);
+		assertFalse(logs.contains("Chủ nhà"), logs);
 	}
 
 	@Test
@@ -308,7 +328,7 @@ class OwnerLeadHistoryApiPostgresTest {
 		String other = submit();
 		assertEquals(201, note(sale, lead, "other-lead-0001", Map.of("note", "Đã gọi")).status());
 
-		assertKeyReused(note(sale, other, "other-lead-0001", Map.of("note", "Đã gọi")));
+		assertKeyReused(note(sale, other, "other-lead-0001", Map.of("note", "Đã gọi")), "other-lead-0001");
 
 		assertEquals(0, notes(other));
 	}
@@ -375,6 +395,12 @@ class OwnerLeadHistoryApiPostgresTest {
 			assertEquals("Idempotency-Key", result.body().path("errors").get(0).path("field").asString());
 			assertFalse(result.rawBody().contains(key), result.rawBody());
 		}
+		Result twoKeys = api.send(api.request(sale, LEADS + "/" + lead + "/activities")
+				.header("Content-Type", "application/json").header("Idempotency-Key", "first-key-0001")
+				.header("Idempotency-Key", "second-key-0001")
+				.POST(HttpRequest.BodyPublishers.ofString("{\"note\":\"x\"}")).build());
+		assertEquals(400, twoKeys.status(), twoKeys.rawBody());
+		assertEquals("Idempotency-Key", twoKeys.body().path("errors").get(0).path("field").asString());
 		assertEquals("note", note(sale, lead, "short", Map.of("note", " ")).body().path("errors").get(0).path("field")
 				.asString());
 		assertEquals(0, notes(lead));
@@ -441,10 +467,13 @@ class OwnerLeadHistoryApiPostgresTest {
 				StandardCharsets.UTF_8)).build());
 	}
 
-	private static void assertKeyReused(Result result) {
+	private static void assertKeyReused(Result result, String key) {
 		assertEquals(409, result.status(), result.rawBody());
 		assertEquals("IDEMPOTENCY_KEY_REUSED", result.body().path("code").asString(), result.rawBody());
 		assertEquals(0, result.body().path("errors").size(), result.rawBody());
+		for (String sent : List.of(key, "Đã gọi", "Đã nhắn tin")) {
+			assertFalse(result.rawBody().contains(sent), result.rawBody());
+		}
 	}
 
 	private int notes(String leadId) {

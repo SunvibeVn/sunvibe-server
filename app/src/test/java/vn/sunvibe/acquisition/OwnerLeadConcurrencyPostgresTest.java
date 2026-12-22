@@ -531,7 +531,7 @@ class OwnerLeadConcurrencyPostgresTest {
 		String lead = submitAssignedTo(sale1);
 		Callable<Result> send = () -> note(lead, "race-plain-0001", Map.of("note", "Đã gọi"));
 
-		List<Result> results = behind(lead, send, send);
+		List<Result> results = sentTwice(lead, send);
 
 		assertSavedOnceAndReplayed(results);
 		assertEquals(1, notes(lead));
@@ -545,7 +545,7 @@ class OwnerLeadConcurrencyPostgresTest {
 		Callable<Result> send = () -> note(lead, "race-next-0001",
 				Map.of("note", "Hẹn gọi lại", "nextActionAt", "2027-01-20T03:00:00Z"));
 
-		List<Result> results = behind(lead, send, send);
+		List<Result> results = sentTwice(lead, send);
 
 		assertSavedOnceAndReplayed(results);
 		assertEquals(1, notes(lead));
@@ -582,7 +582,53 @@ class OwnerLeadConcurrencyPostgresTest {
 		assertEquals(version + 2, version(lead));
 	}
 
+	/**
+	 * A sending that never ends must not collect the connections of its retries: after 3 seconds a retry is refused
+	 * and saves nothing. Once the key is free the same request is saved.
+	 */
+	@Test
+	void note_keyNotFreeInTime_returns409AndSavesNothing() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		Callable<Result> send = () -> note(lead, "race-stuck-0001", Map.of("note", "Đã gọi"));
+
+		Result refused;
+		try (ExecutorService pool = Executors.newCachedThreadPool();
+				Hold hold = new Hold(pool, "select pg_advisory_xact_lock(?, hashtext(?))", 0x4E4F5445,
+						sale1.userId() + ":race-stuck-0001")) {
+			refused = pool.submit(send).get(20, TimeUnit.SECONDS);
+		}
+		assertEquals(0, notes(lead));
+		Result saved = send.call();
+
+		assertEquals(409, refused.status(), refused.rawBody());
+		assertEquals("CONCURRENT_MODIFICATION", refused.body().path("code").asString());
+		assertEquals(0, refused.body().path("errors").size(), refused.rawBody());
+		assertEquals(201, saved.status(), saved.rawBody());
+		assertNull(saved.header("Idempotent-Replayed"));
+		assertEquals(1, notes(lead));
+	}
+
 	// ==================== Helpers ====================
+
+	/**
+	 * The same keyed note twice: the first holds the key and waits for the lead's row. That the second waits for the
+	 * key, and not for the row too, is checked: two requests on the row would wake in any order.
+	 */
+	private List<Result> sentTwice(String leadId, Callable<Result> send) throws Exception {
+		try (ExecutorService pool = Executors.newCachedThreadPool()) {
+			Future<Result> first;
+			Future<Result> second;
+			try (Hold hold = new Hold(pool, "select id from owner_leads where id = ? for no key update", leadId)) {
+				first = pool.submit(send);
+				awaitWaiters(1);
+				second = pool.submit(send);
+				awaitWaiters(2);
+				assertEquals(1, count("select count(*) from pg_stat_activity where wait_event_type = 'Lock' "
+						+ "and wait_event = 'advisory' and datname = current_database()"), "waiting for the key");
+			}
+			return List.of(first.get(60, TimeUnit.SECONDS), second.get(60, TimeUnit.SECONDS));
+		}
+	}
 
 	private Result note(String leadId, String key, Map<String, Object> body) throws Exception {
 		return api.send(api.request(sale1, LEADS + "/" + leadId + "/activities")

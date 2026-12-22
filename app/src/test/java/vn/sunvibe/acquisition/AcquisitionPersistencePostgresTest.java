@@ -592,9 +592,11 @@ class AcquisitionPersistencePostgresTest {
 		assertThrows(IllegalStateException.class, () -> locks.lockNoteKey(ASSIGNEE, "key-0001"));
 
 		Integer held = new TransactionTemplate(transactionManager).execute(status -> {
+			String otherWaits = jdbc.queryForObject("SHOW lock_timeout", String.class);
 			locks.lockNoteKey(ASSIGNEE, "key-0001");
 			locks.lockNoteKey(OTHER_USER, "key-0001");
 			locks.lockNoteKey(ASSIGNEE, "key-0001");
+			assertEquals(otherWaits, jdbc.queryForObject("SHOW lock_timeout", String.class));
 			return jdbc.queryForObject(
 					"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
 					Integer.class);
