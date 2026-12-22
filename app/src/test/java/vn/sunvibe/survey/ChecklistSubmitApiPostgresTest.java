@@ -133,7 +133,7 @@ class ChecklistSubmitApiPostgresTest extends MediaApiTestBase {
 		}
 	}
 
-	// ==================== one SUBMITTED revision per cycle (I-1) ====================
+	// ==================== one SUBMITTED revision per cycle (submission spec I-1) ====================
 
 	/**
 	 * SV-105, CHK-09: the locks let no second submit of a cycle past the checks, so the other SUBMITTED revision is
