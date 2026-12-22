@@ -225,11 +225,31 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
         Optional<AskingPrice> askingPrice = askingPrice(command);
         Optional<GeoPoint> geoPoint = locationRules.geoPoint(command.latitude(), command.longitude(), ward);
         String addressDetail = OwnerLead.normalizeText(command.addressDetail());
-        return new OwnerLead.SubmitFields(OwnerLead.normalizeText(command.contactName()), phone,
-                optionalText(command.email()), command.intent(), ward.provinceCode(), ward.provinceName(),
-                ward.code(), ward.name(), addressDetail, OwnerLead.addressKey(addressDetail), geoPoint,
-                command.propertyType(), askingPrice, command.availableFrom(), optionalText(command.notes()),
-                optionalText(command.preferredCallbackTime()));
+        String addressKey = OwnerLead.addressKey(addressDetail);
+        String tooLongAddress = "Address detail must be at most 255 characters.";
+        return new OwnerLead.SubmitFields(
+                fitting("contactName", OwnerLead.normalizeText(command.contactName()), 100,
+                        "Contact name must be at most 100 characters."), phone,
+                fitting("email", optionalText(command.email()), 254, "Email must be at most 254 characters."),
+                command.intent(), ward.provinceCode(), ward.provinceName(), ward.code(), ward.name(),
+                fitting("addressDetail", addressDetail, 255, tooLongAddress),
+                fitting("addressDetail", addressKey, 255, tooLongAddress), geoPoint, command.propertyType(),
+                askingPrice, command.availableFrom(),
+                fitting("notes", optionalText(command.notes()), 1000, "Notes must be at most 1000 characters."),
+                fitting("preferredCallbackTime", optionalText(command.preferredCallbackTime()), 100,
+                        "Preferred callback time must be at most 100 characters."));
+    }
+
+    /**
+     * The form counts the characters as typed, but the normalized text is what is stored, and Unicode NFC (or, for the
+     * address key, lower case) makes a few letters longer: a text that no longer fits its column is refused on its
+     * field, with the message of the form's own length rule.
+     */
+    private static String fitting(String field, String normalized, int max, String message) {
+        if (normalized != null && normalized.length() > max) {
+            throw new IntakeValidationException(field, message);
+        }
+        return normalized;
     }
 
     /** No price when amount, currency and unit are all left out; otherwise a full valid price. */

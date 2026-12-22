@@ -14,6 +14,7 @@ import jakarta.validation.constraints.Size;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadPropertyType;
 import vn.sunvibe.acquisition.core.domain.model.lead.PriceUnit;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableDate;
 import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 import java.math.BigDecimal;
@@ -93,6 +94,7 @@ public record OwnerIntakeRequest(
         AskingPriceRequest askingPrice,
 
         @Schema(example = "2026-11-01")
+        @StorableDate(message = "Available from must be from 0001-01-01 to 9999-12-31.")
         LocalDate availableFrom,
 
         @Size(max = 1000, message = "Notes must be at most 1000 characters.")
