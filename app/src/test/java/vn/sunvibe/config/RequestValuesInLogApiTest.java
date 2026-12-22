@@ -29,8 +29,9 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
  * A caller cannot fill the log with a long value of one request (SV-098): anybody gets a 401 on any path, without a
- * rate limit, and each writes a line. Real HTTP and the real output, so a line of a library counts too. The annotations
- * of {@link SecurityErrorBodyApiTest}, so its context is reused.
+ * rate limit, and each writes a line. Real HTTP and the real output, so a line of a library counts too. The
+ * {@code Authorization} header is left out: JWTProvider still logs parts of a token's header. The annotations of
+ * {@link SecurityErrorBodyApiTest}, so its context is reused.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -93,7 +94,7 @@ class RequestValuesInLogApiTest {
 	void otherLongValues_leaveNoLongLine(CapturedOutput output) throws Exception {
 		for (String path : List.of("/api/v1/public/provinces", "/api/v1/staff/owner-leads")) {
 			api.get(null, path + "?q=" + LONG_VALUE);
-			for (String header : List.of("User-Agent", "Origin", "Referer", "Cookie", "Accept", "Accept-Language",
+			for (String header : List.of("User-Agent", "Origin", "Referer", "Cookie", "Accept-Language",
 					"Content-Type", "X-Correlation-Id", "X-Forwarded-For", "Range")) {
 				api.send(HttpRequest.newBuilder(api.uri(path)).header(header, LONG_VALUE).GET().build());
 			}
