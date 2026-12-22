@@ -41,6 +41,9 @@ services:
     build:
       context: ../..
       dockerfile: docker/api/Dockerfile
+      args:
+        # The image names its commit; the runbook sets it from the checkout
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     image: sunvibe-api:test-env
     env_file:
       - path: ${API_ENV_FILE:?set API_ENV_FILE to the absolute path of the env file}
