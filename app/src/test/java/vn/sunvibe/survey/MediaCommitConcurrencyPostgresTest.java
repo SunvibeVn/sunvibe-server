@@ -130,6 +130,7 @@ class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 	void pgStatDeadlocks_unchanged() throws Exception {
 		long before = deadlocks();
 		String checklistId = draft();
+		media.withTwoSpaces(sale, checklistId);
 		List<RawUpload> uploads = new ArrayList<>();
 		List<Callable<String>> commits = new ArrayList<>();
 		List<String> statuses;
@@ -141,11 +142,18 @@ class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 				uploads.add(upload);
 				upload.send(Arrays.copyOf(bytes, bytes.length - 1));
 				awaitStatus(id, "RECEIVING");
+				if (i == 0) {
+					// first: it gets the set row and then wants the photo the commit after it wants too
+					commits.add(() -> String.valueOf(media.remove(sale, id, null).status()));
+				}
 				commits.add(() -> upload.send(Arrays.copyOfRange(bytes, bytes.length - 1, bytes.length))
 						.answer(30_000).get(":status"));
 			}
+			// last: it wants G1 for itself and then the set row, a cycle with a commit that would take them the other way
+			Callable<Result> save = media.takingOutTheSecondSpace(sale, checklistId);
+			commits.add(() -> String.valueOf(save.call().status()));
 			statuses = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool, commits,
-					3);
+					5);
 		} finally {
 			for (RawUpload upload : uploads) {
 				upload.close();
@@ -153,7 +161,7 @@ class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 		}
 		Thread.sleep(1_500);
 
-		assertEquals(List.of("202", "202", "202"), statuses);
+		assertEquals(List.of("200", "409", "202", "202", "200"), statuses, "removal, its commit, two commits, the save");
 		assertEquals(before, deadlocks());
 	}
 

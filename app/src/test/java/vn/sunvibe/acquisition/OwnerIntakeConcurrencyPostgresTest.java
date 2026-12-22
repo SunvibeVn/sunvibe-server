@@ -48,7 +48,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
  * Concurrent submissions on PostgreSQL (acquisition-owner-intake spec 5.1 order of operations; W9-10, W9-10b): the
  * advisory locks (key first, then phone) are taken before any lookup and every lookup after them sees what the other
  * request committed (READ COMMITTED), so racing duplicates never create a second lead and never fail with 500. Each
- * case starts 2 and 8 HTTP calls at one gate, 5 rounds with fresh data. Same context as OwnerIntakeApiPostgresTest
+ * parameterized case starts 2 and 8 HTTP calls at one gate, 5 rounds with fresh data; the cases of a key older than 24
+ * hours queue two calls behind the key's lock instead. Same context as OwnerIntakeApiPostgresTest
  * (rate limit off); phones 092xxxxxxx keep the two classes apart. Needs Docker.
  */
 @SpringBootTest(

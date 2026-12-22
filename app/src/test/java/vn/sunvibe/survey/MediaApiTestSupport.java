@@ -24,6 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.github.f4b6a3.ulid.UlidCreator;
 
+import tools.jackson.databind.node.ArrayNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.media.store.MediaObjectStore;
@@ -522,9 +523,9 @@ public final class MediaApiTestSupport {
 
 	/**
 	 * Forces a race (SV-106, MED-03): starts the first {@code behindLock} calls one after another, each only once the one
-	 * before it is seen waiting for a lock, then hands in the other calls and lets the held lock go. PostgreSQL serves
-	 * the waiters of a row in the order they came, so the order of the calls is the order of the race. A command that no
-	 * longer waits (its lock is gone) fails here. Answers in the order of the calls.
+	 * before it is seen waiting for a lock, then hands in the other calls and lets the held lock go. PostgreSQL gives a
+	 * row to its first waiter first, so for two calls their order is the order of the race; with more, only the first is
+	 * sure to be first. A command that no longer waits for anything fails here. Answers in the order of the calls.
 	 */
 	public static <T> List<T> race(HeldLock held, ExecutorService pool, List<? extends Callable<T>> calls, int behindLock)
 			throws Exception {
@@ -542,6 +543,30 @@ public final class MediaApiTestSupport {
 			answers.add(future.get(60, TimeUnit.SECONDS));
 		}
 		return answers;
+	}
+
+	/** Gives the checklist two spaces to let in parts; the id of the second, code {@code P102}. */
+	public String withTwoSpaces(TestUser holder, String checklistId) throws Exception {
+		String second = checklists.newId();
+		checklists.saved(holder, checklistId, "identification", c -> c.setAll(checklists.identification("PARTS",
+				checklists.space(checklists.newId(), "P101"), checklists.space(second, "P102"))));
+		return second;
+	}
+
+	/**
+	 * A save that takes the second space of {@link #withTwoSpaces} out: it locks the G1 row {@code FOR UPDATE}, then the
+	 * set row and the photos of that space (spec 5.4). It closes a cycle with a media command that takes them in another
+	 * order.
+	 */
+	public Callable<Result> takingOutTheSecondSpace(TestUser holder, String checklistId) {
+		return () -> checklists.save(holder, checklistId, "identification",
+				c -> ((ArrayNode) c.path("spaces")).remove(1));
+	}
+
+	/** The set version: every accepted media command raises it by one, so a lost update shows here. */
+	public long setVersion(String checklistId) {
+		return jdbc.queryForObject("select set_version from survey_media_sets where checklist_id = ?", Long.class,
+				checklistId);
 	}
 
 	/** Releases the lock by ending its transaction. */

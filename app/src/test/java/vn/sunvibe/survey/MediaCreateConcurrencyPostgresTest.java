@@ -64,7 +64,7 @@ class MediaCreateConcurrencyPostgresTest extends MediaApiTestBase {
 	private MediaApiTestSupport media;
 	private TestUser sale;
 	private TestUser leader;
-	private final ExecutorService pool = Executors.newFixedThreadPool(10);
+	private final ExecutorService pool = Executors.newFixedThreadPool(11);
 
 	@BeforeAll
 	void setUp() throws Exception {
@@ -154,10 +154,22 @@ class MediaCreateConcurrencyPostgresTest extends MediaApiTestBase {
 	void pgStatDeadlocks_unchanged() throws Exception {
 		long before = deadlocks();
 		String checklistId = draft();
+		media.withTwoSpaces(sale, checklistId);
+		Result earlier = media.create(sale, checklistId, MediaApiTestSupport.exterior(
+				MediaApiTestSupport.sha("deadlock-earlier")));
+		assertEquals(201, earlier.status(), earlier.rawBody());
+		List<Callable<Result>> calls = new ArrayList<>();
+		for (int i = 0; i < 10; i++) {
+			String sha = MediaApiTestSupport.sha("deadlock-" + (i % 3));
+			calls.add(() -> media.create(sale, checklistId, MediaApiTestSupport.exterior(sha)));
+		}
+		// last: it wants G1 for itself and then the set row, a cycle with a create that would take them the other way
+		calls.add(media.takingOutTheSecondSpace(sale, checklistId));
 
-		List<Result> results = parallel(MediaApiTestSupport.holdUserLock(dataSource, jdbc, sale.userId()), 10,
-				i -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
-						MediaApiTestSupport.sha("deadlock-" + (i % 3)))));
+		List<Result> all = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool,
+				calls, 11);
+		List<Result> results = all.subList(0, 10);
+		assertEquals(200, all.get(10).status(), all.get(10).rawBody());
 		Thread.sleep(1_500);
 
 		assertTrue(results.stream().allMatch(r -> r.status() == 201 || r.status() == 409), statuses(results));

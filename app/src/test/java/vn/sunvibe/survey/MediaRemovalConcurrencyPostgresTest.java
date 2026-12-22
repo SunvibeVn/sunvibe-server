@@ -105,6 +105,7 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 				};
 				Callable<String> remove = () -> String.valueOf(media.remove(sale, id, null).status());
 				boolean commitFirst = round % 2 == 0;
+				long versionBefore = media.setVersion(checklistId);
 				List<String> answers = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId),
 						pool, commitFirst ? List.of(commit, remove) : List.of(remove, commit), 2);
 				String commitStatus = answers.get(commitFirst ? 0 : 1);
@@ -112,6 +113,9 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 
 				assertEquals("200", removeStatus, "round " + round);
 				assertEquals(commitFirst ? "202" : "409", commitStatus, "round " + round);
+				if (commitFirst) {
+					assertEquals(versionBefore + 2, media.setVersion(checklistId), "one step per accepted command");
+				}
 			}
 			Map<String, Object> row = media.row(id);
 			assertNotNull(row.get("removed_at"), "round " + round);
@@ -123,7 +127,10 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 	void pgStatDeadlocks_unchanged() throws Exception {
 		long before = deadlocks();
 		String checklistId = draft();
+		String secondSpace = media.withTwoSpaces(sale, checklistId);
 		List<String> ids = new ArrayList<>();
+		ids.add(media.insertPhoto(checklistId, sale.userId(), Row.READY, Instant.now().minus(Duration.ofMinutes(5)),
+				MediaApiTestSupport.sha(MediaApiTestSupport.newKey()), secondSpace, "P102", "KITCHEN"));
 		for (int i = 0; i < 12; i++) {
 			ids.add(media.insertPhoto(checklistId, sale.userId(), i % 2 == 0 ? Row.READY : Row.PROCESSING,
 					Instant.now().minus(Duration.ofMinutes(5)), MediaApiTestSupport.sha(MediaApiTestSupport.newKey())));
@@ -132,8 +139,9 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 		for (String id : ids) {
 			calls.add(() -> media.remove(sale, id, null));
 		}
-		// second in the queue: it holds the checklist's G1 row shared while a removal before it holds the set row
-		calls.add(1, () -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
+		// first: the save gets the set row and then wants the photo of its space, which the removal after it removes too
+		calls.add(0, media.takingOutTheSecondSpace(sale, checklistId));
+		calls.add(2, () -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
 				MediaApiTestSupport.sha(MediaApiTestSupport.newKey()))));
 		calls.add(() -> media.list(sale, checklistId, null));
 
@@ -142,6 +150,7 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 		for (Result result : results) {
 			assertTrue(result.status() < 500, result.rawBody());
 		}
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
 		Thread.sleep(1500);
 		assertEquals(before, deadlocks(), "no deadlock in PostgreSQL");
 	}

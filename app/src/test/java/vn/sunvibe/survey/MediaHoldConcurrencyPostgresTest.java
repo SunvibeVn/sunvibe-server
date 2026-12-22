@@ -98,12 +98,15 @@ class MediaHoldConcurrencyPostgresTest extends MediaApiTestBase {
 			String id = photo(checklistId, null, null);
 			Callable<Result> hold = () -> hold(id);
 			Callable<Result> remove = () -> media.remove(sale, id, null);
+			long versionBefore = media.setVersion(checklistId);
 			List<Result> results = race(checklistId, round, hold, remove);
 
 			int holdStatus = results.get(0).status();
 			assertEquals(200, results.get(1).status(), "the holder's removal goes through: " + results.get(1).rawBody());
 			assertEquals(round % 2 == 0 ? 200 : 409, holdStatus, "round " + round + ": the first command wins");
 			assertHeldRule(id, holdStatus == 200);
+			assertEquals(versionBefore + (holdStatus == 200 ? 2 : 1), media.setVersion(checklistId),
+					"round " + round + ": one step per accepted command");
 		}
 	}
 
