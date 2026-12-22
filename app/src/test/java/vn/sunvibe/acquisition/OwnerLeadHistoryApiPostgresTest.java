@@ -311,6 +311,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	void note_withKey_logsNeitherKeyNorNote(CapturedOutput output) throws Exception {
 		String lead = submit();
 		int start = output.getAll().length();
+		System.out.println("log capture works");
 
 		assertEquals(201, note(sale, lead, "logged-key-0001", Map.of("note", "Chủ nhà đi vắng")).status());
 		assertEquals(201, note(sale, lead, "logged-key-0001", Map.of("note", "Chủ nhà đi vắng")).status());
@@ -318,6 +319,7 @@ class OwnerLeadHistoryApiPostgresTest {
 		assertEquals(400, note(sale, lead, "logged-key-0001;", Map.of("note", "Chủ nhà đi vắng")).status());
 
 		String logs = output.getAll().substring(start);
+		assertTrue(logs.contains("log capture works"), "nothing was captured");
 		assertFalse(logs.contains("logged-key-0001"), logs);
 		assertFalse(logs.contains("Chủ nhà"), logs);
 	}
