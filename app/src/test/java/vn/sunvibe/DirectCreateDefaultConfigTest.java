@@ -37,6 +37,12 @@ class DirectCreateDefaultConfigTest {
 		assertEquals(List.of("${PROPERTY_DIRECT_CREATE_ENABLED:false}"), values(new ClassPathResource("application.yml")));
 	}
 
+	/** Spring Boot prefers an application.properties beside the file above, so there is none. */
+	@Test
+	void baseConfig_isTheOnlyOneInTheRoot() throws IOException {
+		assertEquals(List.of("application.yml"), find("application.*").stream().map(Resource::getFilename).toList());
+	}
+
 	@ParameterizedTest
 	@MethodSource("profileFiles")
 	void profileFile_doesNotSetDirectCreate(Resource file) throws IOException {
@@ -72,13 +78,17 @@ class DirectCreateDefaultConfigTest {
 		}));
 	}
 
-	/** Every packaged file that can override the shipped default: the profile files and all of config/. */
+	/** The files that override the base file: the profile files, and the base and profile files under config/. */
 	static List<Resource> profileFiles() throws IOException {
 		List<Resource> files = new ArrayList<>();
 		for (String pattern : List.of("application-*.*", "config/application.*", "config/application-*.*")) {
-			files.addAll(List.of(new PathMatchingResourcePatternResolver().getResources("classpath*:" + pattern)));
+			files.addAll(find(pattern));
 		}
 		return files;
+	}
+
+	private static List<Resource> find(String pattern) throws IOException {
+		return List.of(new PathMatchingResourcePatternResolver().getResources("classpath*:" + pattern));
 	}
 
 	private static List<String> values(Resource file) throws IOException {
