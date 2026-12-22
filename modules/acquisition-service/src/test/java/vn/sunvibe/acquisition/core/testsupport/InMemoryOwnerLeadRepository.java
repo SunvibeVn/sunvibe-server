@@ -40,14 +40,14 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
         return new ArrayList<>(shareLocks);
     }
 
-    /** The ids of each {@link #findByIdForUpdate} call, in call order. */
+    /** The ids each update-locking read asked to lock, in call order. */
     public List<OwnerLeadId> updateLocks() {
         return new ArrayList<>(updateLocks);
     }
 
     /**
      * Every locking read in call order: {@code "share:" + id} for a {@code FOR SHARE} read, {@code "update:" + id} for
-     * {@link #findByIdForUpdate}.
+     * a {@code FOR NO KEY UPDATE} read.
      */
     public List<String> lockLog() {
         return new ArrayList<>(lockLog);
@@ -110,6 +110,16 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
         updateLocks.add(id);
         lockLog.add("update:" + id.getValue());
         return findById(id);
+    }
+
+    /** As the locking query: a lead of someone else is not locked, so it leaves no entry in the lock lists. */
+    @Override
+    public Optional<OwnerLead> findAssignedByIdForUpdate(OwnerLeadId id, String assigneeUserId) {
+        return findById(id).filter(lead -> assigneeUserId.equals(lead.getAssignedUserId())).map(lead -> {
+            updateLocks.add(id);
+            lockLog.add("update:" + id.getValue());
+            return lead;
+        });
     }
 
     @Override
