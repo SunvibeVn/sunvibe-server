@@ -409,7 +409,7 @@ test("setAsideDb_copyIsTheSame_removesTheOriginalAndNeverReusesACopy", () => {
     assert.match(copy, /sunvibe-test_pgdata:\/from:ro/);
     assert.match(copy, /sunvibe-test_pgdata_lost_\d{8}T\d{6}Z:\/to/);
     assert.match(copy, /ls -A \/to/, "a copy that holds something is never written over");
-    assert.match(copy, /diff -r \/from \/to/);
+    assert.match(copy, /&& sync -f \/to && diff -r \/from \/to/, "on the disk before the original goes");
     assert.deepEqual(lines.filter((line) => line.startsWith("volume rm")), ["volume rm sunvibe-test_pgdata"]);
     assert.ok(at("run --rm") < at("volume rm"));
     assert.match(result.stdout, /sunvibe-test_pgdata_lost_\d{8}T\d{6}Z/);
@@ -421,6 +421,7 @@ test("setAsideDb_copyFails_originalStays", () => {
     const result = run("set-aside-db.sh", COMPOSE, { ...env, ...oneVolume, STUB_COPY_FAIL: "1" });
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, /not removed/);
+    assert.match(result.stderr, /docker volume rm sunvibe-test_pgdata_lost_\d{8}T\d{6}Z/, "how to remove the incomplete copy");
     assert.ok(!calls().some((call) => call.startsWith("volume\nrm")));
   });
 });

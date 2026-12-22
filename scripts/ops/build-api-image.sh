@@ -3,11 +3,11 @@
 #
 #   build-api-image.sh [<image>]
 #
-# Builds docker/api/Dockerfile as sunvibe-api:<first 12 digits of the commit> and runs check-api-image.sh on the result;
-# only an image that passes also gets the name <image>. The image names its commit in the label
-# org.opencontainers.image.revision, so Docker gets the files of the commit (git archive), never those of the folder, and a
-# checkout with an uncommitted or untracked file is refused (exit 1): whoever builds it expects that file in the image. It
-# pushes nothing; exit 2 is a bad command line.
+# Builds docker/api/Dockerfile as sunvibe-api:unchecked-<first 12 digits of the commit> and runs check-api-image.sh on the
+# result; only an image that passes gets the name sunvibe-api:<the 12 digits>, and <image> when given. The image names its
+# commit in the label org.opencontainers.image.revision, so Docker gets the files of the commit (git archive), never those
+# of the folder, and a checkout with an uncommitted or untracked file is refused (exit 1): whoever builds it expects that
+# file in the image. It pushes nothing; exit 2 is a bad command line.
 set -euo pipefail
 
 usage() {
@@ -24,7 +24,7 @@ if [ -n "$state" ]; then
   exit 1
 fi
 commit="$(git rev-parse HEAD)"
-image="sunvibe-api:${commit:0:12}"
+image="sunvibe-api:unchecked-${commit:0:12}"
 
 if ! git -c core.autocrlf=false archive --format=tar "$commit" \
   | DOCKER_BUILDKIT=1 docker build -f docker/api/Dockerfile --build-arg "GIT_COMMIT=$commit" -t "$image" -; then
@@ -32,7 +32,7 @@ if ! git -c core.autocrlf=false archive --format=tar "$commit" \
   exit 1
 fi
 "$here/check-api-image.sh" "$image" "$commit"
-if [ $# -eq 1 ]; then
-  docker tag "$image" "$1"
-  echo "tagged $1"
-fi
+for name in "sunvibe-api:${commit:0:12}" "$@"; do
+  docker tag "$image" "$name"
+  echo "tagged $name"
+done

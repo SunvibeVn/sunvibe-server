@@ -60,7 +60,7 @@ cleanup() {
   # The volumes of set-aside-db.sh belong to no project
   docker volume ls -q --filter "name=^${project}_pgdata_lost_" | tr -d '\r' | while read -r volume; do
     docker volume rm "$volume" > /dev/null
-  done
+  done || echo "could not remove a set-aside volume of $project" >&2
   rm -rf "$work"
 }
 trap cleanup EXIT

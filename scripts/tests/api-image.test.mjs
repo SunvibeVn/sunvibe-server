@@ -78,7 +78,8 @@ test("buildApiImage_cleanCheckout_namesTheCommitAndChecksTheImage", () => {
     assert.equal(result.status, 0, result.output);
     const build = calls().find((call) => call.startsWith("build"));
     assert.match(build, new RegExp(`--build-arg GIT_COMMIT=${head}`));
-    assert.match(build, new RegExp(`-t sunvibe-api:${head.slice(0, 12)}`));
+    // Other tools take an image by its commit name as it is: that name comes only after the check
+    assert.match(build, new RegExp(`-t sunvibe-api:unchecked-${head.slice(0, 12)}`));
     assert.match(build, /docker\/api\/Dockerfile/);
     const sent = readFileSync(context, "latin1");
     assert.ok(sent.includes("docker/api/Dockerfile") && !sent.includes("local-only.yml"), "the commit, nothing else");
@@ -104,10 +105,11 @@ test("buildApiImage_buildOrCheckFails_exitsOneAndTagsNothing", () => {
     assert.equal(run("build-api-image.sh", ["x:deploy"], { STUB_REVISION: head, STUB_BUILD_FAIL: "1" }).status, 1);
     assert.equal(run("build-api-image.sh", ["x:deploy"], { STUB_REVISION: head, STUB_USER: "" }).status, 1);
     assert.ok(!calls().some((call) => call.startsWith("tag")), "a name to deploy never moves to a failed image");
+    const unchecked = `sunvibe-api:unchecked-${head.slice(0, 12)}`;
     assert.equal(run("build-api-image.sh", ["x:deploy"], { STUB_REVISION: head }).status, 0);
     assert.deepEqual(
       calls().filter((call) => call.startsWith("tag")).map((call) => call.trim()),
-      [`tag sunvibe-api:${head.slice(0, 12)} x:deploy`],
+      [`tag ${unchecked} sunvibe-api:${head.slice(0, 12)}`, `tag ${unchecked} x:deploy`],
     );
     assert.equal(run("build-api-image.sh", ["a", "b"]).status, 2);
     assert.equal(run("build-api-image.sh", ["--push"]).status, 2);

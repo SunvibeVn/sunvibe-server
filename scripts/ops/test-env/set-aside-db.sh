@@ -47,8 +47,9 @@ copy="${volume}_lost_$(date -u +%Y%m%dT%H%M%SZ)"
 dc down --timeout 60
 # MSYS_NO_PATHCONV: Git Bash on Windows would rewrite the two paths inside the container
 if ! MSYS_NO_PATHCONV=1 docker run --rm --network none -v "$volume:/from:ro" -v "$copy:/to" --entrypoint sh "$image" -c \
-  '[ -n "$(ls -A /from)" ] && [ -z "$(ls -A /to)" ] && cp -a /from/. /to/ && diff -r /from /to'; then
-  fail "the copy into $copy failed; $volume is not removed. Do not start PostgreSQL on it"
+  '[ -n "$(ls -A /from)" ] && [ -z "$(ls -A /to)" ] && cp -a /from/. /to/ && sync -f /to && diff -r /from /to'; then
+  echo "set-aside-db.sh: $copy is incomplete; before a new try: docker volume rm $copy" >&2
+  fail "the copy failed; $volume is not removed. Do not start PostgreSQL on it"
 fi
 docker volume rm "$volume" > /dev/null
 echo "set $volume aside as $copy"
