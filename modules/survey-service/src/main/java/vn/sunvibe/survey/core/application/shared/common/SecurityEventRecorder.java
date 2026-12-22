@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.shared.generator.id.IdGenerator;
@@ -28,7 +29,7 @@ import java.util.List;
  * with the client's correlation id and the server's request id.
  * <p>
  * Refusals are deferred while the refused transaction runs, so its rollback cannot remove them, and written by
- * {@link #flushDeferred()} once the request holds no connection. They are throttled (SV-052): at most one per user,
+ * {@link #endRequest()} once the request holds no connection. They are throttled (SV-052): at most one per user,
  * resource, action and outcome a minute, decided under that key's advisory lock in their own READ COMMITTED
  * transaction; a writer that finds the key's lock taken skips, so refusals never queue on it. A failing write is
  * logged with ids only and never changes the answer.
@@ -40,8 +41,8 @@ import java.util.List;
 public class SecurityEventRecorder {
 
     private static final Logger log = LoggerFactory.getLogger(SecurityEventRecorder.class);
-    /** Throttled refusal events of this thread, written by {@link #flushDeferred()} (spec A-19). */
-    private static final ThreadLocal<List<SurveySecurityEvent>> DEFERRED = ThreadLocal.withInitial(ArrayList::new);
+    /** The refusal events of the request this thread serves, until the request ends; null outside a request. */
+    private static final ThreadLocal<List<SurveySecurityEvent>> DEFERRED = new ThreadLocal<>();
     /** spec A-19: one refusal event of a key a minute. */
     private static final Duration THROTTLE = Duration.ofMinutes(1);
 
@@ -66,34 +67,54 @@ public class SecurityEventRecorder {
     /**
      * A staff caller was refused on an existing resource of the lead (survey-checklist BR-20, survey-media spec A-19):
      * written after completion and only when no event of the same user, resource, action and outcome exists in the last
-     * minute. Only for a thread that serves a request: elsewhere nothing writes a deferred event, so a job uses
-     * {@link #recordInTransaction}.
+     * minute. In a request it waits for the end of the request, when the request has released its connection: a refusal
+     * never needs a second pooled connection while it holds one, so scripted refusals cannot starve the pool. Any other
+     * caller has no such end, so there it is written when the caller's transaction ends.
      */
     public void refusedThrottled(String userId, String leadId, SecurityResourceType resourceType, String resourceId,
                                  SecurityAction action, SecurityOutcome outcome) {
         SurveySecurityEvent event = event(userId, leadId, resourceType, resourceId, action, outcome,
                 CorrelationId.current());
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            // written once the request has released its connection: a refusal never needs a second pooled connection
-            // while it holds one, so scripted refusals cannot starve the pool
-            DEFERRED.get().add(event);
+        List<SurveySecurityEvent> ofRequest = DEFERRED.get();
+        if (ofRequest != null) {
+            ofRequest.add(event);
+        } else if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    writeThrottled(event);
+                }
+            });
         } else {
             writeThrottled(event);
         }
     }
 
+    /** The request's filter: from here to {@link #endRequest()} the refusals of this thread wait. */
+    public void beginRequest() {
+        DEFERRED.set(new ArrayList<>());
+    }
+
+    /** The request's filter, after the request, when open-in-view has given its connection back. */
+    public void endRequest() {
+        try {
+            flushDeferred();
+        } finally {
+            DEFERRED.remove();
+        }
+    }
+
     /**
-     * Writes this thread's deferred refusal events, each throttled in its own short transaction (survey-media spec
-     * A-19). The request's filter calls it after the request, when open-in-view has given its connection back; the photo
+     * Writes the waiting refusal events, each throttled in its own short transaction (survey-media spec A-19). The photo
      * content read, which runs without open-in-view, calls it as soon as its own transaction has ended.
      */
     public void flushDeferred() {
         List<SurveySecurityEvent> pending = DEFERRED.get();
-        if (pending.isEmpty()) {
+        if (pending == null || pending.isEmpty()) {
             return;
         }
         List<SurveySecurityEvent> writing = List.copyOf(pending);
-        DEFERRED.remove();
+        pending.clear();
         writing.forEach(this::writeThrottled);
     }
 

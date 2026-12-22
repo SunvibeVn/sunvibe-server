@@ -29,10 +29,11 @@ public class SurveySecurityEventFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
+        securityEvents.beginRequest();
         try {
             filterChain.doFilter(request, response);
         } finally {
-            securityEvents.flushDeferred();
+            securityEvents.endRequest();
         }
     }
 }

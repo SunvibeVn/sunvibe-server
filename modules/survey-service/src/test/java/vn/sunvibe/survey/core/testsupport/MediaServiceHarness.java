@@ -86,7 +86,6 @@ public final class MediaServiceHarness {
         counters.eventSource = base.securityEvents::all;
         IdGenerator<Long> snowflakes = new AtomicLong(70_000L)::incrementAndGet;
         recorder = new SecurityEventRecorder(base.securityEvents, counters, transactions, snowflakes, clock);
-        base.securityEvents.endOfRequest = recorder::flushDeferred;
         ChecklistContextLoader loader = new ChecklistContextLoader(base.checklists, base.appointments, base.leads,
                 base.directory, recorder);
         IntakeGate gate = new IntakeGate(health, clock);

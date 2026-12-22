@@ -324,12 +324,7 @@ public final class InMemoryChecklistRepositories {
         private final List<SurveySecurityEvent> stored = new ArrayList<>();
         public RuntimeException failure;
 
-        /** What the request's filter does after the service has answered (SV-052); it writes the deferred refusals. */
-        public Runnable endOfRequest = () -> {
-        };
-
         public List<SurveySecurityEvent> all() {
-            endOfRequest.run();
             return List.copyOf(stored);
         }
 

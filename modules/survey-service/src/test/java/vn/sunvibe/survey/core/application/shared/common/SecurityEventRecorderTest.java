@@ -56,6 +56,7 @@ class SecurityEventRecorderTest {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
+        recorder.endRequest();
         MDC.clear();
     }
 
@@ -78,6 +79,7 @@ class SecurityEventRecorderTest {
     @Test
     void refusedThrottled_afterRollback_isWrittenOnceAMinutePerKey_withTheRequestId() {
         MDC.put(RequestId.MDC_KEY, "01JREQUEST0000000000000001");
+        recorder.beginRequest();
         TransactionSynchronizationManager.initSynchronization();
 
         recorder.refusedThrottled(USER, LEAD, SecurityResourceType.MEDIA_SET, CHECKLIST, SecurityAction.UPLOAD,
@@ -114,6 +116,7 @@ class SecurityEventRecorderTest {
 
     @Test
     void flushDeferred_writesEachQueuedEventOnce() {
+        recorder.beginRequest();
         TransactionSynchronizationManager.initSynchronization();
         recorder.refusedThrottled(USER, LEAD, SecurityResourceType.MEDIA, "01JMED1A000000000000000009",
                 SecurityAction.UPLOAD, SecurityOutcome.NOT_ASSIGNEE);
@@ -133,6 +136,19 @@ class SecurityEventRecorderTest {
                 SecurityAction.REMOVE, SecurityOutcome.NOT_ASSIGNEE);
 
         assertTrue(events.all().isEmpty());
+    }
+
+    /** SV-052: a caller without a request has no end of request, so its refusal must not wait for one. */
+    @Test
+    void refusedThrottled_outsideARequest_isWrittenWhenTheTransactionEnds() {
+        TransactionSynchronizationManager.initSynchronization();
+
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.MEDIA, "01JMED1A000000000000000001",
+                SecurityAction.DESELECT, SecurityOutcome.NOT_ASSIGNEE);
+
+        assertEquals(List.of(), events.all(), "nothing inside the refused transaction");
+        completeRolledBack();
+        assertEquals(1, events.all().size());
     }
 
     /** SV-052: the resource type is part of the key, so opening a hidden checklist's page leaves both events. */
