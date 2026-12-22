@@ -46,11 +46,11 @@ class IdCardKeyRotationJobTest {
     @Test
     void rewriteNextBatch_rowsLeftBehind_namesAFewAccounts(CapturedOutput output) {
         List<String> many = IntStream.range(100, 150).mapToObj(n -> "account-" + n).toList();
+        List<IdCardKeyRotationResult.Duplicate> pair = List.of(new IdCardKeyRotationResult.Duplicate("account-1", "account-2"));
 
-        new IdCardKeyRotationJob(() -> new IdCardKeyRotationResult(0, 0, List.of("account-1"), many, 51, true))
-                .rewriteNextBatch();
+        new IdCardKeyRotationJob(() -> new IdCardKeyRotationResult(0, 0, pair, many, 51, true)).rewriteNextBatch();
 
-        assertTrue(output.getAll().contains("ID_CARD_KEY_ROTATION_LEFT reason=duplicate count=1 users=[account-1]"));
+        assertTrue(output.getAll().contains("ID_CARD_KEY_ROTATION_LEFT reason=duplicate count=1 users=[account-1=account-2]"));
         assertTrue(output.getAll().contains("ID_CARD_KEY_ROTATION_LEFT reason=unreadable count=50 users=[account-100, "));
         assertTrue(output.getAll().contains("account-119]"));
         assertFalse(output.getAll().contains("account-120"), "one line may not grow with the number of rows");

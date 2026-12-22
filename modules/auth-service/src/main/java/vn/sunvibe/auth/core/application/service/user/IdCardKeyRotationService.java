@@ -33,11 +33,11 @@ public class IdCardKeyRotationService implements IdCardKeyRotationUseCase {
     public synchronized IdCardKeyRotationResult execute() {
         IdCardRewriteBatch batch = repository.rewriteAfter(last, BATCH_SIZE);
         last = batch.last();
-        return new IdCardKeyRotationResult(batch.rewritten(), batch.skipped(), values(batch.duplicates()),
-                values(batch.unreadable()), repository.countUnderOtherKeys(), last == null);
-    }
-
-    private static List<String> values(List<UserId> accounts) {
-        return accounts.stream().map(UserId::getValue).toList();
+        List<IdCardKeyRotationResult.Duplicate> duplicates = batch.duplicates().stream()
+                .map(pair -> new IdCardKeyRotationResult.Duplicate(pair.account().getValue(), pair.holder().getValue()))
+                .toList();
+        List<String> unreadable = batch.unreadable().stream().map(UserId::getValue).toList();
+        return new IdCardKeyRotationResult(batch.rewritten(), batch.skipped(), duplicates, unreadable,
+                repository.countUnderOtherKeys(), last == null);
     }
 }

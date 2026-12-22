@@ -103,6 +103,17 @@ class AesGcmCryptoServiceKeyRotationTest {
         assertFalse(refused.getMessage().contains("AAECAwQF"), "the message repeats the stored value");
     }
 
+    /** The decoder's own message quotes a character of what it was given, and a failed request is logged with its causes. */
+    @Test
+    void decrypt_notBase64_quotesNoCharacterOfTheValue() {
+        for (String stored : List.of("v1.2bab4a31.AAEC<", "AAEC<")) {
+            Throwable refused = assertThrows(UnreadableCiphertextException.class, () -> service(1, 2).decrypt(stored));
+            for (Throwable cause = refused; cause != null; cause = cause.getCause()) {
+                assertFalse(cause.getMessage().contains("character"), "the decoder's message is kept");
+            }
+        }
+    }
+
     @Test
     void blindIndex_anyValue_namesTheActiveKeyAndFitsTheColumn() {
         AesGcmCryptoService crypto = service(1, 2);

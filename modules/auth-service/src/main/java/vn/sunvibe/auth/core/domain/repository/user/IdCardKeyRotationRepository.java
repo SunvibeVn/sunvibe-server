@@ -10,7 +10,7 @@ public interface IdCardKeyRotationRepository {
     /**
      * Rewrites, in the order of their ids, at most {@code limit} accounts whose number or hash is not under the active
      * keys. Each account changes in one statement of its own, number and hash together, so a stop at any moment leaves
-     * every account whole. It waits for no lock and never overwrites a number that changed after it was read.
+     * every account whole. It waits for no row lock and never overwrites a number that changed after it was read.
      *
      * @param after the account to start after; null to start at the first
      */

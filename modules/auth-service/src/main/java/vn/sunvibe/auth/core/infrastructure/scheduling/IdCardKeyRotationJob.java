@@ -33,7 +33,7 @@ public class IdCardKeyRotationJob {
         log.info("ID_CARD_KEY_ROTATION rewritten={} skipped={} duplicates={} unreadable={} remaining={} passEnded={}",
                 result.rewritten(), result.skipped(), result.duplicates().size(), result.unreadable().size(),
                 result.remaining(), result.passEnded());
-        warnOfRowsLeft("duplicate", result.duplicates());
+        warnOfRowsLeft("duplicate", result.duplicates().stream().map(pair -> pair.account() + "=" + pair.holder()).toList());
         warnOfRowsLeft("unreadable", result.unreadable());
     }
 

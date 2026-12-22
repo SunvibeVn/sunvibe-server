@@ -64,12 +64,13 @@ class IdCardKeyRotationServiceTest {
 
     @Test
     void execute_rowsLeftBehind_reportsTheirAccountsAndWhatRemains() {
-        repository.batches.add(new IdCardRewriteBatch(4, 1, List.of(FIFTH), List.of(NINTH), null));
+        repository.batches.add(new IdCardRewriteBatch(4, 1, List.of(new IdCardRewriteBatch.Duplicate(FIFTH, NINTH)), List.of(NINTH), null));
         repository.remaining = 3;
 
         IdCardKeyRotationResult result = service.execute();
 
-        assertEquals(new IdCardKeyRotationResult(4, 1, List.of("5"), List.of("9"), 3, true), result);
+        assertEquals(new IdCardKeyRotationResult(4, 1, List.of(new IdCardKeyRotationResult.Duplicate("5", "9")), List.of("9"),
+                3, true), result);
     }
 
     private static final class ScriptedRepository implements IdCardKeyRotationRepository {

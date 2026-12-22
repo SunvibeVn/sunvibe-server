@@ -12,8 +12,12 @@ import java.util.List;
  * @param remaining  accounts not under the active keys after this run; 0 means the retired keys are no longer needed
  * @param passEnded  whether this run reached the last account; the next one starts at the first again
  */
-public record IdCardKeyRotationResult(int rewritten, int skipped, List<String> duplicates, List<String> unreadable,
+public record IdCardKeyRotationResult(int rewritten, int skipped, List<Duplicate> duplicates, List<String> unreadable,
                                       long remaining, boolean passEnded) {
+
+    /** Two live accounts with one number: {@code holder} has it under the active index key already. */
+    public record Duplicate(String account, String holder) {
+    }
 
     public IdCardKeyRotationResult {
         duplicates = List.copyOf(duplicates);

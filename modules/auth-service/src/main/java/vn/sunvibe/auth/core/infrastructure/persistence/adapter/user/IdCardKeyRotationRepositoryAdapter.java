@@ -38,6 +38,13 @@ public class IdCardKeyRotationRepositoryAdapter implements IdCardKeyRotationRepo
     private static final String REWRITE = "update users set id_card_number = ?, id_card_number_hash = ? where id ="
             + " (select id from users where id = ? and id_card_number = ? for no key update skip locked)";
 
+    /**
+     * The live account that has the number of a live account under the active index key. Asked before the write: a write
+     * that the unique index refuses makes PostgreSQL put the hash into its own log, again in every pass.
+     */
+    private static final String HOLDER = "select other.id from users mine join users other on other.id_card_number_hash = ?"
+            + " and other.deleted_at is null and other.id <> mine.id where mine.id = ? and mine.deleted_at is null";
+
     private final JdbcTemplate jdbc;
     private final CryptoService crypto;
 
@@ -48,19 +55,26 @@ public class IdCardKeyRotationRepositoryAdapter implements IdCardKeyRotationRepo
                 crypto.ciphertextPrefix(), crypto.blindIndexPrefix(), after == null ? "" : after.getValue(), limit);
         int rewritten = 0;
         int skipped = 0;
-        List<UserId> duplicates = new ArrayList<>();
+        List<IdCardRewriteBatch.Duplicate> duplicates = new ArrayList<>();
         List<UserId> unreadable = new ArrayList<>();
         for (StoredNumber stored : batch) {
             try {
                 String number = crypto.decrypt(stored.value());
-                int rows = jdbc.update(REWRITE, crypto.encrypt(number), crypto.blindIndex(number), stored.id(), stored.value());
+                String hash = crypto.blindIndex(number);
+                List<String> holder = jdbc.queryForList(HOLDER, String.class, hash, stored.id());
+                if (!holder.isEmpty()) {
+                    duplicates.add(new IdCardRewriteBatch.Duplicate(UserId.from(stored.id()), UserId.from(holder.getFirst())));
+                    continue;
+                }
+                int rows = jdbc.update(REWRITE, crypto.encrypt(number), hash, stored.id(), stored.value());
                 rewritten += rows;
                 skipped += 1 - rows;
             } catch (UnreadableCiphertextException e) {
                 unreadable.add(UserId.from(stored.id()));
             } catch (DuplicateKeyException e) {
-                // The statement writes no other unique column, so it is idx_users_id_card_number_hash
-                duplicates.add(UserId.from(stored.id()));
+                // Only idx_users_id_card_number_hash can refuse it: somebody took the number since the look-up above, and
+                // the next pass names both accounts
+                skipped++;
             }
         }
         UserId last = batch.size() < limit ? null : UserId.from(batch.getLast().id());

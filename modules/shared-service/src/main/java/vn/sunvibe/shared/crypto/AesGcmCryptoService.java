@@ -123,7 +123,10 @@ public class AesGcmCryptoService implements CryptoService {
                     ivAndCiphertext.length - GCM_IV_LENGTH_BYTES);
 
             return new String(decrypted, StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException | GeneralSecurityException e) {
+        } catch (IllegalArgumentException e) {
+            // Without its cause: the decoder's message quotes a character of the value, and a failed request is logged
+            throw new UnreadableCiphertextException("A stored value is not base64");
+        } catch (GeneralSecurityException e) {
             throw new UnreadableCiphertextException("A stored value does not open under its key", e);
         }
     }

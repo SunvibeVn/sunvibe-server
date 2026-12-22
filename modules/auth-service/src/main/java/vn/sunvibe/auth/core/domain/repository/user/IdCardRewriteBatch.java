@@ -13,7 +13,12 @@ import java.util.List;
  * @param unreadable accounts left as they are: no configured key reads their number
  * @param last       the account the next batch starts after; null when this batch reached the end
  */
-public record IdCardRewriteBatch(int rewritten, int skipped, List<UserId> duplicates, List<UserId> unreadable, UserId last) {
+public record IdCardRewriteBatch(int rewritten, int skipped, List<Duplicate> duplicates, List<UserId> unreadable,
+                                 UserId last) {
+
+    /** Two live accounts with one number: {@code holder} has it under the active index key already. */
+    public record Duplicate(UserId account, UserId holder) {
+    }
 
     public IdCardRewriteBatch {
         duplicates = List.copyOf(duplicates);

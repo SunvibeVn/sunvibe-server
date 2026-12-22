@@ -128,6 +128,10 @@ base=""
 status() { curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$@" 2> /dev/null || true; }
 # The logs of every start, for the check at the end: a new container drops those of the one before
 keep_logs() { dc logs --no-color api >> "$work/api.log" 2>&1 || true; }
+# Every stored form of the numbers so far, for the same check
+keep_values() {
+  sql -c "SELECT v FROM users, unnest(ARRAY[id_card_number, id_card_number_hash]) v WHERE v <> ''" >> "$work/values"
+}
 start_api() {
   keep_logs
   dc up -d --no-build --force-recreate --timeout 10 api > /dev/null 2>&1 || fail "the API container does not start"
@@ -190,6 +194,7 @@ read -r old_id old_index_id <<< "$(active_ids)"
 [ "$(rows_of encryption "$old_id")" = 2 ] && [ "$(rows_of index "$old_index_id")" = 2 ] \
   && [ "$(rows_of encryption untagged)" = 1 ] && [ "$(rows_of index untagged)" = 1 ] || fail "the rows are not under the first keys"
 all_work
+keep_values
 pass "first keys: three made-up accounts with a number, one of them in the old form; they sign in, their numbers are refused"
 
 step
@@ -240,11 +245,15 @@ pass "the key put back as a retired one: all accounts sign in, their numbers are
 
 step
 keep_logs
+dc logs --no-color postgres > "$work/postgres.log" 2>&1
+keep_values
 [ "$(grep -c 'ID_CARD_KEYS encryption active=' "$work/api.log")" = 5 ] || fail "the log of a start is missing"
 for secret in "$old_key" "$old_index" "$next_key" "$next_index" "$other_key" "$other_index" "$password" "${numbers[@]}"; do
   # From stdin, so that no key stands in the list of processes
-  if printf '%s\n' "$secret" | grep -qFf - "$work/api.log"; then fail "a key, a password or a number stands in the log of the API"; fi
+  if printf '%s\n' "$secret" | grep -qFf - "$work/api.log" "$work/postgres.log"; then fail "a key, a password or a number stands in a log"; fi
 done
-pass "no key, password or number in the logs of the API: $(wc -l < "$work/api.log" | tr -d ' ') lines"
+[ "$(wc -l < "$work/values")" -ge 14 ] || fail "the stored values to look for are missing"
+if grep -qFf <(tr -d '\r' < "$work/values") "$work/api.log" "$work/postgres.log"; then fail "a stored value or a hash stands in a log"; fi
+pass "no key, password, number, stored value or hash in the logs: $(cat "$work/api.log" "$work/postgres.log" | wc -l | tr -d ' ') lines of the API and PostgreSQL"
 
 echo "PASS rehearsal of $image with $postgres_image"

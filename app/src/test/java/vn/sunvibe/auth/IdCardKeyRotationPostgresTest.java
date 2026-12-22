@@ -188,20 +188,58 @@ class IdCardKeyRotationPostgresTest {
 		assertUnderTheNewKeys(account, SECOND);
 	}
 
-	/** Two live rows with one number, each under another index key: no unique index saw them, the rotation does. */
+	/**
+	 * Two live rows with one number, each under another index key: no unique index saw them, the rotation does. It must
+	 * not find out by a refused write: PostgreSQL logs the refused hash.
+	 */
 	@Test
 	void rotation_twoLiveRowsWithOneNumber_leavesTheOldOneAndGoesOn() {
 		String old = account(before.encrypt(FIRST), before.blindIndex(FIRST));
-		account(after.encrypt(FIRST), after.blindIndex(FIRST));
+		String holder = account(after.encrypt(FIRST), after.blindIndex(FIRST));
 		String other = account(before.encrypt(SECOND), before.blindIndex(SECOND));
 		Object stored = column(old, "id_card_number");
 
 		IdCardKeyRotationResult result = rotate(during);
 
-		assertEquals(List.of(old), result.duplicates());
+		assertEquals(List.of(new IdCardKeyRotationResult.Duplicate(old, holder)), result.duplicates());
 		assertEquals(1, result.remaining());
 		assertEquals(stored, column(old, "id_card_number"));
 		assertUnderTheNewKeys(other, SECOND);
+		assertFalse(database.container().getLogs().contains(after.blindIndex(FIRST)), "the log of PostgreSQL holds the hash");
+	}
+
+	/** Somebody signs up with the number after the rotation looked for a holder and before it writes. */
+	@Test
+	void rotation_numberTakenMeanwhile_skipsTheRowAndTheNextPassNamesBoth() {
+		String old = account(before.encrypt(THIRD), before.blindIndex(THIRD));
+		String holder = account(null, null);
+		CryptoService signsUpFirst = new Delegating(during) {
+			@Override
+			public String encrypt(String plaintext) {
+				store(holder, during.encrypt(THIRD), during.blindIndex(THIRD));
+				return super.encrypt(plaintext);
+			}
+		};
+
+		IdCardKeyRotationResult result = rotate(signsUpFirst);
+
+		assertEquals(1, result.skipped());
+		assertEquals(1, result.remaining());
+		assertEquals(List.of(new IdCardKeyRotationResult.Duplicate(old, holder)), rotate(during).duplicates());
+	}
+
+	/** The number of a deleted account is free again, so a live account may hold it too. */
+	@Test
+	void rotation_deletedRowWithTheNumberOfALiveOne_movesBoth() {
+		String deleted = account(before.encrypt(FIRST), before.blindIndex(FIRST));
+		jdbc.update("update users set deleted_at = last_update where id = ?", deleted);
+		String live = account(before.encrypt(FIRST), before.blindIndex(FIRST));
+
+		IdCardKeyRotationResult result = rotate(during);
+
+		assertEquals(2, result.rewritten());
+		assertUnderTheNewKeys(deleted, FIRST);
+		assertUnderTheNewKeys(live, FIRST);
 	}
 
 	@Test
@@ -222,12 +260,17 @@ class IdCardKeyRotationPostgresTest {
 	/** The hash comes from the number, so a lost index key costs nothing once the rotation ran. */
 	@Test
 	void rotation_onlyTheIndexKeyIsLost_buildsTheHashAgain() {
-		String account = account(before.encrypt(FIRST), before.blindIndex(FIRST));
+		CryptoService nextIndexKey = new AesGcmCryptoService(bytesOf(1), bytesOf(4), "", "");
+		String oldHash = account(before.encrypt(FIRST), before.blindIndex(FIRST));
+		String noHash = account(before.encrypt(SECOND), null);
 
-		IdCardKeyRotationResult result = rotate(new AesGcmCryptoService(bytesOf(3), bytesOf(4), bytesOf(1), ""));
+		IdCardKeyRotationResult result = rotate(nextIndexKey);
 
+		assertEquals(2, result.rewritten());
 		assertEquals(0, result.remaining());
-		assertUnderTheNewKeys(account, FIRST);
+		assertEquals(nextIndexKey.blindIndex(FIRST), column(oldHash, "id_card_number_hash"));
+		assertEquals(nextIndexKey.blindIndex(SECOND), column(noHash, "id_card_number_hash"));
+		assertTrue(FIRST.equals(nextIndexKey.decrypt((String) column(oldHash, "id_card_number"))), "another number is stored");
 	}
 
 	@Test
