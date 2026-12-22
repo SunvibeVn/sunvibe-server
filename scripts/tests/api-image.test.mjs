@@ -99,10 +99,16 @@ test("buildApiImage_changedOrUntrackedFile_refused", () => {
   }
 });
 
-test("buildApiImage_buildOrCheckFails_exitsOne", () => {
-  withRepo(({ run, head }) => {
-    assert.equal(run("build-api-image.sh", [], { STUB_REVISION: head, STUB_BUILD_FAIL: "1" }).status, 1);
-    assert.equal(run("build-api-image.sh", [], { STUB_REVISION: head, STUB_USER: "" }).status, 1);
+test("buildApiImage_buildOrCheckFails_exitsOneAndTagsNothing", () => {
+  withRepo(({ run, calls, head }) => {
+    assert.equal(run("build-api-image.sh", ["x:deploy"], { STUB_REVISION: head, STUB_BUILD_FAIL: "1" }).status, 1);
+    assert.equal(run("build-api-image.sh", ["x:deploy"], { STUB_REVISION: head, STUB_USER: "" }).status, 1);
+    assert.ok(!calls().some((call) => call.startsWith("tag")), "a name to deploy never moves to a failed image");
+    assert.equal(run("build-api-image.sh", ["x:deploy"], { STUB_REVISION: head }).status, 0);
+    assert.deepEqual(
+      calls().filter((call) => call.startsWith("tag")).map((call) => call.trim()),
+      [`tag sunvibe-api:${head.slice(0, 12)} x:deploy`],
+    );
     assert.equal(run("build-api-image.sh", ["a", "b"]).status, 2);
     assert.equal(run("build-api-image.sh", ["--push"]).status, 2);
   });
@@ -164,7 +170,6 @@ test("apiDockerfile_runtimeStage_namesTheCommitAndIsNotRoot", () => {
   assert.match(runtime, /^ARG GIT_COMMIT=unknown$/m);
   assert.match(runtime, /^LABEL org\.opencontainers\.image\.revision="?\$\{?GIT_COMMIT\}?"?$/m);
   assert.match(runtime, /^USER 10001:10001$/m);
-  assert.match(read("docker", "test-env", "compose.yaml"), /GIT_COMMIT: \$\{GIT_COMMIT:-unknown\}/);
 });
 
 test("buildApiImage_gitCannotReadTheState_refused", () => {

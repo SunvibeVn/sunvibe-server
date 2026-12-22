@@ -5,9 +5,10 @@
 #
 # Looks at the newest <prefix>-<UTC time>.dump of backup-db.sh (default prefix sunvibe-test): the time in its name is at
 # most <n> hours ago, the file is a pg_dump -Fc archive, matches its .sha256 file and is at least half the size of the
-# dump before it (a database that lost its data still dumps without an error). Prints one line and exits 0, or says what
-# is wrong and exits 1 (2 on a bad command line). Run it after every backup, from the scheduler that alerts a person: a
-# nightly job that stopped running reports nothing by itself. It does not replace a restore (restore-db.sh).
+# largest dump kept: an emptied database still dumps without an error. While there is little data the schema makes most of
+# a dump, and a database that lost its rows can pass. Prints one line and exits 0, or says what is wrong and exits 1 (2 on
+# a bad command line). Run it after every backup, from the scheduler that alerts a person: a nightly job that stopped
+# running reports nothing by itself. It does not replace a restore (restore-db.sh).
 set -euo pipefail
 
 usage() {
@@ -51,9 +52,9 @@ age=$(( $(date -u +%s) - taken ))
 [ "$(cut -d' ' -f1 < "$dir/$newest.sha256")" = "$(sha256sum < "$dir/$newest" | cut -d' ' -f1)" ] \
   || fail "$newest does not match its checksum file"
 size="$(wc -c < "$dir/$newest" | tr -d ' ')"
-if [ "${#dumps[@]}" -gt 1 ]; then
-  before="$(wc -c < "$dir/${dumps[1]}" | tr -d ' ')"
-  [ $((size * 2)) -ge "$before" ] || fail "$newest is much smaller than ${dumps[1]}: $size bytes after $before"
-fi
+for dump in "${dumps[@]}"; do
+  other="$(wc -c < "$dir/$dump" | tr -d ' ')"
+  [ $((size * 2)) -ge "$other" ] || fail "$newest is much smaller than $dump: $size bytes against $other"
+done
 age=$((age > 0 ? age : 0))
 echo "ok $newest, $((age / 3600)) hours old, $size bytes"

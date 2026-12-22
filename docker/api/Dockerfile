@@ -1,5 +1,5 @@
 # The API image (cleanup spec S-13; W35a plan Task S1). Built where it runs, with BuildKit (Docker Engine 23 or later):
-#   scripts/ops/build-api-image.sh      (or: docker compose -f docker/test-env/compose.yaml build, with GIT_COMMIT set)
+#   scripts/ops/build-api-image.sh      (an image built without GIT_COMMIT names no commit: check-api-image.sh refuses it)
 # The build context is the repo root; .dockerignore keeps env files, build output and .git out of it, and the build stage
 # copies only what Gradle needs. Tests run in CI, not here. No secret is read at build time: every value comes from the
 # environment of the running container. JVM options come from JAVA_TOOL_OPTIONS, set by the compose file.

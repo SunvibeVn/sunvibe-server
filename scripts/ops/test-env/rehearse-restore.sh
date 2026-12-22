@@ -13,7 +13,8 @@
 # port of 127.0.0.1, and removes that project, its volume and its temporary folder at the end, also after a failure. It
 # refuses to start when a volume of that project exists. It reads no env file of an environment and touches no other
 # container; mail goes nowhere. Every secret is random and dies with the run.
-set -euo pipefail
+# -E: a step that fails inside a function is reported too
+set -Eeuo pipefail
 umask 077
 
 usage() {
@@ -56,6 +57,10 @@ cleanup() {
   if [ -f "$compose" ] && [ -f "$env_file" ]; then
     dc down -v --remove-orphans --timeout 5 > /dev/null 2>&1 || echo "could not remove the project $project" >&2
   fi
+  # The volumes of set-aside-db.sh belong to no project
+  docker volume ls -q --filter "name=^${project}_pgdata_lost_" | tr -d '\r' | while read -r volume; do
+    docker volume rm "$volume" > /dev/null
+  done
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -244,5 +249,22 @@ refused "already holds SUPER_ADMIN" grant_to e2e.sale@sunvibe.test
 sign_in
 [ "$(roles_status)" = 200 ] || fail "the first administrator cannot read roles"
 pass "first administrator: granted once, a second one refused, the staff API answers 200 after a new sign-in (403 before)"
+
+step
+# What a volume holds, as one checksum
+contents() {
+  MSYS_NO_PATHCONV=1 docker run --rm --network none -v "$1:/d:ro" --entrypoint sh "$postgres_image" -c \
+    'cd /d && find . -type f -exec sha256sum {} + | sort | sha256sum'
+}
+set_aside() { "$here/set-aside-db.sh" "${files[@]}" 2> /dev/null | tr -d '\r' | sed -n 's/^set .* aside as //p'; }
+first="$(set_aside)"
+[ -n "$first" ] || fail "the database was not set aside"
+before="$(contents "$first")"
+dc up -d --wait postgres > /dev/null 2>&1
+[ "$(sql -c "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'" | tr -d '\r')" = 0 ] || fail "the new database is not empty"
+second="$(set_aside)"
+[ -n "$second" ] && [ "$second" != "$first" ] || fail "the second set-aside did not take a volume of its own"
+[ "$(contents "$first")" = "$before" ] || fail "the second set-aside changed the first copy"
+pass "set a lost database aside twice: an empty one in its place, the first copy unchanged"
 
 echo "PASS rehearsal of $image with $postgres_image"

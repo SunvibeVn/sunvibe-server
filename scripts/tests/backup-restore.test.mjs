@@ -42,11 +42,14 @@ function withStub(fn) {
       [
         "#!/usr/bin/env bash",
         `[ "$1" != compose ] || printf '%s|%s\\n' "\${COMPOSE_PROJECT_NAME:-}" "$*" >> '${log}.projects'`,
-        'case "$*" in "image inspect"*) echo sha256:1; exit 0 ;; "volume ls"*) exit 0 ;; esac',
+        'case "$*" in "image inspect"*) echo sha256:1; exit 0 ;; "volume ls"*) printf "%s" "${STUB_VOLUMES:-}"; exit 0 ;; esac',
         `{ printf '%s\\n' "$@"; printf '%s\\n' '--end--'; } >> '${log}'`,
         'if [ -n "${STUB_UNREACHABLE:-}" ]; then echo "service \\"postgres\\" is not running" >&2; exit 1; fi',
         'case "$*" in',
         '  *pg_dump*) printf "PGDMP fake dump" ;;',
+        '  compose*config*--images*) echo postgres:17 ;;',
+        '  compose*config*) printf "name: sunvibe-test\\nservices:\\n  name: other\\n" ;;',
+        '  run*) [ -z "${STUB_COPY_FAIL:-}" ] || exit 1 ;;',
         '  *live-state*) printf "%s\\n" "${STUB_LIVE_STATE:-empty}" ;;',
         '  *pg_database*) echo free ;;',
         '  *createdb*) [ -z "${STUB_CREATEDB_FAIL:-}" ] || exit 1 ;;',
@@ -173,6 +176,15 @@ test("checkBackups_missingOldOrDamagedDump_fails", () => {
       "far smaller than the one before",
       (dir) => {
         seedDump(dir, 25, { content: `PGDMP${"x".repeat(100)}` });
+        seedDump(dir, 1, { content: `PGDMP${"x".repeat(20)}` });
+      },
+      /smaller/,
+    ],
+    [
+      "as small as the one before, but not as the good one before that",
+      (dir) => {
+        seedDump(dir, 49, { content: `PGDMP${"x".repeat(100)}` });
+        seedDump(dir, 25, { content: `PGDMP${"x".repeat(20)}` });
         seedDump(dir, 1, { content: `PGDMP${"x".repeat(20)}` });
       },
       /smaller/,
@@ -381,6 +393,47 @@ test("rehearseRestore_projectOfTheShell_neverUsed", () => {
       assert.match(call, /^sunvibe-rehearsal-[0-9-]+\|compose -p sunvibe-rehearsal-[0-9-]+ /);
     }
   });
+});
+
+const oneVolume = { STUB_VOLUMES: "sunvibe-test_pgdata\n" };
+
+test("setAsideDb_copyIsTheSame_removesTheOriginalAndNeverReusesACopy", () => {
+  withStub(({ calls, env }) => {
+    const result = run("set-aside-db.sh", COMPOSE, { ...env, ...oneVolume });
+    assert.equal(result.status, 0, result.output);
+    const lines = calls().map((call) => call.trim().replace(/\n/g, " "));
+    const at = (text) => lines.findIndex((line) => line.includes(text));
+    assert.ok(at(" down") >= 0 && at(" down") < at("run --rm"), "nothing writes during the copy");
+    assert.doesNotMatch(lines.join("\n"), / down .*(-v|--volumes)/);
+    const copy = lines[at("run --rm")];
+    assert.match(copy, /sunvibe-test_pgdata:\/from:ro/);
+    assert.match(copy, /sunvibe-test_pgdata_lost_\d{8}T\d{6}Z:\/to/);
+    assert.match(copy, /ls -A \/to/, "a copy that holds something is never written over");
+    assert.match(copy, /diff -r \/from \/to/);
+    assert.deepEqual(lines.filter((line) => line.startsWith("volume rm")), ["volume rm sunvibe-test_pgdata"]);
+    assert.ok(at("run --rm") < at("volume rm"));
+    assert.match(result.stdout, /sunvibe-test_pgdata_lost_\d{8}T\d{6}Z/);
+  });
+});
+
+test("setAsideDb_copyFails_originalStays", () => {
+  withStub(({ calls, env }) => {
+    const result = run("set-aside-db.sh", COMPOSE, { ...env, ...oneVolume, STUB_COPY_FAIL: "1" });
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /not removed/);
+    assert.ok(!calls().some((call) => call.startsWith("volume\nrm")));
+  });
+});
+
+test("setAsideDb_noOrMoreThanOneVolume_stopsNothing", () => {
+  for (const volumes of ["", "a_pgdata\nb_pgdata\n"]) {
+    withStub(({ calls, env }) => {
+      const result = run("set-aside-db.sh", COMPOSE, { ...env, STUB_VOLUMES: volumes });
+      assert.equal(result.status, 1, result.output);
+      assert.ok(!calls().some((call) => /\ndown\n|^run\n|^volume\nrm/.test(call)), result.output);
+    });
+  }
+  withStub(({ env }) => assert.equal(run("set-aside-db.sh", [], env).status, 2));
 });
 
 test("testEnvCompose_databaseHealth_asksTheFinalServer", () => {

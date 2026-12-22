@@ -43,9 +43,6 @@ services:
     build:
       context: ../..
       dockerfile: docker/api/Dockerfile
-      args:
-        # Set only by build-api-image.sh: an image built by compose alone names no commit and fails check-api-image.sh
-        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     image: sunvibe-api:test-env
     env_file:
       - path: ${API_ENV_FILE:?set API_ENV_FILE to the absolute path of the env file}
