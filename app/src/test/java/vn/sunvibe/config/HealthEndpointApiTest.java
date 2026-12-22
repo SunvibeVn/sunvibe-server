@@ -2,7 +2,6 @@ package vn.sunvibe.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
 import java.util.List;
@@ -102,7 +101,7 @@ class HealthEndpointApiTest {
 			for (TestUser caller : new TestUser[] { null, admin }) {
 				Result result = api.get(caller, path);
 
-				assertTrue(result.status() == 401 || result.status() == 404, path + " answered " + result.status());
+				assertEquals(401, result.status(), path);
 			}
 		}
 	}

@@ -1073,17 +1073,19 @@ image. `docker inspect` on the container prints its secrets.
 thing, whether the API gets a working database connection. Mail, the photo store, ClamAV and the photo processor are left
 out on purpose: without them the API still serves everything else.
 
-- Use GET: a HEAD is answered 401. Give the check a timeout of about 5 seconds and count no answer as a failure: with the
-  database gone or every connection taken, the 503 can take up to the pool's 30 seconds.
+- Use GET: a HEAD is answered 401. Give the check a timeout of its own, about 5 seconds, and count no answer as a
+  failure. The API promises no time for its 503: it borrows a connection twice, one after the other, each may wait the
+  pool's 30 seconds, and a database that hangs instead of refusing was not tested.
 - Act on several failures in a row (three, 10 to 30 seconds apart), never on one: a short moment with every connection
   taken fails a check while the API still serves.
-- Each failed check writes a stack trace to the log (171 lines when measured), so a frequent check during an outage pushes
-  older lines out of a small log.
+- Each failed check writes a stack trace to the log (171 lines when measured), so a frequent check, or anybody who
+  calls the path often during an outage, pushes older lines out of a small log.
 - **What a failure does: it calls somebody.** With one instance, taking it out of traffic closes the whole API; that is
-  for a host with a second one. **It must not restart the API by itself:** a restart does not bring a database back, and
-  the API does not start without one. A host that can only restart on a failed check needs the
-  liveness answer first, which is not open today: `management.endpoint.health.probes.enabled: true`, a rule for
-  `/actuator/health/liveness` in `SecurityConfig`, and the tests of `HealthEndpointApiTest` changed with them.
+  for a host with a second one. **It must not restart the API by itself:** a restart does not bring a database back, the
+  API does not start without one, and a restart empties the rate limits, which are kept in memory. A host that can only
+  restart on a failed check needs the liveness answer first, which is not open today:
+  `management.endpoint.health.probes.enabled: true`, a rule for `/actuator/health/liveness` in `SecurityConfig`, and the
+  tests of `HealthEndpointApiTest` changed with them.
 - At a start it answers nothing until the migrations are done; give the host's check that long before it counts.
 
 ### The media images and Debian's security fixes (SV-220)

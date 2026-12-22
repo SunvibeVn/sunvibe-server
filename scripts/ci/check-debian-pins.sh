@@ -26,10 +26,10 @@ unknown() {
 }
 
 # Runs in the image as root: only the two live archives as sources, and an update that fails when a list is missing
-# or, for the security archive, out of date (no Check-Valid-Until=false here: an old list would hide a fix). Each list goes through a file, so a
-# command that dies half-way ends the script instead of leaving a short list. A package is behind by its own version (a
-# rebuild) or by that of its source (a fix whose binary package has another name). The last line counts the packages of
-# the image and of each archive.
+# or, for the security archive, out of date (no Check-Valid-Until=false here: an old list would hide a fix). Each list
+# goes through a file, so a command that dies half-way ends the script instead of leaving a short list. A package is
+# behind by its own version (a rebuild) or by that of its source (a fix whose binary package has another name). The last
+# line counts the packages of the image and of each archive.
 inside='
 set -euo pipefail
 . /etc/os-release
