@@ -14,7 +14,9 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
   public dev-only JWT_SECRET and empty mail values; env vars win if set.
   Also required outside dev/test: ID_CARD_CRYPTO_KEY and ID_CARD_CRYPTO_INDEX_KEY (two different base64 32-byte keys),
   ACQUISITION_HASH_KEY and AUTH_OTP_HASH_KEY (base64, at least 32 bytes); each fails startup when missing. The dev profile
-  has dev-only values for them. SMS_PROVIDER is `none` unless set (`log` exists for dev/test only).
+  has dev-only values for them. ID_CARD_CRYPTO_RETIRED_KEYS, ID_CARD_CRYPTO_RETIRED_INDEX_KEYS and
+  ID_CARD_CRYPTO_ROTATION_ENABLED are set only while those two keys are rotated (scripts/ops/README.md section 15).
+  SMS_PROVIDER is `none` unless set (`log` exists for dev/test only).
   Auth: AUTH_PHONE_MODE is `off` unless set (`legacy-login` needs AUTH_PHONE_LEGACY_LOGIN_UNTIL, `on` needs an SMS provider;
   the guards stop the start-up otherwise), AUTH_FRONTEND_BASE_URL is the web app of the reset link, and MAIL_HOST, MAIL_PORT,
   MAIL_SMTP_AUTH, MAIL_STARTTLS, MAIL_FROM and AUTH_MAIL_MAX_PER_HOUR set the mail: .env.example lists them. Deployment

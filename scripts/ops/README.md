@@ -903,7 +903,7 @@ add is a lost line: the owner puts back its old value (never the example's `<gen
 anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the build and the `up`
 command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the new one
 runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
-(to go back, build the old commit again).
+(to go back, build the old commit again; not one from before SV-223 once an ID card number is stored, section 15).
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
@@ -982,8 +982,10 @@ dumps. `$F` and `$T` are those of the comparison above.
      < $T/end-sessions.sql
    ```
 
-4. Start the API, of the commit that made the dump or a later one (Flyway migrates forward, never back), with the command
-   of step 6 of the first start. With survey photos on, first set the reconciliation of section 4 for this one start.
+4. Were the ID card keys rotated after the dump? Count the rows per key (section 15 step 1); the owner puts the key of every
+   id that is not active into the retired lists first. Without it those accounts cannot sign in and their numbers count as
+   free. Then start the API, of the commit that made the dump or a later one (Flyway migrates forward, never back), with the
+   command of step 6 of the first start. With survey photos on, first set the reconciliation of section 4 for this one start.
 5. The smoke checks of step 7, a sign-in, and the newest rows of the business: the last lead and the last registration.
 6. What changed after the dump is back as it was. A password changed since then is the old one again: an account that
    changed it because it was stolen needs a reset. An account locked, a role revoked or data deleted since then: repeat
@@ -1114,3 +1116,105 @@ and a dump cut short are refused, each for its own reason, and that setting a lo
 copy. One line per step with its seconds; everything it made is removed at the end. Run it after a change of
 these scripts, of the PostgreSQL version or of the image. It proves the procedure and the files, not the backups of an
 environment: for those, restore a real dump on the real host (section 10) at the interval the owner sets, and record it.
+
+## 15. Rotate the keys of the ID card numbers (SV-223)
+
+A stored ID card number names the key it was written with: `users.id_card_number` is `v1.<key id>.<base64>` (AES-256-GCM)
+and `users.id_card_number_hash`, which finds a number in use, is `v1.<key id>.<hash>` (HMAC-SHA256). The key id is the start
+of a SHA-256 of the key: it needs no setting, and nobody gets the key back from it. A value without a name comes from
+before SV-223; the API reads it with every key it has. The two **active** keys write. The **retired** keys only read:
+
+| Env key | Holds |
+|---|---|
+| `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY` | the active encryption key and the active index key, base64 of 32 bytes each |
+| `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS` | earlier keys, separated by commas; no line outside a rotation |
+| `ID_CARD_CRYPTO_ROTATION_ENABLED` | `true` lets the API rewrite the stored rows; no line outside a rotation |
+| `ID_CARD_CRYPTO_ROTATION_INTERVAL` | the pause between two batches of 500 rows; `1m` without a line |
+
+The API refuses to start when a key is no key or stands in two places. When it starts it logs the ids, never a key:
+`ID_CARD_KEYS encryption active=<id> retired=[<ids>] index active=<id> retired=[<ids>]`.
+
+**When:** after a leak or a suspicion of one, when somebody who knew the keys leaves, and at the interval the owner sets.
+**Who:** the owner approves every run on real numbers; note the date. Whoever may open the env file changes it (in the test
+environment only the owner, section 10). Rotate both keys together unless only one is lost.
+
+**Recreate, not restart.** `docker compose restart`, and `stop` then `start`, keep the old environment: the keys would not
+change. Below, "start the API again" is `up -d --no-build --force-recreate api` with the usual files (`$F` of section 10),
+then a look at the new `ID_CARD_KEYS` line.
+
+1. Take a backup. Count the rows per key: `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/ops/id-card-key-usage.sql`, or
+   where the database publishes no port
+   `sudo docker compose $F exec -T postgres sh -c 'psql -X -q -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < scripts/ops/id-card-key-usage.sql`.
+   It prints `purpose|key id|live rows|deleted rows`, no value. Every id must be in the `ID_CARD_KEYS` line, or that key is
+   missing. Two entries are no ids and never stand in that line: `untagged`, a value from before SV-223, whose key shows only
+   in step 4 (`unreadable` when it is missing), and `other`, a form the API never wrote: look at what did. The rows of
+   `encryption` and of `index` add up to the same number. Note these ids with the backup: it needs their keys.
+2. Make two new keys, each with `openssl rand -base64 32`, straight into the secret store. In the env file, with an editor
+   and never on a command line: move the two active keys to the front of the retired lists, put the new ones in their
+   place, set `ID_CARD_CRYPTO_ROTATION_ENABLED=true`. **Renew the copy of the env file outside the host now**: once the new
+   keys write, a backup cannot be read without them.
+3. **Stop every instance of the API, then start it again,** not one after the other: while two instances have different
+   active index keys, the unique index does not see that both store the same number. Let no users in before the
+   `ID_CARD_KEYS` line shows the new ids as active and every id of step 1 as retired. A missing index key makes no error: a
+   number in use would simply be accepted again.
+4. Wait for `ID_CARD_KEY_ROTATION rewritten=.. skipped=.. duplicates=0 unreadable=0 remaining=0 passEnded=true`. People
+   work on meanwhile. A row held by a sign-in is skipped and taken in the next pass.
+5. Count again as in step 1: only the two new ids, and the same totals plus the new sign-ups. Then **remove** the lines of
+   the two retired lists and of the switch (an empty value fails `gen-secrets.sh --check`), start the API again and renew the
+   copy of the env file. Keep the old keys in the secret store, marked retired with the date, for as long as a backup that
+   needs them is kept; then delete them there. After a restore of such a backup, put them in the retired lists before the API
+   starts and rotate again.
+
+**Stop:** set the switch to `false` and start the API again, or just stop the API: each row changes in one statement, both
+columns together, so a stop at any moment leaves no half-written row. Keep the retired keys configured. **Repeat:** switch it
+on again; it takes only the rows that are not under the active keys. **Go back:** swap the active and the retired keys and
+follow steps 3 to 5; never back to a key that leaked. An API version from before SV-223 cannot read the new form, and every
+saved account gets that form even without a rotation: before the first deploy of SV-223, step 1 must print nothing, or there
+is no way back to an older image.
+
+**Rows that stay** (`remaining` does not reach 0). `ID_CARD_KEY_ROTATION_LEFT` names up to 20 accounts by user id:
+
+- `reason=duplicate` with `users=[<a>=<b>]`: both live accounts hold the same number, `<b>` under the active index key. It
+  comes from step 3 not followed, or from a sign-up while an index key was missing. **Urgent:** `<a>` still signs in, but a
+  change or reset of its password, a new e-mail and a phone confirmation fail with 500 until it is settled, and its old keys
+  must stay configured. Which account keeps the number is the owner's decision; the other one is emptied as below.
+- `reason=unreadable`: the key of the row is not configured, or the value was changed. Find the key by its id, see below.
+
+An `index` count that stays while `remaining=0` is a hash without a number. The API never writes one; look at what did.
+
+**A leaked key.** The encryption key with a copy of the database or a backup gives every number. The index key is as serious:
+there are few enough ID card numbers to try them all. A rotation protects the live rows from then on, not the copies that
+are already out, nor what still holds the old values: older backups, `_lost_` volumes (section 10), the freed space in
+the table's own files until `VACUUM FULL users` in a quiet hour, and the log of PostgreSQL. That log gets a hash whenever the
+unique index refuses one: when somebody signs up with a number at the moment the rotation moves it, and at every failed save
+of a `duplicate` account. Delete what the owner does not need. Whether people must be told is the owner's decision.
+
+**A lost key.**
+
+- The index key alone: no number is lost, but a number in use is not recognised until its hash is built again.
+  1. Where `AUTH_PHONE_MODE` is `on`, close the sign-up by phone, the only way a number comes in. Prefer `legacy-login`, with
+     `AUTH_PHONE_LEGACY_LOGIN_UNTIL` a few days ahead: accounts without a verified e-mail still sign in with phone and
+     password, the others by e-mail. `off` stops the sign-in by phone too, and so locks out accounts that hold a number. Both
+     also stop the phone confirmation and the password reset by SMS.
+  2. Put a new active index key in, leave the lost one out of the list, and rotate, with
+     `ID_CARD_CRYPTO_ROTATION_INTERVAL=1s` for a short time. The hashes are built again from the numbers.
+  3. Open the sign-up at `remaining=0`. When whole passes end with `rewritten=0 skipped=0` and rows remain, only the rows
+     named above are left. With `duplicate` rows alone it may open: `<b>` makes the number recognised, and the pair still has
+     to be settled. With `unreadable` rows it stays closed, because their numbers are not recognised: put their encryption
+     key back, or the owner has those accounts emptied.
+  4. To open it, set `AUTH_PHONE_MODE` back in the env file and start the API again; the changed line alone does nothing.
+- The encryption key: the numbers under it are gone, in every backup too. No script brings them back, and the accounts that
+  hold one cannot sign in (500), because the API reads the whole account. First look in the secret store, the env files of
+  the hosts and their backups, and put the key in the retired list: everything works again. Only when it is lost for good,
+  and on the owner's decision, empty those accounts. The app has no form yet in which they could give the number again.
+- So the active and the retired keys are kept in the secret store and in one more place than the host that runs the API.
+
+**Empty an account** (the owner's decision, with a backup): in one transaction, commit only when the row count is the one
+expected. By user id for a duplicate, and for the accounts of `reason=unreadable` whose value is `untagged`:
+`BEGIN; UPDATE users SET id_card_number = NULL, id_card_number_hash = NULL WHERE id = '<user id>';`. For every row of a lost
+key the condition is `starts_with(id_card_number, 'v1.<key id>.')`, and the count is the one of the script for that id.
+
+**Rehearse** it on any machine with Docker, on containers of its own and with made-up data, after a change of this code or of
+the image: `scripts/ops/test-env/rehearse-key-rotation.sh --image <api image>`. It goes through steps 2 to 5, takes the key
+away and puts it back, checks sign-in and the refusal of a number in use after every step, and finds no key, number, stored
+value or hash in the logs of the API and of PostgreSQL. One line per step; everything it made is removed at the end.
