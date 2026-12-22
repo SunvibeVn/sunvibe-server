@@ -221,6 +221,31 @@ class MediaReadSlotsHttpStackPostgresTest {
 	}
 
 	/**
+	 * SV-292: how long a client that stops reading keeps its slots. The no-progress timeout (2 s here) ends the store
+	 * stream only; the blocked write ends at Tomcat's write timeout, its {@code connection-timeout} (60 s unless set),
+	 * and the slots come back then, not later.
+	 */
+	@Test
+	void stalledClients_slotsFreedAtTheContainerWriteTimeout() throws Exception {
+		for (int n = 0; n < 6; n++) {
+			stall(3);
+		}
+		awaitServingReads(6);
+		String seventh = ready(3);
+		long stalledAt = System.nanoTime();
+		Map<String, String> answer = rawGet(readers.get(3), seventh, false);
+		while (answer.get(":status").equals("429") && Duration.ofNanos(System.nanoTime() - stalledAt).toSeconds() < 90) {
+			Thread.sleep(500);
+			answer = rawGet(readers.get(3), seventh, false);
+		}
+		long freedMillis = Duration.ofNanos(System.nanoTime() - stalledAt).toMillis();
+
+		System.out.println("SV-292: the slots of stalled reads were free after " + freedMillis + " ms");
+		assertEquals("200", answer.get(":status"), answer.toString());
+		assertTrue(freedMillis >= 50_000 && freedMillis < 75_000, "freed after " + freedMillis + " ms");
+	}
+
+	/**
 	 * spec A-25: a FULL whose store stream still makes progress (64 KB per 200 ms) is ended at its 6 s deadline, with
 	 * its store stream. The client reads at once, so the end it sees is the server's: a slow client would see the
 	 * bytes the kernel had already accepted long after the server stopped (about 2 MB on a Linux loopback, SV-068), and
