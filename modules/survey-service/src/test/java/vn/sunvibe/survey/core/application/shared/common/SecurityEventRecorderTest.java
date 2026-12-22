@@ -88,7 +88,7 @@ class SecurityEventRecorderTest {
         assertEquals(List.of(), events.all(), "nothing inside the refused transaction");
         completeRolledBack();
         assertEquals(List.of(), events.all(), "not while the caller's connection may still be bound");
-        recorder.flushDeferred();
+        recorder.endRequest();
         assertEquals(1, events.all().size());
         SurveySecurityEvent event = events.all().get(0);
         assertEquals("01JREQUEST0000000000000001", event.requestIdOrNull());
