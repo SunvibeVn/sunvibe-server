@@ -1,6 +1,7 @@
 package vn.sunvibe.survey.core.infrastructure.persistence.json;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect.Visibility;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -9,6 +10,11 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.cfg.JsonNodeFeature;
+import tools.jackson.databind.cfg.MapperConfig;
+import tools.jackson.databind.introspect.Annotated;
+import tools.jackson.databind.introspect.AnnotatedMember;
+import tools.jackson.databind.introspect.AnnotatedParameter;
+import tools.jackson.databind.introspect.JacksonAnnotationIntrospector;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
@@ -33,12 +39,15 @@ import vn.sunvibe.survey.core.domain.model.checklist.unit.UnitKey;
 import vn.sunvibe.survey.core.domain.model.checklist.unit.UnitMeta;
 import vn.sunvibe.survey.core.domain.policy.checklist.CorrectedUnit;
 
+import java.lang.reflect.RecordComponent;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The stored JSON of checklist group documents, takeover checkpoints and corrected units (survey-checklist spec A-3,
@@ -48,6 +57,18 @@ import java.util.Map;
  * reads the domain records by their fields in declaration order and fails on unknown and missing keys, so a document
  * written by another template version is never half read; money stays a JSON integer and areas keep their decimal.
  * Stored data that cannot be read is a server fault, never a value in a message.
+ *
+ * <p>A stored document is history and must be readable for good (SV-214). When a stored record changes:
+ * <ul>
+ * <li>A new field, never a primitive: add it to {@link #ADDED_FIELDS}. A document without it reads as null, "not asked
+ * when this was written", which every reader of the field must accept. While it is null it is not written either, so an
+ * old document is written back as it was and the hash of a submitted revision can still be recomputed.</li>
+ * <li>A field removed, renamed or given another type or meaning, or a removed enum value: a new schema number, and the
+ * old layout read into the new records, as schema 1 is.</li>
+ * <li>Either way, add a frozen document with the new shape to {@code StoredChecklistDocumentTest} and never change the
+ * ones it has.</li>
+ * </ul>
+ * An unknown key always fails: a server older than the document must not read it, and drop the key at its next save.
  */
 @Component
 public class ChecklistDocumentCodec implements SubmissionCanonicalForm {
@@ -64,19 +85,84 @@ public class ChecklistDocumentCodec implements SubmissionCanonicalForm {
             ChecklistGroup.SAFETY, SafetyContent.class, ChecklistGroup.AMENITIES, AmenitiesContent.class,
             ChecklistGroup.TERMS, TermsContent.class);
 
-    private final JsonMapper mapper = JsonMapper.builder()
-            .changeDefaultVisibility(visibility -> visibility
-                    .withVisibility(PropertyAccessor.ALL, Visibility.NONE)
-                    .withVisibility(PropertyAccessor.FIELD, Visibility.ANY)
-                    .withVisibility(PropertyAccessor.CREATOR, Visibility.ANY))
-            .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
-            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-            .enable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
-            // Content goes through a tree: decimals stay BigDecimal with their scale (pins 6, areas 1), never a
-            // double, so a stored value compares equal to the same value sent again (survey-checklist spec A-17)
-            .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-            .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
-            .build();
+    /** A field a stored record got after documents without it were stored: the record and its component's name. */
+    record AddedField(Class<? extends Record> type, String name) {
+
+        AddedField {
+            // a primitive has no null: an old document would read as 0 or false
+            if (Arrays.stream(type.getRecordComponents()).noneMatch(component -> component.getName().equals(name)
+                    && !component.getType().isPrimitive())) {
+                throw new IllegalArgumentException(type.getSimpleName() + " has no nullable component " + name + ".");
+            }
+        }
+    }
+
+    /** Every {@link AddedField}; none so far. Never remove one: the documents without the field stay. */
+    static final Set<AddedField> ADDED_FIELDS = Set.of();
+
+    private final JsonMapper mapper;
+
+    public ChecklistDocumentCodec() {
+        this(ADDED_FIELDS);
+    }
+
+    ChecklistDocumentCodec(Set<AddedField> addedFields) {
+        this.mapper = mapper(addedFields);
+    }
+
+    private static JsonMapper mapper(Set<AddedField> addedFields) {
+        return JsonMapper.builder()
+                .annotationIntrospector(new AddedFields(addedFields))
+                .changeDefaultVisibility(visibility -> visibility
+                        .withVisibility(PropertyAccessor.ALL, Visibility.NONE)
+                        .withVisibility(PropertyAccessor.FIELD, Visibility.ANY)
+                        .withVisibility(PropertyAccessor.CREATOR, Visibility.ANY))
+                .disable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
+                .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                // a missing key fails through AddedFields, which knows the exceptions; this feature knows none
+                .disable(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
+                // Content goes through a tree: decimals stay BigDecimal with their scale (pins 6, areas 1), never a
+                // double, so a stored value compares equal to the same value sent again (survey-checklist spec A-17)
+                .enable(JsonNodeFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
+                .build();
+    }
+
+    /** Makes every field of a stored record required, except the added ones, which are left out while they are null. */
+    private static final class AddedFields extends JacksonAnnotationIntrospector {
+
+        private static final JsonInclude.Value NOT_NULL = JsonInclude.Value.construct(JsonInclude.Include.NON_NULL,
+                JsonInclude.Include.ALWAYS);
+
+        private final Set<AddedField> added;
+
+        private AddedFields(Set<AddedField> added) {
+            this.added = Set.copyOf(added);
+        }
+
+        @Override
+        public Boolean hasRequiredMarker(MapperConfig<?> config, AnnotatedMember member) {
+            return !isAdded(member);
+        }
+
+        @Override
+        public JsonInclude.Value findPropertyInclusion(MapperConfig<?> config, Annotated annotated) {
+            return annotated instanceof AnnotatedMember member && isAdded(member) ? NOT_NULL
+                    : super.findPropertyInclusion(config, annotated);
+        }
+
+        private boolean isAdded(AnnotatedMember member) {
+            RecordComponent[] components = member.getDeclaringClass().getRecordComponents();
+            if (components == null) {
+                return false;
+            }
+            // a creator parameter has no name of its own; the canonical constructor has them in component order
+            String name = member instanceof AnnotatedParameter parameter ? components[parameter.getIndex()].getName()
+                    : member.getName();
+            return added.stream().anyMatch(field -> field.type() == member.getDeclaringClass()
+                    && field.name().equals(name));
+        }
+    }
 
     /** Writes one scalar of the canonical form. */
     private static final JsonMapper CANONICAL = JsonMapper.builder().build();
