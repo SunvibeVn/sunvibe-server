@@ -15,11 +15,20 @@ public final class InMemoryMediaIncidents implements SurveyMediaIncidentDomainRe
                       Instant resolvedAt) {
     }
 
+    private final InMemoryIntakeHealth health;
     private final List<Row> rows = new ArrayList<>();
+    /** Runs before an incident is written, so a test sees what was recorded by then. */
+    public Runnable beforeRecord = () -> { };
+
+    /** The health row whose failure sequence a close checks, as the statement does. */
+    public InMemoryMediaIncidents(InMemoryIntakeHealth health) {
+        this.health = health;
+    }
 
     @Override
     public synchronized void recordOverdue(MediaIncidentKind kind, Instant firstOverdueAt, int count,
                                            Instant appNow) {
+        beforeRecord.run();
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             if (row.kind() == kind && row.resolvedAt() == null) {
@@ -32,7 +41,10 @@ public final class InMemoryMediaIncidents implements SurveyMediaIncidentDomainRe
     }
 
     @Override
-    public synchronized int resolveOpen(Instant appNow) {
+    public synchronized int resolveOpen(long seqAtStart, Instant appNow) {
+        if (health.row.failureSeq() != seqAtStart) {
+            return 0;
+        }
         int resolved = 0;
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);

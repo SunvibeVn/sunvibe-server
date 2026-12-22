@@ -32,7 +32,7 @@ class MediaContentDeletionJobTest {
     private final MediaServiceHarness h = new MediaServiceHarness();
     private final MediaContentDeletionJob job = new MediaContentDeletionJob(h.jobs, h.media, h.setLocks, h.references, h.store,
             h.health, h.clock, () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString(),
-            h.transactions);
+            h.transactions, h.probes);
 
     /** checklist submission spec I-5, D3-3: a referenced photo keeps its content, whatever the job says. */
     @Test
@@ -106,6 +106,36 @@ class MediaContentDeletionJobTest {
         assertEquals("STORE_UNAVAILABLE", retried.lastErrorCodeOrNull());
         assertTrue(retried.dueAt().isAfter(Instant.now()));
         assertNull(h.media.stored(photo.getId()).orElseThrow().getContentDeletedAt());
+    }
+
+    /** SV-106 (MED-05), survey-media spec A-18: a store fault asks for a store probe at once, when listing and when deleting. */
+    @Test
+    void storeFault_asksForAStoreProbe() {
+        SurveyMedia photo = removedReady();
+        put("media/" + photo.getId() + "/1/FULL");
+        h.store.failDeletes = true;
+
+        assertTrue(job.runOnce());
+
+        assertEquals(1, h.probes.store);
+        assertEquals("STORE_UNAVAILABLE", deletionJob(photo).lastErrorCodeOrNull());
+
+        h.store.failDeletes = false;
+        h.store.failLists = true;
+        h.jobs.upsertDeleteContent(photo.getId(), Instant.now().minusSeconds(1), Instant.now());
+        assertTrue(job.runOnce());
+
+        assertEquals(2, h.probes.store);
+    }
+
+    @Test
+    void deletedContent_asksForNoProbe() {
+        SurveyMedia photo = removedReady();
+        put("media/" + photo.getId() + "/1/FULL");
+
+        assertTrue(job.runOnce());
+
+        assertEquals(0, h.probes.store);
     }
 
     /** SV-122: a retry the fence refuses changes no row and says so in the log. */
