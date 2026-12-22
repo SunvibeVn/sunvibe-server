@@ -66,8 +66,8 @@ paths:
   endpoint, a detail or another health contributor is a security change; so is any new public docs path
   (application-prod.yml turns the API docs off). The health path has no rate-limit rule on purpose: where a proxy's
   address is shared, a stranger could turn the host's own check into a 429. A call costs two short loans of a pool
-  connection, no more than GET /api/v1/public/provinces, and an endpoint cache would not help (any query parameter
-  skips it).
+  connection, the same kind of cost as GET /api/v1/public/provinces, and an endpoint cache would not help (any query
+  parameter skips it).
 - Some items adapted from ECC skills/springboot-security (commit 76aaa77, MIT, Copyright (c) 2026 Affaan Mustafa);
   its Supabase, session-cookie and BFF examples do not apply. See ../docs/setup/AI_FLOW.md section 12.
 

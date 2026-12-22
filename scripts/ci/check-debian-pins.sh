@@ -26,9 +26,10 @@ unknown() {
 }
 
 # Runs in the image as root: only the two live archives as sources, and an update that fails when a list is missing
-# or out of date (no Check-Valid-Until=false here: an old list would hide a fix). Each list goes through a file, so a
-# command that dies half-way ends the script instead of leaving a short list. A package is compared by the version of its
-# source, so a fix whose binary package has another name is seen too.
+# or, for the security archive, out of date (no Check-Valid-Until=false here: an old list would hide a fix). Each list goes through a file, so a
+# command that dies half-way ends the script instead of leaving a short list. A package is behind by its own version (a
+# rebuild) or by that of its source (a fix whose binary package has another name). The last line counts the packages of
+# the image and of each archive.
 inside='
 set -euo pipefail
 . /etc/os-release
@@ -40,31 +41,35 @@ done > /etc/apt/sources.list
 apt-get update -qq -o APT::Update::Error-Mode=any -o Acquire::Retries=5 >&2
 work=$(mktemp -d)
 apt-get indextargets --format "\$(FILENAME)" "Created-By: Packages" > "$work/lists"
+: > "$work/security"; : > "$work/stable"
 while read -r list; do
-  [ ! -e "$list" ] || { /usr/lib/apt/apt-helper cat-file "$list"; echo; } >> "$work/packages"
+  case "$list" in *debian-security*) archive=security ;; *) archive=stable ;; esac
+  [ ! -e "$list" ] || { /usr/lib/apt/apt-helper cat-file "$list"; echo; } >> "$work/$archive"
 done < "$work/lists"
 awk "/^Package: /{p=\$2; s=\$2; f=\"\"} /^Source: /{s=\$2; f=\$3} /^Version: /{v=\$2}
-  /^\$/{if (p) {gsub(/[()]/, \"\", f); print s, (f ? f : v)} p=\"\"}" "$work/packages" > "$work/fixes"
-dpkg-query -W -f "\${db:Status-Status} \${Package} \${source:Package} \${source:Version}\n" > "$work/installed"
-declare -A fixed
-while read -r source version; do
-  [ -n "${fixed[$source]:-}" ] && dpkg --compare-versions "$version" le "${fixed[$source]}" || fixed[$source]=$version
-done < "$work/fixes"
+  /^\$/{if (p) {gsub(/[()]/, \"\", f); print \"source:\" s, (f ? f : v); print p, v} p=\"\"}" \
+  "$work/security" "$work/stable" > "$work/newest"
+dpkg-query -W -f "\${db:Status-Status} \${Package} \${Version} \${source:Package} \${source:Version}\n" > "$work/installed"
+declare -A newest
+while read -r name version; do
+  [ -n "${newest[$name]:-}" ] && dpkg --compare-versions "$version" le "${newest[$name]}" || newest[$name]=$version
+done < "$work/newest"
+older() { [ -n "$2" ] && dpkg --compare-versions "$1" lt "$2"; }
 installed=0
-while read -r state name source version; do
+while read -r state name version source source_version; do
   [ "$state" = installed ] || continue
   installed=$((installed + 1))
-  fix=${fixed[$source]:-}
-  if [ -n "$fix" ] && dpkg --compare-versions "$version" lt "$fix"; then echo "behind $name $version $fix"; fi
+  if older "$version" "${newest[$name]:-}"; then echo "behind $name $version ${newest[$name]}"
+  elif older "$source_version" "${newest[source:$source]:-}"; then echo "behind $name $source_version ${newest[source:$source]}"; fi
 done < "$work/installed"
-echo "compared $installed $(wc -l < "$work/fixes")"
+echo "compared $installed $(grep -c "^Package: " "$work/security") $(grep -c "^Package: " "$work/stable")"
 '
 
 # Prints the "behind" lines of an image; stops the run when the answer is not a whole one
 behind() {
   local answer
   answer="$(docker run --rm --user 0:0 --entrypoint bash "$1" -c "$inside" | tr -d '\r')" || return 2
-  [[ "$(tail -n 1 <<< "$answer")" =~ ^compared\ [1-9][0-9]*\ [1-9][0-9]*$ ]] || return 2
+  [[ "$(tail -n 1 <<< "$answer")" =~ ^compared(\ [1-9][0-9]*){3}$ ]] || return 2
   sed '$d' <<< "$answer"
 }
 

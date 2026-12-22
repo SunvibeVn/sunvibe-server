@@ -12,7 +12,8 @@ import { findBash, REPO_DIR, writeFile } from "./helpers.mjs";
 
 const read = (...path) => readFileSync(join(REPO_DIR, ...path), "utf8").replace(/\r\n/g, "\n");
 const INSTALLS = "FROM debian:trixie-slim\nRUN apt-get install -y \\\n      libvips42t64=8.16.1-1 \\\n      libstdc++6=14.2.0-19\n";
-const CURRENT = "compared 120 900";
+// The packages of the image, of the security archive and of the stable archive
+const CURRENT = "compared 120 900 7000";
 const LIBC = "behind libc6 2.41-12+deb13u4 2.41-12+deb13u6";
 const BASE_FILES = "behind base-files 13.8+deb13u7 13.8+deb13u8";
 const KNOWN_BEHIND = `${BASE_FILES}\n${LIBC}\n${CURRENT}`;
@@ -79,7 +80,7 @@ test("everyImage_isAskedAndNamed", () => {
 });
 
 test("anImageKnownToBeBehindThatPasses_isABlindCheck", () => {
-  // libc6 is behind in the security archive, base-files in the stable archive alone: each proves one of the two
+  // libc6 has its fix in the security archive, base-files in the stable archive alone
   for (const [known, missed] of [[CURRENT, "libc6"], [`${LIBC}\n${CURRENT}`, "base-files"], [`${BASE_FILES}\n${CURRENT}`, "libc6"]]) {
     const { status, output } = check({ known, one: CURRENT });
     assert.equal(status, 2, output);
@@ -88,7 +89,7 @@ test("anImageKnownToBeBehindThatPasses_isABlindCheck", () => {
 });
 
 test("anAnswerThatIsNotWhole_isNeverAPass", () => {
-  for (const one of ["", "compared 0 900", "compared 120 0", "behind libvips42t64 1 2"]) {
+  for (const one of ["", "compared 0 900 7000", "compared 120 0 7000", "compared 120 900 0", "compared 120 900", "behind libvips42t64 1 2"]) {
     const { status, output } = check({ one });
     assert.equal(status, 2, `${JSON.stringify(one)}: ${output}`);
   }
