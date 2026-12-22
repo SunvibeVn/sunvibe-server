@@ -165,7 +165,7 @@ again. **Cannot be undone:** the accounts made, and what their holders agreed to
   it: 320 MiB with the default of 16 (SV-415). At a start with uploads on, a smaller disk gives one warning, "The survey
   media spool disk holds", with both numbers, and the API starts all the same: enlarge the disk, or lower
   `APP_SURVEY_MEDIA_BODIES_PERINSTANCE`. The check knows neither the free space nor the other instances, and a size it
-  cannot read is only noted.
+  cannot read is only noted ("is not known").
 - The owner has settled the open lines of SV-069, the paging of the lead history (SV-055) among them.
 - The incident order of section 1 has a named person.
 
@@ -177,7 +177,8 @@ digest of the image); `APP_SURVEY_MEDIA_PROCESSINGENABLED=true`. Restart, check,
 `APP_SURVEY_MEDIA_UPLOADENABLED=true` and restart again. With one adapter missing the API does not start and names the
 property.
 
-**Check.** The start-up log has no "The survey media spool disk holds". `q survey-media-status.sql`: `intake|open` within
+**Check.** The start-up log has neither "The survey media spool disk holds" nor "The size of the survey media spool disk
+is not known"; with the second, compare the size by hand (`df -h`). `q survey-media-status.sql`: `intake|open` within
 some minutes, both times minutes old, no open incident. A staff member uploads one photo to a checklist: it becomes
 ready, and `photos_on_their_way` falls back to 0. A request for one stored object without a key is refused by the store.
 

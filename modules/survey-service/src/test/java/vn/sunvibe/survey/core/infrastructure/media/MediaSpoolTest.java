@@ -357,6 +357,8 @@ class MediaSpoolTest {
             startOnDisk(true, null).stop();
             startOnDisk(false, 1).stop();
 
+            assertEquals(2, logs.list.stream().filter(event -> event.getFormattedMessage().contains("is not known"))
+                    .count(), logs.list.toString());
             assertTrue(logs.list.stream().noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN)),
                     logs.list.toString());
             assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage()
