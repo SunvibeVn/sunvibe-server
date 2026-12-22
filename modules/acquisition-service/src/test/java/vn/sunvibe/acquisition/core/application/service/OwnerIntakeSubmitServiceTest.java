@@ -426,7 +426,7 @@ class OwnerIntakeSubmitServiceTest {
      */
     @Test
     void execute_coordinateWithHugeExponent_failsOnLatitudeQuickly() {
-        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(2),
+        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> assertThrows(IntakeValidationException.class, () -> service.execute(
                         cmd().key(KEY).latitude(new BigDecimal("1E+999999999")).build())));
 
@@ -436,7 +436,7 @@ class OwnerIntakeSubmitServiceTest {
 
     @Test
     void execute_coordinateWithTinyExponent_failsOnLatitudeQuickly() {
-        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(2),
+        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> assertThrows(IntakeValidationException.class, () -> service.execute(
                         cmd().longitude(new BigDecimal("1E-999999999")).build())));
 

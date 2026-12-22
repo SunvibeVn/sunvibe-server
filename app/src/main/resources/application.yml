@@ -233,11 +233,13 @@ app:
       enabled: ${ACQUISITION_OWNER_INTAKE_ENABLED:false}
   property:
     # The inventory intake (property-create intake A-11, D5-17): off until its turn-on conditions hold (spec section 9).
-    # The two turn over together; both on stops the start-up.
+    # It never runs beside the legacy direct create: both on stops the start-up.
     intake:
       enabled: ${PROPERTY_INTAKE_ENABLED:false}
+    # The legacy POST /api/v1/properties: off in every environment that does not open it itself; while off it answers 404.
+    # Nothing but its own tests calls it, and its input is not bounded.
     direct-create:
-      enabled: ${PROPERTY_DIRECT_CREATE_ENABLED:true}
+      enabled: ${PROPERTY_DIRECT_CREATE_ENABLED:false}
   brokerage:
     owner-sending:
       # Sending an agreement version to its owner (brokerage-agreement BR-19, E05-S4 spec S4-D8): off by default, so no

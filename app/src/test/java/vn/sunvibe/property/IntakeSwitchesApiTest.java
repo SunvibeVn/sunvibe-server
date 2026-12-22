@@ -15,11 +15,16 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
+import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
@@ -27,11 +32,13 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.domain.model.user.enums.UserStatus;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.property.core.infrastructure.config.IntakeSwitchesConfig;
+import vn.sunvibe.property.core.presentation.filter.IntakeEnabledFilter;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
- * The switches of property-create intake A-11, D5-17 on their defaults: the intake is off, so every path of it answers as
- * if it did not exist, after the chain: no token 401, any token 404. Both switches on stop the start-up.
+ * The switches of property-create intake A-11, D5-17 on their defaults: the intake is off and so is the legacy direct create
+ * (SV-217), so every path of theirs answers as if it did not exist, after the chain: no token 401, any token 404. Both
+ * switches on stop the start-up.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
 		"spring.flyway.enabled=true",
@@ -88,7 +95,24 @@ class IntakeSwitchesApiTest {
 		assertEquals(404, write.status());
 	}
 
-	/** T-3: the two turn over together; running both would let a legacy property dodge the intake. */
+	/** SV-217: an environment that sets nothing does not open the legacy create. */
+	@Test
+	void directCreate_onTheDefaults_404WithToken_401Without() throws Exception {
+		for (TestUser caller : new TestUser[]{sale, customer}) {
+			// the encoded letter reaches the same controller, so it must meet the same closed switch
+			for (String path : new String[]{"/api/v1/properties", "/api/v1/propertie%73"}) {
+				Result withToken = api.post(caller, path, Map.of());
+				assertEquals(404, withToken.status(), withToken.rawBody());
+				assertEquals("NOT_FOUND", withToken.body().path("code").asString());
+			}
+		}
+		Result without = api.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/api/v1/properties"))
+				.timeout(Duration.ofSeconds(30)).header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{}")).build());
+		assertEquals(401, without.status());
+	}
+
+	/** The two never run together: that would let a legacy property dodge the intake. */
 	@Test
 	void bothOn_failsStart() {
 		MockEnvironment both = new MockEnvironment().withProperty("app.property.intake.enabled", "true")
@@ -103,6 +127,25 @@ class IntakeSwitchesApiTest {
 	void eitherAlone_starts() {
 		new IntakeSwitchesConfig(new MockEnvironment().withProperty("app.property.intake.enabled", "true")
 				.withProperty("app.property.direct-create.enabled", "false"));
+		new IntakeSwitchesConfig(new MockEnvironment().withProperty("app.property.direct-create.enabled", "true"));
 		new IntakeSwitchesConfig(new MockEnvironment());
+	}
+
+	/** With no value at all the direct create counts as off for the start-up guard. */
+	@Test
+	void directCreateUnset_intakeAloneStarts() {
+		new IntakeSwitchesConfig(new MockEnvironment().withProperty("app.property.intake.enabled", "true"));
+	}
+
+	/** And for the filter. */
+	@Test
+	void directCreateUnset_filterAnswers404() {
+		new ApplicationContextRunner().withBean(JsonMapper.class, () -> JsonMapper.builder().build())
+				.withBean(IntakeEnabledFilter.class).run(context -> {
+					MockHttpServletResponse response = new MockHttpServletResponse();
+					context.getBean(IntakeEnabledFilter.class).doFilter(new MockHttpServletRequest("POST", "/api/v1/properties"),
+							response, new MockFilterChain());
+					assertEquals(404, response.getStatus());
+				});
 	}
 }

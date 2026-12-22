@@ -64,6 +64,8 @@ class ContactVerificationServiceTest {
 
         assertEquals("091****678", sent.maskedDestination());
         assertEquals("+84912345678", sms.sent.getFirst().phoneNumber());
+        assertTrue(sms.sent.getFirst().message().startsWith("Ma xac minh 43space cua ban la " + sms.lastCode() + "."),
+                sms.sent.getFirst().message());
         assertTrue(user.isPhoneVerified());
         assertEquals(UserStatus.ACTIVE, user.getUserStatus());
         assertEquals(List.of(AuditEventType.PHONE_VERIFICATION_SENT, AuditEventType.PHONE_VERIFIED), audit.types());

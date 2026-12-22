@@ -25,10 +25,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
- * The switches of the inventory intake (property-create intake A-11, D5-17). While the intake is off every path of it answers
- * 404, and while direct create is off so does POST /api/v1/properties. It runs after Spring Security, as
- * OwnerIntakeEnabledFilter does, so a call with no token still gets its 401 and any token gets the 404, and the answer
- * carries the correlation id and the CORS headers. Paths match as MVC and Security match them.
+ * The switches of the inventory intake (property-create intake A-11, D5-17), both off unless an environment turns one
+ * on. While the intake is off every path of it answers 404, and while direct create is off so does POST
+ * /api/v1/properties. It runs after Spring Security, as OwnerIntakeEnabledFilter does, so a call with no token still gets
+ * its 401 and any token gets the 404, and the answer carries the correlation id and the CORS headers. Paths match as MVC
+ * and Security match them.
  */
 @Component
 @Order(-1)
@@ -47,7 +48,7 @@ public class IntakeEnabledFilter extends OncePerRequestFilter {
 
     public IntakeEnabledFilter(ObjectMapper objectMapper,
                                @Value("${app.property.intake.enabled:false}") boolean intakeEnabled,
-                               @Value("${app.property.direct-create.enabled:true}") boolean directCreateEnabled) {
+                               @Value("${app.property.direct-create.enabled:false}") boolean directCreateEnabled) {
         this.objectMapper = objectMapper;
         this.intakeEnabled = intakeEnabled;
         this.directCreateEnabled = directCreateEnabled;
