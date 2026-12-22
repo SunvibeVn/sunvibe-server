@@ -1,6 +1,7 @@
 package vn.sunvibe.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
@@ -11,8 +12,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.actuate.endpoint.web.WebEndpointsSupplier;
+import org.springframework.boot.health.contributor.HealthContributor;
+import org.springframework.boot.health.contributor.HealthContributors;
+import org.springframework.boot.health.registry.HealthContributorRegistry;
+import org.springframework.boot.jdbc.health.DataSourceHealthIndicator;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -42,6 +49,7 @@ class HealthEndpointApiTest {
 
 	private static final String HEALTH = "/actuator/health";
 	private static final String UP = "{\"status\":\"UP\"}";
+	private static final String DOWN = "{\"status\":\"DOWN\"}";
 
 	@Value("${local.server.port}")
 	private int port;
@@ -54,6 +62,12 @@ class HealthEndpointApiTest {
 
 	@Autowired
 	private IdGenerator<String> ulidGenerator;
+
+	@Autowired
+	private WebEndpointsSupplier webEndpoints;
+
+	@Autowired
+	private HealthContributorRegistry contributors;
 
 	private AcquisitionApiTestSupport api;
 	private TestUser admin;
@@ -68,16 +82,14 @@ class HealthEndpointApiTest {
 	void health_withoutToken_answersUpAndNothingElse() throws Exception {
 		Result health = api.get(null, HEALTH);
 
-		assertEquals(200, health.status(), health.rawBody());
-		assertEquals(UP, health.rawBody());
+		assertAnswer(200, UP, health);
 	}
 
 	@Test
 	void health_signedInAdmin_getsNoDetailEither() throws Exception {
 		Result health = api.get(admin, HEALTH);
 
-		assertEquals(200, health.status(), health.rawBody());
-		assertEquals(UP, health.rawBody());
+		assertAnswer(200, UP, health);
 	}
 
 	@Test
@@ -95,11 +107,49 @@ class HealthEndpointApiTest {
 		}
 	}
 
+	/** The 401 of the chain would hide an endpoint that is exposed by mistake, so this asks what is exposed. */
+	@Test
+	void exposedEndpoints_areHealthAlone() {
+		assertEquals(List.of("health"),
+				webEndpoints.getEndpoints().stream().map(endpoint -> endpoint.getEndpointId().toString()).toList());
+	}
+
+	/** Not mail, the photo store or ClamAV: without them the API still serves everything else. */
+	@Test
+	void health_dependsOnTheDatabaseAlone() {
+		assertEquals(List.of("db"), contributors.stream().map(HealthContributors.Entry::name).toList());
+	}
+
+	@Test
+	void health_databaseGone_answersDownAndNothingElse() throws Exception {
+		HealthContributor database = contributors.unregisterContributor("db");
+		assertInstanceOf(DataSourceHealthIndicator.class, database);
+		try {
+			contributors.registerContributor("db", new DataSourceHealthIndicator(
+					new DriverManagerDataSource("jdbc:postgresql://localhost:1/nobody-answers", "nobody", "")));
+
+			for (TestUser caller : new TestUser[] { null, admin }) {
+				Result health = api.get(caller, HEALTH);
+
+				assertAnswer(503, DOWN, health);
+			}
+		} finally {
+			contributors.unregisterContributor("db");
+			contributors.registerContributor("db", database);
+		}
+		assertAnswer(200, UP, api.get(null, HEALTH));
+	}
+
 	@Test
 	void health_otherMethod_isRefused() throws Exception {
 		Result result = api.send(HttpRequest.newBuilder(api.uri(HEALTH))
 				.POST(HttpRequest.BodyPublishers.noBody()).build());
 
 		assertEquals(401, result.status(), result.rawBody());
+	}
+
+	private static void assertAnswer(int status, String body, Result answer) {
+		assertEquals(status, answer.status(), answer.rawBody());
+		assertEquals(body, answer.response().body());
 	}
 }

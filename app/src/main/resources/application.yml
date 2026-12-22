@@ -60,14 +60,27 @@ spring:
         # PostgreSQL error messages leave out the failing row and key values, so a constraint violation never
         # writes personal data (name, phone, email, address) to the logs; the constraint name is still logged
         logServerErrorDetail: false
+# One public answer, GET /actuator/health: UP or DOWN and nothing else (SV-098; what a host may conclude from it:
+# scripts/ops/README.md section 12). HealthEndpointApiTest holds each line.
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health
   endpoint:
     health:
-      show-details: always
+      show-details: never
+      show-components: never
+      probes:
+        # On by default; it would name its two groups in the answer, and their paths are not open (SecurityConfig)
+        enabled: false
+  health:
+    # The database alone decides. A contributor that comes with a library (mail, disk space, ...) is not asked: a mail
+    # relay that is away must not take the API out of service, nor should each call log in to it
+    defaults:
+      enabled: false
+    db:
+      enabled: true
 
 logging:
   pattern:

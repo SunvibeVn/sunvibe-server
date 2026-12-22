@@ -20,6 +20,8 @@ dependencies {
     implementation(project(":modules:notification-service"))
     implementation(project(":modules:media-library"))
 
+    // GET /actuator/health and nothing else of it (application.yml, management)
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
