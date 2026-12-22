@@ -7,9 +7,12 @@ import vn.sunvibe.survey.core.application.command.checklist.SubmitChecklistComma
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNotAllowedException;
+import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistDecideResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMove;
+import vn.sunvibe.survey.core.application.shared.external.lead.LeadMoveRefusedException;
+import vn.sunvibe.survey.core.application.shared.external.lead.LeadVersionConflictException;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistValidationException;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistDecision;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistStatus;
@@ -182,6 +185,24 @@ class SurveyChecklistReviewDecideTest {
                 () -> h.reviews.decide(all(LEADER), passed(version)));
 
         assertEquals(List.of("appointment"), refused.fields());
+    }
+
+    /** SV-088: the lead's lock makes both refusals of the move unlikely; they still answer 409, never 500. */
+    @Test
+    void decide_leadVersionConflictAtTheMove_isAStaleVersion() {
+        h.leads.failNextApply = new LeadVersionConflictException();
+
+        SurveyConcurrentModificationException refused = assertThrows(SurveyConcurrentModificationException.class,
+                () -> h.reviews.decide(all(LEADER), passed(version)));
+
+        assertEquals("expectedVersion", refused.getField());
+    }
+
+    @Test
+    void decide_leadRefusesTheMove_isAnInvalidState() {
+        h.leads.failNextApply = new LeadMoveRefusedException("ON_HOLD");
+
+        assertThrows(InvalidSurveyStateException.class, () -> h.reviews.decide(all(LEADER), passed(version)));
     }
 
     // ==================== what it writes ====================
