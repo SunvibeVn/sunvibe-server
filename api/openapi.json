@@ -5986,7 +5986,7 @@
                 }
               }
             },
-            "description" : "MEDIA_SERVER_BUSY or MEDIA_STORE_UNAVAILABLE: send the same request again later",
+            "description" : "MEDIA_SERVER_BUSY, MEDIA_INTAKE_PAUSED (listing takes no photo for the moment) or MEDIA_STORE_UNAVAILABLE: send the same request again later",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -7063,6 +7063,25 @@
               }
             },
             "description" : "RATE_LIMITED: field records (60 photos recorded in the last hour)",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MEDIA_INTAKE_PAUSED: listing takes no new photo for the moment; send the same request again later",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -24170,6 +24189,10 @@
           "consent" : {
             "$ref" : "#/components/schemas/ListingPhotoConsent"
           },
+          "intakePaused" : {
+            "type" : "boolean",
+            "description" : "Uploads are switched on and paused for everybody now; then mayUpload is false"
+          },
           "limit" : {
             "type" : "integer",
             "format" : "int32",
@@ -24177,7 +24200,7 @@
           },
           "mayUpload" : {
             "type" : "boolean",
-            "description" : "The caller is the assigned Sale, the revision is a Draft below the limit, uploads are switched on and the permission allows photos; the create decides again"
+            "description" : "The caller is the assigned Sale, the revision is a Draft below the limit, uploads are switched on and not paused, and the permission allows photos; the create decides again"
           },
           "photos" : {
             "type" : "array",
@@ -24191,7 +24214,7 @@
             "format" : "int32"
           }
         },
-        "required" : [ "consent", "limit", "mayUpload", "photos", "revisionNo" ]
+        "required" : [ "consent", "intakePaused", "limit", "mayUpload", "photos", "revisionNo" ]
       },
       "ListingRevisionProblem" : {
         "type" : "object",

@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
+import vn.sunvibe.listing.core.application.shared.PhotoIntakeGate;
 import vn.sunvibe.listing.core.application.shared.external.account.PhotographerDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
@@ -64,7 +65,7 @@ import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5;
- * E06-S12 spec 3.5, 5.5; E06-S13 spec 4.1, 5.7). One short read-write transaction each, under READ COMMITTED; none is
+ * E06-S12 spec 3.5, 5.5; E06-S13 spec 4.1, 4.5, 5.7). One short read-write transaction each, under READ COMMITTED; none is
  * open while bytes come.
  *
  * <p>Lock order: the listing's row, then E05's agreement row, then the uploader (a create, a claim) or the content's hash
@@ -94,6 +95,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     private final StaffDirectoryPort staff;
     private final IdGenerator<String> ids;
     private final ListingPhotoSettings settings;
+    private final PhotoIntakeGate gate;
 
     @Override
     public PhotoCreateResult create(PhotoCreateCommand command, ListingViewer viewer) {
@@ -110,6 +112,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (earlier.isPresent()) {
             return replay(earlier.get(), command, caption, revisionNo, now);
         }
+        requireIntakeOpen(now);
         requirePermission(listing.row(), command.spaceLabel());
         // listing-publish US-3 AC-4, BR-5: at most 20 photos per revision, counted under the row lock
         if (photos.countLive(command.listingId(), revisionNo, now) >= ListingPhotoRules.MAX_PHOTOS) {
@@ -204,6 +207,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (photo.hasLiveClaim(now)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
+        requireIntakeOpen(now);
         // the bytes announced are the file recorded: its label, date and statements are about that file
         if (declared.length() != photo.sizeBytes()) {
             throw new PhotoRequestMalformedException("Content-Length", false);
@@ -230,6 +234,8 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!photo.holdsClaim(token)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
+        // the intake may have been paused while the bytes came
+        requireIntakeOpen(now());
         requirePermission(uploaded.listing().row(), photo.spaceLabel());
         // listing-publish US-3 AC-2: the capture date is counted from the day the photo arrives; the photographer and
         // the caption were checked at the create
@@ -355,6 +361,16 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     private static void requireNotArchived(ListingRow row, boolean agreementEnded) {
         if (row.storedState().effective(agreementEnded) == ListingState.ARCHIVED) {
             throw ListingRefusedException.archived();
+        }
+    }
+
+    /**
+     * ADR-013 decision 2 (E06-S13 spec 3.7, 4.5): only what brings a new photo in asks; every other command goes on while
+     * the intake is paused.
+     */
+    private void requireIntakeOpen(Instant now) {
+        if (!gate.open(now)) {
+            throw refused(Reason.MEDIA_INTAKE_PAUSED);
         }
     }
 

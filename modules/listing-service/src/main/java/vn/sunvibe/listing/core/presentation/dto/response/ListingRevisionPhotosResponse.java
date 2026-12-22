@@ -7,7 +7,7 @@ import java.util.List;
 
 /**
  * A revision's photos, the unit's photo permission and whether the caller may add a photo now (listing-publish US-3
- * AC-1, AC-4; E06-S11 spec 4.5).
+ * AC-1, AC-4; E06-S11 spec 4.5, E06-S13 spec 4.3).
  */
 @Schema(name = "ListingRevisionPhotos")
 public record ListingRevisionPhotosResponse(
@@ -25,6 +25,9 @@ public record ListingRevisionPhotosResponse(
         int limit,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                 description = "The caller is the assigned Sale, the revision is a Draft below the limit, uploads are"
-                        + " switched on and the permission allows photos; the create decides again")
-        boolean mayUpload) {
+                        + " switched on and not paused, and the permission allows photos; the create decides again")
+        boolean mayUpload,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                description = "Uploads are switched on and paused for everybody now; then mayUpload is false")
+        boolean intakePaused) {
 }

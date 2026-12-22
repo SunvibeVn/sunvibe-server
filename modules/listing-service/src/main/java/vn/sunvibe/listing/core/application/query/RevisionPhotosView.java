@@ -13,9 +13,10 @@ import java.util.List;
  * @param advertisingAllowed whether the unit may be advertised now at all; false when E05 answers nothing
  * @param limit              the most photos a revision takes
  * @param mayUpload          whether the caller may add a photo now; the command decides again
+ * @param intakePaused       whether uploads are on and listing takes no photo now, for anybody; never with mayUpload
  */
 public record RevisionPhotosView(int revisionNo, List<ListingPhotoView> photos, boolean interior, boolean exterior,
-                                 boolean advertisingAllowed, int limit, boolean mayUpload) {
+                                 boolean advertisingAllowed, int limit, boolean mayUpload, boolean intakePaused) {
 
     public RevisionPhotosView {
         photos = List.copyOf(photos);

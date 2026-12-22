@@ -9,6 +9,7 @@ import vn.sunvibe.listing.core.application.query.ListingPhotoView;
 import vn.sunvibe.listing.core.application.query.PhotographersView;
 import vn.sunvibe.listing.core.application.query.RevisionPhotosView;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
+import vn.sunvibe.listing.core.application.shared.PhotoIntakeGate;
 import vn.sunvibe.listing.core.application.shared.external.account.PhotographerDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
@@ -55,6 +56,7 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
     private final PhotographerDirectoryPort photographers;
     private final StaffDirectoryPort staff;
     private final ListingPhotoSettings settings;
+    private final PhotoIntakeGate gate;
 
     @Override
     public RevisionPhotosView revisionPhotos(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
@@ -79,7 +81,10 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                 shown.stream().map(member -> member.photo().photographerId()).distinct().toList());
         Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId());
         boolean interior = review.map(AdvertisingReviewFacts::interiorPhotos).orElse(false);
-        boolean mayUpload = draft && settings.uploadEnabled() && PhotoPermissionPolicy.mayUpload(interior)
+        // E06-S13 spec 4.3: with uploads off nobody waits for a pause to end
+        boolean intakePaused = settings.uploadEnabled() && !gate.open(now);
+        boolean mayUpload = draft && settings.uploadEnabled() && !intakePaused
+                && PhotoPermissionPolicy.mayUpload(interior)
                 && shown.size() < ListingPhotoRules.MAX_PHOTOS
                 && ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(), assignee);
         return new RevisionPhotosView(revision.revisionNo(),
@@ -88,7 +93,8 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                                 names.get(member.photo().photographerId()), now))
                         .toList(),
                 interior, review.map(AdvertisingReviewFacts::exteriorPhotos).orElse(false),
-                review.map(AdvertisingReviewFacts::allowed).orElse(false), ListingPhotoRules.MAX_PHOTOS, mayUpload);
+                review.map(AdvertisingReviewFacts::allowed).orElse(false), ListingPhotoRules.MAX_PHOTOS, mayUpload,
+                intakePaused);
     }
 
     @Override

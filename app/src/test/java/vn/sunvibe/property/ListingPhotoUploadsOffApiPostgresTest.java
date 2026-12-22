@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
@@ -21,6 +22,12 @@ class ListingPhotoUploadsOffApiPostgresTest extends ListingApiTestBase {
 	@Override
 	String phonePrefix() {
 		return "0898";
+	}
+
+	/** A paused intake would refuse too; here the switch alone does (E06-S13 spec 9.3 edit 7). */
+	@BeforeEach
+	void openPhotoIntake() {
+		ListingPhotoHealthFixture.open(jdbc);
 	}
 
 	@Test

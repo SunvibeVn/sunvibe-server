@@ -4,7 +4,7 @@ import java.io.Serial;
 
 /**
  * A photo command refused by a rule or by the photo's state, with its status and its stable code, the reason's name
- * (listing-publish E06-S11 spec 4.2 to 4.4, 4.7). No message quotes a value of the request or of a row.
+ * (listing-publish E06-S11 spec 4.2 to 4.4, 4.7; E06-S13 spec 4.5). No message quotes a value of the request or of a row.
  */
 public final class ListingPhotoRefusedException extends RuntimeException {
 
@@ -24,6 +24,8 @@ public final class ListingPhotoRefusedException extends RuntimeException {
         /** The name and status of a {@code PhotoDetailsException}'s answer; never thrown with this exception. */
         PHOTO_DETAILS_REFUSED(422, "The photo's details are not accepted."),
         MEDIA_UPLOAD_DISABLED(409, "Photo uploads are switched off."),
+        /** ADR-013 decision 2: listing takes no new photo while its photos cannot be checked, stored or deleted. */
+        MEDIA_INTAKE_PAUSED(503, "Photo uploads are paused. Try again later.", 60),
         IDEMPOTENCY_KEY_REUSED(409, "This upload key was already used for another photo."),
         MEDIA_CONTENT_ALREADY_RECEIVED(409, "This photo already received its bytes."),
         MEDIA_UPLOAD_EXPIRED(409, "This photo waited too long for its bytes. Add it again."),
@@ -41,10 +43,16 @@ public final class ListingPhotoRefusedException extends RuntimeException {
 
         private final int status;
         private final String message;
+        private final Integer retryAfterSecondsOrNull;
 
         Reason(int status, String message) {
+            this(status, message, null);
+        }
+
+        Reason(int status, String message, Integer retryAfterSecondsOrNull) {
             this.status = status;
             this.message = message;
+            this.retryAfterSecondsOrNull = retryAfterSecondsOrNull;
         }
 
         public int status() {
@@ -53,6 +61,11 @@ public final class ListingPhotoRefusedException extends RuntimeException {
 
         public String message() {
             return message;
+        }
+
+        /** The seconds after which the same request may be sent again; null when waiting alone changes nothing. */
+        public Integer retryAfterSecondsOrNull() {
+            return retryAfterSecondsOrNull;
         }
     }
 

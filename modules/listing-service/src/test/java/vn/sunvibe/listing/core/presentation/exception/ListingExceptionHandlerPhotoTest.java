@@ -63,7 +63,8 @@ class ListingExceptionHandlerPhotoTest {
         assertEquals(Set.of("ADVERTISING_RIGHT_OFF", "PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF",
                         "PHOTO_LIMIT_REACHED", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "MEDIA_CONTENT_ALREADY_RECEIVED",
                         "MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_SAME_AS_SURVEY",
-                        "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_LIST_CHANGED", "PHOTO_NOT_REUSABLE", "PHOTO_NOT_IN_REVISION"),
+                        "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_LIST_CHANGED", "PHOTO_NOT_REUSABLE", "PHOTO_NOT_IN_REVISION",
+                        "MEDIA_INTAKE_PAUSED"),
                 Set.copyOf(thrown.stream().map(Enum::name).toList()));
 
         for (Reason reason : thrown) {
@@ -71,12 +72,22 @@ class ListingExceptionHandlerPhotoTest {
                     handler.handlePhotoRefused(new ListingPhotoRefusedException(reason));
 
             assertAnswer(answer, statusOf(reason), reason.name(), reason.message(), List.of());
+            assertEquals(retryAfterOf(reason), answer.getHeaders().getFirst("Retry-After"), reason.name());
         }
     }
 
-    /** 409, but for a photo a return names wrongly (E06-S13 spec 4.6). */
+    /** 409, but for a photo a return names wrongly and for a pause that ends by itself (E06-S13 spec 4.5, 4.6). */
     private static int statusOf(Reason reason) {
-        return reason == Reason.PHOTO_NOT_IN_REVISION ? 422 : 409;
+        return switch (reason) {
+            case PHOTO_NOT_IN_REVISION -> 422;
+            case MEDIA_INTAKE_PAUSED -> 503;
+            default -> 409;
+        };
+    }
+
+    /** Only where waiting helps. */
+    private static String retryAfterOf(Reason reason) {
+        return reason == Reason.MEDIA_INTAKE_PAUSED ? "60" : null;
     }
 
     @Test

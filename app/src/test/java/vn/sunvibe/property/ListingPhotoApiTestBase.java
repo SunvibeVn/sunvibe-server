@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -94,6 +95,12 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		registry.add("app.listing.media.local.root", () -> FOLDER.resolve("store").toString());
 		registry.add("app.listing.media.spool-dir", () -> FOLDER.resolve("spool").toString());
 		registry.add("app.listing.media.bodies-per-instance", () -> BODY_SLOTS);
+	}
+
+	/** The migration leaves the intake paused, and a test may have paused it. */
+	@BeforeEach
+	void openPhotoIntake() {
+		ListingPhotoHealthFixture.open(jdbc);
 	}
 
 	/** Lets every held put go, so no upload of one test runs in the next. */

@@ -111,6 +111,11 @@ public class ListingPhotoController {
                     + " hour)",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
                             schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "MEDIA_INTAKE_PAUSED: listing takes no new photo for the"
+                    + " moment; send the same request again later",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<ListingPhotoItemResponse> create(@PathVariable("listingId") String listingId,

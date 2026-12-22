@@ -193,7 +193,7 @@ public class ListingExceptionHandler {
 
     /**
      * listing-publish US-3 (E06-S11 spec 4.7): a photo command refused by a rule or the photo's state; the reason's name
-     * is the code, its message fixed, no entry.
+     * is the code, its message fixed, no entry; with the seconds to wait when the reason has them (E06-S13 spec 4.5).
      */
     @ExceptionHandler(ListingPhotoRefusedException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoRefused(ListingPhotoRefusedException e) {
@@ -418,7 +418,11 @@ public class ListingExceptionHandler {
 
     private static ResponseEntity<ErrorResponse<ValidationError>> photoRefused(
             ListingPhotoRefusedException.Reason reason, List<ValidationError> entries) {
-        return ResponseEntity.status(reason.status()).body(ErrorResponse.of(reason.name(), reason.message(), entries));
+        ResponseEntity.BodyBuilder answer = ResponseEntity.status(reason.status());
+        if (reason.retryAfterSecondsOrNull() != null) {
+            answer.header(HttpHeaders.RETRY_AFTER, reason.retryAfterSecondsOrNull().toString());
+        }
+        return answer.body(ErrorResponse.of(reason.name(), reason.message(), entries));
     }
 
     /** 503 with the seconds after which the same request may be sent again. */

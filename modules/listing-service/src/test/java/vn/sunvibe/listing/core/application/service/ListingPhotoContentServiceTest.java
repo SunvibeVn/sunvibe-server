@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.PhotoBodySlots;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
+import vn.sunvibe.listing.core.application.shared.PhotoIntakeGate;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
@@ -32,6 +33,7 @@ import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryPhotoIntakeHealthRepository;
 import vn.sunvibe.listing.core.testsupport.ProbedIntake;
 import vn.sunvibe.listing.core.testsupport.RecordingListingPhotoStorePort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotoBodySpoolPort;
@@ -449,7 +451,7 @@ class ListingPhotoContentServiceTest {
         return new ListingPhotoCommandService(listings, photos, new InMemoryListingPhotoJobRepository(),
                 new ListingPhotoDuplicates(photos, sha256 -> false, new StubUnitInventoryPort()), rights,
                 new RecordingPhotographerDirectoryPort(), ids -> Map.of(), () -> "01ID" + nextId.incrementAndGet(),
-                settings(true));
+                settings(true), new PhotoIntakeGate(new InMemoryPhotoIntakeHealthRepository()));
     }
 
     /** The keys the upload asked the store to delete, each as the call it was. */

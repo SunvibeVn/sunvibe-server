@@ -8,17 +8,20 @@ import vn.sunvibe.listing.core.application.query.ListingPhotoView;
 import vn.sunvibe.listing.core.application.query.PhotographersView;
 import vn.sunvibe.listing.core.application.query.RevisionPhotosView;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
+import vn.sunvibe.listing.core.application.shared.PhotoIntakeGate;
 import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryPhotoIntakeHealthRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 
@@ -77,6 +80,8 @@ class ListingPhotoQueryServiceTest {
         namesAsked.add(List.copyOf(ids));
         return ids.contains(SALE) ? Map.of(SALE, "Bình") : Map.of();
     };
+    private final InMemoryPhotoIntakeHealthRepository health = new InMemoryPhotoIntakeHealthRepository();
+    private final PhotoIntakeGate gate = new PhotoIntakeGate(health);
     private final ListingPhotoQueryService service = serviceWith(settings(true));
 
     @BeforeEach
@@ -153,7 +158,7 @@ class ListingPhotoQueryServiceTest {
         stored(awaiting(5, now.minusSeconds(500)));
 
         RevisionPhotosView view = new ListingPhotoQueryService(submitted, photos, rights, photographers, staff,
-                settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER);
+                settings(true), gate).revisionPhotos(LISTING, 1, SALE_VIEWER);
 
         assertEquals(List.of(photoId(1), photoId(2), photoId(3), photoId(4)),
                 view.photos().stream().map(ListingPhotoView::photoId).toList());
@@ -172,7 +177,7 @@ class ListingPhotoQueryServiceTest {
             InMemoryListingRepository submitted = new InMemoryListingRepository();
             submitted.put(listing(LISTING, ListingState.UNPUBLISHED, revision));
             RevisionPhotosView view = new ListingPhotoQueryService(submitted, photos, rights, photographers, staff,
-                    settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER);
+                    settings(true), gate).revisionPhotos(LISTING, 1, SALE_VIEWER);
 
             assertEquals(List.of(received.id()), view.photos().stream().map(ListingPhotoView::photoId).toList(),
                     revision.status().name());
@@ -183,21 +188,22 @@ class ListingPhotoQueryServiceTest {
     @Test
     void revisionPhotos_consentLimitMayUpload() {
         RevisionPhotosView open = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
-        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, true), open);
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, true, false), open);
         assertTrue(rights.calls().stream().noneMatch(call -> call.startsWith("answerUnderShareLock")));
 
         ListingViewer leaderNotDrafter = new ListingViewer("01LEADER", Set.of("ROLE_SALE_LEADER"));
-        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, false),
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, false, false),
                 service.revisionPhotos(LISTING, 1, leaderNotDrafter));
         assertFalse(serviceWith(settings(false)).revisionPhotos(LISTING, 1, SALE_VIEWER).mayUpload());
 
         rights.review(review(false, false));
-        assertEquals(new RevisionPhotosView(1, List.of(), false, false, true, 20, false),
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, true, 20, false, false),
                 service.revisionPhotos(LISTING, 1, SALE_VIEWER));
         StubAdvertisingRightPort silent = new StubAdvertisingRightPort();
         silent.standing(standing(false, SALE));
-        assertEquals(new RevisionPhotosView(1, List.of(), false, false, false, 20, false), new ListingPhotoQueryService(
-                listings, photos, silent, photographers, staff, settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER));
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, false, 20, false, false),
+                new ListingPhotoQueryService(listings, photos, silent, photographers, staff, settings(true), gate)
+                        .revisionPhotos(LISTING, 1, SALE_VIEWER));
 
         rights.review(review(true, true));
         for (int number = 1; number <= 19; number++) {
@@ -222,9 +228,23 @@ class ListingPhotoQueryServiceTest {
         silent.standing(standing(false, SALE));
 
         RevisionPhotosView view = new ListingPhotoQueryService(listings, photos, silent, photographers, staff,
-                settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER);
+                settings(true), gate).revisionPhotos(LISTING, 1, SALE_VIEWER);
 
         assertFalse(view.advertisingAllowed());
+    }
+
+    /** E06-S13 spec 4.3: a pause is worth a word only where uploads are on; nobody uploads while they are off. */
+    @Test
+    void revisionPhotos_uploadsOffAndPaused_intakePausedFalse() {
+        health.paused(PhotoPauseReason.STORE, now.minusSeconds(60));
+
+        RevisionPhotosView on = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
+        assertTrue(on.intakePaused());
+        assertFalse(on.mayUpload());
+
+        RevisionPhotosView off = serviceWith(settings(false)).revisionPhotos(LISTING, 1, SALE_VIEWER);
+        assertFalse(off.intakePaused());
+        assertFalse(off.mayUpload());
     }
 
     @Test
@@ -276,7 +296,7 @@ class ListingPhotoQueryServiceTest {
     }
 
     private ListingPhotoQueryService serviceWith(ListingPhotoSettings settings) {
-        return new ListingPhotoQueryService(listings, photos, rights, photographers, staff, settings);
+        return new ListingPhotoQueryService(listings, photos, rights, photographers, staff, settings, gate);
     }
 
     private ListingPhoto stored(ListingPhoto photo) {
