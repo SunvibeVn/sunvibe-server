@@ -108,6 +108,9 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 
 	@Override
 	public void addInterceptors(InterceptorRegistry registry) {
+		if (entityManagerFactory != null) {
+			return; // MEASUREMENT ONLY, never merged: no endpoint runs with open-in-view (SV-173)
+		}
 		OpenEntityManagerInViewInterceptor openInView = new OpenEntityManagerInViewInterceptor();
 		if (entityManagerFactory != null) {
 			openInView.setEntityManagerFactory(entityManagerFactory);
