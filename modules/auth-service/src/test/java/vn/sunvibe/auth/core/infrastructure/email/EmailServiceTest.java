@@ -94,7 +94,7 @@ class EmailServiceTest {
      * the reset mail keeps the company's name, and links keep the domain, until the owner confirms them separately.
      */
     @Test
-    void service_everyMailNamesTheProduct43space() throws Exception {
+    void service_mailsSay43space_neverSunvibeButInTheCopyrightLine() throws Exception {
         java.time.Instant at = java.time.Instant.parse("2026-11-06T02:30:00Z");
         service.sendRegistrationCodeEmail(ADDRESS, "123456");
         service.sendEmailBindCodeEmail(ADDRESS, "123456");
@@ -102,6 +102,12 @@ class EmailServiceTest {
         assertEquals(List.of("Your 43space sign-up code", "Confirm your email for 43space",
                 "Your 43space email was changed"), List.of(outbox.sent.get(0).getSubject(),
                 outbox.sent.get(1).getSubject(), outbox.sent.get(2).getSubject()));
+        assertEquals("Your 43space sign-up code is 123456. It expires in 10 minutes. If you did not ask to sign up,"
+                + " ignore this message.", outbox.sent.get(0).getContent());
+        assertEquals("Your code to use this email on your 43space account is 123456. It expires in 10 minutes. If you"
+                + " did not ask for this, ignore this message.", outbox.sent.get(1).getContent());
+        assertEquals("The email of your 43space account was changed, and this address no longer signs in. If you did not"
+                + " do this, contact 43space.", outbox.sent.get(2).getContent());
 
         service.sendPasswordResetConfirmationEmail(ADDRESS);
         for (OwnerNoticeKind kind : OwnerNoticeKind.values()) {
