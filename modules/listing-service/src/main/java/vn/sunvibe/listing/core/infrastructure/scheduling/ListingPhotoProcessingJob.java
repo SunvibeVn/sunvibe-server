@@ -14,6 +14,8 @@ public class ListingPhotoProcessingJob {
     private static final int RUNS_PER_TURN = 50;
 
     private final ListingPhotoProcessingUseCase processing;
+    /** Set by the thread that shuts the instance down, read by the one that works on the photos. */
+    private volatile boolean stopped;
 
     public ListingPhotoProcessingJob(ListingPhotoProcessingUseCase processing) {
         this.processing = processing;
@@ -21,8 +23,16 @@ public class ListingPhotoProcessingJob {
 
     public void run() {
         int runs = 0;
-        while (runs < RUNS_PER_TURN && processing.processNext()) {
+        while (!stopped && runs < RUNS_PER_TURN && processing.processNext()) {
             runs++;
         }
+    }
+
+    /**
+     * The instance is stopping: no further photo is begun, for good. The one in hand goes on to its end (listing-publish
+     * E06-S13 spec 5.9).
+     */
+    public void stop() {
+        stopped = true;
     }
 }

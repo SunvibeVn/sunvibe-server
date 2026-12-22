@@ -191,6 +191,39 @@ class ListingPhotoSchedulingConfigTest {
 		}
 	}
 
+	/**
+	 * listing-publish E06-S13 spec 5.9, SV-393: a stopping instance lets the photo in hand end and begins no other one of a
+	 * long queue. The photo is held until {@code destroy} waits for it, so the stop comes between the two.
+	 */
+	@Test
+	void destroy_photoInHand_endsThenNoFurther() throws Exception {
+		CountDownLatch inHand = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		AtomicInteger begun = new AtomicInteger();
+		AtomicInteger ended = new AtomicInteger();
+		ListingPhotoScheduling scheduling = scheduling(() -> {
+			begun.incrementAndGet();
+			inHand.countDown();
+			if (await(release, Duration.ofSeconds(3 * BOUND_SECONDS))) {
+				ended.incrementAndGet();
+			}
+			return true;
+		}, () -> { });
+		assertThat(inHand.await(BOUND_SECONDS, TimeUnit.SECONDS)).isTrue();
+
+		Thread stopping = Thread.ofPlatform().start(scheduling::destroy);
+		long giveUp = System.nanoTime() + TimeUnit.SECONDS.toNanos(BOUND_SECONDS);
+		while (stopping.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < giveUp) {
+			Thread.onSpinWait();
+		}
+		assertThat(stopping.getState()).as("destroy waits for the photo").isEqualTo(Thread.State.TIMED_WAITING);
+		release.countDown();
+
+		assertThat(stopping.join(Duration.ofSeconds(2 * BOUND_SECONDS))).as("destroy returns").isTrue();
+		assertThat(ended).as("the photo in hand").hasValue(1);
+		assertThat(begun).hasValue(1);
+	}
+
 	private ApplicationContextRunner withStore() {
 		return runner.withPropertyValues(LISTING + "store=local", LISTING + "local.root=" + root);
 	}
