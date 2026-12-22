@@ -24,7 +24,7 @@ public class SurveyMediaSetRepositoryAdapter implements SurveyMediaSetDomainRepo
 
     @Override
     public Optional<MediaSet> lockForUpdate(String checklistId) {
-        return jpaRepository.findForUpdateById(checklistId).map(SurveyMediaSetRepositoryAdapter::toDomain);
+        return jpaRepository.findById(checklistId).map(SurveyMediaSetRepositoryAdapter::toDomain);
     }
 
     @Override
