@@ -63,7 +63,8 @@ import java.util.Optional;
  * the lead as its original (409; acquisition-owner-lead-queue C-17, SV-003); every other refusal of a status change
  * lists the statuses of the transition table, so it tells nothing about duplicates. A DUPLICATE close reads both
  * leads with a row lock before it checks them, the lead {@code FOR NO KEY UPDATE} and the original {@code FOR SHARE},
- * in ascending id order; every other status change reads the lead without a lock. The lead and its history entry are
+ * in ascending id order; every other status change reads the lead without a lock. A note without a next action time
+ * writes no lead row, so no version guards it: it reads the lead {@code FOR SHARE}. The lead and its history entry are
  * saved in the same transaction, and every answer carries the version the saved lead now has, and names the lead's
  * assignee; a note answer also names the people of its history entry (acquisition-owner-lead-queue-ui C-18, one
  * lookup per answer). An optimistic locking failure on save is left to the exception handler, except for a note, whose
@@ -264,10 +265,13 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
     @Override
     public LeadNoteResult addNote(LeadViewer viewer, AddLeadNoteCommand command) {
         OwnerLead.checkNoteValues(command.note());
-        OwnerLead lead = visibility.requireVisible(viewer, command.leadId());
+        // Only a next action time changes the lead row; a plain note leaves it, and its version, as it is. The shared
+        // lock makes a plain note wait for a running close or reassignment and be checked against its result
+        boolean changesLead = command.nextActionAt() != null;
+        OwnerLead lead = changesLead ? visibility.requireVisible(viewer, command.leadId())
+                : visibility.findVisibleForShare(viewer, command.leadId()).orElseThrow(OwnerLeadNotFoundException::new);
         LeadChange change = lead.addNote(command.note(), command.nextActionAt());
-        // Only a next action time changes the lead row; a plain note leaves it, and its version, as it is
-        if (command.nextActionAt() != null) {
+        if (changesLead) {
             saveForNote(lead);
         }
         OwnerLeadActivity activity = activity(viewer, lead, change, AppClock.currentUTC());

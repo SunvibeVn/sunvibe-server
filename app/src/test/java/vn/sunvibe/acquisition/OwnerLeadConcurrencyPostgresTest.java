@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -419,6 +420,85 @@ class OwnerLeadConcurrencyPostgresTest {
 		assertEquals(0, storedChains(a, b));
 	}
 
+	/**
+	 * SV-104 ACQ-07, acquisition-owner-lead-queue BR-8: a close is in flight (it waits on the row the test holds) when
+	 * a plain note starts: the note waits behind it, then sees the closed lead and is refused; no note after the close.
+	 */
+	@Test
+	void note_whileACloseIsInFlight_waitsAndIsRefused() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		long version = version(lead);
+
+		List<Result> results = behind(lead,
+				() -> api.post(sale1, LEADS + "/" + lead + "/status-changes",
+						Map.of("toStatus", "REJECTED", "expectedVersion", version, "reason", "Không phù hợp")),
+				() -> api.post(sale1, LEADS + "/" + lead + "/activities", Map.of("note", "Đã gọi")));
+
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		Result note = results.get(1);
+		assertEquals(409, note.status(), note.rawBody());
+		assertEquals("INVALID_STATE_TRANSITION", note.body().path("code").asString(), note.rawBody());
+		assertEquals("status", note.body().path("errors").path(0).path("field").asString(), note.rawBody());
+		assertEquals(0, notes(lead));
+	}
+
+	/**
+	 * SV-104 ACQ-07, acquisition-owner-lead-queue BR-1, BR-2: the lead is being given to sale2 when sale1 writes a plain
+	 * note: the note waits, and is then the 404 of a lead of someone else.
+	 */
+	@Test
+	void note_whileTheLeadIsReassigned_waitsAndIsNotFound() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		long version = version(lead);
+
+		List<Result> results = behind(lead,
+				() -> api.post(saleLeader, LEADS + "/" + lead + "/assign",
+						Map.of("assigneeUserId", sale2.userId(), "expectedVersion", version)),
+				() -> api.post(sale1, LEADS + "/" + lead + "/activities", Map.of("note", "Đã gọi")));
+
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		assertEquals(404, results.get(1).status(), results.get(1).rawBody());
+		assertEquals(0, notes(lead));
+	}
+
+	/**
+	 * acquisition-owner-lead-queue BR-9: a note with a next action time writes the lead row, so the later of two changes
+	 * is refused: 409 CONCURRENT_MODIFICATION, which names no field because a note sends no version.
+	 */
+	@Test
+	void noteWithNextAction_whileACloseIsInFlight_isAConflictWithoutField() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		long version = version(lead);
+
+		List<Result> results = behind(lead,
+				() -> api.post(sale1, LEADS + "/" + lead + "/status-changes",
+						Map.of("toStatus", "REJECTED", "expectedVersion", version, "reason", "Không phù hợp")),
+				() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+						Map.of("note", "Hẹn gọi lại", "nextActionAt", "2027-01-20T03:00:00Z")));
+
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		Result note = results.get(1);
+		assertEquals(409, note.status(), note.rawBody());
+		assertEquals("CONCURRENT_MODIFICATION", note.body().path("code").asString(), note.rawBody());
+		assertEquals(0, note.body().path("errors").size(), note.rawBody());
+		assertEquals(0, notes(lead));
+	}
+
+	/** SV-104 ACQ-07: notes do not wait on each other: one is written while another reader shares the row. */
+	@Test
+	void note_whileAnotherNoteSharesTheRow_doesNotWait() throws Exception {
+		String lead = submitAssignedTo(sale1);
+
+		try (ExecutorService pool = Executors.newCachedThreadPool();
+				Hold hold = new Hold(pool, "select id from owner_leads where id = ? for share", lead)) {
+			Result note = pool.submit(() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+					Map.of("note", "Đã gọi"))).get(60, TimeUnit.SECONDS);
+
+			assertEquals(201, note.status(), note.rawBody());
+		}
+		assertEquals(1, notes(lead));
+	}
+
 	// ==================== Helpers ====================
 
 	/**
@@ -465,6 +545,33 @@ class OwnerLeadConcurrencyPostgresTest {
 			Thread.sleep(20);
 		}
 		throw new AssertionError(count + " commands never waited on a lock");
+	}
+
+	/** Both calls waiting on the lead's row, the first one first; their answers in that order. */
+	private List<Result> behind(String leadId, Callable<Result> first, Callable<Result> second) throws Exception {
+		try (ExecutorService pool = Executors.newCachedThreadPool()) {
+			Future<Result> earlier;
+			Future<Result> later;
+			try (Hold hold = new Hold(pool, "select id from owner_leads where id = ? for no key update", leadId)) {
+				earlier = pool.submit(first);
+				awaitWaiters(1);
+				later = pool.submit(second);
+				awaitWaiters(2);
+			}
+			return List.of(earlier.get(60, TimeUnit.SECONDS), later.get(60, TimeUnit.SECONDS));
+		}
+	}
+
+	private String submitAssignedTo(TestUser assignee) throws Exception {
+		String lead = submit();
+		Result assigned = api.post(saleLeader, LEADS + "/" + lead + "/assign",
+				Map.of("assigneeUserId", assignee.userId(), "expectedVersion", version(lead)));
+		assertEquals(200, assigned.status(), assigned.rawBody());
+		return lead;
+	}
+
+	private int notes(String leadId) {
+		return count("select count(*) from owner_lead_activities where lead_id = ? and type = 'NOTE_ADDED'", leadId);
 	}
 
 	/** The leader closes the lead as a duplicate of the original on the version given. */
