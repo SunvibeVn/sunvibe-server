@@ -176,9 +176,13 @@ public final class MediaSql {
             + " ON CONFLICT (user_id, hour_start, kind) DO UPDATE SET read_count = b.read_count + EXCLUDED.read_count";
     /** survey-media spec A-19: the lock of one refusal-event key. */
     public static final String TRY_LOCK_EVENT_KEY = "SELECT pg_try_advisory_xact_lock(:namespace, hashtext(:key))";
-    /** survey-media spec A-19: an event of the key in the last minute, on the (user_id, occurred_at) index. */
+    /**
+     * survey-media spec A-19: an event of the key in the last minute, on the (user_id, occurred_at) index. A checkpoint
+     * is stored as {@code <checklistId>:<takeoverNo>} and looked up by its checklist.
+     */
     public static final String HAS_RECENT_EVENT = "SELECT EXISTS (SELECT 1 FROM survey_security_events"
-            + " WHERE user_id = :userId AND occurred_at > :since AND resource_id = :resourceId AND action = :action"
+            + " WHERE user_id = :userId AND occurred_at > :since AND resource_type = :resourceType"
+            + " AND (resource_id = :resourceId OR resource_id LIKE :resourceId || ':%') AND action = :action"
             + " AND outcome = :outcome)";
 
     private MediaSql() {

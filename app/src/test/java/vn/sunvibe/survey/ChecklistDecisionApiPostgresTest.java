@@ -327,6 +327,8 @@ class ChecklistDecisionApiPostgresTest extends MediaApiTestBase {
 				survey.version(ready.leadId()))));
 
 		assertRefused(passed(leader, ready.checklistId()), 403, "CHECKLIST_REVIEW_NOT_ALLOWED", "reviewer");
+		// a repeat within the minute is refused the same way and writes no second row (SV-052)
+		assertRefused(passed(leader, ready.checklistId()), 403, "CHECKLIST_REVIEW_NOT_ALLOWED", "reviewer");
 
 		assertEquals(1, jdbc.queryForObject("select count(*) from survey_security_events where lead_id = ?"
 				+ " and action = 'REVIEW' and outcome = 'NOT_INDEPENDENT'", Integer.class, ready.leadId()));

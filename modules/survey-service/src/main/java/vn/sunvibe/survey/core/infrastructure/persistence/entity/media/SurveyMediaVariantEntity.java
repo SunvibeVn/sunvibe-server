@@ -58,4 +58,13 @@ public class SurveyMediaVariantEntity {
     public String toString() {
         return "SurveyMediaVariantEntity[" + (id == null ? null : id.getMediaId() + "/" + id.getVariant()) + "]";
     }
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyMediaVariantEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyMediaVariantEntityBuilder[hidden]";
+        }
+    }
 }

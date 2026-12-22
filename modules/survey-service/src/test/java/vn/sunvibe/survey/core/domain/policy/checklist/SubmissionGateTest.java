@@ -104,6 +104,31 @@ class SubmissionGateTest {
         assertEquals(List.of("media.unavailable"), fields(open(List.of(unavailable), List.of(held))));
     }
 
+    /**
+     * SV-088 (c): a pair whose only photo is still processing is gate S5's, not S4's: the caller has to wait, not to add
+     * something.
+     */
+    @Test
+    void gate_onlyProcessingItems_failsS5NotS4() {
+        MissingItem processing = new MissingItem(ChecklistGroup.EVIDENCE, null, "EXTERIOR_ACCESS",
+                MissingProblem.EVIDENCE_PROCESSING);
+        GateFacts facts = open(List.of(processing), List.of(MediaFixture.processing()));
+
+        assertEquals(List.of("media.pending"), fields(facts));
+        assertEquals("PHOTOS_NOT_FINISHED", SubmissionGate.unavailableReason(facts, true));
+        assertEquals(List.of("readiness.missing", "media.pending"), fields(open(List.of(processing, NOT_CHECKED),
+                List.of(MediaFixture.processing()))));
+    }
+
+    /** S4 leaves this item to S5, so S5 refuses it whatever the photo list says. */
+    @Test
+    void gate_processingItemWithoutItsPhoto_stillFailsS5() {
+        MissingItem processing = new MissingItem(ChecklistGroup.EVIDENCE, null, "EXTERIOR_ACCESS",
+                MissingProblem.EVIDENCE_PROCESSING);
+
+        assertEquals(List.of("media.pending"), fields(open(List.of(processing), List.of())));
+    }
+
     @Test
     void gate_removedOrFinishedPhotos_doNotCount() {
         SurveyMedia removed = MediaFixture.ready();

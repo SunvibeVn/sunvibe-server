@@ -198,9 +198,14 @@ public class InMemorySurveyLeadPort implements SurveyLeadPort {
         return findVisible(leadId, viewer);
     }
 
+    /** What another command commits while {@link #findVisibleForUpdate} waits for the lead row. */
+    public Runnable beforeLockGranted = () -> {
+    };
+
     @Override
     public Optional<LeadFacts> findVisibleForUpdate(String leadId, SurveyViewer viewer) {
         journal.add("lead:update");
+        beforeLockGranted.run();
         return findVisible(leadId, viewer);
     }
 
