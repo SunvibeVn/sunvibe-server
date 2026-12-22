@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
@@ -22,6 +23,7 @@ import com.tngtech.archunit.core.domain.AccessTarget.FieldAccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.properties.HasName;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -49,7 +51,8 @@ import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
  * The names and packages of {@code .claude/rules/naming-layout.md}, on the compiled main classes of every feature core
  * (clean-up spec section 5). The name rules N-1 to N-8 read top-level classes only, never the {@code *Impl} that
  * MapStruct generates, and fail on a package that holds no class, so an empty package is a finding too. The layout rules
- * N-9 to N-11 read nested classes too, and N-10 and N-11 stay green once a package is gone.
+ * N-9 to N-11 read nested classes too, and N-10 and N-11 stay green once a package is gone. The word rules at the end
+ * follow the word table of the same file.
  */
 class NamingConventionArchTest {
 
@@ -266,6 +269,36 @@ class NamingConventionArchTest {
 	@Test
 	void domainPolicy_hasNoLooseClass() {
 		noClasses().that().areTopLevelClasses().should().resideInAPackage(CORE + ".domain.policy").check(classes);
+	}
+
+	/** Naming standard, the word {@code Row} (SV-279): one row as it is stored or read: a record or a projection. */
+	@Test
+	void rows_areRecordsOrProjections() {
+		classes().that().resideInAPackage(CORE + "..").and().haveSimpleNameEndingWith("Row")
+				.should().beRecords().orShould().beInterfaces()
+				.check(classes);
+	}
+
+	/**
+	 * Naming standard, the words {@code Checks} and {@code Steps} (SV-279): collaborators of a use case implementation, so
+	 * they sit beside it and run in its transaction. Neither opens one, and neither is the use case.
+	 */
+	@Test
+	void checksAndSteps_areCollaboratorsOfAService() {
+		classes().that().resideInAPackage(CORE + "..")
+				.and(HasName.Predicates.nameMatching(".*(Checks|Steps)"))
+				.should().resideInAPackage(CORE + ".application.service..")
+				.andShould().notBeAnnotatedWith(Service.class)
+				.andShould().notBeAnnotatedWith(Transactional.class)
+				.check(classes);
+	}
+
+	/** The same words: the methods open no transaction either. */
+	@Test
+	void checksAndSteps_methodsOpenNoTransaction() {
+		noMethods().that().areDeclaredInClassesThat(HasName.Predicates.nameMatching("vn\\.sunvibe\\..*(Checks|Steps)"))
+				.should().beAnnotatedWith(Transactional.class)
+				.check(classes);
 	}
 
 	private static ArchRule presentationUsesNoRepositoryRulesOrAggregate(DescribedPredicate<JavaClass> origins) {
