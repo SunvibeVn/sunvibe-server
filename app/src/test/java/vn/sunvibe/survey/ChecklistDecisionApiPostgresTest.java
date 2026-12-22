@@ -412,7 +412,8 @@ class ChecklistDecisionApiPostgresTest extends MediaApiTestBase {
 		assertRefused(decide(leader, ready.checklistId(), marked), 400, "VALIDATION_FAILED",
 				"rejectedEvidence.0.reason");
 		marked.put("rejectedEvidence", List.of(Map.of("mediaId", "A\u0000", "reason", "Blurred")));
-		assertEquals(400, decide(leader, ready.checklistId(), marked).status());
+		assertRefused(decide(leader, ready.checklistId(), marked), 400, "VALIDATION_FAILED",
+				"rejectedEvidence.0.mediaId");
 
 		assertEquals(0, jdbc.queryForObject("select count(*) from survey_checklist_decisions where checklist_id = ?",
 				Integer.class, ready.checklistId()));
