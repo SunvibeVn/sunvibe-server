@@ -83,7 +83,7 @@ class MediaOrphanStopTest {
         assertEquals(PauseReason.DELETION_OVERDUE, health.row.pauseReason());
     }
 
-    /** The raw source has its own hour (survey-media BR-4): nothing over 55 minutes is usable, whatever the database says. */
+    /** The raw source has its own hour (survey-media BR-4): nothing over 55 minutes is usable, whatever the rows say. */
     @Test
     void sweep_emptyDatabase_quarantineStillCleaned() {
         photos(7, Duration.ofHours(3), false);
@@ -125,7 +125,7 @@ class MediaOrphanStopTest {
         assertNotNull(health.row.intakePausedSince());
     }
 
-    /** The operator confirmed that the rows are gone for good: the override lets the orphans go (scripts/ops/README.md). */
+    /** The operator confirmed that the rows are gone for good: the override lets the orphans go (runbook 6.1). */
     @Test
     void sweep_force_deletes() {
         List<String> orphans = photos(7, Duration.ofHours(3), false);
@@ -290,7 +290,7 @@ class MediaOrphanStopTest {
         assertEquals(0, runs.run.undeletedCount());
     }
 
-    /** Old rows are lost and the recent ones are sound: only the judgement of the whole bucket sees it. */
+    /** Old rows are lost and the recent ones are sound: the sweep's window alone would not show it. */
     @Test
     void listing_oldRowsMissing_recentOnesSound_deletesNothing() {
         List<String> lost = photos(40, Duration.ofDays(30), false);

@@ -152,12 +152,12 @@ public class MediaOrphanGuard {
             return false;
         }
         if (force) {
-            log.warn("Survey media orphan safety stop is switched off by app.survey.media.delete-orphans-force: {} of {}"
+            log.warn("Survey media orphan safety stop is off (app.survey.media.delete-orphans-force): {} of {}"
                     + " object(s) under media/ have no stored row and may be deleted", share.orphans, share.objects);
             return false;
         }
-        log.error("Survey media orphan deletion stopped: {} of {} object(s) under media/ have no stored row (an empty or"
-                + " wrongly restored database?); none deleted", share.orphans, share.objects);
+        log.error("Survey media orphan deletion stopped: {} of {} object(s) under media/ have no stored row (an empty"
+                + " or wrongly restored database?); none of these deleted", share.orphans, share.objects);
         return true;
     }
 

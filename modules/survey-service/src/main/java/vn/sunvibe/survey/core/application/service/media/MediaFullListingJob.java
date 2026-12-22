@@ -33,11 +33,11 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaListingRunDomai
  * of at most 1,000 keys from the run's stored key, listed and deleted outside any transaction, each page's progress
  * written by a fenced update, so a killed run resumes and a fenced-out runner stops. It deletes orphans as the sweep
  * does (no stored variant row, over 60 minutes), after {@link MediaOrphanGuard} judged the whole of {@code media/}, and
- * each page again: with an abnormal share the run deletes no more and counts them all as not deleted. An orphan over 24 hours, and every orphan
- * the stop keeps, opens or counts in ORPHAN_OVERDUE and pauses intake once its page's progress is written; the orphans
- * it could not delete stay counted in the run, which blocks a resume (A-18), and a failed listing or delete asks for a
- * store probe. A run open over 24 hours is abandoned with an ids-only error log. Its duration is logged (an upgrade
- * trigger, survey-media spec 4.12).
+ * each page again: with an abnormal share the run deletes no more and counts them all as not deleted. An orphan over 24
+ * hours, and every orphan the stop keeps, opens or counts in ORPHAN_OVERDUE and pauses intake once its page's progress
+ * is written; the orphans it could not delete stay counted in the run, which blocks a resume (A-18), and a failed
+ * listing or delete asks for a store probe. A run open over 24 hours is abandoned with an ids-only error log. Its
+ * duration is logged (an upgrade trigger, survey-media spec 4.12).
  */
 @Service
 public class MediaFullListingJob {
