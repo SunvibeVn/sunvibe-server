@@ -4,8 +4,8 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 
 /**
- * The start-up check of property-create intake A-11, D5-17: the intake and the legacy create turn over together (T-3). Both on
- * would let a property skip the gate, so the application refuses to start.
+ * The start-up check of property-create intake A-11, D5-17: the intake and the legacy create, both off by default, never
+ * run together. Both on would let a property skip the gate, so the application refuses to start.
  */
 @Configuration
 public class IntakeSwitchesConfig {

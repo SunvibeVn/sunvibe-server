@@ -2,45 +2,90 @@ package vn.sunvibe;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.boot.env.PropertiesPropertySourceLoader;
+import org.springframework.boot.env.PropertySourceLoader;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The legacy POST /api/v1/properties is closed in every environment that does not open it itself (SV-217): the shipped
- * default is off and no profile file turns it on. Reads the files, so it does not depend on the environment variables of
- * the machine it runs on.
+ * default is off and no profile file sets it, in any of its documents or spellings. The profile files are found, not
+ * listed, so one added later is covered. Reads the files, so it does not depend on the environment variables of the
+ * machine it runs on.
  */
 class DirectCreateDefaultConfigTest {
 
-	private static final String KEY = "app.property.direct-create.enabled";
+	private static final ConfigurationPropertyName KEY = ConfigurationPropertyName.of("app.property.direct-create.enabled");
 
 	@Test
 	void baseConfig_directCreate_isOffByDefault() throws IOException {
-		assertEquals("${PROPERTY_DIRECT_CREATE_ENABLED:false}", value("application.yml"));
+		assertEquals(List.of("${PROPERTY_DIRECT_CREATE_ENABLED:false}"), values(new ClassPathResource("application.yml")));
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "application-dev.yml", "application-lan.yml", "application-prod.yml", "application-test.yml" })
-	void profileFile_doesNotSetDirectCreate(String file) throws IOException {
-		assertNull(value(file));
+	@MethodSource("profileFiles")
+	void profileFile_doesNotSetDirectCreate(Resource file) throws IOException {
+		assertEquals(List.of(), values(file), file.getFilename());
 	}
 
-	private static String value(String name) throws IOException {
-		List<PropertySource<?>> sources = new YamlPropertySourceLoader().load(name, new ClassPathResource(name));
-		return sources.stream()
-				.map(source -> source.getProperty(KEY))
-				.filter(Objects::nonNull)
-				.map(String::valueOf)
-				.findFirst()
-				.orElse(null);
+	/** An empty search would pass the test above without reading anything. */
+	@Test
+	void profileFiles_areFound() throws IOException {
+		List<String> names = profileFiles().stream().map(Resource::getFilename).toList();
+
+		assertTrue(names.containsAll(List.of("application-dev.yml", "application-lan.yml", "application-prod.yml",
+				"application-test.yml")), names.toString());
+	}
+
+	/** Spring Boot reads a camel-case key and a second document too, so the search has to see them. */
+	@Test
+	void values_seeEveryDocumentAndSpelling() throws IOException {
+		String yaml = """
+				app.property.directCreate.enabled: true
+				---
+				app:
+				  property:
+				    direct-create:
+				      enabled: false
+				""";
+
+		assertEquals(List.of("true", "false"), values(new ByteArrayResource(yaml.getBytes(StandardCharsets.UTF_8)) {
+			@Override
+			public String getFilename() {
+				return "application-sample.yml";
+			}
+		}));
+	}
+
+	static List<Resource> profileFiles() throws IOException {
+		return List.of(new PathMatchingResourcePatternResolver().getResources("classpath*:application-*.*"));
+	}
+
+	private static List<String> values(Resource file) throws IOException {
+		PropertySourceLoader loader = file.getFilename().endsWith(".properties") ? new PropertiesPropertySourceLoader()
+				: new YamlPropertySourceLoader();
+		List<String> values = new ArrayList<>();
+		for (PropertySource<?> document : loader.load(file.getFilename(), file)) {
+			var property = ConfigurationPropertySources.from(document).iterator().next().getConfigurationProperty(KEY);
+			if (property != null) {
+				values.add(String.valueOf(property.getValue()));
+			}
+		}
+		return values;
 	}
 }
