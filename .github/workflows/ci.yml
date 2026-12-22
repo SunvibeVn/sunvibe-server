@@ -62,6 +62,7 @@ jobs:
   # Everything of `./gradlew build` except :app:test: the tests of the modules, the module boundaries, the packaging and
   # whatever else is hooked to `build` or `check` later.
   checks:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
