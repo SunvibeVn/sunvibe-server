@@ -15,11 +15,14 @@ const suite = (name, { tests = 1, skipped = 0, failure = "", out = "" } = {}) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="${name}" tests="${tests}" skipped="${skipped}" failures="${failure ? 1 : 0}" errors="0" timestamp="2026-12-22T00:00:00.000Z" hostname="h" time="1.5">\n` +
   `  <properties/>\n  <testcase name="works()" classname="${name}" time="0.1">${failure}</testcase>\n  <system-out><![CDATA[${out}]]></system-out>\n</testsuite>\n`;
 
-/** Runs the check on parts given as {artifact: {path: content}}; the classes of `list` are what the undivided run holds. */
-function check(parts, { list = [], needs = GREEN } = {}) {
+/**
+ * Runs the check on parts given as {artifact: {path: content}}; the classes of `list` are what the undivided run holds,
+ * each with the number of tests in `listed` (else one).
+ */
+function check(parts, { list = [], listed = {}, needs = GREEN } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sv-parts-"));
   try {
-    for (const name of list) writeFile(dir, `parts/test-list/app/build/test-results/test/TEST-${name}.xml`, suite(name, { skipped: 1 }));
+    for (const name of list) writeFile(dir, `parts/test-list/app/build/test-results/test/TEST-${name}.xml`, suite(name, { tests: listed[name] ?? 1, skipped: listed[name] ?? 1 }));
     for (const [part, files] of Object.entries(parts)) for (const [path, content] of Object.entries(files)) writeFile(dir, `parts/${part}/${path}`, content);
     const run = spawnSync(process.execPath, [SCRIPT, join(dir, "parts"), join(dir, "out")], { encoding: "utf8", env: { ...process.env, NEEDS: JSON.stringify(needs), GITHUB_STEP_SUMMARY: "" } });
     const written = (name) => {
@@ -61,6 +64,12 @@ test("aClassTheUndividedRunDoesNotHold_fails", () => {
   const { status, output } = check({ "part-app-1": partOne, "part-app-2": partTwo }, { list: ["p.A"] });
   assert.notEqual(status, 0);
   assert.match(output, /p\.B ran .*not in the list/);
+});
+
+test("aClassThatRanFewerTestsThanItHolds_fails", () => {
+  const { status, output } = check({ "part-app-1": partOne, "part-app-2": partTwo }, { list: ["p.A", "p.B"], listed: { "p.A": 4 } });
+  assert.notEqual(status, 0);
+  assert.match(output, /p\.A ran 3 tests and holds 4/);
 });
 
 test("anEmptyClassList_fails", () => {

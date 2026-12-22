@@ -112,7 +112,9 @@ Each step is its own evidence; a passing compile (the Claude Stop hook) is not a
    the hub is loaded via --add-dir), unless a flow run (hub scripts/flow, or Autoflow) does it in its docs stage. A Stop hook
    reminds you once per session on feature/*, fix/* and rebuild/* branches. Then remind the owner to commit the hub docs.
 CI runs the build, the contract freshness check, migration-history and the tooling tests; whether a red check blocks
-a merge depends on GitHub branch protection, which is not assumed here.
+a merge depends on GitHub branch protection, which is not assumed here. It runs `./gradlew build` in parts, side by side
+(.github/workflows/ci.yml, SV-322): scripts/ci/plan-test-part.mjs divides the classes of :app:test, a new one included
+without an entry anywhere, and the job `build` is green only when every part succeeded and each test class ran once.
 
 ## Context
 - Feature docs: ../docs/features/INDEX.md, then ../docs/features/<module>/<feature>/ (brief = business truth, read

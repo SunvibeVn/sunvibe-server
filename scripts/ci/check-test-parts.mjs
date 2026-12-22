@@ -75,20 +75,22 @@ function explain({ name, suites, log }) {
 
 /** What ran in all parts against what the undivided build holds, class by class. */
 function checkClasses() {
-  const expected = new Map();
-  for (const { name } of read(TEST_LIST).suites) expected.set(name, (expected.get(name) ?? 0) + 1);
+  const byName = (suites) => suites.reduce((names, suite) => names.set(suite.name, [...(names.get(suite.name) ?? []), suite]), new Map());
+  const total = (suites, key) => suites.reduce((sum, suite) => sum + suite[key], 0);
+  const expected = byName(read(TEST_LIST).suites);
   if (expected.size === 0) problems.push(`the list of test classes is empty: the artifact ${TEST_LIST} holds no report`);
-  const ran = new Map();
-  for (const part of parts) for (const { name } of part.suites) ran.set(name, [...(ran.get(name) ?? []), part.name]);
-  for (const [name, times] of expected) {
-    const where = ran.get(name) ?? [];
-    if (where.length < times) problems.push(`${name} ran in ${where.length ? `only ${where.join(", ")}` : "no part"}`);
-    if (where.length > times) problems.push(`${name} ran in ${where.join(", ")}: one part may run it`);
+  const ran = byName(parts.flatMap((part) => part.suites.map((suite) => ({ ...suite, part: part.name }))));
+  for (const [name, listed] of expected) {
+    const reports = ran.get(name) ?? [];
+    const where = reports.map(({ part }) => part).join(", ");
+    if (reports.length < listed.length) problems.push(`${name} ran in ${where ? `only ${where}` : "no part"}`);
+    else if (reports.length > listed.length) problems.push(`${name} ran in ${where}: one part may run it`);
+    // More is right: the list counts a parameterized test once, the run counts each of its cases
+    else if (total(reports, "tests") < total(listed, "tests")) problems.push(`${name} ran ${total(reports, "tests")} tests and holds ${total(listed, "tests")}`);
   }
-  for (const [name, where] of ran) if (!expected.has(name)) problems.push(`${name} ran in ${where.join(", ")} and is not in the list of the undivided build`);
+  for (const [name, reports] of ran) if (!expected.has(name)) problems.push(`${name} ran in ${reports.map(({ part }) => part).join(", ")} and is not in the list of the undivided build`);
   for (const { name, wire } of parts) if (name.startsWith(APP_PART) && wire.length === 0) problems.push(`${name} left no wire-contract report`);
 
-  const total = (suites, key) => suites.reduce((sum, suite) => sum + suite[key], 0);
   const row = (name, suites) => `| ${name} | ${suites.length} | ${total(suites, "tests")} | ${total(suites, "skipped")} | ${Math.round(total(suites, "seconds"))} |`;
   const all = parts.flatMap(({ suites }) => suites);
   say(`\nAll parts: ${all.length} classes, ${total(all, "tests")} tests, ${total(all, "skipped")} skipped (the undivided build holds ${expected.size} classes)\n`);
