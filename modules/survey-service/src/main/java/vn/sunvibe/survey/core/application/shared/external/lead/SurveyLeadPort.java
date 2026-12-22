@@ -53,10 +53,10 @@ public interface SurveyLeadPort {
     Optional<LeadFacts> findVisibleForUpdate(String leadId, SurveyViewer viewer);
 
     /**
-     * The viewer's visible leads in SURVEY_SCHEDULED or ON_HOLD with their current intent cycle (survey-checklist
-     * submission plan PD-4): what the review queue can show.
+     * Those of these leads that the viewer can see and that are in SURVEY_SCHEDULED or ON_HOLD, with their current
+     * intent cycle (survey-checklist submission plan PD-4): what the review queue can show.
      */
-    List<LeadCycle> visibleOpenLeadCycles(SurveyViewer viewer);
+    List<LeadCycle> visibleOpenLeadCycles(Collection<String> leadIds, SurveyViewer viewer);
 
     /**
      * Insert the History entry of a checklist command as an activity row only: the lead's version and status never

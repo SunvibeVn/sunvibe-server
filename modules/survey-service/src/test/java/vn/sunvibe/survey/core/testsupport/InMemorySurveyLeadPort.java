@@ -205,9 +205,9 @@ public class InMemorySurveyLeadPort implements SurveyLeadPort {
     }
 
     @Override
-    public List<LeadCycle> visibleOpenLeadCycles(SurveyViewer viewer) {
-        journal.add("lead:cycles");
-        return leads.values().stream()
+    public List<LeadCycle> visibleOpenLeadCycles(Collection<String> leadIds, SurveyViewer viewer) {
+        journal.add("lead:cycles:" + String.join(",", leadIds));
+        return leads.values().stream().filter(lead -> leadIds.contains(lead.leadId()))
                 .filter(lead -> lead.statusName().equals("SURVEY_SCHEDULED") || lead.statusName().equals("ON_HOLD"))
                 .filter(lead -> viewer.access() == ViewerAccess.ALL || viewer.userId().equals(lead.assignedUserId()))
                 .map(lead -> new LeadCycle(lead.leadId(), lead.intentCycle(), lead.statusName(), lead.assignedUserId(),

@@ -8,6 +8,7 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundE
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistMediaView;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistView;
 import vn.sunvibe.survey.core.application.query.checklist.CheckpointView;
+import vn.sunvibe.survey.core.application.query.checklist.ReviewQueueItem;
 import vn.sunvibe.survey.core.application.shared.external.lead.OwnerFormFacts;
 import vn.sunvibe.survey.core.domain.model.appointment.SurveyAppointment;
 import vn.sunvibe.survey.core.domain.model.appointment.SurveyIntent;
@@ -26,6 +27,7 @@ import vn.sunvibe.survey.core.domain.policy.checklist.MissingItem;
 import vn.sunvibe.survey.core.domain.policy.checklist.MissingProblem;
 import vn.sunvibe.survey.core.domain.policy.checklist.ReadOnlyReason;
 import vn.sunvibe.survey.core.domain.policy.checklist.Readiness;
+import vn.sunvibe.survey.core.domain.repository.common.PageResult;
 import vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness;
 
 import java.math.BigDecimal;
@@ -42,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness.LEAD;
 import static vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness.LEADER;
 import static vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness.MANAGER;
+import static vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness.OTHER_LEAD;
 import static vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness.SALE_A;
 import static vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness.SALE_B;
 import static vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness.all;
@@ -54,6 +57,39 @@ import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SPACE_1;
 class SurveyChecklistQueryServiceTest {
 
     private final ChecklistServiceHarness h = new ChecklistServiceHarness();
+
+    /**
+     * SV-086: the number of open leads grows with the business, the records waiting for a review do not: the queue asks
+     * the lead side only about leads that have a SUBMITTED record.
+     */
+    @Test
+    void reviewQueue_asksOnlyAboutTheLeadsWithASubmittedRecord() {
+        SurveyChecklist waiting = h.ready(LEAD, SALE_A);
+        h.submitted(waiting.getId(), SALE_A);
+        h.started(OTHER_LEAD, SALE_A);
+        h.journal.clear();
+
+        PageResult<ReviewQueueItem> page = h.queries.reviewQueue(all(MANAGER), 0, 20);
+
+        assertEquals(List.of(waiting.getId().getValue()), page.items().stream().map(ReviewQueueItem::checklistId)
+                .toList());
+        assertEquals(1L, page.totalElements());
+        assertEquals(List.of("lead:cycles:" + LEAD), h.journal.stream().filter(entry -> entry.startsWith("lead:"))
+                .toList());
+    }
+
+    /** SV-086: nothing waits for a review, so no lead is read. */
+    @Test
+    void reviewQueue_withoutASubmittedRecord_isEmptyAndReadsNoLead() {
+        h.started(LEAD, SALE_A);
+        h.journal.clear();
+
+        PageResult<ReviewQueueItem> page = h.queries.reviewQueue(all(MANAGER), 0, 20);
+
+        assertEquals(List.of(), page.items());
+        assertEquals(0L, page.totalElements());
+        assertEquals(List.of(), h.journal.stream().filter(entry -> entry.startsWith("lead:")).toList());
+    }
 
     @Test
     void read_saleOfAnotherLead_isNotFoundWithAnEvent() {
