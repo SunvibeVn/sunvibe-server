@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { findBash, REPO_DIR, writeFile } from "./helpers.mjs";
@@ -41,6 +41,8 @@ function withStub(fn) {
       "docker",
       [
         "#!/usr/bin/env bash",
+        `[ "$1" != compose ] || printf '%s|%s\\n' "\${COMPOSE_PROJECT_NAME:-}" "$*" >> '${log}.projects'`,
+        'case "$*" in "image inspect"*) echo sha256:1; exit 0 ;; "volume ls"*) exit 0 ;; esac',
         `{ printf '%s\\n' "$@"; printf '%s\\n' '--end--'; } >> '${log}'`,
         'if [ -n "${STUB_UNREACHABLE:-}" ]; then echo "service \\"postgres\\" is not running" >&2; exit 1; fi',
         'case "$*" in',
@@ -51,6 +53,7 @@ function withStub(fn) {
         `  *pg_restore*) cat > '${stdin}'`,
         '    if [ -n "${STUB_RESTORE_FAIL:-}" ]; then',
         '      echo "pg_restore: error: could not execute query: ERROR:  duplicate key" >&2',
+        '      echo "pg_restore: error: COPY failed: ERROR:  invalid input syntax for type bigint: \\"0912345678\\"" >&2',
         '      echo "DETAIL:  Key (email)=(someone@example.com) already exists." >&2; exit 1; fi ;;',
         '  *query_to_xml*) printf "public.roles 3\\npublic.users 7\\n" ;;',
         `  *fingerprint*) cat > '${stdin}'; printf "%s" "$STUB_FINGERPRINT" ;;`,
@@ -73,7 +76,8 @@ function withStub(fn) {
         ),
       );
     const backups = join(dir, "backups");
-    return fn({ dir, env, calls, kinds, backups, stdin: () => readFileSync(stdin, "utf8") });
+    const projects = () => readFileSync(`${log}.projects`, "utf8").trim().split(/\r?\n/);
+    return fn({ dir, projects, env, calls, kinds, backups, stdin: () => readFileSync(stdin, "utf8") });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -118,7 +122,7 @@ test("backupDb_keepWeekly_keepsNewestDumpOfEachWeek", () => {
     const args = [...COMPOSE, "--dir", backups, "--prefix", "prod", "--keep", "2", "--keep-weekly", "3"];
     const result = run("backup-db.sh", args, env);
     assert.equal(result.status, 0, result.output);
-    const kept = dumpsIn(backups).filter((name) => name.startsWith("prod-2026"));
+    const kept = dumpsIn(backups).filter((name) => name.startsWith("prod-"));
     // The 2 newest are this run's and Sunday 25; the 3 newest weeks are this run's, the 25th's and the 18th's
     assert.deepEqual(kept.slice(0, 2), ["prod-20261018T193000Z.dump", "prod-20261025T193000Z.dump"]);
     assert.equal(kept.length, 3);
@@ -165,6 +169,14 @@ test("checkBackups_missingOldOrDamagedDump_fails", () => {
     ["no checksum file", (dir) => seedDump(dir, 1, { sum: null }), /checksum/],
     ["not a dump", (dir) => seedDump(dir, 1, { content: "text" }), /not a pg_dump/],
     ["dated in the future", (dir) => seedDump(dir, -5), /future/],
+    [
+      "far smaller than the one before",
+      (dir) => {
+        seedDump(dir, 25, { content: `PGDMP${"x".repeat(100)}` });
+        seedDump(dir, 1, { content: `PGDMP${"x".repeat(20)}` });
+      },
+      /smaller/,
+    ],
   ];
   for (const [label, seed, reason] of cases) {
     withStub(({ dir, backups, env }) => {
@@ -217,7 +229,8 @@ test("restoreDb_restoreFails_errorShownWithoutRowValues", () => {
     const result = run("restore-db.sh", [...COMPOSE, "--dump", seedRestore(dir)], { ...env, STUB_RESTORE_FAIL: "1" });
     assert.equal(result.status, 1, result.output);
     assert.match(result.stderr, /pg_restore: error: could not execute query/);
-    assert.doesNotMatch(result.output, /someone@example\.com/);
+    assert.match(result.stderr, /invalid input syntax for type bigint/);
+    assert.doesNotMatch(result.output, /someone@example\.com|0912345678/);
   });
 });
 
@@ -309,4 +322,69 @@ test("dbFingerprint_failsOrPrintsNothing_exitsOne_badArgumentsTwo", () => {
     assert.equal(run("db-fingerprint.sh", [], env).status, 2);
     assert.equal(run("db-fingerprint.sh", [...COMPOSE, "--db", "Bad;Name"], env).status, 2);
   });
+});
+
+test("backupDb_clockWasAhead_neverRemovesTheDumpItWrote", () => {
+  withStub(({ backups, env }) => {
+    for (let day = 1; day <= 7; day += 1) writeFile(backups, `sunvibe-test-2099010${day}T193000Z.dump`, "old");
+    const result = run("backup-db.sh", [...COMPOSE, "--dir", backups], env);
+    assert.equal(result.status, 0, result.output);
+    const wrote = result.stdout.match(/wrote .*\/(sunvibe-test-\S+\.dump)/)[1];
+    assert.ok(existsSync(join(backups, wrote)), "tonight's dump is there");
+  });
+});
+
+test("backupDb_nameWithoutARealDate_leftAloneAndNoFailure", () => {
+  withStub(({ backups, env }) => {
+    writeFile(backups, "sunvibe-test-20261340T000000Z.dump", "month 13");
+    writeFile(backups, "sunvibe-test-2026abcdT000000Z.dump", "no digits");
+    const result = run("backup-db.sh", [...COMPOSE, "--dir", backups, "--keep", "1", "--keep-weekly", "2"], env);
+    assert.equal(result.status, 0, result.output);
+    assert.equal(dumpsIn(backups).length, 3);
+  });
+});
+
+test("backupDb_leftoverOfAKilledRun_removedOnlyWhenOld", () => {
+  withStub(({ backups, env }) => {
+    const old = writeFile(backups, ".sunvibe-test-20261101T193000Z.dump.partial", "half a dump");
+    const running = writeFile(backups, ".sunvibe-test-20261102T193000Z.dump.partial", "another run writes it now");
+    const dayAgo = new Date(Date.now() - 24 * 3600_000);
+    utimesSync(old, dayAgo, dayAgo);
+    const result = run("backup-db.sh", [...COMPOSE, "--dir", backups], env);
+    assert.equal(result.status, 0, result.output);
+    assert.ok(!existsSync(old), "personal data no retention rule would remove");
+    assert.ok(existsSync(running));
+  });
+});
+
+test("restoreDb_intoEmptyLive_compareDiffers_saysTheDataIsInPlace", () => {
+  withStub(({ dir, env }) => {
+    const other = writeFile(dir, "other.txt", FINGERPRINT.replace("users 7", "users 8"));
+    const args = [...COMPOSE, "--dump", seedRestore(dir), "--into-empty-live", "--compare", other];
+    const result = run("restore-db.sh", args, env);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.stderr, /restored data is in place/);
+  });
+});
+
+test("rehearseRestore_projectOfTheShell_neverUsed", () => {
+  withStub(({ env, projects }) => {
+    // Compose prefers this variable to the name in the file: the rehearsal would remove that project's volume
+    const result = run("rehearse-restore.sh", ["--image", "sunvibe-api:x"], {
+      ...env,
+      COMPOSE_PROJECT_NAME: "sunvibe-staging-local",
+      STUB_UNREACHABLE: "1",
+    });
+    assert.equal(result.status, 1, result.output);
+    assert.ok(projects().some((call) => call.includes(" down ")), "the clean-up ran");
+    for (const call of projects()) {
+      assert.match(call, /^sunvibe-rehearsal-[0-9-]+\|compose -p sunvibe-rehearsal-[0-9-]+ /);
+    }
+  });
+});
+
+test("testEnvCompose_databaseHealth_asksTheFinalServer", () => {
+  // Without -h the check also passes on the temporary server that fills a new volume, and a restore would be cut off
+  const compose = readFileSync(join(REPO_DIR, "docker", "test-env", "compose.yaml"), "utf8");
+  assert.match(compose, /pg_isready -h 127\.0\.0\.1 /);
 });

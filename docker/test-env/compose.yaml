@@ -1,6 +1,7 @@
 # The one-VM test environment (W35a plan Task S2; hosting options section 8): Caddy, the API and PostgreSQL 17 on one
-# host. Runbook: scripts/ops/README.md "Test environment on one VM". From the repo root:
-#   docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml up -d --build
+# host. Runbook: scripts/ops/README.md "Test environment on one VM". From the repo root, on a clean checkout:
+#   scripts/ops/build-api-image.sh sunvibe-api:test-env
+#   docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml up -d --no-build
 # The env file lives outside the checkout; scripts/ops/test-env/gen-secrets.sh fills it from
 # scripts/ops/env/test-env.env.example. Compose reads it twice: as --env-file for the values below (API_ENV_FILE, API_HOST,
 # the POSTGRES_* keys), and as the env file of the api service, which alone gets the whole file.
@@ -25,7 +26,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      # Over TCP: the socket also answers on the temporary server that fills a new volume
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -42,7 +44,7 @@ services:
       context: ../..
       dockerfile: docker/api/Dockerfile
       args:
-        # The image names its commit; the runbook sets it from the checkout
+        # Set only by build-api-image.sh: an image built by compose alone names no commit and fails check-api-image.sh
         GIT_COMMIT: ${GIT_COMMIT:-unknown}
     image: sunvibe-api:test-env
     env_file:

@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.utility.MountableFile;
 
@@ -45,6 +46,9 @@ class GrantFirstSuperAdminScriptPostgresTest {
 
 	@Autowired
 	private PostgresTestDatabase database;
+
+	@Autowired
+	private TransactionTemplate transaction;
 
 	private final List<String> created = new ArrayList<>();
 
@@ -132,6 +136,41 @@ class GrantFirstSuperAdminScriptPostgresTest {
 		assertThat(result.getStderr()).contains("not the id of this account");
 		assertThat(roles(asked)).isEmpty();
 		assertThat(roles(other)).isEmpty();
+	}
+
+	/** The table lock comes before the check: a run beside an unfinished grant never decides on what it cannot see. */
+	@Test
+	void anotherGrantNotCommittedYet_waitsThenGivesUp() {
+		String first = user("racer.one@example.com", "ACTIVE", true);
+		String second = user("racer.two@example.com", "ACTIVE", true);
+
+		ExecResult result = transaction.execute(status -> {
+			jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'SUPER_ADMIN'", first);
+			try {
+				return psql("email=racer.two@example.com", "confirm=" + second);
+			} catch (Exception e) {
+				throw new IllegalStateException(e);
+			}
+		});
+
+		assertThat(result.getExitCode()).isEqualTo(3);
+		assertThat(result.getStderr()).contains("lock timeout");
+		assertThat(roles(second)).isEmpty();
+	}
+
+	@Test
+	void roleRowMissing_refusedWithoutAuditEvent() throws Exception {
+		String id = user("no.role@example.com", "ACTIVE", true);
+		jdbc.update("UPDATE roles SET name = 'SUPER_ADMIN_AWAY' WHERE name = 'SUPER_ADMIN'");
+		try {
+			ExecResult result = psql("email=no.role@example.com", "confirm=" + id);
+
+			assertThat(result.getExitCode()).isEqualTo(3);
+			assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_audit_events WHERE user_id = ?", Integer.class, id))
+					.isZero();
+		} finally {
+			jdbc.update("UPDATE roles SET name = 'SUPER_ADMIN' WHERE name = 'SUPER_ADMIN_AWAY'");
+		}
 	}
 
 	private ExecResult psql(String... variables) throws Exception {

@@ -4,9 +4,10 @@
 #   check-api-image.sh <image> [<commit>]
 #
 # The image names the commit it was built from (the full 40 digits of <commit>, when given), its process is not root,
-# nothing named like a secret has a value in its environment or its build history, and /opt/sunvibe holds only app.jar,
-# which the process cannot change. Prints one line and exits 0, or says what is wrong and exits 1 (2 on a bad command
-# line). It prints names, never a value. It does not look for known vulnerabilities in the packages of the image.
+# nothing named like a secret has a value in its environment, its labels or its build history, no URL there carries a
+# password, and /opt/sunvibe holds only app.jar, which the process cannot change. Prints one line and exits 0, or says what
+# is wrong and exits 1 (2 on a bad command line). It prints names, never a value. It does not look into the jar, nor for
+# known vulnerabilities in the packages of the image.
 set -euo pipefail
 
 usage() {
@@ -21,9 +22,14 @@ fail() {
 [ $# -eq 1 ] || [[ "$2" =~ ^[0-9a-f]{40}$ ]] || usage
 image="$1"
 
-# Lines NAME=value whose name says secret and whose value is not empty: the names only
+# NAME=value, also as a JVM property, whose name says secret and whose value is not empty: the names only
 secret_names() {
-  grep -oE '[A-Za-z0-9_]*(SECRET|PASSWORD|PASSWD|TOKEN|CREDENTIAL|_KEY)[A-Za-z0-9_]*=[^[:space:]]+' | cut -d= -f1 | sort -u | tr '\n' ' ' || true
+  local text
+  text="$(cat)"
+  {
+    grep -oiE '[a-z0-9_.-]*(secret|password|passwd|token|credential|[_.-]key|apikey)[a-z0-9_.-]*=[^[:space:]]+' <<< "$text" | cut -d= -f1 | sort -u
+    ! grep -qE '://[^/[:space:]:@]*:[^/[:space:]@]+@' <<< "$text" || echo "a URL with a password"
+  } | tr '\n' ' ' || true
 }
 
 docker image inspect -f '{{.Id}}' "$image" > /dev/null 2>&1 || fail "no image $image on this machine"
@@ -41,6 +47,8 @@ esac
 
 names="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$image" | secret_names)"
 [ -z "$names" ] || fail "the environment of $image has a value for: $names"
+names="$(docker image inspect -f '{{range $name, $value := .Config.Labels}}{{$name}}={{println $value}}{{end}}' "$image" | secret_names)"
+[ -z "$names" ] || fail "the labels of $image have a value for: $names"
 names="$(docker history --no-trunc --format '{{.CreatedBy}}' "$image" | secret_names)"
 [ -z "$names" ] || fail "the build history of $image has a value for: $names"
 

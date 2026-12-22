@@ -4,9 +4,10 @@
 #   check-backups.sh --dir <folder> --max-age-hours <n> [--prefix <name>]
 #
 # Looks at the newest <prefix>-<UTC time>.dump of backup-db.sh (default prefix sunvibe-test): the time in its name is at
-# most <n> hours ago, the file is a pg_dump -Fc archive and matches its .sha256 file. Prints one line and exits 0, or says
-# what is wrong and exits 1 (2 on a bad command line). Run it from the scheduler that alerts a person: a nightly job that
-# stopped running reports nothing by itself. It does not replace a restore (restore-db.sh).
+# most <n> hours ago, the file is a pg_dump -Fc archive, matches its .sha256 file and is at least half the size of the
+# dump before it (a database that lost its data still dumps without an error). Prints one line and exits 0, or says what
+# is wrong and exits 1 (2 on a bad command line). Run it after every backup, from the scheduler that alerts a person: a
+# nightly job that stopped running reports nothing by itself. It does not replace a restore (restore-db.sh).
 set -euo pipefail
 
 usage() {
@@ -33,7 +34,9 @@ done
 [ -d "$dir" ] || fail "no folder $dir"
 
 # The names sort by time
-newest="$(find "$dir" -maxdepth 1 -type f -name "$prefix-????????T??????Z.dump" -printf '%f\n' | sort | tail -n 1)"
+digits="[0-9][0-9][0-9][0-9][0-9][0-9]"
+mapfile -t dumps < <(find "$dir" -maxdepth 1 -type f -name "$prefix-${digits}[0-9][0-9]T${digits}Z.dump" -printf '%f\n' | sort -r)
+newest="${dumps[0]:-}"
 [ -n "$newest" ] || fail "no dump $prefix-* in $dir"
 
 at="${newest#"$prefix"-}"
@@ -47,5 +50,10 @@ age=$(( $(date -u +%s) - taken ))
 [ -f "$dir/$newest.sha256" ] || fail "$newest has no checksum file"
 [ "$(cut -d' ' -f1 < "$dir/$newest.sha256")" = "$(sha256sum < "$dir/$newest" | cut -d' ' -f1)" ] \
   || fail "$newest does not match its checksum file"
+size="$(wc -c < "$dir/$newest" | tr -d ' ')"
+if [ "${#dumps[@]}" -gt 1 ]; then
+  before="$(wc -c < "$dir/${dumps[1]}" | tr -d ' ')"
+  [ $((size * 2)) -ge "$before" ] || fail "$newest is much smaller than ${dumps[1]}: $size bytes after $before"
+fi
 age=$((age > 0 ? age : 0))
-echo "ok $newest, $((age / 3600)) hours old, $(wc -c < "$dir/$newest" | tr -d ' ') bytes"
+echo "ok $newest, $((age / 3600)) hours old, $size bytes"

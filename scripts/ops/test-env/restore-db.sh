@@ -16,7 +16,7 @@
 #
 # The second form is the recovery on a new, empty server: it restores into the service's own database, in one transaction,
 # and only while that database holds no table and nobody is connected to it (stop the API first). It creates and drops no
-# database; a failed restore leaves the database empty.
+# database; a failed restore leaves the database empty. A comparison that fails comes after it: the data is then in place.
 #
 # --compare: db-fingerprint.sh runs on the restored database and must print exactly the lines of the file, taken with the
 # same script from the source while nothing wrote to it. A difference exits 1. Exit 2 is a bad command line.
@@ -78,6 +78,8 @@ fi
 
 # The scripts below run in the container, whose shell expands $POSTGRES_USER and $POSTGRES_DB; $1 is the
 # scratch database, or empty for the service's own
+# shellcheck disable=SC2016
+{
 IFS= read -r -d '' check_script <<'SH' || true
 if [ "$1" = "$POSTGRES_DB" ]; then echo live; exit 0; fi
 n=$(psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT count(*) FROM pg_database WHERE datname = '$1'") || exit 1
@@ -94,6 +96,7 @@ IFS= read -r -d '' count_script <<'SH' || true
 psql -U "$POSTGRES_USER" -d "${1:-$POSTGRES_DB}" -v ON_ERROR_STOP=1 -At -c "SELECT format('%I.%I', table_schema, table_name) || ' ' || (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', table_schema, table_name), false, true, '')))[1]::text FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1"
 SH
 drop_script='dropdb -U "$POSTGRES_USER" --if-exists "$1"'
+}
 
 # pg <script> <database>: runs the script in the postgres container with the database as $1; stdin is the caller's
 pg() {
@@ -101,9 +104,13 @@ pg() {
 }
 
 # restore <script> <database>: feeds the dump. Of the errors only pg_restore's and Docker's own lines are shown: DETAIL and
-# CONTEXT lines quote row values
+# CONTEXT lines quote row values, and so do some messages, which are cut there
 restore() {
-  pg "$1" "$2" < "$dump" 2>&1 > /dev/null | sed -n '/^\(pg_restore:\|Error\|service\)/p' >&2
+  pg "$1" "$2" < "$dump" 2>&1 > /dev/null | sed -n '/^\(pg_restore:\|Error\|service\)/{
+    s/: ".*/: (value not shown)/
+    s/value ".*" is/value (not shown) is/
+    p
+  }' >&2
 }
 
 # Prints the counts of the restored database, then checks its fingerprint when --compare asks for it
@@ -124,11 +131,11 @@ report() {
   fi
   if ! diff <(tr -d '\r' < "$compare") <(printf '%s\n' "$actual" | tr -d '\r') >&2; then
     echo "restore-db.sh: $target differs from $compare (< expected, > restored)" >&2
+    [ "$live" = 0 ] || echo "restore-db.sh: the restored data is in place; do not start the API on it before the cause is known" >&2
     exit 1
   fi
   echo "$target matches $compare"
 }
-
 
 created=0
 cleanup() {

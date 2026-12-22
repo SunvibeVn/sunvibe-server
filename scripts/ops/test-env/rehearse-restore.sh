@@ -9,8 +9,9 @@
 # its volume, restores into a new empty one, compares, starts the API again, signs in, and grants the first administrator.
 # It also shows that the scripts refuse a damaged dump and a database in use. Prints one line per step with its seconds;
 # exits 1 at the first step that fails (2 on a bad command line).
-# It creates one compose project named sunvibe-rehearsal-<time>, with the API on a free port of 127.0.0.1, and removes that
-# project, its volume and its temporary folder at the end, also after a failure. It reads no env file and touches no other
+# It creates one compose project named sunvibe-rehearsal-<time>, whatever COMPOSE_PROJECT_NAME says, with the API on a free
+# port of 127.0.0.1, and removes that project, its volume and its temporary folder at the end, also after a failure. It
+# refuses to start when a volume of that project exists. It reads no env file of an environment and touches no other
 # container; mail goes nowhere. Every secret is random and dies with the run.
 set -euo pipefail
 umask 077
@@ -40,12 +41,17 @@ docker image inspect -f '{{.Id}}' "$image" > /dev/null 2>&1 || fail "no image $i
 postgres_image="$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' "$root/docker/test-env/compose.yaml" | tr -d '\r')"
 [ -n "$postgres_image" ] || fail "no postgres image in docker/test-env/compose.yaml"
 
+project="sunvibe-rehearsal-$(date -u +%Y%m%d%H%M%S)-$$"
+# Compose prefers this variable to the name in the file, and the clean-up removes volumes: it must be this run's project,
+# also for the scripts called below
+export COMPOSE_PROJECT_NAME="$project"
+taken="$(docker volume ls -q --filter "label=com.docker.compose.project=$project")"
+[ -z "$taken" ] || fail "the project $project exists"
 work="$(mktemp -d)"
-project="sunvibe-rehearsal-$(date -u +%Y%m%d%H%M%S)"
 compose="$work/compose.yaml"
 env_file="$work/rehearsal.env"
 files=(-f "$compose" --env-file "$env_file")
-dc() { docker compose "${files[@]}" "$@"; }
+dc() { docker compose -p "$project" "${files[@]}" "$@"; }
 cleanup() {
   if [ -f "$compose" ] && [ -f "$env_file" ]; then
     dc down -v --remove-orphans --timeout 5 > /dev/null 2>&1 || echo "could not remove the project $project" >&2
@@ -54,9 +60,17 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+trap 'echo "FAIL at line $LINENO of rehearse-restore.sh, after the last PASS above" >&2' ERR
 
 started=0
 step() { started=$(date +%s%3N); }
+# refused <text> <command...>: the command fails, and for the reason that <text> names
+refused() {
+  local reason="$1" said
+  shift
+  if said="$("$@" 2>&1 > /dev/null)"; then fail "not refused: $reason"; fi
+  grep -qF -- "$reason" <<< "$said" || fail "refused for another reason than: $reason"
+}
 pass() {
   local ms=$(( $(date +%s%3N) - started ))
   printf 'PASS %4d.%01d s  %s\n' $((ms / 1000)) $((ms % 1000 / 100)) "$*"
@@ -172,19 +186,22 @@ step
 pass "restore into a scratch database: the same fingerprint"
 
 step
-if "$here/restore-db.sh" "${files[@]}" --dump "$dump" --into-empty-live > /dev/null 2>&1; then
-  fail "a database with data was restored over"
-fi
-# A dump cut short, first with its checksum file and then without: refused, or failed with the scratch database dropped
+restore=("$here/restore-db.sh" "${files[@]}" --dump)
+live="$(sql -c 'SELECT current_database()' | tr -d '\r')"
+refused "is not empty" "${restore[@]}" "$dump" --into-empty-live
+refused "is the live database" "${restore[@]}" "$dump" --db "$live"
+sql -c 'CREATE DATABASE taken_name'
+refused "already exists" "${restore[@]}" "$dump" --db taken_name
+# A dump cut short: refused by its checksum file, and without one the restore fails and drops the scratch database
 mkdir "$work/damaged"
 head -c $(( $(wc -c < "$dump") * 2 / 3 )) "$dump" > "$work/damaged/cut.dump"
+cp "$work/damaged/cut.dump" "$work/damaged/no-checksum.dump"
 cp "$dump.sha256" "$work/damaged/cut.dump.sha256"
-if "$here/restore-db.sh" "${files[@]}" --dump "$work/damaged/cut.dump" > /dev/null 2>&1; then fail "a cut dump was taken"; fi
-rm "$work/damaged/cut.dump.sha256"
-if "$here/restore-db.sh" "${files[@]}" --dump "$work/damaged/cut.dump" > /dev/null 2>&1; then fail "a cut dump was restored"; fi
+refused "does not match its checksum file" "${restore[@]}" "$work/damaged/cut.dump"
+refused "restore failed; dropping restore_check" "${restore[@]}" "$work/damaged/no-checksum.dump"
 [ "$(sql -c "SELECT count(*) FROM pg_database WHERE datname = 'restore_check'" | tr -d '\r')" = 0 ] \
   || fail "a failed restore left its scratch database"
-pass "refused: a database with data, a damaged dump, a dump cut short"
+pass "refused, each for its reason: the live database with data, its name, a name in use, a dump cut short with and without its checksum"
 
 step
 dc down -v --timeout 5 > /dev/null 2>&1
@@ -198,6 +215,12 @@ dc up -d --wait postgres > /dev/null 2>&1
 pass "recover: a new PostgreSQL, the dump restored, the same fingerprint"
 
 step
+ended="$(sql -f - < "$here/end-sessions.sql" | tr -d '\r')"
+[[ "$ended" =~ ^sessions\ removed:\ [1-9][0-9]*$ ]] || fail "the dump brought back no session to end"
+[ "$(sql -c 'SELECT count(*) FROM refresh_tokens' | tr -d '\r')" = 0 ] || fail "a session is left"
+pass "recover: $ended"
+
+step
 start_api
 "$here/db-fingerprint.sh" "${files[@]}" > "$work/after.txt"
 [ "$(grep flyway_schema_history "$work/after.txt")" = "$(grep flyway_schema_history "$work/source.txt")" ] \
@@ -208,10 +231,16 @@ pass "recover: the API starts on the restored database, runs no migration, and t
 step
 [ "$(roles_status)" = 403 ] || fail "the account reads roles before the grant"
 grant="$root/scripts/ops/grant-first-super-admin.sql"
-sql -v email=e2e.customer@sunvibe.test -f - < "$grant" > "$work/shown.txt" 2> /dev/null
+# As in section 13 of the runbook: the address goes in on stdin, never on a command line
+grant_to() {
+  local address="$1"
+  shift
+  { printf "\\\\set email '%s'\n" "$address"; cat "$grant"; } | sql "$@" -f -
+}
+grant_to e2e.customer@sunvibe.test > "$work/shown.txt" 2> /dev/null
 id="$(cut -d'|' -f1 < "$work/shown.txt" | tr -d '\r')"
-sql -v email=e2e.customer@sunvibe.test -v confirm="$id" -f - < "$grant" > /dev/null
-if sql -v email=e2e.sale@sunvibe.test -f - < "$grant" > /dev/null 2>&1; then fail "a second first administrator was accepted"; fi
+grant_to e2e.customer@sunvibe.test -v confirm="$id" > /dev/null
+refused "already holds SUPER_ADMIN" grant_to e2e.sale@sunvibe.test
 sign_in
 [ "$(roles_status)" = 200 ] || fail "the first administrator cannot read roles"
 pass "first administrator: granted once, a second one refused, the staff API answers 200 after a new sign-in (403 before)"

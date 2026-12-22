@@ -55,12 +55,24 @@ FOR UPDATE
   \else
     DO $$ BEGIN RAISE EXCEPTION 'refused: confirm is not the id of this account; nothing was granted'; END $$;
   \endif
-  INSERT INTO user_roles (user_id, role_id)
-  SELECT :'target_id', id FROM roles WHERE name = 'SUPER_ADMIN';
   -- The event a grant through the API writes. The application's ids are positive, so a negative one is never taken
-  INSERT INTO auth_audit_events (id, event_type, user_id, details, occurred_at)
-  VALUES (-(extract(epoch FROM clock_timestamp()) * 1000000)::bigint, 'ROLE_GRANTED', :'target_id',
-          'role=SUPER_ADMIN;actorUserId=none;by=grant-first-super-admin.sql', now());
+  WITH granted AS (
+    INSERT INTO user_roles (user_id, role_id)
+    SELECT :'target_id', id FROM roles WHERE name = 'SUPER_ADMIN'
+    RETURNING user_id
+  ), audited AS (
+    INSERT INTO auth_audit_events (id, event_type, user_id, details, occurred_at)
+    SELECT -(extract(epoch FROM clock_timestamp()) * 1000000)::bigint, 'ROLE_GRANTED', user_id,
+           'role=SUPER_ADMIN;actorUserId=none;by=grant-first-super-admin.sql', now()
+    FROM granted
+    RETURNING 1
+  )
+  SELECT count(*) = 1 AS was_granted FROM audited
+  \gset
+  \if :was_granted
+  \else
+    DO $$ BEGIN RAISE EXCEPTION 'refused: this database has no role SUPER_ADMIN; nothing was granted'; END $$;
+  \endif
 \endif
 
 SELECT u.id AS user_id, u.created_date, u.last_login,

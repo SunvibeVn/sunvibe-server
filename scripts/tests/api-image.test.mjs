@@ -39,7 +39,8 @@ function withRepo(fn) {
         "#!/usr/bin/env bash",
         `printf '%s\\n' "$*" >> '${log}'`,
         'case "$*" in',
-        '  build*) [ -z "${STUB_BUILD_FAIL:-}" ] || exit 1 ;;',
+        '  build*) cat > "$STUB_CONTEXT"; [ -z "${STUB_BUILD_FAIL:-}" ] || exit 1 ;;',
+        '  *"image inspect"*Labels}}*) printf "%s\\n" "${STUB_LABELS:-}" ;;',
         '  *"image inspect"*revision*) printf "%s\\n" "$STUB_REVISION" ;;',
         '  *"image inspect"*Config.User*) printf "%s\\n" "$STUB_USER" ;;',
         '  *"image inspect"*Config.Env*) printf "%s\\n" "$STUB_ENV" ;;',
@@ -51,30 +52,36 @@ function withRepo(fn) {
       ].join("\n"),
     );
     spawnSync("chmod", ["+x", join(bin, "docker")]);
+    const context = join(repo.dir, "..", "context.tar").replace(/\\/g, "/");
     const calls = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split(/\r?\n/) : []);
     const run = (name, args, env = {}) => {
       const result = spawnSync(findBash(), [join(repo.dir, "scripts", "ops", name), ...args], {
         encoding: "utf8",
         input: "",
-        env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ...GOOD, ...env },
+        env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, STUB_CONTEXT: context, ...GOOD, ...env },
       });
       if (result.error) throw result.error;
       return { status: result.status, stdout: result.stdout, stderr: result.stderr, output: result.stdout + result.stderr };
     };
-    return fn({ dir: repo.dir, run, calls, head: git(repo.dir, "rev-parse", "HEAD") });
+    return fn({ dir: repo.dir, run, calls, context, head: git(repo.dir, "rev-parse", "HEAD") });
   } finally {
     repo.cleanup();
   }
 }
 
 test("buildApiImage_cleanCheckout_namesTheCommitAndChecksTheImage", () => {
-  withRepo(({ run, calls, head }) => {
+  withRepo(({ dir, run, calls, head, context }) => {
+    // A file only this machine ignores is not part of the commit, so it must not reach the image
+    writeFile(dir, ".git/info/exclude", "local-only.yml\n");
+    writeFile(dir, "local-only.yml", "x");
     const result = run("build-api-image.sh", [], { STUB_REVISION: head });
     assert.equal(result.status, 0, result.output);
     const build = calls().find((call) => call.startsWith("build"));
     assert.match(build, new RegExp(`--build-arg GIT_COMMIT=${head}`));
     assert.match(build, new RegExp(`-t sunvibe-api:${head.slice(0, 12)}`));
     assert.match(build, /docker\/api\/Dockerfile/);
+    const sent = readFileSync(context, "latin1");
+    assert.ok(sent.includes("docker/api/Dockerfile") && !sent.includes("local-only.yml"), "the commit, nothing else");
     assert.ok(calls().some((call) => call.startsWith("run")), "the built image is checked");
     assert.match(result.stdout, new RegExp(`sunvibe-api:${head.slice(0, 12)}`));
   });
@@ -128,6 +135,10 @@ test("checkApiImage_eachFault_refusedWithItsReason", () => {
     ["another file", { STUB_INSIDE: GOOD.STUB_INSIDE + " test.env" }, [], /only app\.jar/],
     ["secret in env", { STUB_ENV: `JWT_SECRET=${planted}` }, [], /JWT_SECRET/],
     ["password in env", { STUB_ENV: `DB_PASSWORD=${planted}` }, [], /DB_PASSWORD/],
+    ["lower-case build arg", { STUB_HISTORY: `ARG npm_token=${planted}` }, [], /npm_token/],
+    ["password as a JVM property", { STUB_ENV: `JAVA_TOOL_OPTIONS=-Xmx1g -Dspring.mail.password=${planted}` }, [], /spring\.mail\.password/],
+    ["password in a URL", { STUB_ENV: `DB_URL=postgresql://user:${planted}@db/x` }, [], /URL with a password/],
+    ["secret label", { STUB_LABELS: `api_token=${planted}` }, [], /api_token/],
     ["secret build arg", { STUB_HISTORY: `ARG MAIL_PASSWORD=${planted}` }, [], /build history/],
     ["no image", { STUB_NO_IMAGE: "1" }, [], /no image/],
   ]) {
@@ -154,4 +165,13 @@ test("apiDockerfile_runtimeStage_namesTheCommitAndIsNotRoot", () => {
   assert.match(runtime, /^LABEL org\.opencontainers\.image\.revision="?\$\{?GIT_COMMIT\}?"?$/m);
   assert.match(runtime, /^USER 10001:10001$/m);
   assert.match(read("docker", "test-env", "compose.yaml"), /GIT_COMMIT: \$\{GIT_COMMIT:-unknown\}/);
+});
+
+test("buildApiImage_gitCannotReadTheState_refused", () => {
+  withRepo(({ dir, run, calls }) => {
+    writeFile(dir, ".git/index", "not an index");
+    const result = run("build-api-image.sh", []);
+    assert.notEqual(result.status, 0, result.output);
+    assert.deepEqual(calls(), [], "nothing built from a state git cannot read");
+  });
 });
