@@ -164,8 +164,9 @@ again. **Cannot be undone:** the accounts made, and what their holders agreed to
 - The disk of the spool folder holds at least `bodies.per-instance` x 20 MiB for each instance that keeps its bodies on
   it: 320 MiB with the default of 16 (SV-415). At a start with uploads on, a smaller disk gives one warning, "The survey
   media spool disk holds", with both numbers, and the API starts all the same: enlarge the disk, or lower
-  `APP_SURVEY_MEDIA_BODIES_PERINSTANCE`. The check knows neither the free space nor the other instances, and a size it
-  cannot read is only noted ("is not known").
+  `APP_SURVEY_MEDIA_BODIES_PERINSTANCE`, but keep it well above `bodies.per-user` (3), or one person can take every
+  place. A tmpfs is memory of the container of the API: raise its memory limit by as much. The check knows neither the
+  free space nor the other instances, and a size it cannot read is only noted ("is not known").
 - The owner has settled the open lines of SV-069, the paging of the lead history (SV-055) among them.
 - The incident order of section 1 has a named person.
 
