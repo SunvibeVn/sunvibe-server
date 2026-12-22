@@ -104,9 +104,10 @@ public final class InMemoryMediaStore implements MediaObjectStore {
         return new ObjectPage(found.stream().limit(maxKeys).toList(), found.size() > maxKeys);
     }
 
+    /** Passes, unless {@link #onCall} fails it. */
     @Override
     public void probe(Bucket bucket) {
-        throw new UnsupportedOperationException("the gate asks the scanner and the processor only");
+        call("probe " + bucket);
     }
 
     private void call(String text) {
