@@ -7570,13 +7570,96 @@
       }
     },
     "/api/v1/staff/owner-leads/{leadId}/activities" : {
+      "get" : {
+        "description" : "50 entries a page, newest first. Entries added while the caller pages on change neither the next pages nor their order. Every call is recorded in the access log. A lead the caller may not see answers 404 like a lead that does not exist.",
+        "operationId" : "getOwnerLeadHistory",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "The nextCursor of the page before; leave it out for the newest entries",
+          "in" : "query",
+          "name" : "cursor",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "^[0-9]{1,19}$"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LeadActivityPageResponse"
+                }
+              }
+            },
+            "description" : "One page of the history; empty when the cursor is no entry of this lead"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED on cursor, checked before the lead"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is not sale staff or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: no such lead, or the caller may not see it"
+          }
+        },
+        "summary" : "Read the history of an owner lead in pages (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
+        "tags" : [ "Owner leads (staff)" ]
+      },
       "post" : {
-        "description" : "A note with nextActionAt also updates the lead (new version); without it the lead row is unchanged.",
+        "description" : "A note with nextActionAt also updates the lead (new version); without it the lead row is unchanged. A client that may send a note again sends an Idempotency-Key: the same key and body from the same user within 24 hours save nothing more and return the first entry, with the lead as it is now and the header Idempotent-Replayed: true. Without the key every call saves a note.",
         "operationId" : "addNote",
         "parameters" : [ {
           "in" : "path",
           "name" : "leadId",
           "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Optional; 8 to 64 letters, digits, '-' or '_' (the client sends a UUID)",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
           "schema" : {
             "type" : "string"
           }
@@ -7600,7 +7683,17 @@
                 }
               }
             },
-            "description" : "The new history entry and the lead after it"
+            "description" : "The history entry (of a replay the first one) and the lead as it is now",
+            "headers" : {
+              "Idempotent-Replayed" : {
+                "description" : "true when the entry of an earlier request is returned",
+                "schema" : {
+                  "type" : "string",
+                  "enum" : [ "true" ]
+                },
+                "style" : "simple"
+              }
+            }
           },
           "400" : {
             "content" : {
@@ -7610,7 +7703,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on note or nextActionAt; MALFORMED_REQUEST"
+            "description" : "VALIDATION_FAILED on note, nextActionAt or Idempotency-Key; MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -7650,7 +7743,7 @@
                 }
               }
             },
-            "description" : "INVALID_STATE_TRANSITION (field status): the lead is closed; or CONCURRENT_MODIFICATION (no field): a note with nextActionAt lost to a change saved at the same time"
+            "description" : "INVALID_STATE_TRANSITION (field status): the lead is closed; CONCURRENT_MODIFICATION (no field): a note with nextActionAt lost to a change saved at the same time, or an earlier sending with the same key is still running; or IDEMPOTENCY_KEY_REUSED (no field): the caller used the key within 24 hours for another lead, note or nextActionAt"
           }
         },
         "summary" : "Add a note to an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
@@ -20960,6 +21053,33 @@
             "type" : "string"
           }
         }
+      },
+      "LeadActivityPageResponse" : {
+        "type" : "object",
+        "description" : "One page of the history of an owner lead, newest first",
+        "properties" : {
+          "hasMore" : {
+            "type" : "boolean",
+            "description" : "Whether older entries exist"
+          },
+          "items" : {
+            "type" : "array",
+            "description" : "At most 50 entries, newest first; the detail lists the same entries oldest first",
+            "items" : {
+              "$ref" : "#/components/schemas/LeadActivityResponse"
+            }
+          },
+          "nextCursor" : {
+            "type" : [ "string", "null" ],
+            "description" : "Send it as cursor to get the next, older page; null on the last page. Its content has no meaning for a client"
+          },
+          "totalElements" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Entries of the whole history of the lead"
+          }
+        },
+        "required" : [ "hasMore", "items", "nextCursor", "totalElements" ]
       },
       "LeadActivityResponse" : {
         "type" : "object",
