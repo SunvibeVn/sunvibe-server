@@ -490,6 +490,17 @@ class SurveyExceptionHandlerTest {
         assertEquals("INTERNAL_ERROR", response.getBody().code());
     }
 
+    /** SV-268 D-8 for a JSON answer: a stalled client held until the write timeout is still connected. */
+    @Test
+    void jsonWriteTimeout_isStillAnError() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new HttpMessageNotWritableException(
+                "Could not write JSON", JacksonIOException.construct(
+                        new ClientAbortException(new java.net.SocketTimeoutException()))));
+
+        assertEquals(Level.ERROR, onlyEvent().getLevel());
+        assertEquals("INTERNAL_ERROR", response.getBody().code());
+    }
+
     private ILoggingEvent onlyEvent() {
         assertEquals(1, logs.list.size(), () -> "log events: " + logs.list);
         return logs.list.get(0);

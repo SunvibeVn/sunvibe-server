@@ -20,6 +20,7 @@ import org.springframework.http.HttpOutputMessage;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -78,8 +79,11 @@ class ApiErrorSupportClientDisconnectTest {
     /** SV-268 D-8: a stalled client the server held until its write timeout is still connected. */
     @Test
     void writeTimeoutOfAStalledClient_isNotADisconnect() {
-        IOException timeout = new IOException("Broken pipe", new SocketTimeoutException());
+        // Spring takes this type for a disconnect by its name, as it takes Tomcat's ClientAbortException
+        IOException timeout = new AsyncRequestNotUsableException("Response not usable", new SocketTimeoutException());
+        IOException abort = new AsyncRequestNotUsableException("Response not usable", new IOException("Broken pipe"));
 
+        assertTrue(ApiErrorSupport.isClientDisconnect(abort));
         assertFalse(ApiErrorSupport.isClientDisconnect(timeout));
         assertFalse(ApiErrorSupport.isClientDisconnect(writeJson(answer(5_000), timeout)));
     }
