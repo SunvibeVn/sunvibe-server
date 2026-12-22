@@ -1074,9 +1074,11 @@ thing, whether the API gets a working database connection. Mail, the photo store
 out on purpose: without them the API still serves everything else.
 
 - Use GET: a HEAD is answered 401. Give the check a timeout of about 5 seconds and count no answer as a failure: with the
-  database gone or every connection taken, the 503 comes only after the pool's 30 seconds.
+  database gone or every connection taken, the 503 can take up to the pool's 30 seconds.
 - Act on several failures in a row (three, 10 to 30 seconds apart), never on one: a short moment with every connection
   taken fails a check while the API still serves.
+- Each failed check writes a stack trace to the log (171 lines when measured), so a frequent check during an outage pushes
+  older lines out of a small log.
 - **What a failure does: it calls somebody.** With one instance, taking it out of traffic closes the whole API; that is
   for a host with a second one. **It must not restart the API by itself:** a restart does not bring a database back, and
   the API does not start without one. A host that can only restart on a failed check needs the
@@ -1088,8 +1090,8 @@ out on purpose: without them the API still serves everything else.
 
 `docker/media-processor` and `docker/media-fixtures` install from `snapshot.debian.org` as it was on `DEBIAN_SNAPSHOT`, so
 their packages change only when that date does. The workflow `Debian pins` compares them with Debian's live security
-and stable archives every Monday and fails with the names of the packages that are behind. It can be started by hand (Actions, Debian
-pins, Run workflow), or run as `bash scripts/ci/check-debian-pins.sh` on a machine with Docker.
+and stable archives every Monday and fails with the names of the packages that are behind. It can be started by hand
+(Actions, Debian pins, Run workflow), or run as `bash scripts/ci/check-debian-pins.sh` on a machine with Docker.
 
 **Nothing else says that a fix is out.** GitHub mails a failed scheduled run only to the person who last changed its
 schedule, and it switches scheduled workflows off in a public repository after 60 days without activity. So before each
