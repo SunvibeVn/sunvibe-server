@@ -5,7 +5,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.RentalScope;
 
 import java.util.List;
 
-/** What a PASSED revision surveyed: the G1 rental scope and spaces, never the brokerage scope (spec 4.7). */
+/** What a PASSED revision surveyed: the G1 rental scope and spaces, never the brokerage scope (survey-checklist submission spec 4.7). */
 @Schema(description = "The rental scope and spaces of the PASSED revision")
 public record ChecklistSurveyedScope(RentalScope rentalScope, List<ChecklistSurveyedSpace> spaces) {
 }
