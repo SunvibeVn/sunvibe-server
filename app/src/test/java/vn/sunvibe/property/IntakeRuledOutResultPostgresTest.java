@@ -25,6 +25,7 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 
 	private static final String RECONCILIATION = "RECONCILIATION_REQUIRED";
+	private static final String WARD_NAME = "Hải Châu";
 
 	@Override
 	String phonePrefix() {
