@@ -86,6 +86,7 @@ public final class MediaServiceHarness {
         counters.eventSource = base.securityEvents::all;
         IdGenerator<Long> snowflakes = new AtomicLong(70_000L)::incrementAndGet;
         recorder = new SecurityEventRecorder(base.securityEvents, counters, transactions, snowflakes, clock);
+        base.securityEvents.endOfRequest = recorder::flushDeferred;
         ChecklistContextLoader loader = new ChecklistContextLoader(base.checklists, base.appointments, base.leads,
                 base.directory, recorder);
         IntakeGate gate = new IntakeGate(health, clock);
@@ -99,7 +100,7 @@ public final class MediaServiceHarness {
                         () -> UlidCreator.getMonotonicUlid().toString()),
                 new MediaRemovalSteps(loader, media, sets, jobs, selections, setLocks, base.leads, references, items,
                         clock),
-                new MediaHoldSteps(loader, media, jobs, setLocks, recorder, items, clock), recorder, gate, transactions);
+                new MediaHoldSteps(loader, media, jobs, setLocks, recorder, items, clock), gate, transactions);
         bodySlots = new MediaBodySlots(slots, counters, clock, transactions,
                 new MediaInstanceSettings(INSTANCE, 3, 2));
         contents = new SurveyMediaContentService(commands, bodySlots, store, spool, probes, clock);
@@ -107,7 +108,7 @@ public final class MediaServiceHarness {
         lists = new SurveyMediaQueryService(loader, base.checklists, base.appointments, base.groups, revisionPhotos, sets,
                 health, base.directory, switches, new MediaItemAssembler(base.directory),
                 new MediaReadBudgets(counters, recorder, clock, transactions, MediaReadBudgetLimits.SPEC),
-                new MediaAccessLogger(base.accessLogs, counters, snowflakes, clock, transactions), recorder,
+                new MediaAccessLogger(base.accessLogs, counters, snowflakes, clock, transactions),
                 transactions);
     }
 

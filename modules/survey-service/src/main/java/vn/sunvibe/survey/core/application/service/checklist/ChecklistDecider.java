@@ -145,7 +145,7 @@ public class ChecklistDecider {
         SurveyAppointment visit = ChecklistContextLoader.visitOf(checklist, locked.ofLead());
         if (ReviewerExclusion.excluded(exclusions.load(checklist, visit), lead.assignedUserId())
                 .contains(viewer.userId())) {
-            securityEvents.refused(viewer.userId(), lead.leadId(), SecurityResourceType.CHECKLIST,
+            securityEvents.refusedThrottled(viewer.userId(), lead.leadId(), SecurityResourceType.CHECKLIST,
                     command.checklistId(), SecurityAction.REVIEW, SecurityOutcome.NOT_INDEPENDENT);
             throw new ChecklistReviewNotAllowedException();
         }

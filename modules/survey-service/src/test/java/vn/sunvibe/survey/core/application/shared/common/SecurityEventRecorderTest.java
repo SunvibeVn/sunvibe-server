@@ -60,42 +60,17 @@ class SecurityEventRecorderTest {
     }
 
     @Test
-    void refused_outsideATransaction_isWrittenAtOnceWithTheCorrelationId() {
+    void refusedThrottled_outsideATransaction_isWrittenAtOnceWithTheCorrelationId() {
         MDC.put(CorrelationId.MDC_KEY, "corr-123");
 
-        recorder.refused(USER, LEAD, SecurityResourceType.CHECKLIST, "01JCHECK000000000000000001",
-                SecurityAction.READ, SecurityOutcome.NOT_VISIBLE);
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.CHECKLIST, CHECKLIST, SecurityAction.READ,
+                SecurityOutcome.NOT_VISIBLE);
 
         SurveySecurityEvent event = events.all().get(0);
         assertEquals(USER, event.userId());
         assertEquals(LEAD, event.leadId());
         assertEquals("corr-123", event.correlationIdOrNull());
-        assertEquals(List.of("begin:REQUIRES_NEW", "commit"), transactions.calls);
-    }
-
-    @Test
-    void refused_insideATransaction_isWrittenAfterItsRollback() {
-        TransactionSynchronizationManager.initSynchronization();
-
-        recorder.refused(USER, LEAD, SecurityResourceType.LEAD, LEAD, SecurityAction.READ,
-                SecurityOutcome.NOT_VISIBLE);
-
-        assertEquals(List.of(), events.all());
-        List<TransactionSynchronization> registered = TransactionSynchronizationManager.getSynchronizations();
-        TransactionSynchronizationManager.clearSynchronization();
-        registered.forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
-        assertEquals(1, events.all().size());
-        assertEquals(SecurityResourceType.LEAD, events.all().get(0).resourceType());
-    }
-
-    @Test
-    void refused_writeFails_isSwallowedSoTheAnswerStays() {
-        events.failure = new IllegalStateException("table is down");
-
-        recorder.refused(USER, LEAD, SecurityResourceType.CHECKLIST, "01JCHECK000000000000000001",
-                SecurityAction.SAVE, SecurityOutcome.NOT_ASSIGNEE);
-
-        assertTrue(events.all().isEmpty());
+        assertEquals(List.of("begin:REQUIRES_NEW:READ_COMMITTED", "commit"), transactions.calls);
     }
 
     // ==================== survey-media spec A-19 ====================
@@ -160,15 +135,32 @@ class SecurityEventRecorderTest {
         assertTrue(events.all().isEmpty());
     }
 
+    /** SV-052: the resource type is part of the key, so opening a hidden checklist's page leaves both events. */
     @Test
-    void refused_checklistEvents_areNeverThrottled() {
-        recorder.refused(USER, LEAD, SecurityResourceType.CHECKLIST, CHECKLIST, SecurityAction.READ,
+    void refusedThrottled_checklistAndItsPhotos_areTwoKeys() {
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.CHECKLIST, CHECKLIST, SecurityAction.READ,
                 SecurityOutcome.NOT_VISIBLE);
-        recorder.refused(USER, LEAD, SecurityResourceType.CHECKLIST, CHECKLIST, SecurityAction.READ,
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.CHECKLIST, CHECKLIST, SecurityAction.READ,
+                SecurityOutcome.NOT_VISIBLE);
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.MEDIA_SET, CHECKLIST, SecurityAction.READ,
                 SecurityOutcome.NOT_VISIBLE);
 
-        assertEquals(2, events.all().size());
-        assertEquals(List.of(), journal, "no throttle lock for the checklist events");
+        assertEquals(List.of(SecurityResourceType.CHECKLIST, SecurityResourceType.MEDIA_SET),
+                events.all().stream().map(SurveySecurityEvent::resourceType).toList());
+    }
+
+    /** SV-052: the caller chooses the checkpoint number, so a script counting numbers up must not get a row for each. */
+    @Test
+    void refusedThrottled_checkpointNumbersOfOneChecklist_areOneKey() {
+        for (int number = 1; number <= 5; number++) {
+            recorder.refusedThrottled(USER, LEAD, SecurityResourceType.CHECKPOINT, CHECKLIST + ":" + number,
+                    SecurityAction.READ, SecurityOutcome.NOT_VISIBLE);
+        }
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.CHECKPOINT, OTHER_CHECKLIST + ":1",
+                SecurityAction.READ, SecurityOutcome.NOT_VISIBLE);
+
+        assertEquals(List.of(CHECKLIST + ":1", OTHER_CHECKLIST + ":1"),
+                events.all().stream().map(SurveySecurityEvent::resourceId).toList());
     }
 
     @Test

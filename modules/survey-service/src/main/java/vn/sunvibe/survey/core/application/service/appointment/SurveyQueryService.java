@@ -86,8 +86,8 @@ public class SurveyQueryService implements SurveyQueryUseCase {
     public SurveyBlock block(SurveyViewer viewer, String leadId) {
         LeadFacts lead = leads.findVisible(leadId, viewer).orElseThrow(() -> {
             if (leads.leadExists(leadId)) {
-                securityEvents.refused(viewer.userId(), leadId, SecurityResourceType.LEAD, leadId, SecurityAction.READ,
-                        SecurityOutcome.NOT_VISIBLE);
+                securityEvents.refusedThrottled(viewer.userId(), leadId, SecurityResourceType.LEAD, leadId,
+                        SecurityAction.READ, SecurityOutcome.NOT_VISIBLE);
             }
             return new SurveyLeadNotFoundException();
         });

@@ -10,7 +10,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,6 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.slf4j.LoggerFactory;
 
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
@@ -29,6 +37,7 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
+import vn.sunvibe.shared.logging.CorrelationId;
 
 /**
  * The media list over HTTP (survey-media spec 4.3, 7.1, 7.2, A-23, A-30; SM-26 list part; plan Task A16). Needs Docker.
@@ -37,6 +46,9 @@ class MediaListApiPostgresTest extends MediaApiTestBase {
 
 	@Value("${local.server.port}")
 	private int port;
+
+	/** The photo rows, their variants and the selections; not the set row or the intake health. */
+	private static final Pattern PHOTO_TABLES = Pattern.compile("\\bsurvey_media(_variants|_selections)?\\b");
 
 	@Autowired
 	private UserDomainRepository userRepository;
@@ -134,6 +146,62 @@ class MediaListApiPostgresTest extends MediaApiTestBase {
 		Result again = media.list(sale, draft.id(), MediaApiTestSupport.knownVersion(first));
 
 		assertEquals(204, again.status(), again.rawBody());
+	}
+
+	/**
+	 * SV-257: a poll that answers 204 compares versions only, so it reads no photo and no selection, however many the
+	 * checklist has. The statements of both answers are printed.
+	 */
+	@Test
+	void knownVersionUnchanged_204_readsNoPhoto() throws Exception {
+		Draft draft = draft();
+		media.insertPhotos(draft.id(), sale.userId(), Row.READY, 40, Instant.now().minus(Duration.ofMinutes(20)), 1000L,
+				"list-poll");
+		List<String> whole = new ArrayList<>();
+		String known = MediaApiTestSupport.knownVersion(ok(statementsOf(whole, () -> media.list(sale, draft.id(), null))));
+		List<String> poll = new ArrayList<>();
+
+		Result again = statementsOf(poll, () -> media.list(sale, draft.id(), known));
+
+		System.out.println("SV-257: 200 with 40 photos ran " + whole.size() + " statements, 204 ran " + poll.size()
+				+ ":\n  " + String.join("\n  ", poll));
+		assertEquals(204, again.status(), again.rawBody());
+		assertTrue(whole.stream().anyMatch(MediaListApiPostgresTest::readsPhotos), "the whole answer reads the photos");
+		assertEquals(List.of(), poll.stream().filter(MediaListApiPostgresTest::readsPhotos).toList());
+	}
+
+	private static boolean readsPhotos(String sql) {
+		return PHOTO_TABLES.matcher(sql).find();
+	}
+
+	/** Runs one call and collects the SQL the server's request thread sent, through Hibernate and through JDBC. */
+	private static Result statementsOf(List<String> statements, Callable<Result> call) throws Exception {
+		List<Logger> loggers = Stream.of("org.hibernate.SQL", "org.springframework.jdbc.core.JdbcTemplate")
+				.map(name -> (Logger) LoggerFactory.getLogger(name)).toList();
+		List<Level> levels = loggers.stream().map(Logger::getLevel).toList();
+		ListAppender<ILoggingEvent> logs = new ListAppender<>();
+		logs.start();
+		loggers.forEach(logger -> {
+			logger.setLevel(Level.DEBUG);
+			logger.addAppender(logs);
+		});
+		Result result;
+		try {
+			result = call.call();
+		} finally {
+			for (int i = 0; i < loggers.size(); i++) {
+				loggers.get(i).detachAppender(logs);
+				loggers.get(i).setLevel(levels.get(i));
+			}
+		}
+		String correlationId = result.header(CorrelationId.HEADER);
+		synchronized (logs) {
+			logs.list.stream().filter(event -> correlationId.equals(event.getMDCPropertyMap().get(CorrelationId.MDC_KEY)))
+					.map(ILoggingEvent::getFormattedMessage)
+					.filter(text -> !text.equals("Executing prepared SQL query") && !text.equals("Executing prepared SQL update"))
+					.forEach(statements::add);
+		}
+		return result;
 	}
 
 	@Test

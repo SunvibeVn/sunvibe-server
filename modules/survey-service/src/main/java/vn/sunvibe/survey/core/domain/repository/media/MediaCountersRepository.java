@@ -4,6 +4,7 @@ import vn.sunvibe.survey.core.domain.model.media.HourlyUsage;
 import vn.sunvibe.survey.core.domain.model.media.MediaCounterKind;
 import vn.sunvibe.survey.core.domain.model.security.SecurityAction;
 import vn.sunvibe.survey.core.domain.model.security.SecurityOutcome;
+import vn.sunvibe.survey.core.domain.model.security.SecurityResourceType;
 
 import java.time.Instant;
 import java.util.OptionalLong;
@@ -50,9 +51,13 @@ public interface MediaCountersRepository {
      * survey-media spec A-19: the advisory transaction lock of one refusal-event key, without waiting: false when another writer
      * holds it (that writer writes or finds the key's event, so this one skips).
      */
-    boolean tryLockEventKey(String userId, String resourceId, SecurityAction action, SecurityOutcome outcome);
+    boolean tryLockEventKey(String userId, SecurityResourceType resourceType, String resourceId, SecurityAction action,
+                            SecurityOutcome outcome);
 
-    /** survey-media spec A-19: an event of that key after {@code since}. */
-    boolean hasRecentEvent(String userId, String resourceId, SecurityAction action, SecurityOutcome outcome,
-                           Instant since);
+    /**
+     * survey-media spec A-19: an event of that key after {@code since}, on the resource itself or on a part of it
+     * (a checkpoint {@code <checklistId>:<takeoverNo>} of the checklist).
+     */
+    boolean hasRecentEvent(String userId, SecurityResourceType resourceType, String resourceId, SecurityAction action,
+                           SecurityOutcome outcome, Instant since);
 }
