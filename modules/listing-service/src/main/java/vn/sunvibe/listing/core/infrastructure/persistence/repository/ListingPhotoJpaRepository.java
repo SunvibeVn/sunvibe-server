@@ -13,7 +13,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-/** Spring Data JPA Repository - the photos of listings (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4). */
+/**
+ * Spring Data JPA Repository - the photos of listings (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4, E06-S13 spec
+ * 5.4).
+ */
 public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEntity, String> {
 
     /**
@@ -48,6 +51,15 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
             + " SELECT l.unit_id FROM listing_photo_variants v JOIN listing_photos p ON p.id = v.photo_id"
             + " JOIN listings l ON l.id = p.listing_id"
             + " WHERE v.sha256 = :sha256 AND p.received_at IS NOT NULL AND l.unit_id <> :exceptUnitId";
+
+    /**
+     * Whether a marked photo of any listing has the hash as its received file or as a processed copy (listing-publish
+     * BR-5); two reads on the two indexes of {@link #FIND_UNITS_HOLDING_CONTENT}. Only a photo with its bytes is marked.
+     */
+    String IS_CONTENT_BARRED = "SELECT EXISTS (SELECT 1 FROM listing_photos p"
+            + " WHERE p.content_sha256 = :sha256 AND p.barred_at IS NOT NULL)"
+            + " OR EXISTS (SELECT 1 FROM listing_photo_variants v JOIN listing_photos p ON p.id = v.photo_id"
+            + " WHERE v.sha256 = :sha256 AND p.barred_at IS NOT NULL)";
 
     /**
      * The waiting photos received at {@code :before} or earlier, the oldest first. The status is a literal, so the
@@ -127,6 +139,15 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
 
     @Query(value = FIND_UNITS_HOLDING_CONTENT, nativeQuery = true)
     List<String> findUnitsHoldingContent(@Param("sha256") String sha256, @Param("exceptUnitId") String exceptUnitId);
+
+    /** Marks a photo whose bytes arrived, unless it is marked already; answers the rows written (0 or 1). */
+    @Modifying
+    @Query(value = "UPDATE listing_photos SET barred_at = :barredAt, barred_by = :barredBy"
+            + " WHERE id = :id AND barred_at IS NULL AND status <> 'AWAITING_CONTENT'", nativeQuery = true)
+    int bar(@Param("id") String id, @Param("barredBy") String barredBy, @Param("barredAt") Instant barredAt);
+
+    @Query(value = IS_CONTENT_BARRED, nativeQuery = true)
+    boolean isContentBarred(@Param("sha256") String sha256);
 
     /** Ends a received photo; answers the rows written (0 or 1). */
     @Modifying

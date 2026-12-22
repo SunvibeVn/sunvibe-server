@@ -91,6 +91,20 @@ public interface ListingPhotoDomainRepository {
     boolean markRemoved(String listingId, int revisionNo, String photoId, String removedBy, Instant removedAt,
                         ListingHistoryEntry entryOrNull);
 
+    /**
+     * Marks a photo as not to be used again, once: the first mark stays (listing-publish BR-5; E06-S13 spec 3.5). From
+     * then on no copy of a revision takes it over and no listing accepts its bytes; where it is shown it stays.
+     *
+     * @return false when its bytes have not arrived, so there is nothing to refuse, or when it was marked before
+     */
+    boolean bar(String photoId, String barredBy, Instant barredAt);
+
+    /**
+     * Whether a photo marked by {@link #bar}, of any listing, has this hash as the file received or as one of its
+     * processed copies: an image saved from the page is no way back in.
+     */
+    boolean isContentBarred(String contentSha256);
+
     /** The photo, whatever its listing: for its processing, which has no user (listing-publish E06-S12 spec 3.1). */
     Optional<ListingPhoto> find(String photoId);
 

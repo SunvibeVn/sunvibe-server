@@ -157,9 +157,27 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		assertEquals(204, answer.status(), answer.rawBody());
 	}
 
-	/** The photos of revision 1 as the assigned Sale's list shows them, in its order: "id", or "id cover". */
+	/** The copy of the revision into a new Draft by the assigned Sale, on the data version stored now. */
+	Result copyRevision(String listingId, String revisionNo) throws Exception {
+		return api.post(sale, LISTINGS + "/" + listingId + "/revisions/" + revisionNo + "/copies",
+				Map.of("dataVersion", dataVersion(listingId)));
+	}
+
+	/** {@link #copyRevision} of revision 1, which must answer 201 with Draft 2. */
+	void copied(String listingId) throws Exception {
+		Result answer = copyRevision(listingId, "1");
+		assertEquals(201, answer.status(), answer.rawBody());
+		assertEquals("2 DRAFT", answer.body().path("revisionNo").asString() + " " + answer.body().path("status").asString());
+	}
+
+	/** {@link #shownPhotos(String, String)} of revision 1. */
 	List<String> shownPhotos(String listingId) throws Exception {
-		Result answer = readPhotos(sale, listingId, "1");
+		return shownPhotos(listingId, "1");
+	}
+
+	/** The photos of the revision as the assigned Sale's list shows them, in its order: "id", or "id cover". */
+	List<String> shownPhotos(String listingId, String revisionNo) throws Exception {
+		Result answer = readPhotos(sale, listingId, revisionNo);
 		assertEquals(200, answer.status(), answer.rawBody());
 		List<String> shown = new ArrayList<>();
 		answer.body().path("photos").forEach(photo -> shown.add(photo.path("photoId").asString()
@@ -532,6 +550,11 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 				+ " and is_cover and removed_at is null", listingId, revisionNo);
 		assertEquals(1, jdbc.update("update listing_revision_photos set is_cover = true where listing_id = ?"
 				+ " and revision_no = ? and photo_id = ? and removed_at is null", listingId, revisionNo, photoId));
+	}
+
+	/** The user marked the photo a minute ago: it may not be used again (listing-publish BR-5). */
+	void bar(String photoId, String userId) {
+		setPhoto(photoId, "barred_at = ?, barred_by = ?", Timestamp.from(now().minusSeconds(60)), userId);
 	}
 
 	/** The photo's bytes arrived at that time. */

@@ -201,6 +201,16 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
     }
 
     @Override
+    public boolean bar(String photoId, String barredBy, Instant barredAt) {
+        return photos.bar(photoId, barredBy, barredAt) == 1;
+    }
+
+    @Override
+    public boolean isContentBarred(String contentSha256) {
+        return photos.isContentBarred(contentSha256);
+    }
+
+    @Override
     public Optional<ListingPhoto> find(String photoId) {
         return photos.findById(photoId).map(this::detachedPhoto);
     }

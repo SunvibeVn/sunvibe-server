@@ -365,6 +365,19 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
             + " ORDER BY t.listing_id DESC LIMIT :limit";
 
+    /**
+     * listing-publish US-2 AC-6, BR-5 (E06-S13 spec 3.4, 5.4): the source's photos that are still in it, processed and
+     * free of the mark join the copy, in the source's read order without gaps, the cover with its photo. The rows name the
+     * same photos; no photo and no object is written.
+     */
+    private static final String COPY_PHOTOS = "INSERT INTO listing_revision_photos"
+            + " (listing_id, revision_no, photo_id, added_at, position, is_cover)"
+            + " SELECT m.listing_id, :copyNo, m.photo_id, :addedAt,"
+            + " ROW_NUMBER() OVER (ORDER BY m.position NULLS LAST, m.added_at, m.photo_id), m.is_cover"
+            + " FROM listing_revision_photos m JOIN listing_photos p ON p.id = m.photo_id"
+            + " WHERE m.listing_id = :listingId AND m.revision_no = :sourceNo AND m.removed_at IS NULL"
+            + " AND p.status = 'READY' AND p.barred_at IS NULL";
+
     private final ListingJpaRepository listings;
     private final ListingRevisionJpaRepository revisions;
     private final ListingRevisionFeeJpaRepository fees;
@@ -677,7 +690,10 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         pendingHistory.forEach(entityManager::detach);
     }
 
-    /** Each changed revision written as a whole in the aggregate's order, its fee rows as {@link #update} writes them. */
+    /**
+     * Each changed revision written as a whole in the aggregate's order, its fee rows as {@link #update} writes them; a
+     * copy then takes over the source's photos (listing-publish US-2 AC-6, BR-5; E06-S13 spec 5.4).
+     */
     private void writeRevisionChanges(Listing listing) {
         for (RevisionChange change : listing.pendingRevisionChanges()) {
             ListingRevision revision = change.revision();
@@ -688,6 +704,12 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             }
             if (change.kind() == RevisionChangeKind.COPIED) {
                 fees.saveAllAndFlush(mapper.toFeeEntities(revision)).forEach(entityManager::detach);
+                entityManager.createNativeQuery(COPY_PHOTOS)
+                        .setParameter("copyNo", revision.revisionNo())
+                        .setParameter("addedAt", revision.createdAt())
+                        .setParameter("listingId", listing.id())
+                        .setParameter("sourceNo", revision.copiedFromRevisionNoOrNull())
+                        .executeUpdate();
             }
         }
     }

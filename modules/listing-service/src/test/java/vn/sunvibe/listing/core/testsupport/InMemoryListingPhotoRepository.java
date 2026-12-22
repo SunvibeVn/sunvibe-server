@@ -42,6 +42,8 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     private final Map<String, String> unitsOfListings = new LinkedHashMap<>();
     private final List<String> contentCalls = new ArrayList<>();
     private final List<PhotoArrangement> arrangements = new ArrayList<>();
+    private final Map<String, String> marks = new LinkedHashMap<>();
+    private final List<String> markCalls = new ArrayList<>();
     private final List<String> calls;
 
     public InMemoryListingPhotoRepository() {
@@ -88,6 +90,11 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     /** The arrangements written, in order; a list of its own, so the calls the older tests compare stay as they are. */
     public List<PhotoArrangement> arrangements() {
         return List.copyOf(arrangements);
+    }
+
+    /** The marks set and asked for (listing-publish BR-5), in order; a list of its own, as {@link #arrangements()}. */
+    public List<String> markCalls() {
+        return List.copyOf(markCalls);
     }
 
     /** The unit of a listing; one never named here is for {@link PhotoFixtures#UNIT}. */
@@ -250,6 +257,19 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     }
 
     @Override
+    public boolean bar(String photoId, String barredBy, Instant barredAt) {
+        markCalls.add("bar " + photoId);
+        ListingPhoto photo = photos.get(photoId);
+        return photo != null && photo.hasContent() && marks.putIfAbsent(photoId, barredBy) == null;
+    }
+
+    @Override
+    public boolean isContentBarred(String contentSha256) {
+        markCalls.add("isContentBarred");
+        return marks.keySet().stream().map(photos::get).anyMatch(photo -> holds(photo, contentSha256));
+    }
+
+    @Override
     public Optional<ListingPhoto> find(String photoId) {
         contentCalls.add("find");
         return stored(photoId);
@@ -265,8 +285,7 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
         contentCalls.add("findUnitsHoldingContent");
         return photos.values().stream()
                 .filter(ListingPhoto::hasContent)
-                .filter(photo -> photo.contentSha256().equals(contentSha256) || variantsOf(photo.id()).stream()
-                        .anyMatch(variant -> variant.sha256().equals(contentSha256)))
+                .filter(photo -> holds(photo, contentSha256))
                 .map(photo -> unitsOfListings.getOrDefault(photo.listingId(), PhotoFixtures.UNIT))
                 .filter(unitId -> !unitId.equals(exceptUnitId))
                 .distinct()
@@ -343,6 +362,12 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     private Stream<ListingPhoto> liveClaims(String uploadedBy, Instant now) {
         return photos.values().stream()
                 .filter(photo -> photo.uploadedBy().equals(uploadedBy) && photo.hasLiveClaim(now));
+    }
+
+    /** The received file or one of its processed copies has the hash. */
+    private boolean holds(ListingPhoto photo, String contentSha256) {
+        return photo.contentSha256().equals(contentSha256)
+                || variantsOf(photo.id()).stream().anyMatch(variant -> variant.sha256().equals(contentSha256));
     }
 
     private static boolean isOf(RevisionPhotoEntry entry, String listingId, int revisionNo) {

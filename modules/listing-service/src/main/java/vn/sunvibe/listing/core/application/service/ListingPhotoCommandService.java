@@ -156,6 +156,10 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!photos.markRemoved(command.listingId(), revisionNo, photo.id(), viewer.userId(), now, entryOrNull)) {
             throw new ListingNotFoundException();
         }
+        if (command.breaksRules()) {
+            // listing-publish BR-5: false for a photo without bytes or with an earlier mark, and it is removed all the same
+            photos.bar(photo.id(), viewer.userId(), now);
+        }
     }
 
     @Override

@@ -78,7 +78,7 @@ class ListingPhotoOpenApiTest {
 				List.of("200", "201", "400", "401", "403", "404", "409", "413", "415", "422", "429"),
 				"uploadListingPhotoContent",
 				List.of("202", "400", "401", "403", "404", "409", "413", "415", "422", "429", "503"),
-				"removeListingPhoto", List.of("204", "401", "403", "404", "409"),
+				"removeListingPhoto", List.of("204", "400", "401", "403", "404", "409"),
 				"arrangeListingPhotos", List.of("204", "400", "401", "403", "404", "409"),
 				"getListingRevisionPhotos", List.of("200", "401", "403", "404"),
 				"getListingPhotographers", List.of("200", "401", "403", "404"));
@@ -119,7 +119,8 @@ class ListingPhotoOpenApiTest {
 		assertCodes("post", PHOTOS, "400", "VALIDATION_FAILED", "MALFORMED_REQUEST");
 		assertCodes("post", PHOTOS, "409", state.toArray(String[]::new));
 		assertCodes("post", PHOTOS, "409", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "PHOTO_PERMISSION_OFF",
-				"EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY");
+				"EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY",
+				"PHOTO_NOT_REUSABLE");
 		assertCodes("post", PHOTOS, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("post", PHOTOS, "415", "MALFORMED_REQUEST");
 		assertCodes("post", PHOTOS, "422", "PHOTO_DETAILS_REFUSED", "capturedOn.IN_FUTURE", "capturedOn.TOO_EARLY",
@@ -130,13 +131,14 @@ class ListingPhotoOpenApiTest {
 		assertCodes("put", CONTENT, "409", state.toArray(String[]::new));
 		assertCodes("put", CONTENT, "409", "MEDIA_UPLOAD_DISABLED", "MEDIA_CONTENT_ALREADY_RECEIVED",
 				"MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF",
-				"PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY");
+				"PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_NOT_REUSABLE");
 		assertCodes("put", CONTENT, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("put", CONTENT, "415", "MALFORMED_REQUEST", "Content-Type");
 		assertCodes("put", CONTENT, "422", "PHOTO_DETAILS_REFUSED", "capturedOn.TOO_EARLY");
 		assertCodes("put", CONTENT, "429", "RATE_LIMITED", "bodies");
 		assertCodes("put", CONTENT, "503", "MEDIA_SERVER_BUSY", "MEDIA_STORE_UNAVAILABLE");
 
+		assertCodes("delete", PHOTO, "400", "VALIDATION_FAILED", "breaksRules");
 		assertCodes("delete", PHOTO, "409", state.toArray(String[]::new));
 		assertCodes("delete", PHOTO, "409", "MEDIA_UPLOAD_IN_PROGRESS");
 
@@ -172,6 +174,25 @@ class ListingPhotoOpenApiTest {
 
 		assertEquals("#/components/schemas/ListingPhotoCreateRequest", contract.path("paths").path(PHOTOS).path("post")
 				.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
+	}
+
+	/** E06-S13 spec 4.4: the one query parameter of the photo operations, a boolean that may be left out. */
+	@Test
+	void openApi_photoRemoval_breaksRulesOptionalBooleanFalse() {
+		List<JsonNode> queries = new ArrayList<>();
+		contract.path("paths").path(PHOTO).path("delete").path("parameters").forEach(parameter -> {
+			if ("query".equals(parameter.path("in").asString())) {
+				queries.add(parameter);
+			}
+		});
+
+		assertEquals(1, queries.size(), queries.toString());
+		JsonNode breaksRules = queries.getFirst();
+		assertEquals("breaksRules", breaksRules.path("name").asString());
+		assertFalse(breaksRules.path("required").asBoolean(), breaksRules.toString());
+		assertEquals("boolean", shape(breaksRules.path("schema")));
+		JsonNode byDefault = breaksRules.path("schema").path("default");
+		assertTrue(byDefault.isBoolean() && !byDefault.asBoolean(), breaksRules.toString());
 	}
 
 	@Test

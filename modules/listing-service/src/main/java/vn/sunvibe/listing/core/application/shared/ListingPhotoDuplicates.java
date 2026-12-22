@@ -16,9 +16,10 @@ import java.util.stream.Collectors;
 
 /**
  * Whether a file may become a photo of a listing for the unit (ADR-013 decision 1; listing-publish BR-5; E06-S12 spec
- * 3.5, 5.7): never when it is a survey photo or a copy of one, and not when a listing for a unit of another property
- * holds it. The same file may serve listings of one property. It reads in the caller's transaction and locks nothing; a
- * receipt asks behind the lock of the content.
+ * 3.5, 5.7; E06-S13 spec 3.5, 5.2): never when it is a survey photo or a copy of one, not when a listing for a unit of
+ * another property holds it, and not when it is a photo that may not be used again. Any other file may serve several
+ * listings of one property. It reads in the caller's transaction and locks nothing; a receipt asks behind the lock of the
+ * content.
  */
 @Component
 @RequiredArgsConstructor
@@ -34,8 +35,11 @@ public class ListingPhotoDuplicates {
             return Optional.of(Reason.PHOTO_SAME_AS_SURVEY);
         }
         List<String> holders = photos.findUnitsHoldingContent(contentSha256, unitId);
-        return holders.isEmpty() || shareProperty(unitId, holders) ? Optional.empty()
-                : Optional.of(Reason.PHOTO_SAME_AS_OTHER_PROPERTY);
+        if (!holders.isEmpty() && !shareProperty(unitId, holders)) {
+            return Optional.of(Reason.PHOTO_SAME_AS_OTHER_PROPERTY);
+        }
+        // last, so it speaks only of a photo of the caller's own property: any other was refused above
+        return photos.isContentBarred(contentSha256) ? Optional.of(Reason.PHOTO_NOT_REUSABLE) : Optional.empty();
     }
 
     /**

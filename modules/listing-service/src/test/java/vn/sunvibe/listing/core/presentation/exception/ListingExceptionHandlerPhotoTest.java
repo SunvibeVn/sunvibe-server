@@ -63,7 +63,7 @@ class ListingExceptionHandlerPhotoTest {
         assertEquals(Set.of("PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED",
                         "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "MEDIA_CONTENT_ALREADY_RECEIVED",
                         "MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_SAME_AS_SURVEY",
-                        "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_LIST_CHANGED"),
+                        "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_LIST_CHANGED", "PHOTO_NOT_REUSABLE"),
                 Set.copyOf(thrown.stream().map(Enum::name).toList()));
 
         for (Reason reason : thrown) {
