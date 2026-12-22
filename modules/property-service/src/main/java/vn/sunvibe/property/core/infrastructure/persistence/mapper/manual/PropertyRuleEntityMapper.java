@@ -15,8 +15,8 @@ public class PropertyRuleEntityMapper {
 
         // The rule row keeps the category's name, description and the effective severity; they are rebuilt as a
         // reference, not as master data
-        RuleCategoryRef ruleCategory = RuleCategoryRef.of(entity.getRuleCategoryId(), entity.getCategory(),
-                entity.getDescription(), RuleCategory.RuleSeverity.valueOf(entity.getSeverity()));
+        RuleCategoryRef ruleCategory = RuleCategoryRef.stored(entity.getRuleCategoryId(), entity.getRuleName(),
+                entity.getCategory(), entity.getDescription(), RuleCategory.RuleSeverity.valueOf(entity.getSeverity()));
         return PropertyRuleApply.load(
                 entity.getId(),
                 PropertyId.of(entity.getPropertyId()),
@@ -37,11 +37,12 @@ public class PropertyRuleEntityMapper {
                 .id(domain.getId())
                 .propertyId(domain.getPropertyId().getValue())
                 .ruleCategoryId(domain.getRuleCategoryId())
-                .ruleName(ruleCategory.getName())
+                .ruleName(ruleCategory.getRuleName())
                 .description(ruleCategory.getDescription())
                 .category(ruleCategory.getName())
                 .severity(domain.getEffectiveSeverity())
-                .isMandatory(domain.getIsMandatory())
+                // NOT NULL, and the insert callback that fills the default does not run on an update
+                .isMandatory(domain.isEffectivelyMandatory())
                 .customNote(domain.getCustomNote())
                 .createdAt(domain.getCreatedAt())
                 .build();

@@ -18,9 +18,13 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Function;
 
+/**
+ * An unknown province does not mark the caller's transaction rollback-only: nothing was written, and a caller such as the
+ * adapter in app may take it as an empty answer and go on.
+ */
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
+@Transactional(readOnly = true, noRollbackFor = ProvinceNotFoundException.class)
 public class AdministrativeAreaQueryService implements AdministrativeAreaQueryUseCase {
 
     private final AdministrativeAreaDomainRepository repository;
