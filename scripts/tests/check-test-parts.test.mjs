@@ -123,11 +123,11 @@ test("aReportWithoutItsCounts_fails", () => {
 });
 
 test("theTextOfAPart_givesTheRunnerNoCommand", () => {
-  const log = ["::error file=api/openapi.json::api/openapi.json is stale", "::stop-commands::x", "* What went wrong:", "a ##[group]b", "::add-mask::e", "::warning title=a:b::c"].join("\n");
+  const log = ["::error file=api/openapi.json::api/openapi.json is stale", "::stop-commands::x", "* What went wrong:", "a ##[group]b", "::add-mask::e", "::warning title=a:b::c", "\u0085::add-mask::f"].join("\n");
   const failure = `<failure message="::add-mask::a" type="E">x</failure>`;
   const { output } = check({ "part-checks": { "gradle.log": log, ...xml("m.C", { failure }) } }, { needs: { ...GREEN, checks: { result: "failure" } } });
   assert.match(output, /^error: api\/openapi\.json is stale$/m);
-  assert.deepEqual(output.split("\n").filter((line) => /^\s*::|##\[/.test(line)), ["::error::checks ended with: failure. Its output says why above, else open the log of that job"]);
+  assert.deepEqual(output.split("\n").filter((line) => /^[\s\u0085]*::|##\[/.test(line)), ["::error::checks ended with: failure. Its output says why above, else open the log of that job"]);
 });
 
 test("aPartWithoutAWordOnWhy_showsTheEndOfItsOutput", () => {

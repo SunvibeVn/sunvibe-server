@@ -42,8 +42,9 @@ test("theParts_togetherRunTheWholeBuild", () => {
 
 // The parts upload their output, and the runner masks a secret in a log but not in a file
 test("theWorkflow_hasNoSecretAndNoTokenThatWrites", () => {
-  assert.doesNotMatch(text, /secrets\.|pull_request_target|workflow_run/);
-  assert.deepEqual([...text.matchAll(/^ *permissions:.*\n(?: +.*\n)+?(?=\n)/gm)].map(([block]) => block), ["permissions:\n  contents: read\n"]);
+  assert.doesNotMatch(text, /\bsecrets\b|pull_request_target|workflow_run/);
+  assert.deepEqual(text.match(/^ *permissions:.*$/gm), ["permissions:"], "one block, for every job");
+  assert.match(text, /^permissions:\n {2}contents: read\n\n/m);
 });
 
 test("everyAction_isPinnedToACommit", () => {

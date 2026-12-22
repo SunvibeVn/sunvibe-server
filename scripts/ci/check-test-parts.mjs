@@ -83,7 +83,7 @@ function explain({ name, suites, log }) {
 
 /** Text of a part as text: a line of it must not reach the runner as a workflow command. */
 function plain(line) {
-  return line.replace(/[\r\n]+/g, " ").replace(/^\s*::([\w-]+)[^:]*::/, "$1: ").replace(/^(\s*)::/, "$1: :").replaceAll("##[", "# #[");
+  return line.replace(/[\r\n]+/g, " ").replace(/^[\s\u0085]*::([\w-]+)[^:]*::/, "$1: ").replace(/^([\s\u0085]*)::/, "$1: :").replaceAll("##[", "# #[");
 }
 
 /** What ran in all parts against what the undivided build holds, class by class. */
