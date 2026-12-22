@@ -19,8 +19,8 @@ or documents.
 reads, in a `READ ONLY` transaction. **Read the third column:** only `first-start-check` and `property-intake-preflight`
 end with an error on a STOP, the others print it and exit 0. The connection is in `~/.pg_service.conf`, the password in
 `~/.pgpass` (mode 600), never on a command line. Over a network the connection checks the server: `sslmode=verify-full`
-and the CA, in the service file and in `DB_URL` alike. Use a role that can only read: `READ ONLY` holds for these files,
-not for what is typed next.
+and the CA, in the service file and in `DB_URL` alike. Give `q` a service whose role can only read, and section 13
+another one; in the compose form it is the owner of the database, so type nothing else there.
 
 ```bash
 q() { psql "service=<name>" -X -f "scripts/ops/$1"; }                         # either: a database over the network
@@ -62,6 +62,7 @@ Each line has to be true, with its evidence in the record:
    |---|---|---|---|
    | `APP_SURVEY_MEDIA_UPLOADENABLED`, `APP_SURVEY_MEDIA_PROCESSINGENABLED` | `false` | `false` in `prod` | B1 |
    | `APP_SURVEY_CHECKLIST_SUBMISSIONENABLED` | `false` | `false` | B2 |
+   | `AUTH_EMAIL_REGISTRATION_ENABLED` (hardening spec, from W22) | `false` | `false` | step 10 of A2, then A3 |
    | `PROPERTY_INTAKE_ENABLED` | `false` | `false` | C |
    | `PROPERTY_DIRECT_CREATE_ENABLED` | `false` | `true` in releases before server PR #160 | nobody: the old way in (SV-217) |
    | `LISTING_PUBLIC_READ_ENABLED` | `false` | `false` | D |
@@ -69,6 +70,8 @@ Each line has to be true, with its evidence in the record:
    | `AUTH_PHONE_MODE`; `SMS_PROVIDER` | `off`; `none` | `off`; `none` | the owner; no section here |
    | `ACQUISITION_OWNER_INTAKE_ENABLED` | `false` | `false` | the owner, after the legal review of its consent text (acquisition-owner-intake BR-15) and SV-016; no section yet |
    | `BROKERAGE_OWNER_SENDING_ENABLED` | `false` | `false` | the owner, after the legal evidence gap SV-180; no section yet |
+
+   `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
 
 ### A2. The day
 
@@ -81,8 +84,9 @@ Each line has to be true, with its evidence in the record:
 3. `GET /api/v1/public/provinces` answers 200 with a list. There is no health path yet (SV-098); do not add one here:
    with today's settings it would show its details to anybody.
 4. **What is closed answers closed**, asked from outside: `GET /api/v1/public/listings` 404,
-   `POST /api/v1/public/owner-intake-requests` 404, `GET /v3/api-docs` not 200 (the `prod` profile runs), and the
-   sign-up call `POST /api/v1/auth/registration/email/send-code` refused as closed.
+   `POST /api/v1/public/owner-intake-requests` 404, `GET /v3/api-docs` not 200, and a well-formed
+   `POST /api/v1/auth/registration/email/send-code` 403 `REGISTRATION_CLOSED` (a 400, 429 or 503 says nothing about the
+   switch). The start-up log names `prod` as the only active profile.
 5. `q first-start-check.sql` exits 0, and the five lines `first start: 0` say 0. `migrations_applied` and
    `last_migration` are the number of lines and the last line of this list, made in a checkout of the released commit (a
    Java migration missing from the image is skipped without a word). Keep the output: it holds the migration times.
@@ -94,19 +98,24 @@ Each line has to be true, with its evidence in the record:
 
 6. From another network: only the proxy's ports connect, not the API's and not PostgreSQL's.
 7. **Two clients have two rate limits, and nobody picks their own.** From one address repeat a failed sign-in without a
-   pause, for an email that has no account, each time with another made-up `X-Forwarded-For`. It must reach 429; let it
-   run on. Meanwhile send five from a second address: all five get 401. The limit refills every 6 seconds, so a second
-   client that is tried later, or once, proves nothing. No 429 at all: clients choose their address. A 429 for the
-   second client: everybody shares one bucket. Then a preflight of the sign-in with the web app's origin and a forged
-   `X-Forwarded-Port`, `-Proto` or `-Host` gets the same answer as without it, as check (c) of
-   `scripts/ops/test-env/smoke.sh` does for the test names. Any other result: stop, and correct line 6 of A1.
+   pause, for an email that has no account, each time with another made-up `X-Forwarded-For`. It must reach a 429 of the
+   API, whose body holds the code `RATE_LIMITED` (one without it is the proxy's own limit and proves nothing: slow down
+   until the proxy lets the calls through, but stay faster than one every 6 seconds); let it run on. Meanwhile send five
+   from a second address, on another network and for another email: all five get 401. The limit refills every 6 seconds,
+   so a second client that is tried later, or once, proves nothing. No 429 at all: clients choose their address. A 429
+   for the second client: everybody shares one bucket. Then three calls of `GET /api/v1/public/provinces`, each of which
+   must get 403, as in check (c) of `scripts/ops/test-env/smoke.sh`: `Origin: https://<api host>:9999` with
+   `X-Forwarded-Port: 9999`; `Origin: http://<api host>` with `X-Forwarded-Proto: http`;
+   `Origin: https://<a host that is not allowed>` with `X-Forwarded-Host: <that host>`. Any other result: stop, and
+   correct line 6 of A1.
 8. Take a backup now and run its check (section 10): this empty one proves the schedule and the alert, not the data.
 9. The web app gets the API's address and is deployed again; its version and the API's are the pair that was tested.
 10. **The sign-up window**, at most 30 minutes, named by the owner. Before it: the written list of the people who sign
-    up in it: the owner's own account and, if the owner agrees, the staff (HO-9 names the owner's account only;
-    otherwise staff wait for A3). Sign-up on, restart; they sign up; the mail smoke test of section 9 on the owner's
-    account; sign-up off, restart; the send-code, verify-code and complete calls of the API are refused, not only the
-    form hidden. Strangers can register meanwhile, without a staff role.
+    up in it: the owner's own account and, if the owner agrees, the staff (HO-9 names the owner's account only, so their
+    dated answer comes before the day). Without the staff the path stops after step 11 until the owner names a second
+    window under the same rules. Sign-up on, restart; they sign up; the mail smoke test of section 9 on the owner's
+    account; sign-up off, restart; well-formed send-code, verify-code and complete calls each answer 403
+    `REGISTRATION_CLOSED`; a hidden form closes nothing. Strangers can register meanwhile, without a staff role.
 11. The first administrator (section 13). That account grants `ADMIN` alone, and an `ADMIN` grants the other roles: only
     to accounts on the list, each confirmed by voice.
 12. `POST /api/v1/properties` with a staff token answers 404 (the old way in is closed). Staff sign in on the real web
@@ -133,8 +142,8 @@ restart; then build and deploy the web app with `NEXT_PUBLIC_AUTH_SIGNUP_OPEN=tr
 
 **Check.** A new person reads both pages from the form, signs up and signs in; a password recovery mail still arrives.
 
-**Go back.** The API's switch first, then the web app's: a hidden form closes nothing. **Cannot be undone:** the
-accounts made, and what their holders agreed to.
+**Go back.** The API's switch first, then the web app's; the three calls of step 10 answer 403 `REGISTRATION_CLOSED`
+again. **Cannot be undone:** the accounts made, and what their holders agreed to.
 
 ## B. Survey
 
@@ -238,8 +247,9 @@ is fixed when the web app is **built**. The API's is the one that protects data.
 `docs/setup/decision-delegation.md`, which is the full list and wins over this one). On 2026-12-22 several do not hold,
 so **this section stops here until they do**:
 
-- E07-S4 is in the release: a listing that is paused or taken down leaves a page the web app has stored within 10
-  minutes, 60 in an incident. Without it, a suspected fraud stays readable for up to an hour.
+- E07-S4 is in the release and was verified on the staging target with a page opened before the stop: a listing that is
+  paused or taken down leaves a page the web app has stored within 10 minutes, 60 in an incident. Without it, a
+  suspected fraud stays readable for up to an hour.
 - SV-011 is closed or the owner has accepted it in writing; SV-343 has passed; an urgent unpublish is never refused
   (LP-18); the listing of one real landlord went through the whole flow; and "Off" below was rehearsed.
 - The web app does not follow a redirect with its service key (SV-352, item 1).
@@ -247,9 +257,10 @@ so **this section stops here until they do**:
 - Somebody watches the alerts. The lawyer has read the public wording. The company's contact channel is real and the
   same in `LISTING_COMPANY_CHANNEL` and in the web app.
 - The API and the web server hold the same `LISTING_READ_SERVICE_KEY`, made for production and kept out of preview
-  builds, and `LISTING_READ_VISITOR_IP_HEADER` names the header the web host itself writes (SV-345). Proof: a request to
-  the web host with that header forged reaches the API with the address of the connection. No such header: leave the
-  variable empty. Step 7 of A2 passed.
+  builds, and `LISTING_READ_VISITOR_IP_HEADER` names the header the web host itself writes (SV-345). Proof, before "On":
+  a throw-away function on the same web host that returns only the value of that header, called with the header forged,
+  returns the real address; then delete it. The API shows this address nowhere. No such header: leave the variable
+  empty. Step 7 of A2 passed.
 - `q listing-public-read-status.sql`: all three lines `STOP unless 0` say 0. Each code under `published_without_row`
   answers 404 until it is put live or resumed again.
 
@@ -265,7 +276,8 @@ curl -s -o /dev/null -w '%{http_code}\n' "<api>/api/v1/public/listings/TD-2222-2
 ```
 
 Read one answer in full: no address, name, phone number or internal id. The home page shows the list and a listing
-opens, in a private window. Pause a test listing: the API answers 404 at once. Run the query again after a minute:
+opens, in a private window. Open a test listing's page, then pause the listing: the API answers 404 at once, and the
+open page's address is gone from the web app within 10 minutes. Run the query again after a minute:
 `rows_the_job_has_not_seen` is 0 and `visible_by_the_job` is one lower.
 
 **Off.** `LISTING_PUBLIC_READ_ENABLED=false` and restart: the API answers 404 for every code from then on. A report sent
