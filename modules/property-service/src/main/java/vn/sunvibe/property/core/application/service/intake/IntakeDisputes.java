@@ -18,7 +18,6 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -54,10 +53,10 @@ public class IntakeDisputes {
 
     /**
      * brokerage-agreement BR-3 (a), property-create D5-12 and BR-20 (SV-215): a manager ruled that an intake of another lead
-     * is a different asset from the property, and that intake was made after the lead's latest COMPLETED result on the
-     * property, so the result stands on an asset only reconciliation can put right. A ruling made before that result does not
-     * count, as at the lead's own gate (SV-414): the lead linked to the property lawfully after it. Read from the stored cases
-     * and rows, whatever that lead's status.
+     * is a different asset from the property, and that intake was made after a COMPLETED result of the lead on the property,
+     * so the result stands on an asset only reconciliation can put right: a newer result does not end the stop. A ruling made
+     * before every result of the lead there does not count (SV-414): the lead linked to the property lawfully after it. Read
+     * from the stored cases and rows, whatever that lead's status.
      */
     public boolean resultRuledOut(String propertyId, String exceptLeadId) {
         return resultRuledOutOf(cases.findNamingProperty(propertyId), () -> intakes.findCompletedByResult(propertyId),
@@ -121,14 +120,13 @@ public class IntakeDisputes {
         List<InventoryIntake> onProperty = completedOnProperty.get();
         return rulings.stream().flatMap(row -> intakeById.apply(row.getIntakeId()).stream())
                 .filter(ruled -> !ruled.getLeadId().equals(exceptLeadId))
-                .anyMatch(ruled -> madeAfterTheLatestResult(ruled, onProperty));
+                .anyMatch(ruled -> madeAfterAResult(ruled, onProperty));
     }
 
-    /** Whether its lead has a result among these and the intake was made after the latest one ({@code intake_no} per lead). */
-    private static boolean madeAfterTheLatestResult(InventoryIntake intake, List<InventoryIntake> results) {
-        OptionalInt latest = results.stream().filter(result -> result.getLeadId().equals(intake.getLeadId()))
-                .mapToInt(InventoryIntake::getIntakeNo).max();
-        return latest.isPresent() && intake.getIntakeNo() > latest.getAsInt();
+    /** Whether the intake was made after one of these results of its own lead ({@code intake_no} counts per lead). */
+    private static boolean madeAfterAResult(InventoryIntake intake, List<InventoryIntake> results) {
+        return results.stream().anyMatch(result -> result.getLeadId().equals(intake.getLeadId())
+                && result.getIntakeNo() < intake.getIntakeNo());
     }
 
     private static boolean holds(CaseFacts facts, String propertyId) {

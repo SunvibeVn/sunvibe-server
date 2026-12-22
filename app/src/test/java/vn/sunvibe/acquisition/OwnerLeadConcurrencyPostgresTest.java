@@ -185,8 +185,8 @@ class OwnerLeadConcurrencyPostgresTest {
 
 	/**
 	 * Q9-12, acquisition-owner-lead-queue BR-5: an ADMIN gives a ward nobody holds to sale1 and to sale2 at the same
-	 * moment: both inserts meet on the primary key, the native upsert turns the second into an update, so both answer
-	 * 200, one row remains (the person of the change committed last) and each change of person wrote its change row.
+	 * moment: the second waits for the lock of the ward and then changes the person the first one gave it to, so both
+	 * answer 200, one row remains (the person of the change committed last) and each change of person wrote its row.
 	 */
 	@Test
 	void put_territory_twoConcurrentOnNewWard_bothSucceedOneRowRemains() throws Exception {

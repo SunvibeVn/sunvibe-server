@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Which DIFFERENT_ASSET ruling on a lead stops the other leads of the property (brokerage-agreement BR-3 (a),
- * property-create D5-12, SV-414): one made on a row after that lead's latest result on the property.
+ * SV-414): one made on a row after a result of that lead on the property, so it rules out a result that existed.
  */
 class IntakeDisputesTest {
 
@@ -46,10 +46,10 @@ class IntakeDisputesTest {
         assertFalse(stops(ruling("01ROW1"), ruled("01ROW1", 1, LEAD), result("01ROW2", 2, LEAD)));
     }
 
-    /** The latest result on the property decides: it was made after the ruling, whatever stood there before. */
+    /** It ruled out the first result, and only reconciliation ends that stop, not a newer result (BR-3 (a), BR-20). */
     @Test
-    void resultRuledOut_rulingBetweenTwoResults_doesNotStop() {
-        assertFalse(stops(ruling("01ROW2"), result("01ROW1", 1, LEAD), ruled("01ROW2", 2, LEAD), result("01ROW3", 3, LEAD)));
+    void resultRuledOut_rulingBetweenTwoResults_stops() {
+        assertTrue(stops(ruling("01ROW2"), result("01ROW1", 1, LEAD), ruled("01ROW2", 2, LEAD), result("01ROW3", 3, LEAD)));
     }
 
     /** A completed row can carry a ruling from before it completed: that one came before the result too. */
