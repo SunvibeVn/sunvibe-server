@@ -24000,7 +24000,7 @@
         "properties" : {
           "part" : {
             "type" : "string",
-            "enum" : [ "TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER", "PHOTO_CAPTION" ]
+            "enum" : [ "TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER", "PHOTO_FILE", "PHOTO_CAPTION" ]
           },
           "position" : {
             "type" : [ "integer", "null" ],
@@ -24009,7 +24009,7 @@
           },
           "rule" : {
             "type" : "string",
-            "enum" : [ "REQUIRED", "TOO_SHORT", "TOO_LONG", "PHONE_NUMBER", "EMAIL", "LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD" ]
+            "enum" : [ "REQUIRED", "TOO_SHORT", "TOO_LONG", "PHONE_NUMBER", "EMAIL", "LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD", "NOT_READY" ]
           }
         },
         "required" : [ "part", "position", "rule" ]

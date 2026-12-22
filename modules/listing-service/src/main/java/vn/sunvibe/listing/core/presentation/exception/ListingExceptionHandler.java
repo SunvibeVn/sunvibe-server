@@ -166,7 +166,8 @@ public class ListingExceptionHandler {
      * listing-publish US-2 AC-4, E-4 (E06-S2 spec E06S2-D7, plan E06S2-P8): 422 with one entry per violation, in order,
      * its field {@code <part>.<rule>} and a fixed message per rule; never the text that broke a rule. A fee name's entry
      * is {@code feeName.<position>.<rule>} (E06-S7 spec 4.3, E06S7-D10, E-20); the photos' entries are
-     * {@code photoCover.REQUIRED} and {@code photoCaption.<rule>}, naming no photo (E06-S11 spec 3.4).
+     * {@code photoCover.REQUIRED}, {@code photoFile.NOT_READY} (E06-S13 spec 3.3) and {@code photoCaption.<rule>}, naming
+     * no photo (E06-S11 spec 3.4).
      */
     @ExceptionHandler(RevisionNotSubmittableException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotSubmittable(RevisionNotSubmittableException e) {
@@ -399,6 +400,7 @@ public class ListingExceptionHandler {
             case LINK -> "Holds a link.";
             case SOCIAL_HANDLE -> "Holds a social or chat account.";
             case FORBIDDEN_WORD -> "Holds a word a listing may not use.";
+            case NOT_READY -> "Every photo must be ready.";
         };
     }
 

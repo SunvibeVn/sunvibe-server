@@ -65,7 +65,7 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
     int countLive(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo, @Param("now") Instant now);
 
     /** One row per live photo of the revision, in (added time, photo id) order: at most 20, the limit of a revision. */
-    @Query(value = "SELECT p.status AS \"status\", p.caption AS \"caption\"" + LIVE_OF_REVISION
+    @Query(value = "SELECT p.status AS \"status\", p.caption AS \"caption\", m.is_cover AS \"cover\"" + LIVE_OF_REVISION
             + " ORDER BY m.added_at, m.photo_id", nativeQuery = true)
     List<DraftPhotoRow> findDraftPhotos(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo,
                                         @Param("now") Instant now);
@@ -144,12 +144,14 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
             nativeQuery = true)
     List<NeededSourceRow> findNeededSources(@Param("photoIds") Collection<String> photoIds, @Param("now") Instant now);
 
-    /** The state and caption of one live photo. */
+    /** The state and caption of one live photo, and whether it is the revision's cover. */
     interface DraftPhotoRow {
 
         String getStatus();
 
         String getCaption();
+
+        boolean getCover();
     }
 
     /** A waiting photo and where its source is. */

@@ -1408,8 +1408,9 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     }
 
     /**
-     * listing-publish E06-S11 spec 5.4: one statement over the revision's memberships not removed; a row per live photo,
-     * the captions of those whose bytes arrived in the order they were added.
+     * listing-publish E06-S11 spec 5.4, E06-S13 spec 5.1: one statement over the revision's memberships not removed; a
+     * row per live photo answers the counts, the cover and the captions of those whose bytes arrived, in the order they
+     * were added.
      */
     @Override
     public DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now) {
@@ -1417,7 +1418,11 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         if (live.isEmpty()) {
             return DraftPhotos.NONE;
         }
-        return new DraftPhotos(live.size(), live.stream()
+        int notReady = (int) live.stream()
+                .filter(row -> PhotoStatus.valueOf(row.getStatus()) != PhotoStatus.READY)
+                .count();
+        boolean cover = live.stream().anyMatch(ListingPhotoJpaRepository.DraftPhotoRow::getCover);
+        return new DraftPhotos(live.size(), notReady, cover, live.stream()
                 .filter(row -> PhotoStatus.valueOf(row.getStatus()) != PhotoStatus.AWAITING_CONTENT
                         && row.getCaption() != null)
                 .map(ListingPhotoJpaRepository.DraftPhotoRow::getCaption)

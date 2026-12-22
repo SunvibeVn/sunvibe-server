@@ -43,6 +43,7 @@ class ListingExceptionHandlerPhotoTest {
                         new RevisionViolation(RevisionPart.TITLE, RevisionRule.REQUIRED),
                         new RevisionViolation(RevisionPart.FEE_NAME, RevisionRule.EMAIL, 2),
                         new RevisionViolation(RevisionPart.PHOTO_COVER, RevisionRule.REQUIRED),
+                        new RevisionViolation(RevisionPart.PHOTO_FILE, RevisionRule.NOT_READY),
                         new RevisionViolation(RevisionPart.PHOTO_CAPTION, RevisionRule.LINK))));
 
         assertEquals(422, answer.getStatusCode().value());
@@ -51,6 +52,7 @@ class ListingExceptionHandlerPhotoTest {
                 ValidationError.of("title.REQUIRED", "Required."),
                 ValidationError.of("feeName.2.EMAIL", "Holds an e-mail address."),
                 ValidationError.of("photoCover.REQUIRED", "Required."),
+                ValidationError.of("photoFile.NOT_READY", "Every photo must be ready."),
                 ValidationError.of("photoCaption.LINK", "Holds a link.")), answer.getBody().errors());
     }
 

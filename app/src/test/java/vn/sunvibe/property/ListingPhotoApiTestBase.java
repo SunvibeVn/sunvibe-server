@@ -12,6 +12,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -53,9 +54,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.shared.external.media.ListingPhotoStorePort;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.survey.MediaTestStoreReset;
 
 /**
@@ -469,6 +472,34 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 				+ " where id = ?", status, reasonOrNull, Timestamp.from(now()), photoId));
 		expire(photoId);
 		return photoId;
+	}
+
+	/** {@link #finishedPhoto} READY with its three stored variants, {@link #variantBytes} each, and their rows; its id. */
+	String readyPhoto(String listingId) throws IOException {
+		String photoId = finishedPhoto(listingId, "READY", null);
+		for (VariantKind kind : VariantKind.values()) {
+			byte[] bytes = variantBytes(photoId, kind);
+			Path object = FOLDER.resolve("store").resolve("media-bucket").resolve(PhotoObjectKeys.variant(photoId, 1, kind));
+			Files.createDirectories(object.getParent());
+			Files.write(object, bytes, StandardOpenOption.CREATE_NEW);
+			jdbc.update("insert into listing_photo_variants (photo_id, variant, attempt, sha256, size_bytes, width, height,"
+					+ " processor_version, created_at) values (?, ?, 1, ?, ?, 40, 30, 'fixture-1', ?)", photoId, kind.name(),
+					sha256(bytes), bytes.length, Timestamp.from(now()));
+		}
+		return photoId;
+	}
+
+	/** What {@link #readyPhoto} stores of the photo as that variant: other bytes for each photo and each variant. */
+	static byte[] variantBytes(String photoId, VariantKind kind) {
+		return bytes(3_000 - 1_000 * kind.ordinal(), (photoId + kind).hashCode());
+	}
+
+	/** The photo becomes the only cover of the revision, as an arrangement would leave it. */
+	void chooseCover(String listingId, int revisionNo, String photoId) {
+		jdbc.update("update listing_revision_photos set is_cover = false where listing_id = ? and revision_no = ?"
+				+ " and is_cover and removed_at is null", listingId, revisionNo);
+		assertEquals(1, jdbc.update("update listing_revision_photos set is_cover = true where listing_id = ?"
+				+ " and revision_no = ? and photo_id = ? and removed_at is null", listingId, revisionNo, photoId));
 	}
 
 	/** The photo's bytes arrived at that time. */

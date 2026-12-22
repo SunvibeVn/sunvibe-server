@@ -166,7 +166,7 @@ class ListingPhotoOutcomePersistencePostgresTest {
 		insertAt(awaiting(listing, sha(), createdAt, "Đã quá hạn"), createdAt.plusSeconds(3));
 
 		assertEquals(3, tx(() -> photos.countLive(listing, 1, later)));
-		assertEquals(new DraftPhotos(3, List.of("Phòng khách", "Bếp", "Ban công")),
+		assertEquals(new DraftPhotos(3, 2, false, List.of("Phòng khách", "Bếp", "Ban công")),
 				tx(() -> listings.findDraftPhotos(listing, 1, later)));
 	}
 

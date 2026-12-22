@@ -9,10 +9,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 @Schema(name = "ListingRevisionProblem")
 public record ListingRevisionProblemResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
-                allowableValues = {"TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER", "PHOTO_CAPTION"})
+                allowableValues = {"TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER", "PHOTO_FILE",
+                        "PHOTO_CAPTION"})
         String part,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"REQUIRED", "TOO_SHORT", "TOO_LONG",
-                "PHONE_NUMBER", "EMAIL", "LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD"})
+                "PHONE_NUMBER", "EMAIL", "LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD", "NOT_READY"})
         String rule,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
                 description = "The fee's position in the terms snapshot, 1 to 20, for FEE_NAME; null otherwise")

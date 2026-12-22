@@ -104,7 +104,7 @@ class ListingSubmitPhotoCaptionTest {
 
     @Test
     void submit_livePhoto_coverRefusalNothingSaved() {
-        listings.putDraftPhotos(new DraftPhotos(1, List.of()));
+        listings.putDraftPhotos(new DraftPhotos(1, 0, false, List.of()));
 
         assertEquals(List.of(COVER), refusal());
         assertNothingSubmitted();
@@ -112,7 +112,7 @@ class ListingSubmitPhotoCaptionTest {
 
     @Test
     void submit_brokenCaption_captionEntriesAfterCover() {
-        listings.putDraftPhotos(new DraftPhotos(3, List.of("Phòng ngủ", BROKEN_CAPTION, BROKEN_CAPTION)));
+        listings.putDraftPhotos(new DraftPhotos(3, 0, false, List.of("Phòng ngủ", BROKEN_CAPTION, BROKEN_CAPTION)));
 
         assertEquals(List.of(COVER, new RevisionViolation(RevisionPart.PHOTO_CAPTION, RevisionRule.PHONE_NUMBER),
                 new RevisionViolation(RevisionPart.PHOTO_CAPTION, RevisionRule.LINK)), refusal());
@@ -131,7 +131,7 @@ class ListingSubmitPhotoCaptionTest {
 
     @Test
     void revision_draftWithPhotos_sameProblems() {
-        listings.putDraftPhotos(new DraftPhotos(2, List.of(BROKEN_CAPTION)));
+        listings.putDraftPhotos(new DraftPhotos(2, 0, false, List.of(BROKEN_CAPTION)));
         Instant before = Instant.now().truncatedTo(ChronoUnit.MICROS);
 
         List<RevisionViolation> problems = queries.revision(LISTING, 1, SALE_VIEWER).problems();
@@ -149,7 +149,7 @@ class ListingSubmitPhotoCaptionTest {
         incomplete.put(listing(LISTING, ListingState.UNPUBLISHED, draft(1)));
         List<RevisionViolation> withoutPhotos = new ListingQueryService(incomplete, rights)
                 .revision(LISTING, 1, SALE_VIEWER).problems();
-        incomplete.putDraftPhotos(new DraftPhotos(1, List.of()));
+        incomplete.putDraftPhotos(new DraftPhotos(1, 0, false, List.of()));
 
         List<RevisionViolation> problems = new ListingQueryService(incomplete, rights)
                 .revision(LISTING, 1, SALE_VIEWER).problems();
@@ -162,7 +162,7 @@ class ListingSubmitPhotoCaptionTest {
     void revision_submittedWithPhotos_noProblemsNoPhotoRead() {
         InMemoryListingRepository submitted = new InMemoryListingRepository();
         submitted.put(listing(LISTING, ListingState.UNPUBLISHED, pending(1)));
-        submitted.putDraftPhotos(new DraftPhotos(1, List.of()));
+        submitted.putDraftPhotos(new DraftPhotos(1, 0, false, List.of()));
 
         assertEquals(List.of(), new ListingQueryService(submitted, rights).revision(LISTING, 1, SALE_VIEWER).problems());
         assertTrue(submitted.calls().stream().noneMatch(call -> call.startsWith("findDraftPhotos")));

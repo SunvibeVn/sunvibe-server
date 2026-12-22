@@ -66,7 +66,7 @@ class ListingPhotoReadApiPostgresTest extends ListingPhotoApiTestBase {
 			Result refused = submit(listingId);
 
 			assertCode(422, "REVISION_NOT_SUBMITTABLE", refused);
-			assertEntries(List.of("photoCover.REQUIRED"), refused);
+			assertEntries(List.of("photoCover.REQUIRED", "photoFile.NOT_READY"), refused);
 			assertEquals(List.of(), photoHistory(listingId), status);
 
 			assertEquals(204, removePhoto(sale, listingId, "1", photoId).status(), status);
