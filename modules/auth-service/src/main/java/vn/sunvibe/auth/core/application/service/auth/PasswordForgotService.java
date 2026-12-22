@@ -96,7 +96,7 @@ public class PasswordForgotService implements PasswordForgotUseCase {
                 .filter(AppUser::canUsePhone);
 
         Optional<PasswordResetToken.Issued> issued = issue(VerificationChannel.PHONE, phone, account, (userId, token, otp) -> {
-            smsSender.send(phone, "Ma dat lai mat khau Sunvibe cua ban la " + otp
+            smsSender.send(phone, "Ma dat lai mat khau 43space cua ban la " + otp
                     + ". Ma het han sau " + PasswordResetToken.LIFETIME.toMinutes()
                     + " phut. Khong chia se ma nay cho bat ky ai.");
             audit(userId, phone, VerificationChannel.PHONE, "SENT");

@@ -153,7 +153,7 @@ public class ContactVerificationService implements ContactVerificationUseCase {
                 otpHasher.hash(id, code), now, policy.getCodeLifetime());
         codeRepository.save(verificationCode);
 
-        smsSender.send(destination, "Ma xac minh Sunvibe cua ban la " + code
+        smsSender.send(destination, "Ma xac minh 43space cua ban la " + code
                 + ". Ma het han sau " + policy.getCodeLifetime().toMinutes() + " phut. Khong chia se ma nay cho bat ky ai.");
 
         auditLog.record(AuthAuditEvent.of(AuditEventType.PHONE_VERIFICATION_SENT, userId, destination));

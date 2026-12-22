@@ -99,7 +99,7 @@ public class RegistrationPhoneVerificationService implements RegistrationPhoneVe
                 policy.getCodeLifetime());
         challengeRepository.save(challenge);
 
-        smsSender.send(phone, "Ma xac minh dang ky Sunvibe cua ban la " + code + ". Ma het han sau "
+        smsSender.send(phone, "Ma xac minh dang ky 43space cua ban la " + code + ". Ma het han sau "
                 + policy.getCodeLifetime().toMinutes() + " phut. Khong chia se ma nay cho bat ky ai.");
 
         auditLog.record(AuthAuditEvent.of(AuditEventType.REGISTRATION_PHONE_CODE_SENT, null, phone));

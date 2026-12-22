@@ -182,7 +182,7 @@ public class PasswordResetService implements PasswordResetUseCase {
 
     private void notifyBySms(String phone) {
         try {
-            smsSender.send(phone, "Mat khau tai khoan Sunvibe cua ban vua duoc dat lai. "
+            smsSender.send(phone, "Mat khau tai khoan 43space cua ban vua duoc dat lai. "
                     + "Neu khong phai ban, hay lien he ho tro ngay.");
         } catch (RuntimeException e) {
             log.warn("Could not send password-changed SMS: {}", e.getClass().getSimpleName());
