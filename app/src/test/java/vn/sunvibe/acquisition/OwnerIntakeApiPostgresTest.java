@@ -585,6 +585,39 @@ class OwnerIntakeApiPostgresTest {
 		assertEquals(afterFirst, intakeRowCounts());
 	}
 
+	/**
+	 * W9-9 (SV-104 ACQ-14): the need is part of "the same submission", so the same owner, ward and address with another
+	 * intent within 5 minutes is a request of its own; sending the first one again still answers with its own lead.
+	 */
+	@Test
+	void post_otherIntentWithin5Minutes_createsNewLead_firstStillReplayed() throws Exception {
+		String phone = nextPhone();
+		String address = nextAddress();
+		Map<String, Object> rent = validBody(phone, address);
+		Map<String, Object> sale = validBody(phone, address);
+		sale.put("intent", "SALE");
+		price(sale).put("amount", 5_000_000_000L);
+		price(sale).put("unit", "TOTAL");
+
+		Result first = post(rent);
+		Result changed = post(sale);
+		Map<String, Integer> afterBoth = intakeRowCounts();
+		Result firstAgain = post(rent);
+
+		assertEquals(202, first.status(), first.rawBody());
+		assertEquals(202, changed.status(), changed.rawBody());
+		assertNull(changed.header("Idempotent-Replayed"));
+		String firstCode = first.body().path("requestCode").asString();
+		String changedCode = changed.body().path("requestCode").asString();
+		assertNotEquals(firstCode, changedCode);
+		assertEquals("LONG_TERM_RENT", lead(firstCode).get("intent"));
+		assertEquals("SALE", lead(changedCode).get("intent"));
+		assertEquals("true", firstAgain.header("Idempotent-Replayed"));
+		assertEquals(firstCode, firstAgain.body().path("requestCode").asString());
+		assertEquals(afterBoth, intakeRowCounts());
+		assertEquals(2, count("select count(*) from owner_leads where phone_normalized = ?", normalized(phone)));
+	}
+
 	/** W9-9: after 5 minutes the same submission is a new lead. */
 	@Test
 	void post_sameSubmissionAfter5Minutes_createsNewLead() throws Exception {
