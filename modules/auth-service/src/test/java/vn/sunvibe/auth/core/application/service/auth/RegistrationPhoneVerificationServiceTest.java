@@ -71,6 +71,8 @@ class RegistrationPhoneVerificationServiceTest {
         assertEquals("091****678", result.maskedDestination());
         assertTrue(result.resendAvailableAt().isAfter(Instant.now()));
         assertEquals(PHONE_KEY, sms.sent.getFirst().phoneNumber());
+        assertTrue(sms.sent.getFirst().message().startsWith("Ma xac minh dang ky 43space cua ban la " + sms.lastCode()
+                + "."), sms.sent.getFirst().message());
         assertEquals(1, challenges.all().size());
         assertEquals(List.of(AuditEventType.REGISTRATION_PHONE_CODE_SENT), audit.types());
     }

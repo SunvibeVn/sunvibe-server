@@ -64,10 +64,11 @@ public interface SurveyLeadUseCase {
     Optional<SurveyLeadFacts> findVisibleForUpdate(String leadId, SurveyLeadViewer viewer);
 
     /**
-     * The viewer's visible leads in SURVEY_SCHEDULED or ON_HOLD with their current intent cycle (survey-checklist
-     * submission plan PD-4): what the review queue can show.
+     * Those of these leads that the viewer can see and that are in SURVEY_SCHEDULED or ON_HOLD, with their current
+     * intent cycle (survey-checklist submission plan PD-4): what the review queue can show. An id that is not a lead id
+     * is left out.
      */
-    List<SurveyLeadCycle> visibleOpenLeadCycles(SurveyLeadViewer viewer);
+    List<SurveyLeadCycle> visibleOpenLeadCycles(Collection<String> leadIds, SurveyLeadViewer viewer);
 
     /**
      * Insert the History entry of a checklist command as an activity row only (survey-checklist spec 4.9, I-5): the

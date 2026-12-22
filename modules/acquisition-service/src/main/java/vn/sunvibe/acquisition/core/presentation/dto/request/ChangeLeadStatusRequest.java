@@ -5,6 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 import java.time.Instant;
 
@@ -29,6 +30,7 @@ public record ChangeLeadStatusRequest(
 
         @Size(max = 500, message = "Reason must be at most 500 characters.")
         @Schema(description = "Required to close the lead (DUPLICATE, REJECTED, WITHDRAWN)", maxLength = 500)
+        @StorableText
         String reason,
 
         // No length rule here: every refused target, an over-long one too, gets the one message of the duplicate
@@ -38,6 +40,7 @@ public record ChangeLeadStatusRequest(
 
         @Size(max = 2000, message = "Note must be at most 2000 characters.")
         @Schema(maxLength = 2000)
+        @StorableText
         String note,
 
         @StorableInstant(message = "Next action time must be from 1970-01-01T00:00:00Z to the end of year 9999.")

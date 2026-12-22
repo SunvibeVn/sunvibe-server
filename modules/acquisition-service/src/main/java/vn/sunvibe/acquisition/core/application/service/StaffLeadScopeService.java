@@ -41,7 +41,7 @@ public class StaffLeadScopeService implements StaffLeadScopeUseCase {
             return new StaffLeadScope(true, Set.of());
         }
         // brokerage-agreement BR-18: an agreement outlives its lead's state, so a Sale's scope holds every status.
-        return new StaffLeadScope(false, leads.findCycles(EnumSet.allOf(OwnerLeadStatus.class), Optional.of(userId))
+        return new StaffLeadScope(false, leads.findCycles(EnumSet.allOf(OwnerLeadStatus.class), userId)
                 .stream().map(LeadCycle::leadId).collect(Collectors.toSet()));
     }
 }

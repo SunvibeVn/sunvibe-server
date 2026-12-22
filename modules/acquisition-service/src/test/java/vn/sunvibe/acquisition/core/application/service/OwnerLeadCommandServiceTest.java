@@ -1105,6 +1105,41 @@ class OwnerLeadCommandServiceTest {
         assertEquals(lead.getId(), stored.getLeadId());
     }
 
+    /**
+     * SV-104 ACQ-07: a plain note writes no lead row, so it shares the row's lock: a close or a reassignment that is
+     * running ends first, and the note is checked against its result.
+     */
+    @Test
+    void addNote_withoutNextAction_readsTheLeadWithAShareLock() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
+
+        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null));
+
+        assertEquals(List.of("share:" + id(lead)), leads.lockLog());
+    }
+
+    /** acquisition-owner-lead-queue BR-9: this note writes the row, so the version decides, not a lock. */
+    @Test
+    void addNote_withNextAction_readsTheLeadWithoutALock() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
+
+        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", NEXT));
+
+        assertEquals(List.of(), leads.lockLog());
+    }
+
+    /** acquisition-owner-lead-queue BR-2: the lead of someone else and an unknown lead give the same answer. */
+    @Test
+    void addNote_withoutNextActionOnALeadTheViewerCannotSee_isNotFound() {
+        OwnerLead ofSomeoneElse = stored(OwnerLeadStatus.ASSIGNED, SALE_B);
+
+        for (String leadId : List.of(id(ofSomeoneElse), OwnerLeadId.generate().getValue(), "not-an-id")) {
+            assertThrows(OwnerLeadNotFoundException.class,
+                    () -> service.addNote(OWN_A, new AddLeadNoteCommand(leadId, "Called", null)));
+        }
+        assertTrue(activities.all().isEmpty());
+    }
+
     /** The note answer names the actor and the assignee with one lookup; an unknown id gives a null name. */
     @Test
     void addNote_answerCarriesActorAndAssigneeNamesFromOneLookup() {

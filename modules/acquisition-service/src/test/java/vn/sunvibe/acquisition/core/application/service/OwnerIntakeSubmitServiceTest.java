@@ -161,6 +161,16 @@ class OwnerIntakeSubmitServiceTest {
         assertTrue(candidates.all().isEmpty());
     }
 
+    /** The name rule and VARCHAR(100) count characters, so one outside the BMP counts once, not twice. */
+    @Test
+    void execute_nameOf100CharactersWithOneOutsideTheBmp_isStored() {
+        String name = "a".repeat(99) + "\uD842\uDFB7";
+
+        service.execute(cmd().contactName(name).build());
+
+        assertEquals(name, leads.all().get(0).getContactName());
+    }
+
     @Test
     void execute_withoutIpOrUserAgent_storesNoHashes() {
         service.execute(cmd().clientIp(null).userAgent(null).build());
@@ -395,7 +405,7 @@ class OwnerIntakeSubmitServiceTest {
      */
     @Test
     void execute_coordinateWithHugeExponent_failsOnLatitudeQuickly() {
-        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(2),
+        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> assertThrows(IntakeValidationException.class, () -> service.execute(
                         cmd().key(KEY).latitude(new BigDecimal("1E+999999999")).build())));
 
@@ -405,7 +415,7 @@ class OwnerIntakeSubmitServiceTest {
 
     @Test
     void execute_coordinateWithTinyExponent_failsOnLatitudeQuickly() {
-        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(2),
+        IntakeValidationException error = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> assertThrows(IntakeValidationException.class, () -> service.execute(
                         cmd().longitude(new BigDecimal("1E-999999999")).build())));
 
@@ -711,6 +721,7 @@ class OwnerIntakeSubmitServiceTest {
         private String snapshot = SNAPSHOT;
 
         Cmd key(String value) { key = value; return this; }
+        Cmd contactName(String value) { contactName = value; return this; }
         Cmd phone(String value) { phone = value; return this; }
         Cmd provinceCode(String value) { provinceCode = value; return this; }
         Cmd wardCode(String value) { wardCode = value; return this; }

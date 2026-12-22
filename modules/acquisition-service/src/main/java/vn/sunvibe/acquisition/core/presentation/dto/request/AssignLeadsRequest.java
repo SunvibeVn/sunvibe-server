@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import vn.sunvibe.acquisition.core.application.command.AssignLeadsCommand;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 import java.util.List;
 
@@ -22,10 +23,12 @@ public record AssignLeadsRequest(
         @Size(max = 26, message = "Assignee user id must be at most 26 characters.")
         @Schema(description = "User id (ULID) of the new assignee", maxLength = 26,
                 requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String assigneeUserId,
 
         @Size(max = 2000, message = "Note must be at most 2000 characters.")
         @Schema(description = "Optional; kept in the history entry of every lead that is assigned", maxLength = 2000)
+        @StorableText
         String note,
 
         @NotNull(message = "Leads are required.")

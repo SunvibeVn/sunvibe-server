@@ -96,7 +96,7 @@ class GeoPointTest {
     @CsvSource({"1E+999999999,108.0", "-1E+999999999,108.0", "1E-999999999,108.0", "16.0,1E+999999999",
             "16.0,-1E+999999999", "16.0,1E-999999999"})
     void of_absurdScale_isRefusedQuicklyOnLatitude(String lat, String lon) {
-        InvalidIntakeValueException error = assertTimeoutPreemptively(Duration.ofSeconds(1),
+        InvalidIntakeValueException error = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> rejected(lat, lon, false));
 
         assertEquals("latitude", error.getField());

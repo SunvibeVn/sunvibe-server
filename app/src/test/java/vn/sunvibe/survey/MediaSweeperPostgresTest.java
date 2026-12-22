@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -228,6 +229,33 @@ class MediaSweeperPostgresTest extends MediaApiTestBase {
 		assertFalse(MediaApiTestSupport.objectExists(Bucket.MEDIA, mediaOrphan));
 		assertTrue(MediaApiTestSupport.objectExists(Bucket.MEDIA, mediaYoung));
 		assertTrue(MediaApiTestSupport.objectExists(Bucket.MEDIA, mediaProbe));
+	}
+
+	/** SV-213: recent objects the database does not know, more than half of them, stay; intake pauses with an incident. */
+	@Test
+	void mostRecentObjectsWithoutRows_mediaKept_quarantineCleaned_intakePaused() {
+		List<String> photos = new ArrayList<>();
+		for (int i = 0; i < 1500; i++) {
+			String key = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
+			MediaApiTestSupport.storedObject(store, Bucket.MEDIA, key, Duration.ofHours(3));
+			photos.add(key);
+		}
+		String source = "quarantine/" + UlidCreator.getMonotonicUlid() + "/1";
+		MediaApiTestSupport.storedObject(store, Bucket.QUARANTINE, source, Duration.ofMinutes(56));
+		try {
+			sweeper.sweep();
+
+			assertTrue(photos.stream().allMatch(key -> MediaApiTestSupport.objectExists(Bucket.MEDIA, key)));
+			assertFalse(MediaApiTestSupport.objectExists(Bucket.QUARANTINE, source));
+			assertTrue(jdbc.queryForObject("select media_count from survey_media_incidents where kind ="
+					+ " 'ORPHAN_OVERDUE' and resolved_at is null", Integer.class) >= 1500);
+			assertEquals("DELETION_OVERDUE", jdbc.queryForObject("select pause_reason from survey_media_health where"
+					+ " id = 1", String.class));
+		} finally {
+			photos.forEach(key -> store.delete(Bucket.MEDIA, key));
+			jdbc.update("update survey_media_incidents set resolved_at = greatest(?, opened_at) where resolved_at is null",
+					Timestamp.from(Instant.now()));
+		}
 	}
 
 	@Test

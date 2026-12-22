@@ -15,7 +15,7 @@ public class IntakeSwitchesConfig {
 
     public IntakeSwitchesConfig(Environment environment) {
         boolean intake = environment.getProperty(INTAKE, Boolean.class, false);
-        boolean directCreate = environment.getProperty(DIRECT_CREATE, Boolean.class, true);
+        boolean directCreate = environment.getProperty(DIRECT_CREATE, Boolean.class, false);
         if (intake && directCreate) {
             throw new IllegalStateException(INTAKE + " and " + DIRECT_CREATE + " cannot both be on.");
         }

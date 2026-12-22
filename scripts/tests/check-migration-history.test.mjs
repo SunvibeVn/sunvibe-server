@@ -197,3 +197,122 @@ test("works in a repository path with spaces", () => {
     { prefix: "sv ci with space " },
   );
 });
+
+// The order of new migrations (SV-107 INF-11): Flyway runs without out-of-order, so an environment that already applied
+// a later version refuses to start on an earlier one.
+
+/** A migration of another module, committed on main after the fork. */
+function mainMovesOn(dir, path, content = "select 1;\n") {
+  git(dir, "checkout", "-q", "main");
+  writeFile(dir, path, content);
+  commitAll(dir, "main moves on");
+  git(dir, "checkout", "-q", "feature/x");
+}
+
+for (const [what, version] of [["earlier than", "202610091159"], ["equal to", "202610091200"]]) {
+  test(`fails when a new migration's version is ${what} the base's latest one, whatever its module`, () => {
+    withBranch((dir) => {
+      writeFile(dir, `modules/survey-service/src/main/resources/db/migration/V${version}__late.sql`, "select 1;\n");
+      commitAll(dir, "add migration");
+      const result = runHook(SCRIPT, { cwd: dir, args: ["main"] });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, new RegExp(`V${version}__late\\.sql`));
+      assert.match(result.stderr, /202610091200/);
+    });
+  });
+}
+
+test("fails when the base got a later migration after the fork", () => {
+  withBranch((dir) => {
+    writeFile(dir, `${MIG}/V202610191200__add_x.sql`, "select 1;\n");
+    commitAll(dir, "add migration");
+    assert.equal(runHook(SCRIPT, { cwd: dir, args: ["main"] }).status, 0);
+    mainMovesOn(dir, "app/src/main/resources/db/migration/V202610201200__later_on_main.sql");
+    const result = runHook(SCRIPT, { cwd: dir, args: ["main"] });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stderr, /V202610191200__add_x\.sql/);
+    assert.match(result.stderr, /202610201200/);
+  });
+});
+
+test("the order covers Java migrations, as the new one and as the latest one", () => {
+  const java = (version) => `modules/auth-service/src/main/java/db/migration/V${version}__Backfill_y.java`;
+  withBranch((dir) => {
+    writeFile(dir, java("202610081200"), "class Y {}\n");
+    commitAll(dir, "add early java migration");
+    assert.equal(runHook(SCRIPT, { cwd: dir, args: ["main"] }).status, 1);
+  });
+  withBranch((dir) => {
+    writeFile(dir, `${MIG}/V202610191200__add_x.sql`, "select 1;\n");
+    commitAll(dir, "add migration");
+    mainMovesOn(dir, java("202610201200"), "class Y {}\n");
+    assert.equal(runHook(SCRIPT, { cwd: dir, args: ["main"] }).status, 1);
+  });
+});
+
+test("a migration the base already holds is not new, even when the base has later ones", () => {
+  withBranch((dir) => {
+    const own = `${MIG}/V202610191200__add_x.sql`;
+    writeFile(dir, own, "select 1;\n");
+    commitAll(dir, "add migration");
+    mainMovesOn(dir, own); // the squash merge of an earlier pull request of the same branch
+    mainMovesOn(dir, `${MIG}/V202610201200__later_on_main.sql`);
+    const result = runHook(SCRIPT, { cwd: dir, args: ["main"] });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  });
+});
+
+test("fails when the version of a new migration is not a yyyyMMddHHmm timestamp", () => {
+  withBranch((dir) => {
+    writeFile(dir, `${MIG}/V9_1__odd.sql`, "select 1;\n");
+    commitAll(dir, "add migration");
+    const result = runHook(SCRIPT, { cwd: dir, args: ["main"] });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /V9_1__odd\.sql/);
+  });
+});
+
+test("accepts any version when the base has no migration", () => {
+  const repo = makeRepo({ "README.md": "x\n" });
+  try {
+    git(repo.dir, "checkout", "-q", "-b", "feature/x");
+    writeFile(repo.dir, BASE_MIG, "create table roles();\n");
+    commitAll(repo.dir, "first migration");
+    const result = runHook(SCRIPT, { cwd: repo.dir, args: ["main"] });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("checks the order of an untracked migration only with --include-worktree", () => {
+  withBranch((dir) => {
+    writeFile(dir, `${MIG}/V202610081200__early.sql`, "select 1;\n");
+    assert.equal(runHook(SCRIPT, { cwd: dir, args: ["main"] }).status, 0);
+    const result = runHook(SCRIPT, { cwd: dir, args: ["main", "--include-worktree"] });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /V202610081200__early\.sql/);
+  });
+});
+
+test("the two migrations of the open pull request 143 are reported and do not fail the check", () => {
+  const folder = "modules/brokerage-service/src/main/resources/db/migration";
+  const known = [
+    `${folder}/V202612131000__add_brokerage_agreement_photo_withdrawal_dates.sql`,
+    `${folder}/V202612131001__create_brokerage_agreement_photo_consent_withdrawals.sql`,
+  ];
+  withBranch((dir) => {
+    known.forEach((path) => writeFile(dir, path, "select 1;\n"));
+    commitAll(dir, "add migrations");
+    mainMovesOn(dir, `${MIG}/V202612211105__later_on_main.sql`);
+    const result = runHook(SCRIPT, { cwd: dir, args: ["main"] });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    for (const path of known) {
+      assert.ok(result.stdout.includes(`::warning file=${path}::`), result.stdout);
+    }
+
+    writeFile(dir, `${folder}/V202612131002__another.sql`, "select 1;\n");
+    commitAll(dir, "one more");
+    assert.equal(runHook(SCRIPT, { cwd: dir, args: ["main"] }).status, 1);
+  });
+});

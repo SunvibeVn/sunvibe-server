@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -60,15 +61,36 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
     }
 
     @Override
+    public Optional<OwnerLead> findAssignedByIdForShare(OwnerLeadId id, String assigneeUserId) {
+        return jpaRepository.findForShareByIdAndAssignedUserId(id.getValue(), assigneeUserId).map(mapper::toDomain);
+    }
+
+    @Override
     public Optional<OwnerLead> findByIdForUpdate(OwnerLeadId id) {
         return jpaRepository.findForNoKeyUpdateById(id.getValue()).map(mapper::toDomain);
     }
 
     @Override
-    public List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, Optional<String> assigneeUserId) {
-        List<OwnerLeadJpaRepository.CycleRow> rows = assigneeUserId
-                .map(assignee -> jpaRepository.findByStatusInAndAssignedUserId(statuses, assignee))
-                .orElseGet(() -> jpaRepository.findByStatusIn(statuses));
+    public List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, String assigneeUserId) {
+        // A null would mean "assigned to nobody" to the derived query
+        return cycles(jpaRepository.findByStatusInAndAssignedUserId(statuses,
+                Objects.requireNonNull(assigneeUserId, "assigneeUserId")));
+    }
+
+    @Override
+    public List<LeadCycle> findCyclesOf(Collection<OwnerLeadId> ids, Collection<OwnerLeadStatus> statuses,
+                                        Optional<String> assigneeUserId) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        String[] leadIds = ids.stream().map(OwnerLeadId::getValue).toArray(String[]::new);
+        String[] names = statuses.stream().map(OwnerLeadStatus::name).toArray(String[]::new);
+        return cycles(assigneeUserId
+                .map(assignee -> jpaRepository.findCyclesByIdsAndAssignedUserId(leadIds, names, assignee))
+                .orElseGet(() -> jpaRepository.findCyclesByIds(leadIds, names)));
+    }
+
+    private static List<LeadCycle> cycles(List<OwnerLeadJpaRepository.CycleRow> rows) {
         return rows.stream().map(row -> new LeadCycle(row.getId(), row.getIntentCycle(), row.getStatus(),
                 row.getAssignedUserId(), row.getRequestCode())).toList();
     }
@@ -133,6 +155,10 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
         if (criteria.requestCode().isPresent()) {
             String requestCode = criteria.requestCode().get();
             filters = filters.and((root, query, cb) -> cb.equal(root.get("requestCode"), requestCode));
+        }
+        // JPA takes the offset as an int: a page past the largest one is a page past the end, not an error
+        if ((long) page * size > Integer.MAX_VALUE) {
+            return new PageResult<>(List.of(), page, size, jpaRepository.count(filters));
         }
         // The id breaks the tie between leads created at the same instant, so the pages never overlap
         Page<OwnerLeadEntity> found = jpaRepository.findAll(filters,

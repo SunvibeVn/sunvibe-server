@@ -20,6 +20,7 @@ import vn.sunvibe.auth.core.testsupport.RecordingAuditLog;
 import vn.sunvibe.auth.core.testsupport.RecordingEmailService;
 import vn.sunvibe.auth.core.testsupport.RecordingSmsSender;
 import vn.sunvibe.auth.core.testsupport.TestOtpHasher;
+import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -256,6 +257,8 @@ class PasswordForgotServiceTest {
         assertEquals(PasswordForgotService.GENERIC_SMS_MESSAGE, response.message());
         assertEquals(1, sms.sent.size());
         assertEquals(PHONE_KEY, sms.sent.getFirst().phoneNumber());
+        assertTrue(sms.sent.getFirst().message().startsWith("Ma dat lai mat khau 43space cua ban la " + sms.lastCode()
+                + "."), sms.sent.getFirst().message());
         var token = resetTokens.all().getFirst();
         assertEquals(VerificationChannel.PHONE, token.getChannel());
         assertEquals(token.getToken(), PasswordResetToken.hashToken(response.resetToken()));
@@ -314,9 +317,12 @@ class PasswordForgotServiceTest {
     }
 
     @Test
-    void execute_repeatWithinCooldownGetsAFreshExpiryLikeAnUnknownAddress() throws InterruptedException {
+    void execute_repeatWithinCooldownGetsAFreshExpiryLikeAnUnknownAddress() {
         PasswordForgotResult first = forgot(EMAIL);
-        Thread.sleep(5);
+        Instant afterFirst = AppClock.currentUTC();
+        while (!AppClock.currentUTC().isAfter(afterFirst)) {
+            Thread.onSpinWait(); // the second request reads a later time than the first
+        }
         PasswordForgotResult repeated = forgot(EMAIL);
 
         assertTrue(repeated.expiresAt().isAfter(first.expiresAt()),

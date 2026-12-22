@@ -453,6 +453,17 @@ class MediaCreateApiPostgresTest extends MediaApiTestBase {
 				"VALIDATION_FAILED", "caption");
 	}
 
+	/** SV-087: PostgreSQL refuses U+0000 in text: a 400 on the field, never a 500. */
+	@Test
+	void nulInCaption_400() throws Exception {
+		Draft draft = draft(saleA);
+
+		assertError(media.create(saleA, draft.id(), MediaApiTestSupport.body(MediaApiTestSupport.newKey(), null,
+				"EXTERIOR_ACCESS", "Cổng\u0000 chính", 1000L, MediaApiTestSupport.sha("nul"))), 400,
+				"VALIDATION_FAILED", "caption");
+		assertEquals(List.of(), media.photos(draft.id()));
+	}
+
 	@Test
 	void sharedCategoryOutsideParts_400() throws Exception {
 		Draft draft = draft(saleA);

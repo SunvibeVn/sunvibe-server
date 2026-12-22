@@ -126,15 +126,18 @@ public class SurveyChecklistQueryService implements SurveyChecklistQueryUseCase 
     }
 
     /**
-     * Plan PD-4: the viewer's live lead cycles from the lead queue, then one page of their SUBMITTED revisions. A row
-     * costs no statement of its own: appointments, exclusion facts and names are each read once for the page, so
-     * {@code canReview} here is the read's answer at a fixed cost (S-18). The list shows no record text and writes no
-     * access log, as the survey list; opening a revision does.
+     * Plan PD-4: the leads with a SUBMITTED revision, which of them the viewer sees in a live cycle, then one page of
+     * those revisions. The lead side is asked only about these leads, not about every open one (SV-086); they include
+     * the leads whose revision nobody decided before they closed. A row costs no statement of its own: appointments,
+     * exclusion facts and names are each read once for the page, so {@code canReview} here is the read's answer at a
+     * fixed cost (S-18). The list shows no record text and writes no access log, as the survey list; opening a revision
+     * does.
      */
     @Override
     @Transactional(readOnly = true)
     public PageResult<ReviewQueueItem> reviewQueue(SurveyViewer viewer, int page, int size) {
-        List<LeadCycle> live = leads.visibleOpenLeadCycles(viewer);
+        List<String> submitted = checklists.findSubmittedLeadIds();
+        List<LeadCycle> live = submitted.isEmpty() ? List.of() : leads.visibleOpenLeadCycles(submitted, viewer);
         if (live.isEmpty()) {
             return new PageResult<>(List.of(), page, size, 0L);
         }

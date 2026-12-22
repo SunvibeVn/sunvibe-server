@@ -297,6 +297,8 @@ class PasswordResetServiceTest {
         assertTrue(user.isPhoneVerified());
         assertEquals(UserStatus.ACTIVE, user.getUserStatus());
         assertEquals(1, sms.sent.size(), "the owner is told by SMS");
+        assertEquals("Mat khau tai khoan 43space cua ban vua duoc dat lai. Neu khong phai ban, hay lien he ho tro ngay.",
+                sms.sent.getFirst().message());
         assertTrue(email.sent.isEmpty());
         assertTrue(audit.types().contains(AuditEventType.PHONE_VERIFIED));
     }

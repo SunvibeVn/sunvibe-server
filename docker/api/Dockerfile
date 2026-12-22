@@ -1,5 +1,5 @@
 # The API image (cleanup spec S-13; W35a plan Task S1). Built where it runs, with BuildKit (Docker Engine 23 or later):
-#   docker compose -f docker/test-env/compose.yaml build      (or: docker build -f docker/api/Dockerfile .)
+#   scripts/ops/build-api-image.sh      (an image built without GIT_COMMIT names no commit: check-api-image.sh refuses it)
 # The build context is the repo root; .dockerignore keeps env files, build output and .git out of it, and the build stage
 # copies only what Gradle needs. Tests run in CI, not here. No secret is read at build time: every value comes from the
 # environment of the running container. JVM options come from JAVA_TOOL_OPTIONS, set by the compose file.
@@ -26,5 +26,9 @@ RUN groupadd --system --gid 10001 sunvibe \
 # create it without the execute bit and the user could not reach the jar.
 COPY --from=build --chown=0:0 --chmod=0444 /src/app.jar /opt/sunvibe/app.jar
 USER 10001:10001
+# The commit the image was built from; scripts/ops/build-api-image.sh passes it and check-api-image.sh refuses `unknown`.
+# A build's own --label of this name wins over it.
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision="${GIT_COMMIT}"
 EXPOSE 8081
 ENTRYPOINT ["java", "-jar", "/opt/sunvibe/app.jar"]

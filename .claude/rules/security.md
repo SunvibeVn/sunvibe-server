@@ -33,8 +33,8 @@ paths:
   security spec approved (auth-email-access BR-7).
 - Input: every request DTO is a @Valid record with bounds (@NotBlank, @Size, @Min/@Max, @Pattern); SQL only through
   JPA or bound parameters, never string concatenation; never return exception messages, stack traces or request values
-  in an error. Free text that reaches PostgreSQL refuses NUL (U+0000): the database cannot store it, and it may answer
-  500 (SV-087, not reproduced). Keep spring.jackson.datatype.enum.fail-on-numbers-for-enums on: without it a JSON number
+  in an error. Text that reaches PostgreSQL, a query parameter included, refuses NUL (U+0000), or it answers 500
+  (SV-087): @StorableText on the texts of an acquisition request, SurveyText in survey-service. Keep spring.jackson.datatype.enum.fail-on-numbers-for-enums on: without it a JSON number
   selects an enum by ordinal.
 - CORS allow-list from app.cors.allowed-origins per profile; allowCredentials=true; never "*".
 - No PII (phone, ID card number, email, address) in logs. The username, when an account has one, is a phone number: log

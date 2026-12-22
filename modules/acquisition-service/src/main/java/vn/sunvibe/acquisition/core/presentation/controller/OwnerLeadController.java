@@ -46,6 +46,7 @@ import vn.sunvibe.acquisition.core.presentation.dto.response.LeadNoteResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadPageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.OwnerLeadDetailResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.OwnerLeadSummaryResponse;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 
 import java.util.List;
@@ -107,7 +108,7 @@ public class OwnerLeadController {
             @Parameter(description = "Keep only leads of this ward", example = "20242",
                     schema = @Schema(maxLength = 10))
             @RequestParam(name = "wardCode", required = false)
-            @Size(max = 10, message = "Ward code must be at most 10 characters.") String wardCode,
+            @Size(max = 10, message = "Ward code must be at most 10 characters.") @StorableText String wardCode,
             @Parameter(description = "Find one lead by its request code, SV-XXXX-XXXX. Case and outer spaces are "
                     + "ignored. Works with every scope and returns the lead only when the caller may see it in that "
                     + "scope; a code that is unknown and a code the caller may not see give the same empty page. A "
@@ -120,7 +121,8 @@ public class OwnerLeadController {
                     + "An empty value gives 400, so clients omit the parameter",
                     schema = @Schema(minLength = 1, maxLength = 26))
             @RequestParam(name = "assigneeUserId", required = false)
-            @Size(min = 1, max = 26, message = "Assignee must be 1 to 26 characters.") String assigneeUserId,
+            @Size(min = 1, max = 26, message = "Assignee must be 1 to 26 characters.") @StorableText
+            String assigneeUserId,
             @Parameter(description = "Zero-based page number")
             @RequestParam(name = "page", defaultValue = "0")
             @Min(value = 0, message = "Page must be 0 or more.") int page,
