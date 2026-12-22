@@ -10,6 +10,8 @@
 BEGIN TRANSACTION READ ONLY;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
+-- A parallel plan prints the lines in another order on a large table
+SET LOCAL max_parallel_workers_per_gather = 0;
 
 SELECT 'review_migrations_missing', (8 - count(*))::text, 'STOP unless 0' FROM flyway_schema_history
     WHERE success AND version IN ('202611041530', '202611041531', '202611041532', '202611041533', '202611041534',

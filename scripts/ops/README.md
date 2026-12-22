@@ -188,8 +188,8 @@ quarantine bucket holds nothing outside `quarantine/health/` (survey-media spec 
 **Conditions.** B1 holds and photos are served: a submission needs uploads, a decision needs reading. The web app of the
 same release is deployed. On a database that was migrated step by step, the two deploys of section 7 ("The checklist
 review deploy", "The requalification deploy") were done with **every old instance stopped**.
-`q checklist-review-status.sql`: the first three lines say 0. Its last lines are the migration times SV-090 asks for:
-keep them.
+`q checklist-review-status.sql`: each line with `STOP unless 0` says 0. Its last lines are the migration times SV-090 asks
+for: keep them.
 
 **Command.** `APP_SURVEY_CHECKLIST_SUBMISSIONENABLED=true`, restart.
 
