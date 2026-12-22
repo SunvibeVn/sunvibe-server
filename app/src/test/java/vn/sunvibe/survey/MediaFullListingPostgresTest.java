@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +31,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 
 import vn.sunvibe.survey.core.application.service.media.MediaFullListingJob;
+import vn.sunvibe.survey.core.application.service.media.MediaOrphanGuard;
 import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
 import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.survey.core.domain.model.media.ListingRun;
@@ -80,6 +83,8 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	@Qualifier("Ulid")
 	private IdGenerator<String> ulids;
 
+	private final List<String> created = new ArrayList<>();
+
 	@BeforeEach
 	void clean() {
 		jdbc.update("delete from survey_media_listing_runs");
@@ -89,6 +94,9 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	@AfterEach
 	void reset() {
 		store.reset();
+		// a kept orphan must not weigh on the share the next sweep of the shared store judges (SV-213)
+		created.forEach(key -> store.delete(Bucket.MEDIA, key));
+		created.clear();
 		jdbc.update("delete from survey_media_listing_runs");
 		jdbc.update("update survey_media_incidents set resolved_at = greatest(?, opened_at) where resolved_at is null",
 				Timestamp.from(Instant.now()));
@@ -131,7 +139,7 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 		assertTrue(job(probes).runOnce());
 
 		assertNull(jdbc.queryForObject("select finished_at from survey_media_listing_runs", Timestamp.class),
-				"the run stopped at its second page");
+				"the run stopped before it listed to the end");
 		assertTrue(jdbc.queryForObject("select media_count from survey_media_incidents where kind = 'ORPHAN_OVERDUE'"
 				+ " and resolved_at is null", Integer.class) >= 1);
 		assertNotNull(pausedSince());
@@ -219,6 +227,7 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	@Test
 	void undeletableOrphans_loggedByIdOnly_atMostTenPerPage() {
 		MediaApiTestSupport.storedObject(store, Bucket.MEDIA, "media/0-holiday-photo.jpg", Duration.ofHours(2));
+		created.add("media/0-holiday-photo.jpg");
 		for (int i = 0; i < 22; i++) {
 			orphan(Duration.ofHours(2));
 		}
@@ -228,7 +237,8 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 		appender.start();
 		logger.addAppender(appender);
 		try {
-			assertTrue(listing.runOnce());
+			// SV-213: 23 orphans and few stored photos would stop the deletes; the operator's override lets them run
+			assertTrue(job(new RecordingProbeRequests(), true).runOnce());
 		} finally {
 			logger.detachAppender(appender);
 			store.failDeletes.set(false);
@@ -246,6 +256,32 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 				appender.list.toString());
 		assertTrue(appender.list.stream().noneMatch(event -> event.getFormattedMessage().contains("holiday")),
 				appender.list.toString());
+	}
+
+	/**
+	 * SV-213: with most objects unknown to the database (an empty or wrongly restored one) the run deletes nothing, opens
+	 * the incident, pauses intake and keeps a clean sweep from opening it again. The orphans are older than the sweep's
+	 * 48 hours, as after a restore nobody looked at for days.
+	 */
+	@Test
+	void mostObjectsWithoutRows_nothingDeleted_incidentPauseAndBlockedResume() {
+		List<String> photos = new ArrayList<>();
+		for (int i = 0; i < 1500; i++) {
+			photos.add(orphanCreated(Duration.ofDays(20)));
+		}
+
+		assertTrue(listing.runOnce());
+
+		assertTrue(photos.stream().allMatch(key -> MediaApiTestSupport.objectExists(Bucket.MEDIA, key)));
+		assertTrue(jdbc.queryForObject("select undeleted_count from survey_media_listing_runs where finished_at is not"
+				+ " null", Integer.class) >= 1500);
+		assertTrue(jdbc.queryForObject("select media_count from survey_media_incidents where kind = 'ORPHAN_OVERDUE'"
+				+ " and resolved_at is null", Integer.class) >= 1500);
+		assertEquals("DELETION_OVERDUE", jdbc.queryForObject("select pause_reason from survey_media_health where"
+				+ " id = 1", String.class));
+		assertTrue(runs.blocksResume());
+		sweeper.sweep();
+		assertNotNull(pausedSince(), "a clean sweep of the last 48 hours does not open intake");
 	}
 
 	@Test
@@ -344,7 +380,12 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 
 	/** The full listing as the context builds it, with probe requests recorded. */
 	private MediaFullListingJob job(MediaProbeRequests probes) {
-		return new MediaFullListingJob(runs, variants, store, incidents, health, clock, ulids, probes);
+		return job(probes, false);
+	}
+
+	private MediaFullListingJob job(MediaProbeRequests probes, boolean force) {
+		return new MediaFullListingJob(runs, new MediaOrphanGuard(store, variants, force), store, incidents, health,
+				clock, ulids, probes);
 	}
 
 	private static final class RecordingProbeRequests implements MediaProbeRequests {
@@ -364,6 +405,15 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	private String orphan(Duration age) {
 		String key = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
 		MediaApiTestSupport.storedObject(store, Bucket.MEDIA, key, age);
+		created.add(key);
+		return key;
+	}
+
+	/** An orphan whose photo id is as old as its object. */
+	private String orphanCreated(Duration age) {
+		String key = "media/" + UlidCreator.getUlid(Instant.now().minus(age).toEpochMilli()) + "/1/FULL";
+		MediaApiTestSupport.storedObject(store, Bucket.MEDIA, key, age);
+		created.add(key);
 		return key;
 	}
 

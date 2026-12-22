@@ -6,6 +6,9 @@ public enum MediaIncidentKind {
     SOURCE_OVERDUE,
     /** Removed content not deleted 24 hours after its request (held photos have no request). */
     CONTENT_DELETION_OVERDUE,
-    /** An object under {@code media/} that no committed row references, older than 24 hours. */
+    /**
+     * An object under {@code media/} that no committed row references, older than 24 hours, or of any age when the
+     * orphan safety stop keeps it (SV-213).
+     */
     ORPHAN_OVERDUE
 }
