@@ -40,6 +40,7 @@ import vn.sunvibe.acquisition.core.domain.model.consent.ConsentPurpose;
 import vn.sunvibe.acquisition.core.domain.model.consent.ConsentRecord;
 import vn.sunvibe.acquisition.core.domain.model.consent.ConsentRecordId;
 import vn.sunvibe.acquisition.core.domain.model.idempotency.IdempotencyRecord;
+import vn.sunvibe.acquisition.core.domain.model.idempotency.NoteIdempotencyRecord;
 import vn.sunvibe.acquisition.core.domain.model.lead.AskingPrice;
 import vn.sunvibe.acquisition.core.domain.model.lead.GeoPoint;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLead;
@@ -55,6 +56,7 @@ import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritory;
 import vn.sunvibe.acquisition.core.domain.repository.ConsentRecordDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.DuplicateCandidateDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.IdempotencyKeyDomainRepository;
+import vn.sunvibe.acquisition.core.domain.repository.NoteIdempotencyKeyDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainRepository;
@@ -96,6 +98,9 @@ class AcquisitionPersistencePostgresTest {
 
 	@Autowired
 	private IdempotencyKeyDomainRepository idempotencyKeys;
+
+	@Autowired
+	private NoteIdempotencyKeyDomainRepository noteKeys;
 
 	@Autowired
 	private SaleTerritoryDomainRepository territories;
@@ -506,6 +511,38 @@ class AcquisitionPersistencePostgresTest {
 		assertTrue(idempotencyKeys.findByKey("new-0001").isPresent());
 	}
 
+	/**
+	 * History-pages spec HP-17: an old key is deleted and saved again in one transaction, after it was read there. The
+	 * delete is a bulk statement, so without clearing the session the second save would update the row that is gone.
+	 */
+	@Test
+	void noteIdempotencyKeys_saveFindDeleteAndSaveAgain_roundTrip() {
+		OwnerLead lead = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.NEW, T0));
+		for (long id = 1; id <= 2; id++) {
+			activities.save(OwnerLeadActivity.load(id, lead.getId(), OwnerLeadActivityType.NOTE_ADDED, ASSIGNEE, null,
+					null, null, null, "Called the owner", null, T0, null, null, null));
+		}
+		NoteIdempotencyRecord first = new NoteIdempotencyRecord(ASSIGNEE, "key-0001", HASH, 1L, T0);
+		NoteIdempotencyRecord again = new NoteIdempotencyRecord(ASSIGNEE, "key-0001", "b".repeat(64), 2L, T1);
+
+		noteKeys.save(first);
+		assertEquals(Optional.of(first), noteKeys.find(ASSIGNEE, "key-0001"));
+		assertTrue(noteKeys.find(OTHER_USER, "key-0001").isEmpty());
+		assertEquals("Called the owner", activities.findById(1L).orElseThrow().getNote());
+		assertTrue(activities.findById(3L).isEmpty());
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			assertEquals(Optional.of(first), noteKeys.find(ASSIGNEE, "key-0001"));
+			assertEquals(0, noteKeys.deleteCreatedBefore(ASSIGNEE, "key-0001", T0));
+			assertEquals(0, noteKeys.deleteCreatedBefore(OTHER_USER, "key-0001", T1));
+			assertEquals(1, noteKeys.deleteCreatedBefore(ASSIGNEE, "key-0001", T1));
+			assertEquals(0, noteKeys.deleteCreatedBefore(ASSIGNEE, "key-0001", T1));
+			noteKeys.save(again);
+		});
+
+		assertEquals(Optional.of(again), noteKeys.find(ASSIGNEE, "key-0001"));
+		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM owner_lead_note_idempotency_keys", Integer.class));
+	}
+
 	// ==================== sale territory (read side) ====================
 
 	@Test
@@ -547,6 +584,23 @@ class AcquisitionPersistencePostgresTest {
 		assertEquals(0, jdbc.queryForObject(
 				"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
 				Integer.class));
+	}
+
+	/** History-pages spec HP-12: the same key text of two users is two locks, so one never waits for the other. */
+	@Test
+	void lockNoteKey_isPerUserAndNeedsATransaction() {
+		assertThrows(IllegalStateException.class, () -> locks.lockNoteKey(ASSIGNEE, "key-0001"));
+
+		Integer held = new TransactionTemplate(transactionManager).execute(status -> {
+			locks.lockNoteKey(ASSIGNEE, "key-0001");
+			locks.lockNoteKey(OTHER_USER, "key-0001");
+			locks.lockNoteKey(ASSIGNEE, "key-0001");
+			return jdbc.queryForObject(
+					"SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
+					Integer.class);
+		});
+
+		assertEquals(2, held);
 	}
 
 	// ==================== helpers ====================

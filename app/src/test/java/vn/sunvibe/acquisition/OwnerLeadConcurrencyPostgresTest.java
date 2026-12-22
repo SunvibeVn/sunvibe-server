@@ -1,8 +1,11 @@
 package vn.sunvibe.acquisition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.http.HttpRequest;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -517,7 +520,83 @@ class OwnerLeadConcurrencyPostgresTest {
 		assertEquals(0, notes(lead));
 	}
 
+	// ==================== the key of a note (SV-245, history-pages spec HP-10) ====================
+
+	/**
+	 * HP-10: the first request holds the lock of the key and waits on the lead's row; the retry waits for the key, not
+	 * for the row, and answers with the note the first one saved.
+	 */
+	@Test
+	void note_sameKeyWhileTheFirstIsInFlight_waitsAndReplays() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		Callable<Result> send = () -> note(lead, "race-plain-0001", Map.of("note", "Đã gọi"));
+
+		List<Result> results = behind(lead, send, send);
+
+		assertSavedOnceAndReplayed(results);
+		assertEquals(1, notes(lead));
+	}
+
+	/** HP-10, HP-14: a note that writes the lead reads it without a lock; only the key keeps the retry from it. */
+	@Test
+	void noteWithNextAction_sameKeyInFlight_writesTheLeadOnce() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		long version = version(lead);
+		Callable<Result> send = () -> note(lead, "race-next-0001",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", "2027-01-20T03:00:00Z"));
+
+		List<Result> results = behind(lead, send, send);
+
+		assertSavedOnceAndReplayed(results);
+		assertEquals(1, notes(lead));
+		assertEquals(version + 1, version(lead));
+	}
+
+	/**
+	 * HP-10: the lead changes under the first request, which loses with 409 and rolls back, its key with it. The retry
+	 * that waited finds no key, reads the lead as it is now and saves the note.
+	 */
+	@Test
+	void note_sameKeyWhenTheFirstRollsBack_isSaved() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		long version = version(lead);
+		Callable<Result> send = () -> note(lead, "race-rollback-0001",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", "2027-01-20T03:00:00Z"));
+
+		Future<Result> first;
+		Future<Result> second;
+		try (ExecutorService pool = Executors.newCachedThreadPool()) {
+			try (Hold hold = new Hold(pool,
+					"update owner_leads set version = version + 1 where id = ? returning id", lead)) {
+				first = pool.submit(send);
+				awaitWaiters(1);
+				second = pool.submit(send);
+				awaitWaiters(2);
+			}
+			assertEquals(409, first.get(60, TimeUnit.SECONDS).status(), first.get().rawBody());
+			assertEquals("CONCURRENT_MODIFICATION", first.get().body().path("code").asString());
+			assertEquals(201, second.get(60, TimeUnit.SECONDS).status(), second.get().rawBody());
+			assertNull(second.get().header("Idempotent-Replayed"));
+		}
+		assertEquals(1, notes(lead));
+		assertEquals(version + 2, version(lead));
+	}
+
 	// ==================== Helpers ====================
+
+	private Result note(String leadId, String key, Map<String, Object> body) throws Exception {
+		return api.send(api.request(sale1, LEADS + "/" + leadId + "/activities")
+				.header("Content-Type", "application/json").header("Idempotency-Key", key)
+				.POST(HttpRequest.BodyPublishers.ofString(api.json().writeValueAsString(body), StandardCharsets.UTF_8))
+				.build());
+	}
+
+	private static void assertSavedOnceAndReplayed(List<Result> results) {
+		assertEquals(List.of(201, 201), statuses(results), results.get(1).rawBody());
+		assertNull(results.get(0).header("Idempotent-Replayed"));
+		assertEquals("true", results.get(1).header("Idempotent-Replayed"));
+		assertEquals(results.get(0).body(), results.get(1).body());
+	}
 
 	/**
 	 * A row lock a test transaction takes on the pool and holds until it is closed (the Hold of

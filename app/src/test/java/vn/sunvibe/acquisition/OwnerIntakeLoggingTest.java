@@ -101,6 +101,11 @@ class OwnerIntakeLoggingTest {
 				}
 
 				@Override
+				public Optional<OwnerLeadActivity> findById(long id) {
+					return real.findById(id);
+				}
+
+				@Override
 				public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
 					return real.findByLeadIdOrderByOccurredAt(leadId);
 				}

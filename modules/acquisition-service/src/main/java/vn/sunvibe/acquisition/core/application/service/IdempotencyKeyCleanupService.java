@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.acquisition.core.application.usecase.IdempotencyKeyCleanupUseCase;
 import vn.sunvibe.acquisition.core.domain.repository.IdempotencyKeyDomainRepository;
+import vn.sunvibe.acquisition.core.domain.repository.NoteIdempotencyKeyDomainRepository;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
@@ -21,6 +22,7 @@ public class IdempotencyKeyCleanupService implements IdempotencyKeyCleanupUseCas
     static final Duration KEY_LIFETIME = Duration.ofHours(24);
 
     private final IdempotencyKeyDomainRepository idempotencyKeys;
+    private final NoteIdempotencyKeyDomainRepository noteKeys;
 
     @Override
     @Transactional

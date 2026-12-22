@@ -70,6 +70,11 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
     }
 
     @Override
+    public Optional<OwnerLeadActivity> findById(long id) {
+        return activities.stream().filter(activity -> activity.getId() == id).findFirst();
+    }
+
+    @Override
     public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
         return activities.stream()
                 .filter(activity -> activity.getLeadId().equals(leadId))

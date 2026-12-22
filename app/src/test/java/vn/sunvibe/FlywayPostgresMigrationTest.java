@@ -37,6 +37,13 @@ class FlywayPostgresMigrationTest {
 			"properties", "property_images", "property_amenity", "property_rules", "property_document",
 			"property_prices", "property_availability", "amenity_types", "rule_categories", "document_types");
 
+	/**
+	 * Checked apart from the list of the baseline test: every branch adds its files at the end of that list, so two
+	 * branches that do conflict there.
+	 */
+	private static final String NOTE_KEYS_MIGRATION =
+			"V202612222350__create_owner_lead_note_idempotency_keys.sql";
+
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -48,6 +55,7 @@ class FlywayPostgresMigrationTest {
 	void migrate_emptyDatabase_appliesTheBaselineMigrations() {
 		List<String> applied = jdbc.queryForList(
 				"SELECT script FROM flyway_schema_history ORDER BY installed_rank", String.class);
+		assertTrue(applied.remove(NOTE_KEYS_MIGRATION), "not applied: " + NOTE_KEYS_MIGRATION);
 
 		assertEquals(
 				List.of("V202610150220__create_permission_tables.sql", "V202610150221__create_property_tables.sql",

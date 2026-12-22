@@ -30,6 +30,10 @@ public class PostgresIntakeLockAdapter implements IntakeLockPort {
         lock("phone:" + phoneNormalized);
     }
 
+    @Override
+    public void lockNoteKey(String userId, String key) {
+    }
+
     private void lock(String text) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("An intake lock needs an active transaction.");

@@ -39,7 +39,7 @@ class AcquisitionSchemaPostgresTest {
 	private static final List<String> ACQUISITION_TABLES = List.of(
 			"consent_records", "owner_leads", "owner_lead_duplicate_candidates", "owner_lead_activities",
 			"owner_lead_access_logs", "owner_intake_idempotency_keys", "sale_territories", "sale_territory_changes",
-			"owner_lead_intent_changes");
+			"owner_lead_intent_changes", "owner_lead_note_idempotency_keys");
 
 	/** The 12 values of doc 09 (rebuild/09-lifecycle-and-rules.md, OwnerLead). */
 	private static final List<String> LEAD_STATUSES = List.of(
@@ -426,6 +426,22 @@ class AcquisitionSchemaPostgresTest {
 				""".replace("@TABLES@", tableList), String.class);
 
 		assertEquals(List.of(), unindexed, "foreign key columns without an index starting at them");
+	}
+
+	/** History-pages spec section 4: one key per user, one key per note, and the key goes with its note. */
+	@Test
+	void schema_noteIdempotencyKeys_hasTheDocumentedColumnsKeysAndCascade() {
+		assertEquals(Map.of(
+				"user_id", "character varying(26) NOT NULL",
+				"idempotency_key", "character varying(64) NOT NULL",
+				"request_hash", "character(64) NOT NULL",
+				"activity_id", "bigint NOT NULL",
+				"created_at", "timestamp with time zone NOT NULL"), columnsOf("owner_lead_note_idempotency_keys"));
+		assertEquals(List.of("user_id", "idempotency_key"), indexColumns("owner_lead_note_idempotency_keys_pkey"));
+		assertEquals(List.of("activity_id"), indexColumns("owner_lead_note_idempotency_keys_activity_id_key"));
+		assertEquals(List.of("CASCADE"), jdbc.queryForList(
+				"SELECT delete_rule FROM information_schema.referential_constraints WHERE constraint_name = ?",
+				String.class, "fk_owner_lead_note_idempotency_keys_activity_id"));
 	}
 
 	@Test

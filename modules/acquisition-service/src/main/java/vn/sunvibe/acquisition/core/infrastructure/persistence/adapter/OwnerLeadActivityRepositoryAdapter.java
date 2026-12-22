@@ -44,6 +44,11 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
     }
 
     @Override
+    public Optional<OwnerLeadActivity> findById(long id) {
+        return Optional.empty();
+    }
+
+    @Override
     public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
         return jpaRepository.findByLeadIdOrderByOccurredAtAscIdAsc(leadId.getValue()).stream()
                 .map(mapper::toDomain)

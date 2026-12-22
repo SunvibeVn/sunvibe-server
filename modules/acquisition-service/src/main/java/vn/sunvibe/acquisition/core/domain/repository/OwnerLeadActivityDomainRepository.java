@@ -18,6 +18,8 @@ public interface OwnerLeadActivityDomainRepository {
 
     void save(OwnerLeadActivity activity);
 
+    Optional<OwnerLeadActivity> findById(long id);
+
     /** The history of one lead, oldest first. */
     List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId);
 

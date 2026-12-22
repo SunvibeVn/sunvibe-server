@@ -1,10 +1,14 @@
 package vn.sunvibe.acquisition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.acquisition.AcquisitionApiTestSupport.assertSecurityBody;
 import static vn.sunvibe.acquisition.AcquisitionApiTestSupport.fieldNames;
 
+import java.net.http.HttpRequest;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -154,7 +158,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	@Test
 	void history_rowAddedBetweenPages_doesNotShiftTheNextPage() throws Exception {
 		String lead = submit();
-		notes(lead, 58);
+		writeNotes(lead, 58);
 		List<JsonNode> before = newestFirstOfDetail(lead);
 		JsonNode first = okHistory(lead, null);
 
@@ -259,7 +263,193 @@ class OwnerLeadHistoryApiPostgresTest {
 				page.path("properties").path("items").path("items").path("$ref").asString());
 	}
 
+	// ==================== the key of a note ====================
+
+	/**
+	 * HP-9: the second answer is the first note, equal in every field, also to the row the detail and the History read
+	 * back. The next action has nine digits after the second; the database keeps six.
+	 */
+	@Test
+	void note_sameKeyTwice_savesOneRowAndMarksTheReplay() throws Exception {
+		String lead = submit();
+		Map<String, Object> body = Map.of("note", "Gọi không nghe máy",
+				"nextActionAt", "2027-01-20T03:00:00.123456789Z");
+
+		Result first = note(sale, lead, "retry-key-0001", body);
+		Result second = note(sale, lead, "retry-key-0001", body);
+
+		assertEquals(201, first.status(), first.rawBody());
+		assertNull(first.header("Idempotent-Replayed"));
+		assertEquals(201, second.status(), second.rawBody());
+		assertEquals("true", second.header("Idempotent-Replayed"));
+		assertEquals(first.body(), second.body());
+		assertEquals("2027-01-20T03:00:00.123456Z", first.body().path("activity").path("nextActionAt").asString());
+		assertEquals(1, notes(lead));
+		assertEquals(first.body().path("activity"), okHistory(lead, null).path("items").get(0));
+		assertEquals(first.body().path("activity"), newestFirstOfDetail(lead).get(0));
+	}
+
+	/** HP-11: nothing is saved, and the answer names neither the key nor the note. */
+	@Test
+	void note_sameKeyOtherBody_returns409KeyReused() throws Exception {
+		String lead = submit();
+		assertEquals(201, note(sale, lead, "other-body-0001", Map.of("note", "Đã gọi")).status());
+
+		assertKeyReused(note(sale, lead, "other-body-0001", Map.of("note", "Đã nhắn tin")));
+		assertKeyReused(note(sale, lead, "other-body-0001",
+				Map.of("note", "Đã gọi", "nextActionAt", "2027-01-20T03:00:00Z")));
+
+		assertEquals(1, notes(lead));
+	}
+
+	@Test
+	void note_sameKeyOnAnotherLead_returns409KeyReused() throws Exception {
+		String lead = submit();
+		String other = submit();
+		assertEquals(201, note(sale, lead, "other-lead-0001", Map.of("note", "Đã gọi")).status());
+
+		assertKeyReused(note(sale, other, "other-lead-0001", Map.of("note", "Đã gọi")));
+
+		assertEquals(0, notes(other));
+	}
+
+	/** HP-12: the key belongs to its sender. */
+	@Test
+	void note_sameKeyByTwoUsers_savesTwoRows() throws Exception {
+		String lead = submit();
+
+		Result ofSale = note(sale, lead, "two-users-0001", Map.of("note", "Đã gọi"));
+		Result ofLeader = note(leader, lead, "two-users-0001", Map.of("note", "Đã gọi"));
+
+		assertEquals(201, ofSale.status(), ofSale.rawBody());
+		assertEquals(201, ofLeader.status(), ofLeader.rawBody());
+		assertNull(ofLeader.header("Idempotent-Replayed"));
+		assertEquals(leader.userId(), ofLeader.body().path("activity").path("actorUserId").asString());
+		assertEquals(2, notes(lead));
+	}
+
+	/** HP-13: the note was saved before the lead was closed, so the retry succeeds and shows the lead as it is now. */
+	@Test
+	void note_replayAfterClose_returns201WithTheClosedLead() throws Exception {
+		String lead = submit();
+		assertEquals(201, note(sale, lead, "closed-0001", Map.of("note", "Đã gọi")).status());
+		assertEquals(200, api.post(sale, LEADS + "/" + lead + "/status-changes",
+				Map.of("toStatus", "REJECTED", "expectedVersion", 0, "reason", "Không cho thuê nữa")).status());
+
+		Result replay = note(sale, lead, "closed-0001", Map.of("note", "Đã gọi"));
+		Result fresh = note(sale, lead, "closed-0002", Map.of("note", "Đã gọi"));
+
+		assertEquals(201, replay.status(), replay.rawBody());
+		assertEquals("true", replay.header("Idempotent-Replayed"));
+		assertEquals("REJECTED", replay.body().path("lead").path("status").asString());
+		assertEquals(409, fresh.status(), fresh.rawBody());
+		assertEquals("INVALID_STATE_TRANSITION", fresh.body().path("code").asString());
+	}
+
+	/** HP-13, acquisition-owner-lead-queue BR-2: the former SALE learns nothing more about the lead, key or not. */
+	@Test
+	void note_replayAfterReassignment_isTheMissingIdAnswer() throws Exception {
+		String lead = submit();
+		assertEquals(201, note(sale, lead, "moved-0001", Map.of("note", "Đã gọi")).status());
+		assertEquals(200, api.post(leader, LEADS + "/" + lead + "/assign",
+				Map.of("assigneeUserId", otherSale.userId(), "expectedVersion", 0)).status());
+
+		Result hidden = note(sale, lead, "moved-0001", Map.of("note", "Đã gọi"));
+		Result missing = note(sale, UNKNOWN_LEAD, "moved-0002", Map.of("note", "Đã gọi"));
+
+		assertEquals(404, hidden.status(), hidden.rawBody());
+		assertEquals(withoutCorrelationId(missing.body()), withoutCorrelationId(hidden.body()));
+	}
+
+	/** HP-15: the value is refused and not repeated; a bad body is answered first. */
+	@Test
+	void note_badKey_returns400OnTheHeader() throws Exception {
+		String lead = submit();
+
+		for (String key : List.of("short", "a".repeat(65), "with space 01", "semi;colon-01")) {
+			Result result = note(sale, lead, key, Map.of("note", "Đã gọi"));
+
+			assertEquals(400, result.status(), result.rawBody());
+			assertEquals("VALIDATION_FAILED", result.body().path("code").asString(), result.rawBody());
+			assertEquals(1, result.body().path("errors").size(), result.rawBody());
+			assertEquals("Idempotency-Key", result.body().path("errors").get(0).path("field").asString());
+			assertFalse(result.rawBody().contains(key), result.rawBody());
+		}
+		assertEquals("note", note(sale, lead, "short", Map.of("note", " ")).body().path("errors").get(0).path("field")
+				.asString());
+		assertEquals(0, notes(lead));
+	}
+
+	/** HP-17: after 24 hours the key names nothing any more, also when the daily job has not run yet. */
+	@Test
+	void note_keyOlderThan24h_savesANewRow() throws Exception {
+		String lead = submit();
+		Map<String, Object> body = Map.of("note", "Đã gọi", "nextActionAt", "2027-01-20T03:00:00Z");
+		assertEquals(201, note(sale, lead, "expired-0001", body).status());
+		assertEquals(1, jdbc.update("update owner_lead_note_idempotency_keys set created_at = ?"
+				+ " where user_id = ? and idempotency_key = 'expired-0001'",
+				Timestamp.from(Instant.now().minusSeconds(25 * 3600)), sale.userId()));
+
+		Result later = note(sale, lead, "expired-0001", body);
+		Result replay = note(sale, lead, "expired-0001", body);
+
+		assertEquals(201, later.status(), later.rawBody());
+		assertNull(later.header("Idempotent-Replayed"));
+		assertEquals(2, later.body().path("lead").path("version").asInt());
+		assertEquals("true", replay.header("Idempotent-Replayed"));
+		assertEquals(later.body().path("activity"), replay.body().path("activity"));
+		assertEquals(2, notes(lead));
+	}
+
+	/** HP-16: no key, no key row. */
+	@Test
+	void note_withoutKey_leavesNoKeyRow() throws Exception {
+		String lead = submit();
+
+		assertEquals(201, note(sale, lead, null, Map.of("note", "Đã gọi")).status());
+		assertEquals(201, note(sale, lead, "with-key-0001", Map.of("note", "Đã gọi")).status());
+
+		assertEquals(1, count("select count(*) from owner_lead_note_idempotency_keys k"
+				+ " join owner_lead_activities a on a.id = k.activity_id where a.lead_id = ?", lead));
+		assertEquals(2, notes(lead));
+	}
+
+	/** History-pages spec 3.2: the header is optional and the replay is documented. */
+	@Test
+	void note_contract_documentsTheOptionalKeyAndTheReplay() throws Exception {
+		JsonNode operation = api.get(null, "/v3/api-docs").body().path("paths")
+				.path(LEADS + "/{leadId}/activities").path("post");
+
+		List<String> parameters = new ArrayList<>();
+		operation.path("parameters").forEach(parameter -> parameters.add(parameter.path("in").asString() + " "
+				+ parameter.path("name").asString() + " " + parameter.path("required").asBoolean()));
+		assertEquals(List.of("path leadId true", "header Idempotency-Key false"), parameters);
+		assertTrue(operation.path("responses").path("201").path("headers").has("Idempotent-Replayed"));
+		assertTrue(operation.path("responses").path("409").path("description").asString()
+				.contains("IDEMPOTENCY_KEY_REUSED"));
+	}
+
 	// ==================== Helpers ====================
+
+	private Result note(TestUser caller, String leadId, String keyOrNull, Map<String, Object> body) throws Exception {
+		HttpRequest.Builder request = api.request(caller, LEADS + "/" + leadId + "/activities")
+				.header("Content-Type", "application/json");
+		if (keyOrNull != null) {
+			request.header("Idempotency-Key", keyOrNull);
+		}
+		return api.send(request.POST(HttpRequest.BodyPublishers.ofString(api.json().writeValueAsString(body),
+				StandardCharsets.UTF_8)).build());
+	}
+
+	private static void assertKeyReused(Result result) {
+		assertEquals(409, result.status(), result.rawBody());
+		assertEquals("IDEMPOTENCY_KEY_REUSED", result.body().path("code").asString(), result.rawBody());
+		assertEquals(0, result.body().path("errors").size(), result.rawBody());
+	}
+
+	private int notes(String leadId) {
+		return count("select count(*) from owner_lead_activities where lead_id = ? and type = 'NOTE_ADDED'", leadId);
+	}
 
 	private TestUser loggedIn(String role) throws Exception {
 		TestUser user = api.createUser(UserStatus.ACTIVE, role);
@@ -276,7 +466,7 @@ class OwnerLeadHistoryApiPostgresTest {
 		return leadId;
 	}
 
-	private void notes(String leadId, int count) {
+	private void writeNotes(String leadId, int count) {
 		for (int minute = 1; minute <= count; minute++) {
 			row(ROW_IDS.incrementAndGet(), leadId, "note " + minute, T0.plusSeconds(60L * minute));
 		}
@@ -315,8 +505,11 @@ class OwnerLeadHistoryApiPostgresTest {
 	}
 
 	private int accessLogs(String leadId) {
-		Integer count = jdbc.queryForObject("select count(*) from owner_lead_access_logs where lead_id = ?",
-				Integer.class, leadId);
+		return count("select count(*) from owner_lead_access_logs where lead_id = ?", leadId);
+	}
+
+	private int count(String sql, Object... args) {
+		Integer count = jdbc.queryForObject(sql, Integer.class, args);
 		return count == null ? 0 : count;
 	}
 }

@@ -45,7 +45,7 @@ public class OwnerLeadRequestConverter {
     }
 
     public AddLeadNoteCommand toCommand(String leadId, AddLeadNoteRequest request) {
-        return new AddLeadNoteCommand(leadId, request.note(), request.nextActionAt());
+        return new AddLeadNoteCommand(leadId, request.note(), request.nextActionAt(), null);
     }
 
     /**

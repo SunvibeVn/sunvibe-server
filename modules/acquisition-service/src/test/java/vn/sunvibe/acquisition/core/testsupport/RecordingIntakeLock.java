@@ -23,4 +23,9 @@ public class RecordingIntakeLock implements IntakeLockPort {
     public void lockPhone(String phoneNormalized) {
         locks.add("phone:" + phoneNormalized);
     }
+
+    @Override
+    public void lockNoteKey(String userId, String key) {
+        locks.add("note:" + userId + ":" + key);
+    }
 }

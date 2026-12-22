@@ -23,6 +23,7 @@ import vn.sunvibe.acquisition.core.application.shared.external.survey.LeadSurvey
 import vn.sunvibe.acquisition.core.application.shared.external.survey.LeadSurveyStop;
 import vn.sunvibe.acquisition.core.application.shared.external.survey.SurveyAppointmentRef;
 import vn.sunvibe.acquisition.core.application.shared.external.survey.SurveyState;
+import vn.sunvibe.acquisition.core.application.shared.lock.IntakeLockPort;
 import vn.sunvibe.acquisition.core.application.usecase.OwnerLeadCommandUseCase;
 import vn.sunvibe.acquisition.core.domain.exception.IntentChangeNotAllowedException;
 import vn.sunvibe.acquisition.core.domain.exception.InvalidLeadCommandException;
@@ -38,6 +39,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntentChange;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
 import vn.sunvibe.acquisition.core.domain.repository.DuplicateCandidateDomainRepository;
+import vn.sunvibe.acquisition.core.domain.repository.NoteIdempotencyKeyDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadIntentChangeDomainRepository;
@@ -87,6 +89,8 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
     private final LeadAssigneeDirectoryPort assigneeDirectory;
     private final LeadSurveyPort surveys;
     private final OwnerLeadIntentChangeDomainRepository intentChanges;
+    private final NoteIdempotencyKeyDomainRepository noteKeys;
+    private final IntakeLockPort locks;
     private final StaffNames staffNames;
     private final IdGenerator<Long> idGenerator;
 
@@ -94,6 +98,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
                                    DuplicateCandidateDomainRepository duplicateCandidates,
                                    LeadVisibility visibility, LeadAssigneeDirectoryPort assigneeDirectory,
                                    LeadSurveyPort surveys, OwnerLeadIntentChangeDomainRepository intentChanges,
+                                   NoteIdempotencyKeyDomainRepository noteKeys, IntakeLockPort locks,
                                    @Qualifier("Snowflake") IdGenerator<Long> idGenerator) {
         this.leads = leads;
         this.activities = activities;
@@ -102,6 +107,8 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         this.assigneeDirectory = assigneeDirectory;
         this.surveys = surveys;
         this.intentChanges = intentChanges;
+        this.noteKeys = noteKeys;
+        this.locks = locks;
         this.staffNames = new StaffNames(assigneeDirectory);
         this.idGenerator = idGenerator;
     }
@@ -279,7 +286,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         List<String> staffIds = new ArrayList<>(StaffNames.idsOf(activity));
         staffIds.add(lead.getAssignedUserId());
         Map<String, String> names = staffNames.lookup(staffIds);
-        return new LeadNoteResult(LeadActivityView.of(activity, names), summary(viewer, lead, names));
+        return new LeadNoteResult(LeadActivityView.of(activity, names), summary(viewer, lead, names), false);
     }
 
     /**
