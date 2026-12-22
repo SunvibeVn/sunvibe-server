@@ -44,6 +44,7 @@ import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteExc
 import vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool;
+import vn.sunvibe.survey.core.domain.policy.media.MediaFileRules;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 
 /**
@@ -54,13 +55,15 @@ import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
  * directory and those of instances whose lock is free (stopped or crashed), never a running instance's bodies (code
  * review M8, SV-069). The bytes are counted and hashed while they are written; the total deadline is checked between
  * reads. A failed read of the request and a failed disk are told apart: the first is an incomplete body, the second is
- * this server's fault.
+ * this server's fault. At start-up a disk smaller than every body this instance may receive at once is warned about
+ * (SV-415); it never stops the start.
  */
 @Component
 public class MediaSpool implements MediaBodySpool {
 
     private static final Logger log = LoggerFactory.getLogger(MediaSpool.class);
     private static final int BUFFER = 64 * 1024;
+    private static final long MIB = 1024 * 1024;
     private static final String LOCK = ".lock";
     private static final Pattern INSTANCE_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     /** survey-media spec A-17: a body file is gone within an hour of receipt; older earlier-layout files are swept. */
@@ -74,21 +77,29 @@ public class MediaSpool implements MediaBodySpool {
     private final Path root;
     private final Path directory;
     private final MediaClock clock;
+    /** How many bodies this instance may keep at once; 0 when none can arrive (uploads off). */
+    private final int bodiesAtOnce;
     private FileChannel lockChannel;
     private FileLock lock;
 
     @Autowired
     public MediaSpool(MediaProperties media, MediaClock clock) {
-        this(Path.of(media.getSpoolDir()), media.getInstanceId(), clock);
+        this(Path.of(media.getSpoolDir()), media.getInstanceId(), clock,
+                media.isUploadEnabled() ? media.getBodies().getPerInstance() : 0);
     }
 
     public MediaSpool(Path root, String instanceId, MediaClock clock) {
+        this(root, instanceId, clock, 0);
+    }
+
+    private MediaSpool(Path root, String instanceId, MediaClock clock, int bodiesAtOnce) {
         if (instanceId == null || !INSTANCE_ID.matcher(instanceId).matches()) {
             throw new IllegalArgumentException("The media instance id is letters, digits, '-' or '_' (1 to 64).");
         }
         this.root = root;
         this.directory = root.resolve(instanceId);
         this.clock = clock;
+        this.bodiesAtOnce = bodiesAtOnce;
     }
 
     /**
@@ -118,10 +129,38 @@ public class MediaSpool implements MediaBodySpool {
             deleteBodies(directory);
             sweepStoppedInstances();
             sweepEarlierLayout();
+            warnWhenDiskTooSmall();
         } catch (IOException e) {
             // a failed start runs no @PreDestroy: give the lock back here
             stop();
             throw new UncheckedIOException("The survey media spool directory cannot be prepared.", e);
+        }
+    }
+
+    /**
+     * One warning when the disk cannot hold every body this instance may receive at once: uploads would then answer 503
+     * under load. Only the size of the disk is compared, not its free space or what other instances keep on it.
+     */
+    private void warnWhenDiskTooSmall() {
+        long needed = bodiesAtOnce * MediaFileRules.MAX_FILE_BYTES;
+        if (needed == 0) {
+            return;
+        }
+        long size;
+        try {
+            size = diskBytes();
+        } catch (IOException e) {
+            // the message may name the path
+            size = 0;
+        }
+        if (size <= 0) {
+            // a tmpfs without a limit reports 0
+            log.info("The size of the survey media spool disk is not known; {} bodies at once need {} MiB",
+                    bodiesAtOnce, needed / MIB);
+        } else if (size < needed) {
+            log.warn("The survey media spool disk holds {} MiB, but {} bodies at once need {} MiB: enlarge the disk of "
+                    + "app.survey.media.spool-dir or lower app.survey.media.bodies.per-instance", size / MIB,
+                    bodiesAtOnce, needed / MIB);
         }
     }
 
@@ -278,6 +317,11 @@ public class MediaSpool implements MediaBodySpool {
     private static MediaSpoolUnavailableException unavailable(IOException e) {
         logFailure(e);
         return new MediaSpoolUnavailableException();
+    }
+
+    /** The size of the disk that holds the bodies. Package-private so a test can choose it. */
+    long diskBytes() throws IOException {
+        return Files.getFileStore(directory).getTotalSpace();
     }
 
     /** The body file, for writing. Package-private so a test can make the disk fail. */

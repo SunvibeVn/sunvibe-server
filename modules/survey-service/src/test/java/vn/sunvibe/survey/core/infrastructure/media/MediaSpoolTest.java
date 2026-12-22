@@ -34,6 +34,8 @@ import ch.qos.logback.core.read.ListAppender;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
 import vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool.SpooledBody;
+import vn.sunvibe.survey.core.domain.policy.media.MediaFileRules;
+import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 import vn.sunvibe.survey.core.testsupport.InMemoryBodySpool;
 
 /**
@@ -323,6 +325,86 @@ class MediaSpoolTest {
         for (String id : List.of("", "../x", "a/b", "a\\b", ".")) {
             assertThrows(IllegalArgumentException.class, () -> new MediaSpool(root, id, () -> now), id);
         }
+    }
+
+    /** SV-415: a disk too small for every body at once is told at start-up; the server starts, no path is logged. */
+    @Test
+    void diskSmallerThanEveryBodyAtOnce_oneWarnWithBothNumbersAndTheSetting_starts() throws Exception {
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            MediaSpool spool = startOnDisk(true, 16 * MediaFileRules.MAX_FILE_BYTES - 1);
+
+            assertEquals(1, logs.list.size(), logs.list.toString());
+            assertEquals(Level.WARN, logs.list.get(0).getLevel());
+            String message = logs.list.get(0).getFormattedMessage();
+            assertTrue(message.contains("holds 319 MiB"), message);
+            assertTrue(message.contains("need 320 MiB"), message);
+            assertTrue(message.contains("app.survey.media.bodies.per-instance"), message);
+            assertFalse(message.contains(temp.getFileName().toString()), message);
+            spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(600)).close();
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+    }
+
+    /** SV-415: enough room, an unknown size (0 on a tmpfs without a limit) and uploads switched off are no warning. */
+    @Test
+    void diskLargeEnough_sizeUnknown_orUploadsOff_noWarn_starts() throws Exception {
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            startOnDisk(true, 16 * MediaFileRules.MAX_FILE_BYTES).stop();
+            startOnDisk(true, 0).stop();
+            startOnDisk(true, null).stop();
+            startOnDisk(false, 1).stop();
+
+            assertTrue(logs.list.stream().noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN)),
+                    logs.list.toString());
+            assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage()
+                    .contains(temp.getFileName().toString())), logs.list.toString());
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+    }
+
+    /** SV-415: the size comes from the real disk of the spool directory (no disk holds 40 PiB). */
+    @Test
+    void diskSize_readFromTheSpoolDirectory() {
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            MediaProperties media = properties(true);
+            media.getBodies().setPerInstance(Integer.MAX_VALUE);
+            MediaSpool spool = new MediaSpool(media, () -> now);
+            started.add(spool);
+            spool.start();
+
+            assertEquals(1, logs.list.size(), logs.list.toString());
+            assertEquals(Level.WARN, logs.list.get(0).getLevel());
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+    }
+
+    /** A started spool on a disk of that size; null: the size cannot be read. */
+    private MediaSpool startOnDisk(boolean uploads, Number size) {
+        MediaSpool spool = new MediaSpool(properties(uploads), () -> now) {
+            @Override
+            long diskBytes() throws IOException {
+                if (size == null) {
+                    throw new IOException("Mount point not found: " + temp);
+                }
+                return size.longValue();
+            }
+        };
+        started.add(spool);
+        spool.start();
+        return spool;
+    }
+
+    private MediaProperties properties(boolean uploads) {
+        MediaProperties media = new MediaProperties();
+        media.setSpoolDir(temp.resolve("spool").toString());
+        media.setUploadEnabled(uploads);
+        return media;
     }
 
     private MediaSpool start(Path root, String instanceId) {

@@ -161,6 +161,11 @@ again. **Cannot be undone:** the accounts made, and what their holders agreed to
 - The spool folder is a mount on tmpfs or on a volume outside backups, and `APP_SURVEY_MEDIA_SPOOLDIR` names it. Unset,
   raw photos go to the temporary folder of the container without a warning. The proxy passes a body of 20 MB and does
   not write it to disk.
+- The disk of the spool folder holds at least `bodies.per-instance` x 20 MiB for each instance that keeps its bodies on
+  it: 320 MiB with the default of 16 (SV-415). At a start with uploads on, a smaller disk gives one warning, "The survey
+  media spool disk holds", with both numbers, and the API starts all the same: enlarge the disk, or lower
+  `APP_SURVEY_MEDIA_BODIES_PERINSTANCE`. The check knows neither the free space nor the other instances, and a size it
+  cannot read is only noted.
 - The owner has settled the open lines of SV-069, the paging of the lead history (SV-055) among them.
 - The incident order of section 1 has a named person.
 
@@ -172,9 +177,9 @@ digest of the image); `APP_SURVEY_MEDIA_PROCESSINGENABLED=true`. Restart, check,
 `APP_SURVEY_MEDIA_UPLOADENABLED=true` and restart again. With one adapter missing the API does not start and names the
 property.
 
-**Check.** `q survey-media-status.sql`: `intake|open` within some minutes, both times minutes old, no open incident. A
-staff member uploads one photo to a checklist: it becomes ready, and `photos_on_their_way` falls back to 0. A request
-for one stored object without a key is refused by the store.
+**Check.** The start-up log has no "The survey media spool disk holds". `q survey-media-status.sql`: `intake|open` within
+some minutes, both times minutes old, no open incident. A staff member uploads one photo to a checklist: it becomes
+ready, and `photos_on_their_way` falls back to 0. A request for one stored object without a key is refused by the store.
 
 **Go back.** `APP_SURVEY_MEDIA_UPLOADENABLED=false` and restart: no new photo; reading, removal and clean-up go on, so
 leave the adapters as they are. To hide every photo: section 3. **Cannot be undone:** once `photos_received_ever` or
