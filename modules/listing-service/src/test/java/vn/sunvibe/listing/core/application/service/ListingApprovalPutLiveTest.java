@@ -22,6 +22,7 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingAccessLogRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
@@ -67,7 +68,8 @@ class ListingApprovalPutLiveTest {
     private final AtomicInteger nextId = new AtomicInteger();
 
     private ListingReviewCommandService service() {
-        return new ListingReviewCommandService(listings, new InMemoryListingAccessLogRepository(), rights, units,
+        return new ListingReviewCommandService(listings, new InMemoryListingPhotoRepository(),
+                new InMemoryListingAccessLogRepository(), rights, units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> 7L,
                 new DisplayConditionsAssembler(rights, units, listings), events);
     }
@@ -220,7 +222,7 @@ class ListingApprovalPutLiveTest {
     }
 
     private static RevisionDecisionCommand approve(int revisionNo) {
-        return new RevisionDecisionCommand(LISTING, revisionNo, VERSION, ReviewOutcome.APPROVED, ReviewCheck.VERSION_1,
+        return new RevisionDecisionCommand(LISTING, revisionNo, VERSION, ReviewOutcome.APPROVED, ReviewCheck.VERSION_2,
                 List.of(), null, null);
     }
 

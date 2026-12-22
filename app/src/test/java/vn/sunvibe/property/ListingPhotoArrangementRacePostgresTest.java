@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 import java.util.Map;
@@ -13,10 +14,10 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 
 /**
- * An arrangement beside a removal and beside the submission on PostgreSQL (listing-publish US-2 AC-5, US-3 AC-4; E06-S13
- * spec 5.7; S13-AC-2). A transaction of the test holds the listing's row; the second command starts only after the first
- * is seen waiting, so they take the row in that order (after {@link ListingPhotoConcurrencyPostgresTest}). Nothing sleeps
- * to order two sides (testing.md). Needs Docker.
+ * An arrangement beside a removal and beside the submission, and a return beside a copy, on PostgreSQL (listing-publish
+ * US-2 AC-5, AC-6, US-3 AC-4; E06-S13 spec 5.7; S13-AC-2, S13-AC-4). A transaction of the test holds the listing's row;
+ * the second command starts only after the first is seen waiting, so they take the row in that order (after
+ * {@link ListingPhotoConcurrencyPostgresTest}). Nothing sleeps to order two sides (testing.md). Needs Docker.
  */
 class ListingPhotoArrangementRacePostgresTest extends ListingPhotoApiTestBase {
 
@@ -119,6 +120,34 @@ class ListingPhotoArrangementRacePostgresTest extends ListingPhotoApiTestBase {
 		assertEquals(200, submitted.status(), submitted.rawBody());
 		assertEquals("PENDING_REVIEW", submitted.body().path("status").asString());
 		assertEquals(List.of(photoId + " cover"), shownPhotos(listingId));
+	}
+
+	/**
+	 * listing-publish US-2 AC-6: the revision is still Pending review while its return waits, so a copy is refused at once;
+	 * the first copy that can be made follows the return and leaves the named photo out.
+	 */
+	@Test
+	void returnWaits_copyOfReviewedRevisionRefused_laterCopyLeavesPhotoOut() throws Exception {
+		String listingId = photoDraft().listingId();
+		String named = readyPhoto(listingId);
+		String kept = readyPhoto(listingId);
+		arranged(listingId, List.of(named, kept), kept);
+		completeAndSubmit(listingId);
+		Map<String, Object> body = ListingReviewApiTestBase.returnBody(dataVersion(listingId),
+				List.of("PHOTO_NOT_ACCEPTED"), ListingReviewApiTestBase.NOTE);
+		body.put("notAcceptedPhotoIds", List.of(named));
+		Future<Result> decision;
+		try (Hold row = holdListing(listingId)) {
+			decision = started(() -> decide(reviewer, listingId, "1", body));
+			awaitWaiters(1);
+			assertCode(409, "REVISION_NOT_COPYABLE", copyRevision(listingId, "1"));
+			assertFalse(decision.isDone());
+		}
+
+		Result returned = answerOf(decision);
+		assertEquals(200, returned.status(), returned.rawBody());
+		copied(listingId);
+		assertEquals(List.of(kept + " cover"), shownPhotos(listingId, "2"));
 	}
 
 	private List<Map<String, Object>> memberships(String listingId) {

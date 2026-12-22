@@ -210,6 +210,20 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
         return photos.isContentBarred(contentSha256);
     }
 
+    /** The memberships in one statement; each photo's mark is a guarded update that keeps an earlier one. */
+    @Override
+    public void markNotAccepted(String listingId, int revisionNo, List<String> photoIds, String reviewerId, Instant at) {
+        if (memberships.markNotAccepted(listingId, revisionNo, photoIds) != photoIds.size()) {
+            throw new IllegalStateException("The return names a photo the revision does not hold.");
+        }
+        photoIds.forEach(photoId -> photos.bar(photoId, reviewerId, at));
+    }
+
+    @Override
+    public List<String> findNotAccepted(String listingId, int revisionNo) {
+        return memberships.findNotAccepted(listingId, revisionNo);
+    }
+
     @Override
     public Optional<ListingPhoto> find(String photoId) {
         return photos.findById(photoId).map(this::detachedPhoto);

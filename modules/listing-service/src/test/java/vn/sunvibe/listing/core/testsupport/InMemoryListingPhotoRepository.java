@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +45,7 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     private final List<PhotoArrangement> arrangements = new ArrayList<>();
     private final Map<String, String> marks = new LinkedHashMap<>();
     private final List<String> markCalls = new ArrayList<>();
+    private final Map<String, Set<String>> notAccepted = new LinkedHashMap<>();
     private final List<String> calls;
 
     public InMemoryListingPhotoRepository() {
@@ -92,7 +94,10 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
         return List.copyOf(arrangements);
     }
 
-    /** The marks set and asked for (listing-publish BR-5), in order; a list of its own, as {@link #arrangements()}. */
+    /**
+     * The marks set and asked for (listing-publish BR-5) and the photos of a return, in order; a list of its own, as
+     * {@link #arrangements()}.
+     */
     public List<String> markCalls() {
         return List.copyOf(markCalls);
     }
@@ -267,6 +272,27 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     public boolean isContentBarred(String contentSha256) {
         markCalls.add("isContentBarred");
         return marks.keySet().stream().map(photos::get).anyMatch(photo -> holds(photo, contentSha256));
+    }
+
+    /** Every membership is checked before one is written, as the adapter's count rolls the whole decision back. */
+    @Override
+    public void markNotAccepted(String listingId, int revisionNo, List<String> photoIds, String reviewerId,
+                                Instant at) {
+        markCalls.add("markNotAccepted " + photoIds);
+        if (!photoIds.stream().allMatch(photoId -> entries.stream().anyMatch(entry ->
+                isOf(entry, listingId, revisionNo) && entry.photoId().equals(photoId) && !entry.removed()))) {
+            throw new IllegalStateException("The return names a photo the revision does not hold.");
+        }
+        notAccepted.computeIfAbsent(listingId + " " + revisionNo, key -> new HashSet<>()).addAll(photoIds);
+        photoIds.forEach(photoId -> marks.putIfAbsent(photoId, reviewerId));
+    }
+
+    @Override
+    public List<String> findNotAccepted(String listingId, int revisionNo) {
+        markCalls.add("findNotAccepted");
+        Set<String> named = notAccepted.getOrDefault(listingId + " " + revisionNo, Set.of());
+        return entries.stream().filter(entry -> isOf(entry, listingId, revisionNo) && named.contains(entry.photoId()))
+                .sorted(READ_ORDER).map(RevisionPhotoEntry::photoId).toList();
     }
 
     @Override

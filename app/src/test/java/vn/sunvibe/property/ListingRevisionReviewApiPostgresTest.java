@@ -87,7 +87,7 @@ class ListingRevisionReviewApiPostgresTest extends ListingReviewApiTestBase {
 						freshness.path("latestValid").asString()));
 		List<String> checklist = new ArrayList<>();
 		body.path("checklist").forEach(check -> checklist.add(check.asString()));
-		assertEquals(FIVE_CHECKS, checklist);
+		assertEquals(SEVEN_CHECKS, checklist);
 		UnitLocationView location = unitLocations.locate(List.of(drafting.chain().unitId())).getFirst();
 		assertNotNull(location.streetOrNull());
 		List<String> shown = Stream.of(location.streetOrNull(), location.locationLabelOrNull(), location.wardNameOrNull())

@@ -40,10 +40,10 @@ class ListingRevisionDecisionReadApiPostgresTest extends ListingReviewApiTestBas
 		}
 
 		JsonNode body = bodies.getFirst();
-		assertEquals(List.of("NEEDS_CHANGES", "true", "[\"CONTENT_MISMATCH\",\"OTHER\"]", "true", NOTE),
+		assertEquals(List.of("NEEDS_CHANGES", "true", "[\"CONTENT_MISMATCH\",\"OTHER\"]", "true", NOTE, "[]"),
 				List.of(body.path("outcome").asString(), String.valueOf(body.path("checklistVersion").isNull()),
 						body.path("changeReasons").toString(), String.valueOf(body.path("rejectionGroup").isNull()),
-						body.path("note").asString()));
+						body.path("note").asString(), body.path("notAcceptedPhotoIds").toString()));
 		assertEquals(jdbc.queryForObject("select decided_at from listing_revision_reviews where listing_id = ?",
 				java.sql.Timestamp.class, listingId).toInstant(), java.time.Instant.parse(body.path("decidedAt")
 				.asString()));
@@ -69,7 +69,7 @@ class ListingRevisionDecisionReadApiPostgresTest extends ListingReviewApiTestBas
 		assertEquals(1, bodies.stream().distinct().count(), bodies.toString());
 	}
 
-	/** RV-9, E06S4-D15: the body holds the six fields and no user id. */
+	/** RV-9, E06S4-D15: the body holds the seven fields and no user id. */
 	@Test
 	void decision_body_noUserId() throws Exception {
 		String listingId = pending();
@@ -80,9 +80,10 @@ class ListingRevisionDecisionReadApiPostgresTest extends ListingReviewApiTestBas
 		assertEquals(200, answer.status(), answer.rawBody());
 		List<String> names = new ArrayList<>();
 		answer.body().properties().forEach(property -> names.add(property.getKey()));
-		assertEquals(List.of("changeReasons", "checklistVersion", "decidedAt", "note", "outcome", "rejectionGroup"),
-				names.stream().sorted().toList());
-		assertEquals(1, answer.body().path("checklistVersion").asInt());
+		assertEquals(List.of("changeReasons", "checklistVersion", "decidedAt", "notAcceptedPhotoIds", "note", "outcome",
+				"rejectionGroup"), names.stream().sorted().toList());
+		assertEquals(2, answer.body().path("checklistVersion").asInt());
+		assertEquals("[]", answer.body().path("notAcceptedPhotoIds").toString());
 		assertFalse(answer.rawBody().contains(reviewer.userId()), answer.rawBody());
 		assertFalse(answer.rawBody().contains(sale.userId()), answer.rawBody());
 	}

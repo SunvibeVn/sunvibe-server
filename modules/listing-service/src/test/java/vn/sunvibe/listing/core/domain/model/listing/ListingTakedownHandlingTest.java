@@ -26,7 +26,7 @@ class ListingTakedownHandlingTest {
     @Test
     void handleTakedownMarks_afterApproval_oneHandlingPerMarkOneHistory() {
         Listing listing = pendingListing();
-        listing.decide(2, RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_1, "V1", NOW), "H1", "H0", NOW);
+        listing.decide(2, RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_2, "V1", NOW), "H1", "H0", NOW);
 
         listing.handleTakedownMarks(2, List.of(mark("T1", "L7"), mark("T2", "L8")), NOTE, "V1", "H2", NOW);
 
@@ -50,7 +50,7 @@ class ListingTakedownHandlingTest {
                 new Attempt("no actor", 2, List.of(mark("T1", "L7")), NOTE, null)));
         for (Attempt attempt : attempts) {
             Listing listing = pendingListing();
-            listing.decide(2, RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_1, "V1", NOW), "H1", "H0", NOW);
+            listing.decide(2, RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_2, "V1", NOW), "H1", "H0", NOW);
 
             assertThrows(IllegalArgumentException.class, () -> listing.handleTakedownMarks(attempt.revisionNo(),
                     attempt.marks(), attempt.note(), attempt.actor(), "H2", NOW), attempt.name());
@@ -70,7 +70,7 @@ class ListingTakedownHandlingTest {
     @Test
     void handleTakedownMarks_twice_illegalState() {
         Listing listing = pendingListing();
-        listing.decide(2, RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_1, "V1", NOW), "H1", "H0", NOW);
+        listing.decide(2, RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_2, "V1", NOW), "H1", "H0", NOW);
         listing.handleTakedownMarks(2, List.of(mark("T1", "L7")), NOTE, "V1", "H2", NOW);
 
         assertThrows(IllegalStateException.class,

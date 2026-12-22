@@ -189,7 +189,7 @@ public class ListingResponseConverter {
     public ListingRevisionDecisionResponse toRevisionDecision(RevisionDecisionView view) {
         return new ListingRevisionDecisionResponse(view.outcome().name(), view.decidedAt(),
                 view.checklistVersionOrNull(), view.changeReasons().stream().map(Enum::name).toList(),
-                nameOrNull(view.rejectionGroupOrNull()), view.noteOrNull());
+                nameOrNull(view.rejectionGroupOrNull()), view.noteOrNull(), view.notAcceptedPhotoIds());
     }
 
     public ListingUnitLocationResponse toUnitLocation(UnitLocationResult result) {

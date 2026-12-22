@@ -35,7 +35,9 @@ public final class ListingPhotoRefusedException extends RuntimeException {
         /** listing-publish US-3 AC-4: an arrangement names every photo the Draft holds now, and no other. */
         PHOTO_LIST_CHANGED(409, "The photos of the revision changed. Read them again."),
         /** listing-publish BR-5: the file is a photo that broke the photo rules; which photo it is is not said. */
-        PHOTO_NOT_REUSABLE(409, "This file belongs to a photo that may not be used again.");
+        PHOTO_NOT_REUSABLE(409, "This file belongs to a photo that may not be used again."),
+        /** listing-publish BR-7: a return names only photos of the revision it decides; which id is not one is not said. */
+        PHOTO_NOT_IN_REVISION(422, "A photo named is not one of this revision.");
 
         private final int status;
         private final String message;

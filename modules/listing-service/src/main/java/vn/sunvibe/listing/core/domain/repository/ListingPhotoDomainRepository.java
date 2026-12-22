@@ -105,6 +105,17 @@ public interface ListingPhotoDomainRepository {
      */
     boolean isContentBarred(String contentSha256);
 
+    /**
+     * Records the photos a return names as not accepted, on their memberships of the revision, and marks each as not to
+     * be used again, as {@link #bar} does (listing-publish BR-5, BR-7; E06-S13 spec 5.4). The caller compared them with
+     * the revision's photos before, so a photo the revision does not hold is a defect and throws
+     * {@link IllegalStateException}.
+     */
+    void markNotAccepted(String listingId, int revisionNo, List<String> photoIds, String reviewerId, Instant at);
+
+    /** The photos of the revision its return named as not accepted, in the revision's photo order. */
+    List<String> findNotAccepted(String listingId, int revisionNo);
+
     /** The photo, whatever its listing: for its processing, which has no user (listing-publish E06-S12 spec 3.1). */
     Optional<ListingPhoto> find(String photoId);
 

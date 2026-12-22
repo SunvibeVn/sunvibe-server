@@ -33,6 +33,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingAccessLogRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
@@ -83,6 +84,7 @@ class ListingReviewCommandServiceTest {
     private static final String NOTE = "  Mô tả thiếu diện tích phòng.\r\n";
 
     private InMemoryListingRepository listings = new InMemoryListingRepository();
+    private final InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository();
     private final InMemoryListingAccessLogRepository accessLogs = new InMemoryListingAccessLogRepository();
     private StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
@@ -90,7 +92,7 @@ class ListingReviewCommandServiceTest {
     private final AtomicInteger nextId = new AtomicInteger();
 
     private ListingReviewCommandService service() {
-        return new ListingReviewCommandService(listings, accessLogs, rights, units,
+        return new ListingReviewCommandService(listings, photos, accessLogs, rights, units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> LOG_ID,
                 new DisplayConditionsAssembler(rights, units, listings), events);
     }
@@ -200,7 +202,7 @@ class ListingReviewCommandServiceTest {
                 () -> assertEquals("R1", decision.revisionId()),
                 () -> assertEquals(ReviewOutcome.APPROVED, decision.outcome()),
                 () -> assertEquals(REVIEWER, decision.decidedBy()),
-                () -> assertEquals(1, decision.checklistVersionOrNull()));
+                () -> assertEquals(2, decision.checklistVersionOrNull()));
         assertEquals(VERSION + 1, listings.stored(LISTING).orElseThrow().rowVersion());
     }
 
@@ -399,7 +401,8 @@ class ListingReviewCommandServiceTest {
                 throw thrown;
             }
         };
-        ListingReviewCommandService service = new ListingReviewCommandService(listings, failingLogs, rights, units,
+        ListingReviewCommandService service = new ListingReviewCommandService(listings, photos, failingLogs, rights,
+                units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> LOG_ID,
                 new DisplayConditionsAssembler(rights, units, listings), events);
 
@@ -604,7 +607,7 @@ class ListingReviewCommandServiceTest {
     }
 
     private static RevisionDecisionCommand approveHandling(String handlingNote) {
-        return new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.APPROVED, ReviewCheck.VERSION_1, List.of(),
+        return new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.APPROVED, ReviewCheck.VERSION_2, List.of(),
                 null, null, handlingNote);
     }
 
@@ -640,7 +643,7 @@ class ListingReviewCommandServiceTest {
 
     private static RevisionDecisionCommand approve(String listingId, Integer revisionNo, long dataVersion) {
         return new RevisionDecisionCommand(listingId, revisionNo, dataVersion, ReviewOutcome.APPROVED,
-                ReviewCheck.VERSION_1, List.of(), null, null);
+                ReviewCheck.VERSION_2, List.of(), null, null);
     }
 
     /** E05's terms equal to RevisionFixtures.inEffectTerms(), as E05 sends them. */

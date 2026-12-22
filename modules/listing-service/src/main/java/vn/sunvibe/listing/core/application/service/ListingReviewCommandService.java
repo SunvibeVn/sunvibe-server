@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.listing.core.application.command.RevisionDecisionCommand;
 import vn.sunvibe.listing.core.application.command.UnitLocationOpenCommand;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
+import vn.sunvibe.listing.core.application.exception.ListingPhotoRefusedException;
 import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
 import vn.sunvibe.listing.core.application.query.RevisionCommandResult;
@@ -35,10 +36,13 @@ import vn.sunvibe.listing.core.domain.model.listing.StopNote;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
 import vn.sunvibe.listing.core.domain.model.listing.TermsMatch;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
+import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingReviewPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.RevisionTermsMatchPolicy;
+import vn.sunvibe.listing.core.domain.policy.photo.RevisionPhotoPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingAccessLogDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.outbox.EventOutboxPort;
@@ -51,6 +55,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Use Case Implementation - the review's commands (listing-publish US-4 AC-2 to AC-5, BR-4, BR-6, BR-7; E06-S4 spec
@@ -59,11 +64,13 @@ import java.util.regex.Pattern;
  * listing; archived, stored or because its agreement ended (a standing E05 no longer returns reads as ended); the data
  * version; the revision; its status; the reviewer's independence from its authors and from the assigned Sale read from
  * E05 now; for an approval only, the terms check against E05's versions read without a lock, then the open takedown
- * marks against the handling reason (listing-publish E06-S9 spec E06S9-D11). The first failing check answers; an
- * approval with marks writes one handling per mark with the decision. The location runs the same checks without a data version, then property's address and one access log row.
- * An approval then tries the put live (E06S6-D7): the listing row lock, E05's share lock and terms, property's
- * availability, and, when the revision goes live, the listing's state and the listing event. Nothing else: no row of
- * another module, and no log line holds a note, a reason, the terms, a display fact or the location.
+ * marks against the handling reason (listing-publish E06-S9 spec E06S9-D11); for a return that names photos only, that
+ * each is a photo of the revision (E06-S13 spec 4.6). The first failing check answers; an approval with marks writes one
+ * handling per mark with the decision, and a return keeps the photos it names and marks each "not used again"
+ * (listing-publish BR-5). The location runs the same checks without a data version, then property's address and one
+ * access log row. An approval then tries the put live (E06S6-D7): the listing row lock, E05's share lock and terms,
+ * property's availability, and, when the revision goes live, the listing's state and the listing event. Nothing else: no
+ * row of another module, and no log line holds a note, a reason, the terms, a display fact or the location.
  */
 @Service
 @Transactional
@@ -72,6 +79,7 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
     private static final Pattern ID = Pattern.compile("^[0-9A-Z]{26}$");
 
     private final ListingDomainRepository listings;
+    private final ListingPhotoDomainRepository photos;
     private final ListingAccessLogDomainRepository accessLogs;
     private final AdvertisingRightPort rights;
     private final UnitInventoryPort units;
@@ -81,11 +89,13 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
     private final EventOutboxPort events;
 
     /** The access log's id is a Snowflake the application draws (ADR-006, E06S4-D18). */
-    public ListingReviewCommandService(ListingDomainRepository listings, ListingAccessLogDomainRepository accessLogs,
-                                       AdvertisingRightPort rights, UnitInventoryPort units, IdGenerator<String> ids,
+    public ListingReviewCommandService(ListingDomainRepository listings, ListingPhotoDomainRepository photos,
+                                       ListingAccessLogDomainRepository accessLogs, AdvertisingRightPort rights,
+                                       UnitInventoryPort units, IdGenerator<String> ids,
                                        @Qualifier("Snowflake") IdGenerator<Long> logIds,
                                        DisplayConditionsAssembler assembler, EventOutboxPort events) {
         this.listings = listings;
+        this.photos = photos;
         this.accessLogs = accessLogs;
         this.rights = rights;
         this.units = units;
@@ -121,6 +131,7 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
         }
         requirePending(target);
         requireIndependent(viewer, target, standing);
+        requirePhotosOf(target, row.listingId(), command.notAcceptedPhotoIds(), now);
         // listing-publish BR-4, US-4 AC-5: an approval only of terms equal to a version of the agreement; a return or a
         // rejection reads no terms, so a reviewer can still return a revision whose terms differ
         if (command.outcome() == ReviewOutcome.APPROVED) {
@@ -144,12 +155,36 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
         boolean wentLive = command.outcome() == ReviewOutcome.APPROVED && tryPutLive(listing, row, revisionNo,
                 command.dataVersion(), now);
         listings.update(listing);
+        if (!command.notAcceptedPhotoIds().isEmpty()) {
+            // listing-publish BR-5, BR-13: after the listing's row, as every command that changes its photos
+            photos.markNotAccepted(row.listingId(), revisionNo, command.notAcceptedPhotoIds(), viewer.userId(), now);
+        }
         if (wentLive) {
             // ADR-014 decision 3: the listing's event in the transaction of the write
             events.append(ListingChangedEvent.now(row.listingId()));
         }
         return new RevisionCommandResult(row.listingId(), revisionNo,
                 wentLive ? RevisionStatus.LIVE : command.outcome().status(), listing.rowVersion() + 1);
+    }
+
+    /**
+     * listing-publish BR-7 (E06-S13 spec 4.6): a return may name only the photos its reader sees in the revision, by the
+     * one policy that says which these are. Without a named photo nothing is read.
+     *
+     * @throws ListingPhotoRefusedException PHOTO_NOT_IN_REVISION; nothing is written
+     */
+    private void requirePhotosOf(ListingRevision target, String listingId, List<String> namedPhotoIds, Instant now) {
+        if (namedPhotoIds.isEmpty()) {
+            return;
+        }
+        Set<String> shown = photos.findMembers(listingId, target.revisionNo()).stream()
+                .map(ListingPhotoDomainRepository.Member::photo)
+                .filter(photo -> RevisionPhotoPolicy.belongs(target.status(), photo, now))
+                .map(ListingPhoto::id)
+                .collect(Collectors.toSet());
+        if (!shown.containsAll(namedPhotoIds)) {
+            throw new ListingPhotoRefusedException(ListingPhotoRefusedException.Reason.PHOTO_NOT_IN_REVISION);
+        }
     }
 
     /**

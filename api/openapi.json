@@ -6721,7 +6721,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED (one entry per broken rule: dataVersion, outcome, checks or changeReasons alone for a list above five elements, checks[i], changeReasons[i], rejectionGroup, note, or decisionMatchesOutcome when the fields are not exactly those of the outcome) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
+            "description" : "VALIDATION_FAILED (one entry per broken rule: dataVersion, outcome, checks or changeReasons alone for a list above seven elements or notAcceptedPhotoIds alone for one above twenty, checks[i], changeReasons[i], rejectionGroup, note, notAcceptedPhotoIds for a malformed or repeated id, or decisionMatchesOutcome when the fields are not exactly those of the outcome, photos named without PHOTO_NOT_ACCEPTED or missing with it included) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
           },
           "401" : {
             "content" : {
@@ -6762,6 +6762,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it meanwhile), REVISION_NOT_PENDING, REVISION_TERMS_MISMATCH (an approval of terms equal to no version of the agreement) or TAKEDOWN_HANDLING_MISMATCH with the entry handlingNote.REQUIRED (an approval of a listing with open takedown marks and no handling reason) or handlingNote.NOT_EXPECTED (a handling reason and no mark); nothing is written"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PHOTO_NOT_IN_REVISION: a photo named as not accepted is not one of the revision's photos (listing-publish BR-7); after the caller's independence, nothing is written"
           },
           "500" : {
             "content" : {
@@ -23932,17 +23942,24 @@
             "description" : "Empty unless NEEDS_CHANGES",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MISMATCH", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ]
+              "enum" : [ "CONTENT_MISMATCH", "PHOTO_NOT_ACCEPTED", "PHOTO_OUTSIDE_CONSENT", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ]
             }
           },
           "checklistVersion" : {
             "type" : [ "integer", "null" ],
             "format" : "int32",
-            "description" : "The checklist version; set for APPROVED"
+            "description" : "The checklist version the approval confirmed, 1 or 2; set for APPROVED"
           },
           "decidedAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "notAcceptedPhotoIds" : {
+            "type" : "array",
+            "description" : "The photos the return named as not accepted, in the revision's photo order; empty unless PHOTO_NOT_ACCEPTED",
+            "items" : {
+              "type" : "string"
+            }
           },
           "note" : {
             "type" : [ "string", "null" ],
@@ -23958,30 +23975,30 @@
             "enum" : [ "SUSPECTED_FRAUD", "WRONG_UNIT", "SERIOUS_VIOLATION", "OTHER", null ]
           }
         },
-        "required" : [ "changeReasons", "checklistVersion", "decidedAt", "note", "outcome", "rejectionGroup" ]
+        "required" : [ "changeReasons", "checklistVersion", "decidedAt", "notAcceptedPhotoIds", "note", "outcome", "rejectionGroup" ]
       },
       "ListingRevisionDecisionRequest" : {
         "type" : "object",
         "properties" : {
           "changeReasons" : {
             "type" : [ "array", "null" ],
-            "description" : "NEEDS_CHANGES: 1 to 5 distinct reasons; otherwise absent",
+            "description" : "NEEDS_CHANGES: 1 to 7 distinct reasons; otherwise absent",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MISMATCH", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ],
-              "pattern" : "CONTENT_MISMATCH|TEXT_RULE_VIOLATION|MISSING_INFORMATION|TERMS_MISMATCH|OTHER"
+              "enum" : [ "CONTENT_MISMATCH", "PHOTO_NOT_ACCEPTED", "PHOTO_OUTSIDE_CONSENT", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ],
+              "pattern" : "CONTENT_MISMATCH|PHOTO_NOT_ACCEPTED|PHOTO_OUTSIDE_CONSENT|TEXT_RULE_VIOLATION|MISSING_INFORMATION|TERMS_MISMATCH|OTHER"
             },
-            "maxItems" : 5
+            "maxItems" : 7
           },
           "checks" : {
             "type" : [ "array", "null" ],
-            "description" : "APPROVED: each of the five checklist codes once, in any order; otherwise absent",
+            "description" : "APPROVED: each of the seven checklist codes once, in any order; otherwise absent",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT" ],
-              "pattern" : "CONTENT_MATCHES_UNIT|TEXT_FOLLOWS_RULES|TERMS_MATCH_AGREEMENT|NO_FRAUD_SIGNS|AGREEMENT_END_AND_RIGHT"
+              "enum" : [ "CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT", "EARLIER_LISTINGS_CHECKED" ],
+              "pattern" : "CONTENT_MATCHES_UNIT|PHOTOS_FOLLOW_RULES|TEXT_FOLLOWS_RULES|TERMS_MATCH_AGREEMENT|NO_FRAUD_SIGNS|AGREEMENT_END_AND_RIGHT|EARLIER_LISTINGS_CHECKED"
             },
-            "maxItems" : 5
+            "maxItems" : 7
           },
           "dataVersion" : {
             "type" : "integer",
@@ -23994,6 +24011,14 @@
             "description" : "Private. APPROVED of a listing whose unit and mode hold an open takedown mark: 1 to 1,000 characters (code points after NFC, trimmed), line feeds allowed; otherwise absent; blank is none",
             "maxLength" : 4000,
             "minLength" : 0
+          },
+          "notAcceptedPhotoIds" : {
+            "type" : [ "array", "null" ],
+            "description" : "NEEDS_CHANGES with PHOTO_NOT_ACCEPTED: 1 to 20 distinct ids of the revision's photos, each then not used again; otherwise absent",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 20
           },
           "note" : {
             "type" : [ "string", "null" ],
@@ -24164,10 +24189,10 @@
           },
           "checklist" : {
             "type" : "array",
-            "description" : "The checklist, version 1, in this order",
+            "description" : "The checklist, version 2, in this order",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT" ]
+              "enum" : [ "CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT", "EARLIER_LISTINGS_CHECKED" ]
             }
           },
           "code" : {

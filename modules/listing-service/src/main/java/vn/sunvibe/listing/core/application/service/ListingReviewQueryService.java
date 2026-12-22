@@ -16,6 +16,7 @@ import vn.sunvibe.listing.core.application.shared.external.property.UnitInventor
 import vn.sunvibe.listing.core.application.usecase.ListingReviewQueryUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.model.listing.AgreementReasonGroup;
+import vn.sunvibe.listing.core.domain.model.listing.ChangeReason;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
@@ -32,6 +33,7 @@ import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingReviewPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.RevisionTermsMatchPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
 import vn.sunvibe.shared.time.AppClock;
@@ -68,6 +70,7 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
     private static final Pattern ID = Pattern.compile("^[0-9A-Z]{26}$");
 
     private final ListingDomainRepository listings;
+    private final ListingPhotoDomainRepository photos;
     private final AdvertisingRightPort rights;
     private final UnitInventoryPort units;
 
@@ -177,13 +180,14 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
                 advertising.pendingOrNull());
         return new RevisionReviewView(row.listingId(), row.code().value(), revision.revisionNo(), revision.status(),
                 row.rowVersion(), reasons.isEmpty(), reasons, advertising, termsMatch, unitOf(row.unitId()),
-                freshnessOf(listings.findFreshnessSummary(row.listingId()), now), ReviewCheck.VERSION_1);
+                freshnessOf(listings.findFreshnessSummary(row.listingId()), now), ReviewCheck.VERSION_2);
     }
 
     /**
      * listing-publish US-4 AC-6 (E06S4-D15, plan E06S4-P3): the decision of one revision for whoever reads the listing
      * (listing BR-5, BR-16: reviewers and managers every listing, a SALE only while the current assignee); a revision
-     * without a decision answers the one "not found". No decider is answered.
+     * without a decision answers the one "not found". No decider is answered. The photos a return named come with it
+     * (listing-publish BR-13), read only for that reason.
      */
     @Override
     public RevisionDecisionView decision(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
@@ -197,9 +201,12 @@ public class ListingReviewQueryService implements ListingReviewQueryUseCase {
         int revisionNo = revisionNoOf(revisionNoOrNull);
         RevisionDecision decision = listings.findDecision(row.listingId(), revisionNo)
                 .orElseThrow(ListingNotFoundException::new);
+        List<String> notAcceptedPhotoIds = decision.changeReasons().contains(ChangeReason.PHOTO_NOT_ACCEPTED)
+                ? photos.findNotAccepted(row.listingId(), revisionNo)
+                : List.of();
         return new RevisionDecisionView(decision.outcome(), decision.decidedAt(), decision.checklistVersionOrNull(),
                 decision.changeReasons(), decision.rejectionGroupOrNull(),
-                decision.noteOrNull() == null ? null : decision.noteOrNull().text());
+                decision.noteOrNull() == null ? null : decision.noteOrNull().text(), notAcceptedPhotoIds);
     }
 
     private static ReviewQueueView.Item itemOf(ReviewCandidate candidate, List<ReviewIneligibility> reasons,

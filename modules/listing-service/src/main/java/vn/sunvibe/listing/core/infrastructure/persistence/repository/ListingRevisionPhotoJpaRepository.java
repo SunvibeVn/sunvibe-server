@@ -8,6 +8,7 @@ import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevision
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevisionPhotoKey;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -47,4 +48,18 @@ public interface ListingRevisionPhotoJpaRepository
     int markRemoved(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo,
                     @Param("photoId") String photoId, @Param("removedBy") String removedBy,
                     @Param("removedAt") Instant removedAt);
+
+    /** Keeps the photos a return named, those the revision still holds; answers the rows written. */
+    @Modifying
+    @Query(value = "UPDATE listing_revision_photos SET not_accepted = TRUE"
+            + " WHERE listing_id = :listingId AND revision_no = :revisionNo AND photo_id IN (:photoIds)"
+            + " AND removed_at IS NULL", nativeQuery = true)
+    int markNotAccepted(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo,
+                        @Param("photoIds") Collection<String> photoIds);
+
+    /** The ids of the photos a return named, in the order of {@link #findMembers}. */
+    @Query("select m.id.photoId from ListingRevisionPhotoEntity m"
+            + " where m.id.listingId = :listingId and m.id.revisionNo = :revisionNo and m.notAccepted = true"
+            + " order by m.position nulls last, m.addedAt, m.id.photoId")
+    List<String> findNotAccepted(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo);
 }
