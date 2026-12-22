@@ -33,6 +33,13 @@ jobs:
           name: wire-contract
           path: app/build/reports/wire-contract/
           retention-days: 14
+      # TEMPORARY (SV-322): the time of each test class in the undivided job, the baseline of the split.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: baseline-results
+          path: "**/build/test-results/test/*.xml"
+          retention-days: 5
       # The checked-in contract must equal what the code exports (H2 test profile, no database needed).
       - name: API contract is fresh (exportOpenApi output equals api/openapi.json)
         run: |
@@ -41,6 +48,27 @@ jobs:
             echo "::error file=api/openapi.json::api/openapi.json is stale: run ./gradlew exportOpenApi and commit it."
             exit 1
           }
+
+  # TEMPORARY (SV-322): which test class starts or reuses which Spring context. Removed with the split.
+  measure-contexts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: ./gradlew :app:test --no-daemon
+        env:
+          LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_TEST_CONTEXT_CACHE: DEBUG
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: measure-contexts
+          path: app/build/test-results/test/*.xml
+          retention-days: 5
 
   # survey-media plan PD-7: the ClamAV adapter and the clamd boundary against a real clamd container. Its own job:
   # the image loads its signatures at start, which the build does not wait for.
