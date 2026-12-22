@@ -399,7 +399,8 @@ public class OwnerLeadController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INVALID_STATE_TRANSITION (field status): the lead is "
                     + "closed; CONCURRENT_MODIFICATION (no field): a note with nextActionAt lost to a change "
-                    + "saved at the same time, or an earlier sending with the same key is still running; or "
+                    + "saved at the same time, or an earlier sending by the caller with the same key is still "
+                    + "running: send it again with the same key, a new key could save the note twice; or "
                     + "IDEMPOTENCY_KEY_REUSED (no field): the caller used the key within "
                     + "24 hours for another lead, note or nextActionAt",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

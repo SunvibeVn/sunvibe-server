@@ -24,6 +24,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -311,7 +312,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	void note_withKey_logsNeitherKeyNorNote(CapturedOutput output) throws Exception {
 		String lead = submit();
 		int start = output.getAll().length();
-		System.out.println("log capture works");
+		LoggerFactory.getLogger(getClass()).info("Nhật ký ghi được");
 
 		assertEquals(201, note(sale, lead, "logged-key-0001", Map.of("note", "Chủ nhà đi vắng")).status());
 		assertEquals(201, note(sale, lead, "logged-key-0001", Map.of("note", "Chủ nhà đi vắng")).status());
@@ -319,7 +320,7 @@ class OwnerLeadHistoryApiPostgresTest {
 		assertEquals(400, note(sale, lead, "logged-key-0001;", Map.of("note", "Chủ nhà đi vắng")).status());
 
 		String logs = output.getAll().substring(start);
-		assertTrue(logs.contains("log capture works"), "nothing was captured");
+		assertTrue(logs.contains("Nhật ký ghi được"), "the capture misses logger output or its accents");
 		assertFalse(logs.contains("logged-key-0001"), logs);
 		assertFalse(logs.contains("Chủ nhà"), logs);
 	}
@@ -453,8 +454,9 @@ class OwnerLeadHistoryApiPostgresTest {
 				+ parameter.path("name").asString() + " " + parameter.path("required").asBoolean()));
 		assertEquals(List.of("path leadId true", "header Idempotency-Key false"), parameters);
 		assertTrue(operation.path("responses").path("201").path("headers").has("Idempotent-Replayed"));
-		assertTrue(operation.path("responses").path("409").path("description").asString()
-				.contains("IDEMPOTENCY_KEY_REUSED"));
+		String conflicts = operation.path("responses").path("409").path("description").asString();
+		assertTrue(conflicts.contains("IDEMPOTENCY_KEY_REUSED"), conflicts);
+		assertTrue(conflicts.contains("send it again with the same key"), conflicts);
 	}
 
 	// ==================== Helpers ====================
