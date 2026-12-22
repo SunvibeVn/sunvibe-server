@@ -116,14 +116,13 @@ public class MediaUploadSteps {
             throw new MediaUploadDisabledException();
         }
         intakeGate.requireOpen();
-        IdentificationContent g1 = (IdentificationContent) groups.lockForShare(checklist.getId(),
-                ChecklistGroup.IDENTIFICATION).document().content();
-        MediaPlacement placement = placement(input, g1);
-
         limits.lockUser(viewer.userId());
         sets.insertIgnoringExisting(checklistId, now);
         MediaSet set = sets.lockForUpdate(checklistId)
                 .orElseThrow(() -> new IllegalStateException("The media set row was just inserted."));
+        IdentificationContent g1 = (IdentificationContent) groups.lockForShare(checklist.getId(),
+                ChecklistGroup.IDENTIFICATION).document().content();
+        MediaPlacement placement = placement(input, g1);
         replay = replay(viewer, viewerCanHold, input, set);
         if (replay.isPresent()) {
             return replay.get();
@@ -229,10 +228,10 @@ public class MediaUploadSteps {
         if (!viewer.userId().equals(checklist.getHolderUserId())) {
             throw new ChecklistTakeoverRequiredException();
         }
-        IdentificationContent g1 = (IdentificationContent) groups.lockForShare(checklist.getId(),
-                ChecklistGroup.IDENTIFICATION).document().content();
         MediaSet set = sets.lockForUpdate(target.checklistId())
                 .orElseThrow(() -> new IllegalStateException("A photo's checklist has its media set."));
+        IdentificationContent g1 = (IdentificationContent) groups.lockForShare(checklist.getId(),
+                ChecklistGroup.IDENTIFICATION).document().content();
         SurveyMedia photo = media.lockForUpdate(List.of(target.mediaId())).stream().findFirst()
                 .orElseThrow(MediaNotFoundException::new);
         requireCreatorAndNotRemoved(viewer, photo);

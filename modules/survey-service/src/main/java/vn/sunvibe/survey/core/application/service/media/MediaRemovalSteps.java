@@ -94,10 +94,10 @@ public class MediaRemovalSteps {
         if (!viewer.userId().equals(checklist.getHolderUserId())) {
             throw new ChecklistTakeoverRequiredException();
         }
-        MediaSet set = sets.lockForUpdate(checklistId)
-                .orElseThrow(() -> new IllegalStateException("A photo's checklist has its media set."));
         SurveyMedia photo = media.lockForUpdate(List.of(id)).stream().findFirst()
                 .orElseThrow(MediaNotFoundException::new);
+        MediaSet set = sets.lockForUpdate(checklistId)
+                .orElseThrow(() -> new IllegalStateException("A photo's checklist has its media set."));
         if (photo.isRemoved()) {
             return new MediaContentResult(items.assemble(photo, viewerCanHold), set.getSetVersion(), null);
         }
