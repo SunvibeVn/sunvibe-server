@@ -563,12 +563,6 @@ public final class MediaApiTestSupport {
 				c -> ((ArrayNode) c.path("spaces")).remove(1));
 	}
 
-	/** The set version: every accepted media command raises it by one, so a lost update shows here. */
-	public long setVersion(String checklistId) {
-		return jdbc.queryForObject("select set_version from survey_media_sets where checklist_id = ?", Long.class,
-				checklistId);
-	}
-
 	/** Releases the lock by ending its transaction. */
 	public record HeldLock(Connection connection, JdbcTemplate jdbc) implements AutoCloseable {
 
