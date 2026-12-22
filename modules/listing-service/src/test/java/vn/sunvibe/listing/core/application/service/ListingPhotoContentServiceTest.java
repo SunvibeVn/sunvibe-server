@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import vn.sunvibe.listing.core.application.command.PhotoBodyInput;
+import vn.sunvibe.listing.core.application.command.PhotoArrangeCommand;
 import vn.sunvibe.listing.core.application.command.PhotoContentCommand;
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
 import vn.sunvibe.listing.core.application.command.PhotoRemoveCommand;
@@ -500,6 +501,11 @@ class ListingPhotoContentServiceTest {
         @Override
         public void remove(PhotoRemoveCommand command, ListingViewer viewer) {
             real.remove(command, viewer);
+        }
+
+        @Override
+        public void arrange(PhotoArrangeCommand command, ListingViewer viewer) {
+            real.arrange(command, viewer);
         }
 
         @Override

@@ -139,6 +139,38 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		return api.get(caller, LISTINGS + "/" + listingId + "/photographers");
 	}
 
+	Result arrangePhotos(TestUser caller, String listingId, String revisionNo, Object body) throws Exception {
+		return api.put(caller, photosPath(listingId, revisionNo) + "/arrangement", body);
+	}
+
+	/** Both properties of an arrangement; a null cover is none yet. */
+	static Map<String, Object> arrangementBody(List<String> photoIds, String coverPhotoIdOrNull) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("photoIds", photoIds);
+		body.put("coverPhotoId", coverPhotoIdOrNull);
+		return body;
+	}
+
+	/** The arrangement of revision 1 by the assigned Sale, which must answer 204. */
+	void arranged(String listingId, List<String> photoIds, String coverPhotoIdOrNull) throws Exception {
+		Result answer = arrangePhotos(sale, listingId, "1", arrangementBody(photoIds, coverPhotoIdOrNull));
+		assertEquals(204, answer.status(), answer.rawBody());
+	}
+
+	/** The photos of revision 1 as the assigned Sale's list shows them, in its order: "id", or "id cover". */
+	List<String> shownPhotos(String listingId) throws Exception {
+		Result answer = readPhotos(sale, listingId, "1");
+		assertEquals(200, answer.status(), answer.rawBody());
+		List<String> shown = new ArrayList<>();
+		answer.body().path("photos").forEach(photo -> shown.add(photo.path("photoId").asString()
+				+ (photo.path("cover").asBoolean() ? " cover" : "")));
+		return shown;
+	}
+
+	Result decide(TestUser caller, String listingId, String revisionNo, Object body) throws Exception {
+		return api.post(caller, LISTINGS + "/" + listingId + "/revisions/" + revisionNo + "/decision", body);
+	}
+
 	/** Every property of a valid create: a bedroom photo taken today by the photographer, with these bytes to come. */
 	static Map<String, Object> photoBody(String photographerId, byte[] bytes) {
 		Map<String, Object> body = new LinkedHashMap<>();

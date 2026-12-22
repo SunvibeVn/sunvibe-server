@@ -157,9 +157,9 @@ public interface ListingDomainRepository {
     /**
      * The authors of each revision (listing-publish E06-S4 spec E06S4-D3, plan E06S4-P4): its creator, the actors of its
      * authoring history rows ({@code CREATED}, {@code REVISION_STARTED}, {@code REVISION_SAVED}, {@code TERMS_CAPTURED},
-     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}, {@code PHOTO_ADDED}, {@code PHOTO_REMOVED}), and the authors of
-     * any revision it was copied from, followed back through every copy. One statement for the set; none for an empty
-     * set. A revision unknown here is left out.
+     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}, {@code PHOTO_ADDED}, {@code PHOTO_REMOVED},
+     * {@code PHOTOS_ARRANGED}), and the authors of any revision it was copied from, followed back through every copy. One
+     * statement for the set; none for an empty set. A revision unknown here is left out.
      */
     Map<String, Set<String>> findAuthors(Collection<String> revisionIds);
 

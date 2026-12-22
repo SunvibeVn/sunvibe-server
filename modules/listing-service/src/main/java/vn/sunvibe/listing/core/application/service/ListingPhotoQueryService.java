@@ -107,14 +107,14 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
 
     /**
      * A photo as every photo answer shows it at that time: its deadline only while its bytes are still to come, whether
-     * its processing is late as of now (E06-S12 spec 3.3).
+     * its processing is late as of now (E06-S12 spec 3.3) and whether it is the cover (E06-S13 spec 4.3).
      */
     static ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry, String photographerNameOrNull,
                                    Instant now) {
         return new ListingPhotoView(photo.id(), photo.status(), photo.spaceLabel(), photo.captionOrNull(),
                 photo.capturedOn(), photo.photographerId(), photographerNameOrNull, entry.addedAt(),
                 photo.status() == PhotoStatus.AWAITING_CONTENT ? photo.uploadDeadline() : null, photo.sizeBytes(),
-                photo.rejectionReasonOrNull(), photo.isProcessingDelayed(now));
+                photo.rejectionReasonOrNull(), photo.isProcessingDelayed(now), entry.cover());
     }
 
     /** The current assignee of the agreement's basis lead; null when unassigned or E05 no longer returns a standing. */

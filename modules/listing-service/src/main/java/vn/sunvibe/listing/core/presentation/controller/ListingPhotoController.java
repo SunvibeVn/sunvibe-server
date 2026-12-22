@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,6 +26,7 @@ import vn.sunvibe.listing.core.application.usecase.ListingPhotoQueryUseCase;
 import vn.sunvibe.listing.core.presentation.converter.ListingPhotoRequestConverter;
 import vn.sunvibe.listing.core.presentation.converter.ListingPhotoResponseConverter;
 import vn.sunvibe.listing.core.presentation.converter.ListingRequestConverter;
+import vn.sunvibe.listing.core.presentation.dto.request.ListingPhotoArrangementRequest;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingPhotoCreateRequest;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPhotoItemResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPhotographersResponse;
@@ -34,11 +36,11 @@ import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 
 /**
  * The photos of a listing's revisions in the staff workspace (listing-publish US-3, BR-5; E06-S11 spec 4.2, 4.4 to
- * 4.6): the record of a photo before its bytes, its removal, the list, and the staff a photo may name. The bytes come
- * through {@link ListingPhotoContentController} and are never served. Each operation carries its own role gate, which
- * answers 403 for every id; the assignee and the scope are checked in the use cases, with one 404 for anything the
- * caller may not see (listing BR-5, BR-16). The ids and the revision number are read as text, so a malformed one is that
- * 404 too.
+ * 4.6, E06-S13 spec 4.1): the record of a photo before its bytes, its removal, the order and the cover, the list, and the
+ * staff a photo may name. The bytes come through {@link ListingPhotoContentController} and are never served. Each
+ * operation carries its own role gate, which answers 403 for every id; the assignee and the scope are checked in the use
+ * cases, with one 404 for anything the caller may not see (listing BR-5, BR-16). The ids and the revision number are read
+ * as text, so a malformed one is that 404 too.
  */
 @RestController
 @RequiredArgsConstructor
@@ -138,6 +140,36 @@ public class ListingPhotoController {
                        @PathVariable("photoId") String photoId) {
         commands.remove(requests.toRemoveCommand(listingId, ListingRequestConverter.revisionNoOrNull(revisionNo),
                 photoId), viewers.current());
+    }
+
+    /** listing-publish US-3 AC-4, BR-5: the whole order and the cover at once; the photo permission is not asked. */
+    @PutMapping(PATH + "/arrangement")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('SALE','SALE_LEADER')")
+    @Operation(operationId = "arrangeListingPhotos", summary = "Set the order and the cover of a Draft's photos",
+            description = "The list names every photo the Draft holds now, each once. The same request again writes"
+                    + " nothing. A cover outside the list is answered as field coverListed.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "The Draft has this order and this cover"),
+            @ApiResponse(responseCode = "400", description = "MALFORMED_REQUEST (the body cannot be read or a property is"
+                    + " missing) or VALIDATION_FAILED (photoIds, coverPhotoId, coverListed); answered before the role",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = DRAFTER_ROLES,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: the listing does not exist, its id or the revision"
+                    + " number is malformed, the caller does not hold the agreement's basis lead now, or the listing has"
+                    + " no such revision: one answer for all",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = LISTING_STATE + " or PHOTO_LIST_CHANGED (the list is not"
+                    + " exactly the photos the Draft holds now; nothing was changed)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public void arrange(@PathVariable("listingId") String listingId, @PathVariable("revisionNo") String revisionNo,
+                        @Valid @RequestBody ListingPhotoArrangementRequest request) {
+        commands.arrange(requests.toArrangeCommand(listingId, ListingRequestConverter.revisionNoOrNull(revisionNo),
+                request), viewers.current());
     }
 
     /** listing-publish US-3 AC-1, AC-4 (E06-S11 spec 4.5): the gate and scope of the revision read. */

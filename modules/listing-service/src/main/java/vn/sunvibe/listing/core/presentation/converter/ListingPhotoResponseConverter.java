@@ -19,7 +19,7 @@ public class ListingPhotoResponseConverter {
                 photo.captionOrNull(), photo.capturedOn(), photo.photographerId(), photo.photographerNameOrNull(),
                 photo.addedAt(), photo.uploadDeadlineOrNull(), photo.sizeBytes(),
                 photo.rejectionReasonOrNull() == null ? null : photo.rejectionReasonOrNull().name(),
-                photo.processingDelayed());
+                photo.processingDelayed(), photo.cover());
     }
 
     public ListingRevisionPhotosResponse toRevisionPhotos(RevisionPhotosView view) {

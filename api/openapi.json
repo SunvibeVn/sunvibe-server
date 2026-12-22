@@ -7068,6 +7068,94 @@
         "tags" : [ "Listing" ]
       }
     },
+    "/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/photos/arrangement" : {
+      "put" : {
+        "description" : "The list names every photo the Draft holds now, each once. The same request again writes nothing. A cover outside the list is answered as field coverListed.",
+        "operationId" : "arrangeListingPhotos",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "revisionNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingPhotoArrangementRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The Draft has this order and this cover"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST (the body cannot be read or a property is missing) or VALIDATION_FAILED (photoIds, coverPhotoId, coverListed); answered before the role"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds neither SALE nor SALE_LEADER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, its id or the revision number is malformed, the caller does not hold the agreement's basis lead now, or the listing has no such revision: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT or PHOTO_LIST_CHANGED (the list is not exactly the photos the Draft holds now; nothing was changed)"
+          }
+        },
+        "summary" : "Set the order and the cover of a Draft's photos",
+        "tags" : [ "Listing" ]
+      }
+    },
     "/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/photos/{photoId}" : {
       "delete" : {
         "operationId" : "removeListingPhoto",
@@ -22973,6 +23061,26 @@
         },
         "required" : [ "startDate", "terms" ]
       },
+      "ListingPhotoArrangementRequest" : {
+        "type" : "object",
+        "properties" : {
+          "coverPhotoId" : {
+            "type" : [ "string", "null" ],
+            "description" : "The cover, one of photoIds; null for no cover yet",
+            "pattern" : "[0-9A-Z]{26}"
+          },
+          "photoIds" : {
+            "type" : "array",
+            "description" : "Every photo the Draft holds now, each once, in the order they are shown",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 20,
+            "minItems" : 1
+          }
+        },
+        "required" : [ "coverPhotoId", "photoIds" ]
+      },
       "ListingPhotoConsent" : {
         "type" : "object",
         "properties" : {
@@ -23058,6 +23166,10 @@
             "format" : "date",
             "description" : "The day the photo was taken, Vietnam time"
           },
+          "cover" : {
+            "type" : "boolean",
+            "description" : "The photo is this revision's cover"
+          },
           "photoId" : {
             "type" : "string"
           },
@@ -23096,7 +23208,7 @@
             "description" : "Until when the upload of the bytes may start; null once they were received"
           }
         },
-        "required" : [ "addedAt", "caption", "capturedOn", "photoId", "photographerId", "photographerName", "processingDelayed", "rejectionReason", "sizeBytes", "spaceLabel", "status", "uploadDeadline" ]
+        "required" : [ "addedAt", "caption", "capturedOn", "cover", "photoId", "photographerId", "photographerName", "processingDelayed", "rejectionReason", "sizeBytes", "spaceLabel", "status", "uploadDeadline" ]
       },
       "ListingPhotographer" : {
         "type" : "object",

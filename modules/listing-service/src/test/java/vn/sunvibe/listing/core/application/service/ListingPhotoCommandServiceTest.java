@@ -3,6 +3,7 @@ package vn.sunvibe.listing.core.application.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import vn.sunvibe.listing.core.application.command.PhotoArrangeCommand;
 import vn.sunvibe.listing.core.application.command.PhotoContentCommand;
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
 import vn.sunvibe.listing.core.application.command.PhotoRemoveCommand;
@@ -35,6 +36,7 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRule;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
@@ -328,8 +330,8 @@ class ListingPhotoCommandServiceTest {
             PhotoCreateResult again = service.create(sameAs(photo), SALE_VIEWER);
 
             assertEquals(new PhotoCreateResult(new ListingPhotoView(photo.id(), photo.status(), SpaceLabel.BEDROOM,
-                    null, CAPTURED_ON, SALE, "Sale Một", created, null, SIZE, photo.rejectionReasonOrNull(), false),
-                    true), again);
+                    null, CAPTURED_ON, SALE, "Sale Một", created, null, SIZE, photo.rejectionReasonOrNull(), false,
+                    false), true), again);
         }
         assertEquals(3, photos.stored().size());
     }
@@ -545,7 +547,7 @@ class ListingPhotoCommandServiceTest {
         assertEquals(List.of(RevisionPhotoEntry.added(LISTING, 1, stored.id(), stored.createdAt())), photos.entries());
         assertEquals(new PhotoCreateResult(new ListingPhotoView(stored.id(), PhotoStatus.AWAITING_CONTENT,
                 SpaceLabel.BEDROOM, CAPTION, today.minusDays(5), PHOTOGRAPHER, "Người Chụp", stored.createdAt(),
-                stored.uploadDeadline(), SIZE, null, false), false), result);
+                stored.uploadDeadline(), SIZE, null, false, false), false), result);
         assertEquals(List.of(), photos.writtenHistory());
         assertEquals(List.of(), listings.writtenHistory());
         assertFalse(result.toString().contains(CAPTION));
@@ -850,7 +852,7 @@ class ListingPhotoCommandServiceTest {
         assertNull(photo.claimTokenOrNull());
         // this receipt lies weeks back, so the answer calls its processing delayed
         assertEquals(new PhotoContentResult(new ListingPhotoView(photoId(1), PhotoStatus.RECEIVED, SpaceLabel.BEDROOM,
-                null, CAPTURED_ON, SALE, "Sale Một", createdAt, null, SIZE, null, true)), result);
+                null, CAPTURED_ON, SALE, "Sale Một", createdAt, null, SIZE, null, true, false)), result);
         assertEquals(1, photos.writtenHistory().size());
         ListingHistoryEntry row = photos.writtenHistory().getFirst();
         assertEquals(new ListingHistoryEntry(row.id(), ListingHistoryAction.PHOTO_ADDED, 1, SALE, receivedAt), row);
@@ -1097,6 +1099,84 @@ class ListingPhotoCommandServiceTest {
         assertFalse(rights.calls().stream().anyMatch(call -> !call.startsWith("standings")));
     }
 
+    // arrange: E06-S13 spec 4.1, 4.3, 5.7
+
+    /** E06-S13 spec 5.7: the standing and the photos are read once and only behind the lock. */
+    @Test
+    void arrange_standing_askedOnceAfterTheRowLock() {
+        stored(received(1, now.minusSeconds(600)));
+        stored(awaiting(2, now));
+        AtomicLong atTheLock = new AtomicLong(-1);
+        listings.whileWaiting = () -> atTheLock.set(standingsAsked());
+
+        service.arrange(arrangement(1, photoId(1), photoId(2), photoId(1)), SALE_VIEWER);
+
+        assertEquals(0, atTheLock.get(), "asked before the row was held");
+        assertEquals(1, standingsAsked());
+        assertEquals(List.of("lockRow", "findMembers"), order);
+        assertEquals(List.of(new PhotoArrangement(List.of(photoId(2), photoId(1)), photoId(1))), photos.arrangements());
+        ListingHistoryEntry row = photos.writtenHistory().getFirst();
+        assertEquals(List.of(new ListingHistoryEntry(row.id(), ListingHistoryAction.PHOTOS_ARRANGED, 1, SALE,
+                row.occurredAt())), photos.writtenHistory());
+    }
+
+    /** listing BR-16: the lead was given to another Sale while the arrangement waited for the row. */
+    @Test
+    void arrange_assigneeChangedWhileWaiting_notFound() {
+        stored(received(1, now.minusSeconds(600)));
+        listings.whileWaiting = () -> rights.standing(standing(false, OTHER_SALE.userId()));
+
+        notFound(() -> service.arrange(arrangement(1, photoId(1), photoId(1)), SALE_VIEWER));
+
+        assertNothingArranged();
+    }
+
+    /** listing-publish US-9 AC-3: the agreement ended while the arrangement waited; an unknown revision comes first. */
+    @Test
+    void arrange_agreementEndedWhileWaiting_listingArchived() {
+        stored(received(1, now.minusSeconds(600)));
+        listings.whileWaiting = () -> rights.standing(standing(true, SALE));
+
+        archived(() -> service.arrange(arrangement(1, photoId(1), photoId(1)), SALE_VIEWER));
+        rights.standing(standing(false, SALE));
+        notFound(() -> service.arrange(arrangement(2, photoId(1), photoId(1)), SALE_VIEWER));
+
+        assertNothingArranged();
+    }
+
+    /** The listing was deleted while the arrangement waited: who asks still decides what they may read of it. */
+    @Test
+    void arrange_rowGoneAtTheLock_threeCallersThreeAnswers() {
+        stored(received(1, now.minusSeconds(600)));
+        listings.rowGone = true;
+        Executable arrange = () -> service.arrange(arrangement(1, photoId(1), photoId(1)), SALE_VIEWER);
+
+        listings.whileWaiting = () -> rights.standing(standing(false, OTHER_SALE.userId()));
+        notFound(arrange);
+        rights.standing(standing(false, SALE));
+        listings.whileWaiting = () -> rights.standing(standing(true, SALE));
+        archived(arrange);
+        rights.standing(standing(false, SALE));
+        listings.whileWaiting = () -> { };
+        assertThrows(ListingChangedException.class, arrange);
+
+        assertNothingArranged();
+    }
+
+    /** E06-S13 spec 4.3: a photo that waits for its bytes may be the cover already, and every photo answer says so. */
+    @Test
+    void views_replayAndCommitOfTheCover_coverTrueNewPhotoFalse() {
+        ListingPhoto cover = claimed(1, ARRIVED.minusSeconds(600), TOKEN, ARRIVED.plusSeconds(300));
+        photos.put(cover, new RevisionPhotoEntry(LISTING, 1, cover.id(), cover.createdAt(), null, null, 1, true));
+
+        assertTrue(service.commitContent(CONTENT, TOKEN, OBJECT, ARRIVED, SALE_VIEWER).photo().cover());
+        PhotoCreateResult replayed = service.create(sameAs(cover), SALE_VIEWER);
+        assertTrue(replayed.replayed());
+        assertTrue(replayed.photo().cover());
+
+        assertFalse(service.create(new Request().build(), SALE_VIEWER).photo().cover());
+    }
+
     private ListingPhotoCommandService serviceOver(InMemoryListingPhotoRepository repository,
                                                    ListingPhotoSettings settings) {
         return new ListingPhotoCommandService(listings, repository, jobs, duplicatesOver(repository), rights,
@@ -1154,6 +1234,17 @@ class ListingPhotoCommandServiceTest {
 
     private static PhotoRemoveCommand removal(int number) {
         return new PhotoRemoveCommand(LISTING, 1, photoId(number));
+    }
+
+    /** The photos in this order with this cover, for the revision of that number. */
+    private static PhotoArrangeCommand arrangement(int revisionNo, String coverPhotoIdOrNull, String... photoIds) {
+        return new PhotoArrangeCommand(LISTING, revisionNo,
+                new PhotoArrangement(List.of(photoIds), coverPhotoIdOrNull));
+    }
+
+    private void assertNothingArranged() {
+        assertEquals(List.of(), photos.arrangements());
+        assertEquals(List.of(), photos.writtenHistory());
     }
 
     /** Another command submits revision 1 and commits while this one waits for the row. */

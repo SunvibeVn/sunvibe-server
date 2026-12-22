@@ -1,14 +1,20 @@
 package vn.sunvibe.listing.core.presentation.converter;
 
 import org.springframework.stereotype.Component;
+import vn.sunvibe.listing.core.application.command.PhotoArrangeCommand;
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
 import vn.sunvibe.listing.core.application.command.PhotoRemoveCommand;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.presentation.dto.request.ListingPhotoArrangementRequest;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingPhotoCreateRequest;
 
 import java.time.LocalDate;
 
-/** The photo requests to commands (listing-publish E06-S11 spec 4.2, 4.4): a pure function of its arguments. */
+/**
+ * The photo requests to commands (listing-publish E06-S11 spec 4.2, 4.4; E06-S13 spec 4.1): a pure function of its
+ * arguments.
+ */
 @Component
 public class ListingPhotoRequestConverter {
 
@@ -25,5 +31,12 @@ public class ListingPhotoRequestConverter {
 
     public PhotoRemoveCommand toRemoveCommand(String listingId, Integer revisionNoOrNull, String photoId) {
         return new PhotoRemoveCommand(listingId, revisionNoOrNull, photoId);
+    }
+
+    /** The request constraints checked that the ids are distinct and the cover is one of them. */
+    public PhotoArrangeCommand toArrangeCommand(String listingId, Integer revisionNoOrNull,
+                                                ListingPhotoArrangementRequest request) {
+        return new PhotoArrangeCommand(listingId, revisionNoOrNull,
+                new PhotoArrangement(request.photoIds(), request.coverPhotoId()));
     }
 }

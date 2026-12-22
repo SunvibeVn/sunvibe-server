@@ -6,9 +6,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * One photo of a revision for staff (listing-publish US-3 AC-2; E06-S11 spec 4.1, E06-S12 spec 4.1): its details and
- * how far its upload and its processing have come, never its bytes, a link to them or where they are stored. Its text
- * names no caption or name.
+ * One photo of a revision for staff (listing-publish US-3 AC-2; E06-S11 spec 4.1, E06-S12 spec 4.1, E06-S13 spec 4.3):
+ * its details, how far its upload and its processing have come and whether it is the cover, never its bytes, a link to
+ * them or where they are stored. Its text names no caption or name.
  */
 @Schema(name = "ListingPhotoItem")
 public record ListingPhotoItemResponse(
@@ -46,7 +46,9 @@ public record ListingPhotoItemResponse(
         String rejectionReason,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                 description = "True exactly when status is RECEIVED and the bytes arrived 3 minutes ago or more")
-        boolean processingDelayed) {
+        boolean processingDelayed,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The photo is this revision's cover")
+        boolean cover) {
 
     /** listing-publish E06-S11 S11-AC-7: never the caption or a name. */
     @Override

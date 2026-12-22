@@ -102,10 +102,10 @@ class ListingPhotoQueryServiceTest {
         assertEquals(List.of(uploading.id(), sameTime.id(), received.id()),
                 view.photos().stream().map(ListingPhotoView::photoId).toList());
         assertEquals(new ListingPhotoView(photoId(3), PhotoStatus.AWAITING_CONTENT, SpaceLabel.BEDROOM, null,
-                CAPTURED_ON, SALE, "Bình", sameTime.createdAt(), sameTime.uploadDeadline(), SIZE, null, false),
+                CAPTURED_ON, SALE, "Bình", sameTime.createdAt(), sameTime.uploadDeadline(), SIZE, null, false, false),
                 view.photos().get(1));
         assertEquals(new ListingPhotoView(photoId(4), PhotoStatus.RECEIVED, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE,
-                "Bình", received.createdAt(), null, SIZE, null, true), view.photos().get(2));
+                "Bình", received.createdAt(), null, SIZE, null, true, false), view.photos().get(2));
         assertEquals(List.of(List.of(SALE)), namesAsked);
     }
 
@@ -121,11 +121,11 @@ class ListingPhotoQueryServiceTest {
 
         assertEquals(List.of(
                 new ListingPhotoView(photoId(1), PhotoStatus.READY, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE, "Bình",
-                        created, null, SIZE, null, false),
+                        created, null, SIZE, null, false, false),
                 new ListingPhotoView(photoId(2), PhotoStatus.REJECTED, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE,
-                        "Bình", created, null, SIZE, PhotoRejectionReason.MOTION_PHOTO, false),
+                        "Bình", created, null, SIZE, PhotoRejectionReason.MOTION_PHOTO, false, false),
                 new ListingPhotoView(photoId(3), PhotoStatus.FAILED, SpaceLabel.BEDROOM, null, CAPTURED_ON, SALE,
-                        "Bình", created, null, SIZE, null, false)), shown);
+                        "Bình", created, null, SIZE, null, false, false)), shown);
     }
 
     /** E06-S12 spec 3.3: a photo received three minutes ago is said to take longer; a younger one is not. */

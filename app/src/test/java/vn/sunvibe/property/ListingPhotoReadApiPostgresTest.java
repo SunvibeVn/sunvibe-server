@@ -101,6 +101,7 @@ class ListingPhotoReadApiPostgresTest extends ListingPhotoApiTestBase {
 		item.put("sizeBytes", PHOTO.length);
 		item.put("rejectionReason", reasonOrNull);
 		item.put("processingDelayed", delayed);
+		item.put("cover", false);
 		return item;
 	}
 

@@ -29,7 +29,9 @@ public final class ListingPhotoRefusedException extends RuntimeException {
         /** ADR-013 decision 1, listing-publish BR-5: a survey photo never becomes a listing photo. */
         PHOTO_SAME_AS_SURVEY(409, "This file is a survey photo and cannot be used in a listing."),
         /** listing-publish BR-5: one file shows one property; which other listing has it is not said. */
-        PHOTO_SAME_AS_OTHER_PROPERTY(409, "This file was already added to a listing of another property.");
+        PHOTO_SAME_AS_OTHER_PROPERTY(409, "This file was already added to a listing of another property."),
+        /** listing-publish US-3 AC-4: an arrangement names every photo the Draft holds now, and no other. */
+        PHOTO_LIST_CHANGED(409, "The photos of the revision changed. Read them again.");
 
         private final int status;
         private final String message;
