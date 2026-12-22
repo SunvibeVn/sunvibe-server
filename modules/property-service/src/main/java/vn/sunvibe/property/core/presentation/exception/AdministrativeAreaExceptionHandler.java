@@ -53,8 +53,8 @@ public class AdministrativeAreaExceptionHandler {
         }
         if (isClientDisconnect(e)) {
             // SV-285: nobody reads the answer, so no body and no ERROR
-            log.debug("Client abandoned the request in the administrative area catalog: {} (correlationId={})", e.getClass().getName(),
-                    CorrelationId.current());
+            log.debug("Client abandoned the request in the administrative area catalog: {} (correlationId={})",
+                    e.getClass().getName(), CorrelationId.current());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
         log.error("Unexpected error in the administrative area catalog: {} (correlationId={})",

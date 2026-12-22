@@ -5,10 +5,12 @@ import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 import vn.sunvibe.property.core.domain.model.rule.PropertyRuleApply;
 import vn.sunvibe.property.core.domain.model.rule.RuleCategory;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.PropertyDocumentEntity;
+import vn.sunvibe.property.core.infrastructure.persistence.entity.PropertyEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.PropertyRuleEntity;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -62,6 +64,18 @@ class StoredChildKeepsItsColumnsTest {
         assertEquals(true, row.getIsMandatory());
         assertEquals("PETS", row.getRuleName());
         assertEquals("PETS", row.getCategory());
+    }
+
+    /** SV-103 (CORE-16): the entity's own list defaults hold for a built row too. */
+    @Test
+    void builtPropertyRow_hasEmptyChildLists() {
+        PropertyEntity row = PropertyEntity.builder().build();
+
+        assertEquals(List.of(), row.getImages());
+        assertEquals(List.of(), row.getAmenities());
+        assertEquals(List.of(), row.getRules());
+        assertEquals(List.of(), row.getDocuments());
+        assertEquals(List.of(), row.getPriceHistory());
     }
 
     private static RuleCategory pets() {

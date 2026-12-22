@@ -24,6 +24,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
@@ -35,6 +37,7 @@ import vn.sunvibe.auth.core.domain.model.user.enums.RoleName;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.logging.CorrelationId;
+import vn.sunvibe.shared.security.AuthenticatedUser;
 import vn.sunvibe.shared.web.MediaContentPaths;
 import vn.sunvibe.auth.core.infrastructure.security.filter.JWTRequestFilter;
 
@@ -151,8 +154,9 @@ public class SecurityConfig {
     @Bean
     public AuthenticationEntryPoint authenticationEntryPoint(JsonMapper jsonMapper) {
         return (request, response, authException) -> {
-            // Anyone can send any path, so the line names the correlation id instead of it
-            log.warn("Unauthorized request (correlationId={})", CorrelationId.current());
+            // Anyone can send any path, so the line names the correlation id instead of it; the firewall of Spring
+            // Security lets only known methods through
+            log.warn("Unauthorized {} request (correlationId={})", request.getMethod(), CorrelationId.current());
             writeSecurityError(jsonMapper, request, response, HttpServletResponse.SC_UNAUTHORIZED,
                     ErrorCode.UNAUTHORIZED, UNAUTHORIZED_MESSAGE);
         };
@@ -162,10 +166,17 @@ public class SecurityConfig {
     @Bean
     public AccessDeniedHandler accessDeniedHandler(JsonMapper jsonMapper) {
         return (request, response, accessDeniedException) -> {
-            log.warn("Access denied (correlationId={})", CorrelationId.current());
+            log.warn("Access denied to a {} request (userId={}, correlationId={})", request.getMethod(), callerId(),
+                    CorrelationId.current());
             writeSecurityError(jsonMapper, request, response, HttpServletResponse.SC_FORBIDDEN, ErrorCode.FORBIDDEN,
                     FORBIDDEN_MESSAGE);
         };
+    }
+
+    /** The user id only: the name of another kind of principal may be a phone number. */
+    private static String callerId() {
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        return caller != null && caller.getPrincipal() instanceof AuthenticatedUser user ? user.getUserId() : null;
     }
 
     static void writeSecurityError(JsonMapper jsonMapper, HttpServletRequest request, HttpServletResponse response,

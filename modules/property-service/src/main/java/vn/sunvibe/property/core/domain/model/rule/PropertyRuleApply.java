@@ -57,7 +57,7 @@ public class PropertyRuleApply {
      * Create a rule apply with an overridden severity.
      */
     public static PropertyRuleApply createWithOverride(PropertyId propertyId, RuleCategory ruleCategory,
-                                                       String overrideSeverity) {
+                                                       RuleCategory.RuleSeverity overrideSeverity) {
         PropertyRuleApply apply = new PropertyRuleApply(propertyId, reference(ruleCategory));
         apply.setSeverity(overrideSeverity);
         return apply;
@@ -111,11 +111,11 @@ public class PropertyRuleApply {
     }
 
     /**
-     * Override severity for this rule (relative to property).
+     * Override severity for this rule (relative to property). Only a known severity: the row is read back by its name.
      */
-    public void setSeverity(String severity) {
-        if (severity != null && !severity.isBlank()) {
-            this.severity = severity;
+    public void setSeverity(RuleCategory.RuleSeverity severity) {
+        if (severity != null) {
+            this.severity = severity.name();
         }
     }
 

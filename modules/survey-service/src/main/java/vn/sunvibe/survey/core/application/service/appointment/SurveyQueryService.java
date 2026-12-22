@@ -98,7 +98,7 @@ public class SurveyQueryService implements SurveyQueryUseCase {
     }
 
     /**
-     * survey-schedule US-4, survey-schedule spec A-11: SCHEDULED appointments in the groups OVERDUE, TODAY, UPCOMING. A SALE sees
+     * survey-schedule US-4 and spec A-11: SCHEDULED appointments in the groups OVERDUE, TODAY, UPCOMING. A SALE sees
      * only their own ({@code scope=all} is forbidden); a row whose lead the caller cannot see is left out while the
      * total stays the count of the search.
      */
@@ -130,7 +130,7 @@ public class SurveyQueryService implements SurveyQueryUseCase {
     }
 
     /**
-     * survey-schedule US-1 AC-4, survey-schedule spec A-10: the scheduled appointments of the lead's surveyor that overlap the planned
+     * survey-schedule US-1 AC-4 and spec A-10: the scheduled appointments of the lead's surveyor that overlap the planned
      * time; on an edit the appointment itself is left out. Nothing is written.
      */
     @Override

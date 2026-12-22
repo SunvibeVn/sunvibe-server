@@ -3,7 +3,7 @@ package vn.sunvibe.survey.core.domain.model.security;
 import java.time.Instant;
 
 /**
- * An insert-only security event (survey-checklist BR-20, E-2, survey-checklist spec 4.10, A-14): an authenticated staff caller refused
+ * An insert-only security event (survey-checklist BR-20, E-2 and spec 4.10, A-14): an authenticated staff caller refused
  * at the checklist boundary on a resource that exists. Ids, codes and the correlation id only; never a body, content,
  * address, phone, IP or user agent.
  */

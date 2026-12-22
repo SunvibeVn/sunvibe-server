@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -72,6 +73,15 @@ class ApiErrorSupportClientDisconnectTest {
     @Test
     void otherIoFailure_isNotADisconnect() {
         assertFalse(ApiErrorSupport.isClientDisconnect(new IOException("No space left on device")));
+    }
+
+    /** SV-268 D-8: a stalled client the server held until its write timeout is still connected. */
+    @Test
+    void writeTimeoutOfAStalledClient_isNotADisconnect() {
+        IOException timeout = new IOException("Broken pipe", new SocketTimeoutException());
+
+        assertFalse(ApiErrorSupport.isClientDisconnect(timeout));
+        assertFalse(ApiErrorSupport.isClientDisconnect(writeJson(answer(5_000), timeout)));
     }
 
     /** Only an I/O failure can be the client leaving, whatever another exception says or wraps. */

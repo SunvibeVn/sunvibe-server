@@ -160,7 +160,8 @@ class GlobalServerExceptionHandlerTest {
 		handler.handleGlobalException(new IllegalStateException("wrapper", new DataIntegrityViolationException(DETAIL,
 				new SQLException(CAUSE_DETAIL))), new MockHttpServletRequest());
 
-		assertLoggedClassesOnly("IllegalStateException", "DataIntegrityViolationException", CORRELATION_ID);
+		assertLoggedClassesOnly("IllegalStateException", "DataIntegrityViolationException", "SQLException",
+				CORRELATION_ID);
 	}
 
 	private ILoggingEvent onlyEvent() {

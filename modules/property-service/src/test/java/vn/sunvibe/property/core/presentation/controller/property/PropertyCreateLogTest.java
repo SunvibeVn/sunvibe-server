@@ -12,6 +12,7 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import vn.sunvibe.property.core.application.command.PropertyCreateCommand;
 import vn.sunvibe.property.core.application.service.PropertyCreateService;
+import vn.sunvibe.property.core.application.shared.external.user.UserDirectoryPort;
 import vn.sunvibe.property.core.domain.exception.PropertyValidationException;
 import vn.sunvibe.property.core.domain.model.property.Property;
 import vn.sunvibe.property.core.presentation.converter.PropertyCreateRequestConverter;
@@ -19,10 +20,12 @@ import vn.sunvibe.property.core.presentation.converter.PropertyCreateResponseCon
 import vn.sunvibe.property.core.presentation.dto.request.PropertyCreateRequest;
 import vn.sunvibe.shared.security.AuthenticatedUser;
 
+import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -67,12 +70,14 @@ class PropertyCreateLogTest {
     }
 
     @Test
-    void service_createCommand_logsNoTextOfTheClient() {
+    void service_refusedCode_logsNoTextOfTheClient() {
         PropertyCreateCommand command = new PropertyCreateRequestConverter().toCommand(request(),
                 "01CALLER000000000000000000");
-        PropertyCreateService service = new PropertyCreateService(null, null, null, null, null, null);
+        UserDirectoryPort anyOwner = (UserDirectoryPort) Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {UserDirectoryPort.class}, (proxy, method, args) -> true);
+        PropertyCreateService service = new PropertyCreateService(null, null, null, anyOwner, null, null);
 
-        assertThrows(RuntimeException.class, () -> service.execute(command));
+        assertThrows(PropertyValidationException.class, () -> service.execute(command));
 
         assertNothingTyped();
     }
@@ -81,12 +86,14 @@ class PropertyCreateLogTest {
         for (ILoggingEvent event : logs.list) {
             String line = event.getFormattedMessage();
             assertFalse(line.contains("0905123456") || line.contains("forged"), line);
+            assertNull(event.getThrowableProxy());
         }
     }
 
     private static PropertyCreateRequest request() {
         return new PropertyCreateRequest(CODE, TITLE, null, "1 Bach Dang", "Thach Thang", "Hai Chau", null, null, null,
-                "STUDIO", 1, 1, 35.0, new BigDecimal("5000000"), new BigDecimal("5000000"), 6, null, List.of(),
+                "STUDIO", 1, 1, 35.0, new BigDecimal("5000000"), new BigDecimal("5000000"), 6,
+                "01OWNER0000000000000000000", List.of(),
                 List.of(), List.of());
     }
 }

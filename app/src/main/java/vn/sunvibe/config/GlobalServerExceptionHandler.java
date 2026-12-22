@@ -24,6 +24,9 @@ import vn.sunvibe.shared.time.AppClock;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @RestControllerAdvice
 @Log4j2
@@ -83,7 +86,8 @@ public class GlobalServerExceptionHandler {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
         if (ApiErrorSupport.anyInChain(e, GlobalServerExceptionHandler::quotesRequestData)) {
-            log.error("Unexpected error: {} (correlationId={})", exceptionClasses(e), CorrelationId.current());
+            log.error("Unexpected error: {} (causes={}, correlationId={})", e.getClass().getName(), causeClasses(e),
+                    CorrelationId.current());
         } else {
             log.error("Unexpected error: {} (correlationId={})", e.getClass().getName(), CorrelationId.current(), e);
         }
@@ -146,11 +150,17 @@ public class GlobalServerExceptionHandler {
 
     /**
      * Database, JSON and validation errors may quote request data in their message, and a stack trace prints the
-     * messages of the whole chain: the same rule as the module handlers.
+     * messages of the whole chain. The module handlers have their own list, by what their endpoints can raise.
      */
     private static boolean quotesRequestData(Throwable e) {
         return e instanceof DataAccessException || e instanceof SQLException || e instanceof JacksonException
                 || e instanceof jakarta.validation.ValidationException;
+    }
+
+    /** The classes of the causes, outermost first and at most 20, without their messages. */
+    private static String causeClasses(Throwable e) {
+        return Stream.iterate(e.getCause(), Objects::nonNull, Throwable::getCause).limit(20)
+                .map(cause -> cause.getClass().getName()).collect(Collectors.joining(" <- "));
     }
 
     /** The class of an exception and of its cause, without their messages (no PII in logs). */
