@@ -96,7 +96,7 @@ function level(groups, count) {
 /** The lines app/build.gradle.kts reads: part 1 excludes the classes of the others, every other part includes its own. */
 export function patternsOf(lists, part) {
   const lines = (verb, sources) => sources.flatMap(({ path }) => [`${verb} ${path}.class`, `${verb} ${path}$*.class`]);
-  return lines("include", lists[part - 1]);
+  return lines("include", part === 4 ? [...lists[3], lists[4][0]] : lists[part - 1]);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
