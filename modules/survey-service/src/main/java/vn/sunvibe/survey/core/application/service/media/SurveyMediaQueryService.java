@@ -22,7 +22,6 @@ import vn.sunvibe.survey.core.application.shared.media.MediaReadBudgets;
 import vn.sunvibe.survey.core.application.shared.media.MediaSwitches;
 import vn.sunvibe.survey.core.application.shared.media.MediaViewerRights;
 import vn.sunvibe.survey.core.application.shared.common.RevisionPhotos;
-import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.external.staff.SurveyorDirectoryPort;
@@ -84,7 +83,6 @@ public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
     private final MediaItemAssembler items;
     private final MediaReadBudgets budgets;
     private final MediaAccessLogger accessLogger;
-    private final SecurityEventRecorder events;
     private final TransactionTemplate readTransaction;
     private final TransactionTemplate snapshot;
 
@@ -94,7 +92,7 @@ public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
                                    SurveyMediaSetDomainRepository sets, IntakeHealthRepository health,
                                    SurveyorDirectoryPort directory, MediaSwitches switches,
                                    MediaItemAssembler items, MediaReadBudgets budgets, MediaAccessLogger accessLogger,
-                                   SecurityEventRecorder events, PlatformTransactionManager transactionManager) {
+                                   PlatformTransactionManager transactionManager) {
         this.loader = loader;
         this.checklists = checklists;
         this.appointments = appointments;
@@ -107,7 +105,6 @@ public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
         this.items = items;
         this.budgets = budgets;
         this.accessLogger = accessLogger;
-        this.events = events;
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);
         this.snapshot = new TransactionTemplate(transactionManager);
@@ -142,22 +139,13 @@ public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
     }
 
     private LeadFacts requireVisible(SurveyViewer viewer, String checklistId) {
-        try {
-            return readTransaction.execute(status -> loader.requireMediaVisible(viewer, checklistId,
-                    SecurityResourceType.MEDIA_SET, checklistId, SecurityAction.READ));
-        } finally {
-            events.flushDeferred();
-        }
+        return readTransaction.execute(status -> loader.requireMediaVisible(viewer, checklistId,
+                SecurityResourceType.MEDIA_SET, checklistId, SecurityAction.READ));
     }
 
     private Optional<MediaListView> readLogged(SurveyViewer viewer, boolean viewerCanHold, String checklistId,
                                                LeadFacts lead, KnownVersion sent) {
-        Optional<MediaListView> view;
-        try {
-            view = snapshot.execute(status -> read(viewer, viewerCanHold, checklistId, sent));
-        } finally {
-            events.flushDeferred();
-        }
+        Optional<MediaListView> view = snapshot.execute(status -> read(viewer, viewerCanHold, checklistId, sent));
         accessLogger.listRead(viewer.userId(), lead.leadId(), checklistId);
         return view;
     }
@@ -173,8 +161,6 @@ public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
         GroupState g1 = groupStates.get(ChecklistGroup.IDENTIFICATION);
         GroupState g4 = groupStates.get(ChecklistGroup.CONDITION);
         long setVersion = sets.findForRead(checklistId).map(MediaSet::getSetVersion).orElse(0L);
-        // survey-checklist submission spec 4.6: own and carried photos, read after the set row
-        List<SurveyMedia> photos = revisionPhotos.of(checklistId);
         IntakeHealth row = health.read();
         boolean eligible = directory.isEligible(lead.assignedUserId());
         Optional<String> currentVisit = CurrentVisitPolicy.currentVisit(ofLead, lead.intentCycle())
@@ -191,6 +177,8 @@ public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
             return Optional.empty();
         }
 
+        // survey-checklist submission spec 4.6: own and carried photos, read after the set row; a 204 needs none of them
+        List<SurveyMedia> photos = revisionPhotos.of(checklistId);
         List<SurveyMedia> selected = photos.stream().filter(SurveyMedia::isSelected)
                 .sorted(Comparator.comparingInt(SurveyMedia::getMediaNo)).toList();
         List<SurveyMedia> notAccepted = photos.stream().filter(photo -> !photo.isRemoved()

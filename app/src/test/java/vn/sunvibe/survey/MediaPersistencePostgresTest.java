@@ -562,16 +562,18 @@ class MediaPersistencePostgresTest extends MediaApiTestBase {
 				T0.minusSeconds(600))));
 		assertFalse(inTransaction(() -> counters.hasRecentMediaListRow(MediaTestRows.SALE, checklist, T0)));
 		assertTrue(inTransaction(() -> {
-			assertTrue(counters.tryLockEventKey(OTHER_SALE, checklist, SecurityAction.READ,
-					SecurityOutcome.NOT_VISIBLE));
+			assertTrue(counters.tryLockEventKey(OTHER_SALE, SecurityResourceType.MEDIA_SET, checklist,
+					SecurityAction.READ, SecurityOutcome.NOT_VISIBLE));
 			// spec A-19: a second writer of the same key never waits: it gets false and skips its event
-			probe(other -> assertFalse(tryEventKey(other, OTHER_SALE + "|" + checklist + "|READ|NOT_VISIBLE")));
-			probe(other -> assertTrue(tryEventKey(other, OTHER_SALE + "|" + checklist + "|UPLOAD|NOT_VISIBLE")));
-			return counters.hasRecentEvent(OTHER_SALE, checklist, SecurityAction.READ, SecurityOutcome.NOT_VISIBLE,
-					T0.minusSeconds(60));
+			probe(other -> assertFalse(tryEventKey(other, OTHER_SALE + "|MEDIA_SET|" + checklist + "|READ|NOT_VISIBLE")));
+			probe(other -> assertTrue(tryEventKey(other, OTHER_SALE + "|MEDIA_SET|" + checklist + "|UPLOAD|NOT_VISIBLE")));
+			return counters.hasRecentEvent(OTHER_SALE, SecurityResourceType.MEDIA_SET, checklist, SecurityAction.READ,
+					SecurityOutcome.NOT_VISIBLE, T0.minusSeconds(60));
 		}));
-		assertFalse(inTransaction(() -> counters.hasRecentEvent(OTHER_SALE, checklist, SecurityAction.UPLOAD,
-				SecurityOutcome.NOT_VISIBLE, T0.minusSeconds(60))));
+		assertFalse(inTransaction(() -> counters.hasRecentEvent(OTHER_SALE, SecurityResourceType.MEDIA_SET, checklist,
+				SecurityAction.UPLOAD, SecurityOutcome.NOT_VISIBLE, T0.minusSeconds(60))));
+		assertFalse(inTransaction(() -> counters.hasRecentEvent(OTHER_SALE, SecurityResourceType.CHECKLIST, checklist,
+				SecurityAction.READ, SecurityOutcome.NOT_VISIBLE, T0.minusSeconds(60))), "another resource type");
 	}
 
 	// ==================== request id (SV-052) ====================

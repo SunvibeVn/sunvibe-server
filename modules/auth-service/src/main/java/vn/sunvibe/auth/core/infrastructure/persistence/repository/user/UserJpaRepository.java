@@ -30,9 +30,10 @@ public interface UserJpaRepository extends JpaRepository<UserEntity, String> {
             "WHERE u.email = :email AND u.deletedAt IS NULL")
     boolean existsByEmail(@Param("email") String email);
 
+    /** Any of the hashes: one number has a hash per index key while the keys are rotated (SV-223). */
     @Query("SELECT CASE WHEN COUNT(u) > 0 THEN true ELSE false END FROM UserEntity u " +
-            "WHERE u.idCardNumberHash = :idCardNumberHash AND u.deletedAt IS NULL")
-    boolean existsByIdCardNumberHash(@Param("idCardNumberHash") String idCardNumberHash);
+            "WHERE u.idCardNumberHash IN :idCardNumberHashes AND u.deletedAt IS NULL")
+    boolean existsByIdCardNumberHashIn(@Param("idCardNumberHashes") Collection<String> idCardNumberHashes);
 
     @Query("SELECT u FROM UserEntity u LEFT JOIN FETCH u.userRoles " +
             "WHERE u.emailKey = :emailKey AND u.deletedAt IS NULL")

@@ -31,4 +31,13 @@ public class SurveyChecklistEvidenceRejectionEntity {
 
     @Column(name = "reason", nullable = false, length = 500)
     private String reason;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyChecklistEvidenceRejectionEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyChecklistEvidenceRejectionEntityBuilder[hidden]";
+        }
+    }
 }

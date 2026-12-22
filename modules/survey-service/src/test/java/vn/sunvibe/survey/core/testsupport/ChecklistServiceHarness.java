@@ -140,7 +140,7 @@ public final class ChecklistServiceHarness {
     public ChecklistServiceHarness() {
         IdGenerator<Long> snowflakes = new AtomicLong(5_000L)::incrementAndGet;
         IdGenerator<String> ulids = () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString();
-        recorder = new SecurityEventRecorder(securityEvents, noCounters(journal), new NoTransactions(), snowflakes,
+        recorder = new SecurityEventRecorder(securityEvents, noCounters(new ArrayList<>()), new NoTransactions(), snowflakes,
                 ChecklistServiceHarness::now);
         ChecklistContextLoader loader = new ChecklistContextLoader(checklists, appointments, leads, directory,
                 recorder);

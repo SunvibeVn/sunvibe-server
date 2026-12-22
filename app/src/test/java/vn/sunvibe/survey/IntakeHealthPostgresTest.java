@@ -266,8 +266,9 @@ class IntakeHealthPostgresTest extends MediaApiTestBase {
 				new JdbcTemplate(pool).queryForObject("SELECT 1", Integer.class);
 			});
 
-			jdbc.update("UPDATE survey_media_health SET last_sweep_ok_at = now() - interval '11 minutes'"
-					+ " WHERE id = 1");
+			// the gate compares it with the JVM clock, not with the database's
+			jdbc.update("UPDATE survey_media_health SET last_sweep_ok_at = ? WHERE id = 1",
+					java.sql.Timestamp.from(Instant.now().minus(java.time.Duration.ofMinutes(11))));
 			MediaIntakePausedException paused = assertThrows(MediaIntakePausedException.class,
 					() -> command.executeWithoutResult(tx -> gate.requireOpen()));
 			gate.recordRefusal(paused);

@@ -232,6 +232,7 @@ class ChecklistSubmitApiPostgresTest extends MediaApiTestBase {
 		Ready ready = review.ready(leader, sale);
 
 		assertEquals(404, review.submit(otherSale, ready.checklistId()).status());
+		assertEquals(404, review.submit(otherSale, ready.checklistId()).status(), "a repeat writes no second row (SV-052)");
 
 		assertEquals(1, jdbc.queryForObject("select count(*) from survey_security_events where lead_id = ?"
 				+ " and action = 'SUBMIT' and outcome = 'NOT_VISIBLE'", Integer.class, ready.leadId()));
@@ -311,6 +312,57 @@ class ChecklistSubmitApiPostgresTest extends MediaApiTestBase {
 				MediaApiTestSupport.sha(MediaApiTestSupport.newKey()));
 
 		assertRefused(review.submit(sale, ready.checklistId()), 409, "CHECKLIST_NOT_READY", "media.pending");
+	}
+
+	/**
+	 * SV-088 (c): a photo in processing never counts as evidence. While it is a pair's only photo no read shows the pair
+	 * as complete and the submit stops at S5 alone; once it fails or is rejected the pair is missing under S4.
+	 */
+	@Test
+	void submit_onlyPhotoOfAPair_processingThenFailedOrRejected() throws Exception {
+		for (String[] end : List.of(new String[] { "FAILED", "PROCESSING_UNAVAILABLE" },
+				new String[] { "REJECTED", "UNREADABLE" })) {
+			Ready ready = review.ready(leader, sale);
+			assertEquals(200, media.remove(sale, ready.photos().get(0), null).status());
+			String only = media.insertPhoto(ready.checklistId(), sale.userId(), Row.PROCESSING, Instant.now(),
+					MediaApiTestSupport.sha(MediaApiTestSupport.newKey()), null, null, "EXTERIOR_ACCESS");
+
+			assertExteriorOpen(ready, "EVIDENCE_PROCESSING", "PROCESSING", "PHOTOS_NOT_FINISHED", "media.pending");
+
+			assertEquals(1, jdbc.update("update survey_media set status = ?, status_reason = ?, finished_at ="
+					+ " content_received_at where id = ?", end[0], end[1], only));
+
+			assertExteriorOpen(ready, "EVIDENCE_MISSING", "MISSING", "MISSING_ITEMS", "readiness.missing");
+		}
+	}
+
+	/** A photo whose content has not arrived is no photo in processing: the pair is missing (S4) and it is pending (S5). */
+	@Test
+	void submit_onlyPhotoOfAPair_stillUploading_failsBothGates() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		assertEquals(200, media.remove(sale, ready.photos().get(0), null).status());
+		media.insertPhoto(ready.checklistId(), sale.userId(), Row.AWAITING_CONTENT, Instant.now(),
+				MediaApiTestSupport.sha(MediaApiTestSupport.newKey()), null, null, "EXTERIOR_ACCESS");
+
+		assertExteriorOpen(ready, "EVIDENCE_MISSING", "MISSING", "MISSING_ITEMS", "readiness.missing", "media.pending");
+	}
+
+	/** Every read shows the exterior pair as not complete, for the given reason, and the submit is refused for it. */
+	private void assertExteriorOpen(Ready ready, String problem, String coverageState, String unavailableReason,
+			String... refusedFields) throws Exception {
+		JsonNode readiness = checklists.readOk(sale, ready.checklistId()).body().path("readiness");
+		assertEquals(1, readiness.path("missing").size(), readiness.toString());
+		assertEquals("EXTERIOR_ACCESS", readiness.path("missing").path(0).path("field").asString());
+		assertEquals(problem, readiness.path("missing").path(0).path("problem").asString());
+		assertFalse(readiness.path("submissionAvailable").asBoolean());
+		assertEquals(unavailableReason, readiness.path("submissionUnavailableReason").asString());
+		JsonNode exterior = media.list(sale, ready.checklistId(), null).body().path("coverage").path(0);
+		assertEquals("EXTERIOR_ACCESS", exterior.path("category").asString());
+		assertEquals(coverageState, exterior.path("state").asString());
+		JsonNode block = survey.api().get(sale, SurveyApiTestSupport.LEADS + "/" + ready.leadId() + "/survey").body();
+		assertEquals(1, SurveyApiTestSupport.appointmentOf(block, ready.visit().appointmentId()).path("checklists")
+				.path(0).path("missingCount").asInt());
+		assertRefused(review.submit(sale, ready.checklistId()), 409, "CHECKLIST_NOT_READY", refusedFields);
 	}
 
 	@Test
