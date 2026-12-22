@@ -63,7 +63,7 @@ class MediaSweeperTest {
     private final InMemoryMediaRepositories.BodySlots slots = new InMemoryMediaRepositories.BodySlots(journal);
     private final InMemoryMediaStore store = new InMemoryMediaStore(journal);
     private final InMemoryIntakeHealth health = new InMemoryIntakeHealth().open(T0);
-    private final InMemoryMediaIncidents incidents = new InMemoryMediaIncidents();
+    private final InMemoryMediaIncidents incidents = new InMemoryMediaIncidents(health);
     private final MutableMediaSwitches switches = new MutableMediaSwitches();
     private final TestTransactions transactions = new TestTransactions();
     private final Scanner scanner = new Scanner();
@@ -173,6 +173,21 @@ class MediaSweeperTest {
         assertEquals(1, incidents.open().size());
     }
 
+    /** A failure right after the resume, before the incidents are closed: its incident is not one of those. */
+    @Test
+    void overdueRecordedRightAfterTheResume_incidentStaysOpen() {
+        health.pause(PauseReason.STORE, T0);
+        health.afterResume = () -> {
+            health.recordFailure(PauseReason.DELETION_OVERDUE, true, T0);
+            incidents.recordOverdue(MediaIncidentKind.ORPHAN_OVERDUE, T0, 1, T0);
+        };
+
+        sweeper.sweep();
+
+        assertNotNull(health.row.intakePausedSince());
+        assertEquals(1, incidents.open().size());
+    }
+
     /** A clean sweep of an intake that is not paused has nothing to resume and still closes what is open. */
     @Test
     void cleanSweepOfAnOpenIntake_closesIncidents() {
@@ -242,6 +257,21 @@ class MediaSweeperTest {
         assertEquals(MediaIncidentKind.CONTENT_DELETION_OVERDUE, incidents.open().get(0).kind());
         assertEquals(1, incidents.open().get(0).count(), "the held photo has no request");
         assertTrue(health.calls.contains("failure:DELETION_OVERDUE:pause"), health.calls.toString());
+    }
+
+    /** Another instance's clean sweep between the two writes must already meet the pause, or it closes the incident. */
+    @Test
+    void overdue_pausesBeforeItOpensTheIncident() {
+        now.set(T0.plus(Duration.ofHours(25)));
+        SurveyMedia removed = MediaFixture.ready();
+        removed.remove(RemovalKind.HOLDER, MediaFixture.SALE, null, null, T0.plusSeconds(300));
+        stored(removed);
+        List<Boolean> pausedAtIncident = new java.util.ArrayList<>();
+        incidents.beforeRecord = () -> pausedAtIncident.add(health.row.paused());
+
+        sweeper.sweep();
+
+        assertEquals(List.of(true), pausedAtIncident);
     }
 
     @Test

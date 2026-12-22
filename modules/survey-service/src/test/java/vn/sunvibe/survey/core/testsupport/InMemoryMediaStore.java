@@ -3,7 +3,6 @@ package vn.sunvibe.survey.core.testsupport;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,6 +31,8 @@ public final class InMemoryMediaStore implements MediaObjectStore {
     public boolean failGets;
     /** An opened object fails when it is read, like a connection the store drops. */
     public boolean breakReads;
+    /** Runs while a broken read is blocked, before it fails. */
+    public Runnable duringRead = () -> { };
     /** Runs at the start of every listing, so a test can act while a job is between its claim and its answer. */
     public Runnable beforeList = () -> { };
     /** Probes fail like a store that does not answer (spec A-18). */
@@ -74,7 +75,8 @@ public final class InMemoryMediaStore implements MediaObjectStore {
             }
             objects.put(path(bucket, key), bytes);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            // as the S3 adapter does: a body that cannot be read ends the call
+            throw new StoreUnavailableException(StoreUnavailableException.CONNECTION);
         }
         return PutOutcome.CREATED;
     }
@@ -92,6 +94,7 @@ public final class InMemoryMediaStore implements MediaObjectStore {
             return new StoredObject(new InputStream() {
                 @Override
                 public int read() throws IOException {
+                    duringRead.run();
                     throw new IOException("connection reset");
                 }
             }, bytes.length);

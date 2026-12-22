@@ -90,10 +90,10 @@ public class MediaProbeRunner implements MediaProbeRequests {
         try {
             boolean passed = true;
             for (ProbeKind kind : ProbeKind.values()) {
+                // before the probe, so a fault reported while the probes run keeps its request
+                clearRequest(kind);
                 passed &= run(kind);
             }
-            storeRequested.set(false);
-            scannerRequested.set(false);
             return passed;
         } finally {
             oneAtATime.unlock();
@@ -109,16 +109,20 @@ public class MediaProbeRunner implements MediaProbeRequests {
                 boolean rerun = incompleteInARow.getOrDefault(kind, 0) > 0 && elapsed(kind, now, RERUN_AFTER);
                 boolean requested = requested(kind) && elapsed(kind, now, MIN_INTERVAL);
                 if (rerun || requested) {
-                    if (kind == ProbeKind.STORE) {
-                        storeRequested.set(false);
-                    } else if (kind == ProbeKind.SCANNER) {
-                        scannerRequested.set(false);
-                    }
+                    clearRequest(kind);
                     run(kind);
                 }
             }
         } finally {
             oneAtATime.unlock();
+        }
+    }
+
+    private void clearRequest(ProbeKind kind) {
+        if (kind == ProbeKind.STORE) {
+            storeRequested.set(false);
+        } else if (kind == ProbeKind.SCANNER) {
+            scannerRequested.set(false);
         }
     }
 

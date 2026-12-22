@@ -153,6 +153,33 @@ class MediaSpoolTest {
         assertEquals(0, bodies(root.resolve(A)));
         assertTrue(logs.list.stream().anyMatch(event -> event.getLevel() == Level.ERROR
                 && event.getFormattedMessage().contains("No space left on device")), logs.list.toString());
+        assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage().contains(A)
+                || event.getFormattedMessage().contains("body-")), logs.list.toString());
+    }
+
+    /** SV-106 (MED-06): the disk fails after the file was opened; the caller can tell it from a fault of the store. */
+    @Test
+    void readOfTheSpooledFileFails_isRemembered() throws Exception {
+        MediaSpool spool = new MediaSpool(temp.resolve("spool"), A, () -> now) {
+            @Override
+            InputStream openForRead(Path file) {
+                return new InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        throw new IOException("Input/output error");
+                    }
+                };
+            }
+        };
+        spool.start();
+        started.add(spool);
+
+        try (SpooledBody body = spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(600));
+             InputStream in = body.open()) {
+            assertFalse(body.readFailed());
+            assertThrows(IOException.class, () -> in.read(new byte[8]));
+            assertTrue(body.readFailed());
+        }
     }
 
     /** SV-106 (MED-06): the directory is gone, so no body file can be created; then a received file is gone. */

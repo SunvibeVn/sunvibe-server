@@ -230,13 +230,15 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
 
     /**
      * The store stream of a read: a failure while it is read asks for a store probe (survey-media spec A-18), unless this
-     * server ended the stream itself because the client stalled or the deadline passed (A-25).
+     * server ended the stream itself while the client was the one being waited for (A-25). The watchdog cannot tell who
+     * stalled, but a stream it ends while a read is blocked was waiting for the store.
      */
     private static final class StoreContent extends FilterInputStream {
 
         private final Runnable abort;
         private final MediaProbeRequests probes;
         private volatile boolean aborted;
+        private volatile boolean reading;
 
         StoreContent(MediaObjectStore.StoredObject object, MediaProbeRequests probes) {
             super(object.content());
@@ -245,25 +247,35 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
         }
 
         void abort() {
+            boolean storeStalled = reading;
             aborted = true;
             abort.run();
+            if (storeStalled) {
+                probes.requestStoreProbe();
+            }
         }
 
         @Override
         public int read() throws IOException {
+            reading = true;
             try {
                 return super.read();
             } catch (IOException e) {
                 throw failed(e);
+            } finally {
+                reading = false;
             }
         }
 
         @Override
         public int read(byte[] buffer, int offset, int count) throws IOException {
+            reading = true;
             try {
                 return super.read(buffer, offset, count);
             } catch (IOException e) {
                 throw failed(e);
+            } finally {
+                reading = false;
             }
         }
 

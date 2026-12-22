@@ -123,9 +123,13 @@ public final class MediaSql {
             + " first_overdue_at, media_count) VALUES (:kind, :now, :first, :count) ON CONFLICT (kind)"
             + " WHERE resolved_at IS NULL DO UPDATE SET media_count = EXCLUDED.media_count, first_overdue_at ="
             + " LEAST(survey_media_incidents.first_overdue_at, EXCLUDED.first_overdue_at)";
-    /** survey-media spec A-18: a resuming sweep closes the open incidents. */
+    /**
+     * survey-media spec A-18: a clean sweep closes the open incidents, unless a failure was recorded since it read the
+     * sequence. Every failure moves the sequence before its incident is written, so a later incident is never closed.
+     */
     public static final String RESOLVE_INCIDENTS = "UPDATE survey_media_incidents SET resolved_at = GREATEST(:now,"
-            + " opened_at) WHERE resolved_at IS NULL";
+            + " opened_at) WHERE resolved_at IS NULL AND EXISTS (SELECT 1 FROM survey_media_health WHERE id = 1"
+            + " AND failure_seq = :seqAtStart)";
     /** survey-media spec A-7: fenced lease renewal. */
     public static final String RENEW_JOB_LEASE = "UPDATE survey_media_jobs SET due_at = :leaseUntil,"
             + " updated_at = :now WHERE id = :id AND lease_token = :token AND state = 'PENDING'";

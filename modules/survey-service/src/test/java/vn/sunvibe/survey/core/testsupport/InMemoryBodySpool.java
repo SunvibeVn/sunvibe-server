@@ -25,6 +25,8 @@ public final class InMemoryBodySpool implements MediaBodySpool {
     public boolean failReceive;
     /** Opening a received body fails, like a spool file that can no longer be read. */
     public boolean failOpen;
+    /** A received body opens and then fails while it is read. */
+    public boolean failRead;
     public Runnable afterRead = () -> { };
 
     @Override
@@ -48,6 +50,7 @@ public final class InMemoryBodySpool implements MediaBodySpool {
         String sha256 = sha256(bytes);
         return new SpooledBody() {
             private boolean closed;
+            private boolean readFailed;
 
             @Override
             public String sha256Hex() {
@@ -64,7 +67,21 @@ public final class InMemoryBodySpool implements MediaBodySpool {
                 if (failOpen) {
                     throw new MediaSpoolUnavailableException();
                 }
+                if (failRead) {
+                    readFailed = true;
+                    return new InputStream() {
+                        @Override
+                        public int read() throws IOException {
+                            throw new IOException("Input/output error");
+                        }
+                    };
+                }
                 return new ByteArrayInputStream(bytes);
+            }
+
+            @Override
+            public boolean readFailed() {
+                return readFailed;
             }
 
             @Override

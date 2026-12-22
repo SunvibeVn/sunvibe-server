@@ -1,5 +1,6 @@
 package vn.sunvibe.survey.core.infrastructure.media;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -269,15 +270,24 @@ public class MediaSpool implements MediaBodySpool {
     }
 
     /** Logs why the disk failed; the message of a file system exception names the path, so only its reason is logged. */
-    private static MediaSpoolUnavailableException unavailable(IOException e) {
+    private static void logFailure(IOException e) {
         String reason = e instanceof FileSystemException file ? file.getReason() : e.getMessage();
         log.error("The survey media spool failed ({}: {})", e.getClass().getSimpleName(), reason);
+    }
+
+    private static MediaSpoolUnavailableException unavailable(IOException e) {
+        logFailure(e);
         return new MediaSpoolUnavailableException();
     }
 
     /** The body file, for writing. Package-private so a test can make the disk fail. */
     OutputStream openForWrite(Path file) throws IOException {
         return Files.newOutputStream(file, StandardOpenOption.WRITE);
+    }
+
+    /** The body file, for reading. Package-private so a test can make the disk fail. */
+    InputStream openForRead(Path file) throws IOException {
+        return Files.newInputStream(file);
     }
 
     private static void deleteQuietly(Path file) {
@@ -310,11 +320,12 @@ public class MediaSpool implements MediaBodySpool {
     }
 
     /** A body in its spool file; closing deletes the file. */
-    private static final class Spooled implements SpooledBody {
+    private final class Spooled implements SpooledBody {
 
         private final Path file;
         private final String sha256Hex;
         private final long length;
+        private volatile boolean readFailed;
 
         Spooled(Path file, String sha256Hex, long length) {
             this.file = file;
@@ -335,10 +346,39 @@ public class MediaSpool implements MediaBodySpool {
         @Override
         public InputStream open() {
             try {
-                return Files.newInputStream(file);
+                return new FilterInputStream(openForRead(file)) {
+                    @Override
+                    public int read() throws IOException {
+                        try {
+                            return super.read();
+                        } catch (IOException e) {
+                            throw failed(e);
+                        }
+                    }
+
+                    @Override
+                    public int read(byte[] buffer, int offset, int count) throws IOException {
+                        try {
+                            return super.read(buffer, offset, count);
+                        } catch (IOException e) {
+                            throw failed(e);
+                        }
+                    }
+                };
             } catch (IOException e) {
                 throw unavailable(e);
             }
+        }
+
+        private IOException failed(IOException e) {
+            readFailed = true;
+            logFailure(e);
+            return e;
+        }
+
+        @Override
+        public boolean readFailed() {
+            return readFailed;
         }
 
         @Override

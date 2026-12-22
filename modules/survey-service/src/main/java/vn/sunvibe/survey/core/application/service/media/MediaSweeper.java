@@ -134,8 +134,10 @@ public class MediaSweeper {
                 & step("overdue", () -> findOverdue(overdue));
         Instant now = clock.now();
         if (overdue.any()) {
-            overdue.record(incidents, now);
+            // the pause first: a clean sweep of another instance then closes no incident of it, and a failed incident
+            // write does not skip it
             health.recordFailure(PauseReason.DELETION_OVERDUE, true, now);
+            overdue.record(incidents, now);
             clean = false;
         }
         clean &= heartbeats(now);
@@ -163,18 +165,14 @@ public class MediaSweeper {
     }
 
     /**
-     * survey-media spec A-18: the sweep that resumes intake closes the open incidents. A failure recorded while it ran refuses the
-     * resume, and its incident stays open with the pause; an intake that was open all along has nothing to resume.
+     * survey-media spec A-18: the sweep that resumes intake closes the open incidents. A failure recorded since it read the
+     * sequence refuses both, so its incident stays open with the pause; an intake that was open all along has nothing to
+     * resume.
      */
     private void resume(long seqAtStart) {
-        if (health.resumeIf(seqAtStart, clock.now())) {
-            incidents.resolveAll(clock.now());
-            return;
-        }
-        IntakeHealth row = health.read();
-        if (row.failureSeq() == seqAtStart && !row.paused()) {
-            incidents.resolveAll(clock.now());
-        } else if (row.paused()) {
+        boolean resumed = health.resumeIf(seqAtStart, clock.now());
+        incidents.resolveAll(seqAtStart, clock.now());
+        if (!resumed && health.read().paused()) {
             log.warn("Survey media intake stays paused: a failure was recorded while the sweep ran; the next sweep"
                     + " decides");
         }

@@ -445,6 +445,46 @@ class SurveyMediaContentServiceTest {
         assertEquals(0, h.probes.store);
     }
 
+    /** SV-106 (MED-06): a disk that fails while the store reads the copy is not the store's fault either. */
+    @Test
+    void spooledBodyFailsWhileSent_503_claimReleased_noProbe() {
+        String id = created();
+        h.spool.failRead = true;
+
+        assertThrows(MediaStoreUnavailableException.class, () -> upload(command(id), body(BYTES)));
+
+        assertEquals(MediaStatus.AWAITING_CONTENT, h.media.stored(SurveyMediaId.of(id)).orElseThrow().getStatus());
+        assertEquals(0, h.probes.store, "the store did not fail");
+        assertEquals(1, h.store.deleted.size(), "a partial object is deleted");
+    }
+
+    /** survey-media spec A-13: the drain ends with the body's own deadline, before the 11-minute body slot does. */
+    @Test
+    void spoolFailsAtTheDeadline_readsNothingMore() {
+        String id = created();
+        h.spool.failReceive = true;
+        ByteArrayInputStream sent = new ByteArrayInputStream(BYTES);
+        SurveyMediaContentService late = new SurveyMediaContentService(h.commands, h.bodySlots, h.store, h.spool,
+                h.probes, () -> h.clock.now().plus(SurveyMediaContentService.BODY_DEADLINE));
+
+        assertThrows(MediaStoreUnavailableException.class, () -> late.upload(ChecklistServiceHarness.own(SALE_A), false,
+                command(id), new ContentBody(sent)));
+
+        assertEquals(BYTES.length - 1, sent.available(), "only the byte the spool read");
+    }
+
+    /** SV-106 (MED-05): a refused commit whose attempt the store fails to delete asks for a store probe. */
+    @Test
+    void attemptDeleteFailsAfterRefusedCommit_asksForAStoreProbe() {
+        String id = created();
+        h.spool.afterRead = () -> h.health.pause(PauseReason.STORE, h.clock.now());
+        h.store.failDeletes = true;
+
+        assertThrows(MediaIntakePausedException.class, () -> upload(command(id), body(BYTES)));
+
+        assertEquals(1, h.probes.store);
+    }
+
     // ==================== commit ====================
 
     @Test

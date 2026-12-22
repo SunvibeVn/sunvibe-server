@@ -43,6 +43,8 @@ import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaIncidentRecorder;
+import vn.sunvibe.survey.core.domain.model.media.MediaIncidentKind;
+import vn.sunvibe.survey.core.domain.model.media.PauseReason;
 import vn.sunvibe.survey.core.application.shared.media.MediaSwitches;
 import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.media.common.ProbeResult;
@@ -386,6 +388,23 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 		sweeper.sweep();
 
 		assertNull(pausedSince());
+		assertEquals(0, jdbc.queryForObject("select count(*) from survey_media_incidents where resolved_at is null",
+				Integer.class));
+	}
+
+	/** SV-106 (MED-04): the close checks the failure sequence in the same statement, so a later failure keeps its incident. */
+	@Test
+	void incidentsClose_onlyWhileNoFailureCameAfterTheSequenceRead() {
+		Instant now = clock.now();
+		long seqAtStart = health.read().failureSeq();
+		health.recordFailure(PauseReason.DELETION_OVERDUE, true, now);
+		incidentRecorder.overdue(MediaIncidentKind.ORPHAN_OVERDUE, now, List.of("01JMED1A000000000000000001"), now);
+
+		incidentRecorder.resolveAll(seqAtStart, now);
+		assertEquals(1, jdbc.queryForObject("select count(*) from survey_media_incidents where resolved_at is null",
+				Integer.class));
+
+		incidentRecorder.resolveAll(health.read().failureSeq(), now);
 		assertEquals(0, jdbc.queryForObject("select count(*) from survey_media_incidents where resolved_at is null",
 				Integer.class));
 	}

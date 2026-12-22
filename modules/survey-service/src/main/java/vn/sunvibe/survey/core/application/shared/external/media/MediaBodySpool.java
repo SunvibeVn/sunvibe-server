@@ -37,6 +37,9 @@ public interface MediaBodySpool {
          */
         InputStream open();
 
+        /** Whether reading the opened bytes failed: this server's disk, not whoever was reading them. */
+        boolean readFailed();
+
         @Override
         void close();
     }

@@ -95,6 +95,19 @@ class SurveyMediaReadServiceTest {
         assertEquals(0, h.probes.store);
     }
 
+    /** The watchdog cannot tell who stalled: a stream it ends while the store is being read is the store's stall. */
+    @Test
+    void streamAbortedWhileTheStoreStalls_asksForAStoreProbe() {
+        h.store.breakReads = true;
+
+        try (MediaRead read = open()) {
+            h.store.duringRead = read::abortContent;
+            assertThrows(IOException.class, () -> read.content().read(new byte[8]));
+        }
+
+        assertEquals(1, h.probes.store);
+    }
+
     private MediaRead open() {
         return h.reads.open(ChecklistServiceHarness.own(MediaServiceHarness.SALE_A), false, photo.getId().getValue(),
                 VariantKind.FULL.name().toLowerCase(java.util.Locale.ROOT), null);

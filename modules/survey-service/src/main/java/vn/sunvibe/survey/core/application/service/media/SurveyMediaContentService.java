@@ -122,7 +122,10 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
         return new MediaStoreUnavailableException();
     }
 
-    /** One create-only write of known length (I-3); a store failure answers 503 and asks for a store probe (A-18). */
+    /**
+     * One create-only write of known length (I-3); a store failure answers 503 and asks for a store probe (A-18). A spooled
+     * copy that fails while the store reads it ends the write the same way, but the store is not to blame: no probe.
+     */
     private void write(ContentTarget target, ContentClaim claim, SpooledBody spooled) {
         try (InputStream content = spooled.open()) {
             MediaObjectStore.PutOutcome outcome = store.putCreateOnly(MediaObjectStore.Bucket.QUARANTINE,
@@ -136,11 +139,15 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
             commands.releaseContentClaim(target, claim.token());
             throw notSpooled(target);
         } catch (StoreUnavailableException | IOException e) {
-            String code = e instanceof StoreUnavailableException unavailable ? unavailable.code() : "STORE_IO";
+            boolean spoolFailed = spooled.readFailed();
+            String code = spoolFailed ? "SPOOL_IO"
+                    : e instanceof StoreUnavailableException unavailable ? unavailable.code() : "STORE_IO";
             log.warn("Survey photo {} could not be stored ({})", target.mediaId(), code);
             deleteQuietly(target, claim.receiveKey());
             commands.releaseContentClaim(target, claim.token());
-            probes.requestStoreProbe();
+            if (!spoolFailed) {
+                probes.requestStoreProbe();
+            }
             throw new MediaStoreUnavailableException();
         }
     }
