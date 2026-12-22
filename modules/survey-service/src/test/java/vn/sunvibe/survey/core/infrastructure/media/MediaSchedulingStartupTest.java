@@ -256,8 +256,10 @@ class MediaSchedulingStartupTest {
     void probeCompletesWithinLimit_whileEveryWorkerSlotAndScannerConnectionBusy() throws Exception {
         scheduling = new MediaScheduling(new MediaRuntimeMode(true, false, true, true, true), 2);
         CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch running = new CountDownLatch(2);
         for (int i = 0; i < 2; i++) {
             scheduling.workerExecutor().execute(() -> {
+                running.countDown();
                 try {
                     release.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
@@ -265,6 +267,8 @@ class MediaSchedulingStartupTest {
                 }
             });
         }
+        // execute() returns before the thread runs, and a slot counts as busy only once it does
+        assertTrue(running.await(10, TimeUnit.SECONDS), "both worker threads started");
         assertEquals(0, scheduling.freeWorkerThreads(), "every worker slot is busy");
         MediaProbeRunner runner = new MediaProbeRunner(h.store, scanner, normalizer, h.health, h.clock);
 
