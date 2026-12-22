@@ -64,20 +64,20 @@ public class EmailService implements EmailServicePort {
 
     @Override
     public void sendRegistrationCodeEmail(String to, String code) {
-        send("registration", to, "Your Sunvibe sign-up code", "Your Sunvibe sign-up code is " + code
+        send("registration", to, "Your 43space sign-up code", "Your 43space sign-up code is " + code
                 + ". It expires in 10 minutes. If you did not ask to sign up, ignore this message.");
     }
 
     @Override
     public void sendEmailBindCodeEmail(String to, String code) {
-        send("email-bind", to, "Confirm your email for Sunvibe", "Your code to use this email on your Sunvibe account is "
+        send("email-bind", to, "Confirm your email for 43space", "Your code to use this email on your 43space account is "
                 + code + ". It expires in 10 minutes. If you did not ask for this, ignore this message.");
     }
 
     @Override
     public void sendEmailChangedNotice(String to) {
-        send("email-changed", to, "Your Sunvibe email was changed", "The email of your Sunvibe account was changed, and "
-                + "this address no longer signs in. If you did not do this, contact Sunvibe.");
+        send("email-changed", to, "Your 43space email was changed", "The email of your 43space account was changed, and "
+                + "this address no longer signs in. If you did not do this, contact 43space.");
     }
 
     @Override

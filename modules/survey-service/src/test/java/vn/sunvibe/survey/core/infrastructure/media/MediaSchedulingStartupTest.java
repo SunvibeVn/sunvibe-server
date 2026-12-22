@@ -26,6 +26,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import vn.sunvibe.survey.core.application.service.media.MediaContentDeletionJob;
 import vn.sunvibe.survey.core.application.service.media.MediaFullListingJob;
+import vn.sunvibe.survey.core.application.service.media.MediaOrphanGuard;
 import vn.sunvibe.survey.core.application.service.media.MediaProbeRunner;
 import vn.sunvibe.survey.core.application.service.media.MediaProcessingWorker;
 import vn.sunvibe.survey.core.application.service.media.MediaRestoreReconciliation;
@@ -335,9 +336,10 @@ class MediaSchedulingStartupTest {
                 new MediaWorkCounters(h.counters, h.transactions, h.clock), h.recorder, h.clock,
                 () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString(), h.transactions);
         MediaIncidentRecorder incidents = new MediaIncidentRecorder(new InMemoryMediaIncidents(), h.transactions);
-        MediaSweeper sweeper = new MediaSweeper(h.media, h.sets, h.jobs, h.variants, h.store, h.counters, h.slots,
+        MediaOrphanGuard orphanGuard = new MediaOrphanGuard(h.store, h.variants, false);
+        MediaSweeper sweeper = new MediaSweeper(h.media, h.sets, h.jobs, orphanGuard, h.store, h.counters, h.slots,
                 h.health, incidents, h.switches, probes, new NoListingRuns(), h.clock, h.transactions);
-        MediaFullListingJob listing = new MediaFullListingJob(new NoListingRuns(), h.variants, h.store, incidents,
+        MediaFullListingJob listing = new MediaFullListingJob(new NoListingRuns(), orphanGuard, h.store, incidents,
                 h.health, h.clock, () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString(), probes);
         MediaRestoreReconciliation reconciliation = new MediaRestoreReconciliation(h.media, h.setLocks, h.variants,
                 h.store, h.clock, h.transactions, false, false);

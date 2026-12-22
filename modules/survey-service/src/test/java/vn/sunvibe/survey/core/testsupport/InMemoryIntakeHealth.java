@@ -1,44 +1,47 @@
 package vn.sunvibe.survey.core.testsupport;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import vn.sunvibe.survey.core.domain.model.media.IntakeHealth;
 import vn.sunvibe.survey.core.domain.model.media.PauseReason;
 import vn.sunvibe.survey.core.domain.repository.media.IntakeHealthRepository;
 
-/** The intake health row in memory (survey-media spec A-18); every call is recorded. */
+/**
+ * The intake health row in memory (survey-media spec A-18); every call is recorded. The media scheduler's threads write
+ * it while a test reads it (SV-378), so a read of {@link #calls} sees one state of the list and each write is one step.
+ */
 public class InMemoryIntakeHealth implements IntakeHealthRepository {
 
-    public IntakeHealth row;
-    public final List<String> calls = new ArrayList<>();
+    public volatile IntakeHealth row;
+    public final List<String> calls = new CopyOnWriteArrayList<>();
 
     /** Open: no pause, a complete sweep at {@code now}. */
-    public InMemoryIntakeHealth open(Instant now) {
+    public synchronized InMemoryIntakeHealth open(Instant now) {
         row = new IntakeHealth(0, 1, now, now, null, null, null, null, null, null);
         return this;
     }
 
     /** Paused for the reason since {@code now}. */
-    public void pause(PauseReason reason, Instant now) {
+    public synchronized void pause(PauseReason reason, Instant now) {
         row = new IntakeHealth(1, 2, now, now, now, null, null, null, now, reason);
     }
 
     /** Open, but the last complete sweep at {@code lastSweep}. */
-    public void sweptAt(Instant lastSweep) {
+    public synchronized void sweptAt(Instant lastSweep) {
         row = new IntakeHealth(0, 1, lastSweep, lastSweep, null, null, null, null, null, null);
     }
 
     @Override
-    public IntakeHealth read() {
+    public synchronized IntakeHealth read() {
         calls.add("read");
         return row;
     }
 
     /** spec A-18: one more failure; a pause keeps the first pause time and reason. */
     @Override
-    public void recordFailure(PauseReason reason, boolean pause, Instant appNow) {
+    public synchronized void recordFailure(PauseReason reason, boolean pause, Instant appNow) {
         calls.add("failure:" + reason + (pause ? ":pause" : ""));
         if (row == null) {
             return;
@@ -51,7 +54,7 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
     }
 
     @Override
-    public void setScanBlocked(Instant appNow) {
+    public synchronized void setScanBlocked(Instant appNow) {
         calls.add("scanBlocked");
         if (row != null && row.scanBlockedSince() == null) {
             row = new IntakeHealth(row.failureSeq(), row.stateEpoch(), row.lastSweepOkAt(), row.lastProbeOkAt(),
@@ -61,7 +64,7 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
     }
 
     @Override
-    public void recordProbePassed(boolean clearScanBlock, Instant appNow) {
+    public synchronized void recordProbePassed(boolean clearScanBlock, Instant appNow) {
         calls.add(clearScanBlock ? "probePassed:scanUnblocked" : "probePassed");
         if (row != null) {
             row = new IntakeHealth(row.failureSeq(), row.stateEpoch(), row.lastSweepOkAt(), appNow,
@@ -73,7 +76,7 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
 
     /** spec A-18: only while paused and with the sequence read before the sweep's probes. */
     @Override
-    public boolean resumeIf(long seqAtStart, Instant appNow) {
+    public synchronized boolean resumeIf(long seqAtStart, Instant appNow) {
         calls.add("resume");
         if (row == null || row.failureSeq() != seqAtStart || row.intakePausedSince() == null) {
             return false;
@@ -86,7 +89,7 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
     }
 
     @Override
-    public void recordSweepCompleted(Instant appNow) {
+    public synchronized void recordSweepCompleted(Instant appNow) {
         calls.add("swept");
         if (row != null) {
             row = new IntakeHealth(row.failureSeq(), row.stateEpoch(), appNow, row.lastProbeOkAt(),
@@ -96,7 +99,7 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
     }
 
     @Override
-    public void beatWorker(Instant appNow) {
+    public synchronized void beatWorker(Instant appNow) {
         calls.add("workerBeat");
         if (row != null) {
             row = new IntakeHealth(row.failureSeq(), row.stateEpoch(), row.lastSweepOkAt(), row.lastProbeOkAt(),
@@ -106,7 +109,7 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
     }
 
     @Override
-    public void beatDeletion(Instant appNow) {
+    public synchronized void beatDeletion(Instant appNow) {
         calls.add("deletionBeat");
         if (row != null) {
             row = new IntakeHealth(row.failureSeq(), row.stateEpoch(), row.lastSweepOkAt(), row.lastProbeOkAt(),

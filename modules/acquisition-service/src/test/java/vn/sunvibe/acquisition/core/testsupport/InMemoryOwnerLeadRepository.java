@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Hand-written fake of the lead repository, keyed by lead id. Like the real adapter it keeps its own copy of each
@@ -33,7 +35,7 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
     private final List<String> lockLog = new ArrayList<>();
     public int saveCount;
 
-    /** The ids of each {@link #findByIdForShare} call, in call order. */
+    /** The ids each share-locking read asked to lock, in call order. */
     public List<OwnerLeadId> shareLocks() {
         return new ArrayList<>(shareLocks);
     }
@@ -44,8 +46,8 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
     }
 
     /**
-     * Every locking read in call order: {@code "share:" + id} for {@link #findByIdForShare}, {@code "update:" + id}
-     * for {@link #findByIdForUpdate}.
+     * Every locking read in call order: {@code "share:" + id} for a {@code FOR SHARE} read, {@code "update:" + id} for
+     * {@link #findByIdForUpdate}.
      */
     public List<String> lockLog() {
         return new ArrayList<>(lockLog);
@@ -56,6 +58,16 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
         shareLocks.add(id);
         lockLog.add("share:" + id.getValue());
         return findById(id);
+    }
+
+    /** As the locking query: a lead of someone else is not locked, so it leaves no entry in the lock lists. */
+    @Override
+    public Optional<OwnerLead> findAssignedByIdForShare(OwnerLeadId id, String assigneeUserId) {
+        return findById(id).filter(lead -> assigneeUserId.equals(lead.getAssignedUserId())).map(lead -> {
+            shareLocks.add(id);
+            lockLog.add("share:" + id.getValue());
+            return lead;
+        });
     }
 
     @Override
@@ -101,7 +113,18 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
     }
 
     @Override
-    public List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, Optional<String> assigneeUserId) {
+    public List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, String assigneeUserId) {
+        return cycles(statuses, Optional.of(assigneeUserId));
+    }
+
+    @Override
+    public List<LeadCycle> findCyclesOf(Collection<OwnerLeadId> ids, Collection<OwnerLeadStatus> statuses,
+                                        Optional<String> assigneeUserId) {
+        Set<String> wanted = ids.stream().map(OwnerLeadId::getValue).collect(Collectors.toSet());
+        return cycles(statuses, assigneeUserId).stream().filter(cycle -> wanted.contains(cycle.leadId())).toList();
+    }
+
+    private List<LeadCycle> cycles(Collection<OwnerLeadStatus> statuses, Optional<String> assigneeUserId) {
         return leads.values().stream().filter(lead -> statuses.contains(lead.getStatus()))
                 .filter(lead -> assigneeUserId.isEmpty() || assigneeUserId.get().equals(lead.getAssignedUserId()))
                 .map(lead -> new LeadCycle(lead.getId().getValue(), lead.getIntentCycle(), lead.getStatus(),

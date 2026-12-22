@@ -36,7 +36,7 @@ import vn.sunvibe.survey.core.presentation.exception.SurveyExceptionHandler;
 /**
  * survey-media spec A-25: the read watchdog ends a content read's store stream at its deadline wherever the request
  * thread is blocked, in the store read or in the write to the client. The no-progress timeout is an hour here, so the
- * deadline is the only bound that can end these reads.
+ * deadline is the only bound that can end these reads; the one test of the no-progress rule has it the other way round.
  */
 class SurveyMediaReadControllerStreamTest {
 
@@ -294,8 +294,47 @@ class SurveyMediaReadControllerStreamTest {
 		assertEquals(0, storeClosed.getCount(), "the watchdog ended the store stream while the write was blocked");
 	}
 
+	/** The no-progress rule alone: the deadline is an hour away, so nothing else can end this store stream. */
+	@Test
+	void stream_clientTakesNothingForTheNoProgressTimeout_storeStreamEndedLongBeforeTheDeadline() {
+		CountDownLatch storeClosed = new CountDownLatch(1);
+		InputStream content = new ByteArrayInputStream(new byte[1024 * 1024]) {
+			@Override
+			public void close() {
+				storeClosed.countDown();
+			}
+		};
+		OutputStream stalledClient = new OutputStream() {
+			@Override
+			public void write(int b) throws IOException {
+				write(new byte[] {(byte) b}, 0, 1);
+			}
+
+			@Override
+			public void write(byte[] buffer, int offset, int length) throws IOException {
+				try {
+					if (!storeClosed.await(10, TimeUnit.SECONDS)) {
+						throw new IllegalStateException("the watchdog did not end the store stream");
+					}
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+					throw new IllegalStateException("interrupted", e);
+				}
+				throw new ClientAbortException(new SocketTimeoutException());
+			}
+		};
+		MediaRead read = read(content, Duration.ofMillis(300), Instant.now().plus(Duration.ofHours(1)));
+
+		assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read, stalledClient));
+		assertEquals(0, storeClosed.getCount(), "the watchdog ended the store stream");
+	}
+
 	private static MediaRead read(InputStream content, Instant deadline) {
-		return new MediaRead("01JDEADL1NE000000000000000", content, 1024 * 1024, false, NO_PROGRESS, deadline,
+		return read(content, NO_PROGRESS, deadline);
+	}
+
+	private static MediaRead read(InputStream content, Duration noProgress, Instant deadline) {
+		return new MediaRead("01JDEADL1NE000000000000000", content, 1024 * 1024, false, noProgress, deadline,
 				() -> { }, () -> {
 					try {
 						content.close();

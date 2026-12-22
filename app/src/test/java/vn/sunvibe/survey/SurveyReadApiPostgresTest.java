@@ -227,6 +227,16 @@ class SurveyReadApiPostgresTest {
 		assertEquals(400, api.get(leader, SurveyApiTestSupport.APPOINTMENTS + "?scope=all&page=-1").status());
 	}
 
+	/** SV-087: PostgreSQL refuses U+0000 in a text parameter: a 400 on the parameter, never a 500. */
+	@Test
+	void list_nulInSurveyorUserId_isAValidationError() throws Exception {
+		Result refused = api.get(manager, SurveyApiTestSupport.APPOINTMENTS + "?scope=all&surveyorUserId=A%00");
+
+		assertEquals(400, refused.status(), refused.rawBody());
+		assertEquals("VALIDATION_FAILED", refused.body().path("code").asString());
+		assertEquals("surveyorUserId", refused.body().path("errors").path(0).path("field").asString());
+	}
+
 	@Test
 	void list_managerAllWithSurveyorFilter_ordersByGroupStartAndId() throws Exception {
 		TestUser sale3 = survey.user("Reader Sale Three", "SALE");

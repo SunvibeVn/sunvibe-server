@@ -3,6 +3,7 @@ package vn.sunvibe.acquisition.core.presentation.dto.request;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 /**
  * DTO - AssignTerritoryRequest (Record)
@@ -15,5 +16,6 @@ public record AssignTerritoryRequest(
         @Size(max = 26, message = "User id must be at most 26 characters.")
         @Schema(description = "User id (ULID) of the person who looks after the ward", maxLength = 26,
                 requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String userId) {
 }

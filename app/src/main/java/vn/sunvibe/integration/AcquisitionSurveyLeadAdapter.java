@@ -119,8 +119,8 @@ public class AcquisitionSurveyLeadAdapter implements SurveyLeadPort {
     }
 
     @Override
-    public List<LeadCycle> visibleOpenLeadCycles(SurveyViewer viewer) {
-        return surveyLeadUseCase.visibleOpenLeadCycles(toProvider(viewer)).stream()
+    public List<LeadCycle> visibleOpenLeadCycles(Collection<String> leadIds, SurveyViewer viewer) {
+        return surveyLeadUseCase.visibleOpenLeadCycles(leadIds, toProvider(viewer)).stream()
                 .map(cycle -> new LeadCycle(cycle.leadId(), cycle.intentCycle(), cycle.status(),
                         cycle.assignedUserIdOrNull(), cycle.requestCode())).toList();
     }

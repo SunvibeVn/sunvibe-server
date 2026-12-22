@@ -1,6 +1,7 @@
 package vn.sunvibe.survey.core.application.query.appointment;
 
 import vn.sunvibe.survey.core.domain.exception.common.InvalidSurveyValueException;
+import vn.sunvibe.survey.core.domain.policy.common.SurveyText;
 
 import java.util.Optional;
 
@@ -20,6 +21,7 @@ public record SurveyListQuery(SurveyListScope scope, Optional<String> surveyorUs
         if (scope == SurveyListScope.MINE && surveyorUserId.isPresent()) {
             throw new InvalidSurveyValueException("surveyorUserId", "surveyorUserId can only be given with scope all.");
         }
+        surveyorUserId.ifPresent(id -> SurveyText.requireStorable("surveyorUserId", id));
         if (page < 0) {
             throw new InvalidSurveyValueException("page", "page must be 0 or more.");
         }

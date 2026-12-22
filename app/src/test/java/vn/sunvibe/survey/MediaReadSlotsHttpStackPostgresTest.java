@@ -44,6 +44,9 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.media.store.MediaObjectStore;
+import vn.sunvibe.survey.core.application.exception.media.MediaRateLimitedException;
+import vn.sunvibe.survey.core.application.exception.media.MediaServerBusyException;
+import vn.sunvibe.survey.core.application.shared.media.MediaReadSlots;
 import vn.sunvibe.survey.core.presentation.exception.SurveyExceptionHandler;
 
 /**
@@ -99,6 +102,9 @@ class MediaReadSlotsHttpStackPostgresTest {
 	@Autowired
 	private MediaTestStore store;
 
+	@Autowired
+	private MediaReadSlots slots;
+
 	private SurveyApiTestSupport survey;
 	private ChecklistApiTestSupport checklists;
 	private MediaApiTestSupport media;
@@ -129,8 +135,11 @@ class MediaReadSlotsHttpStackPostgresTest {
 			socket.close();
 		}
 		open.clear();
-		store.reset();
-		Thread.sleep(500);
+		try {
+			awaitEverySlotFree();
+		} finally {
+			store.reset();
+		}
 	}
 
 	@AfterAll
@@ -187,17 +196,12 @@ class MediaReadSlotsHttpStackPostgresTest {
 		assertEquals(6, store.servingReads.get());
 	}
 
+	/** Which of the two bounds ends a read is SurveyMediaReadControllerStreamTest's to show; here it is the real stream. */
 	@Test
-	void stalledStream_closedAfterNoProgress_r2StreamReleased() throws Exception {
+	void stalledStream_endedByTheWatchdog_r2StreamReleased() throws Exception {
 		stall(1);
-		awaitServingReads(1);
 
-		long deadline = System.nanoTime() + Duration.ofSeconds(8).toNanos();
-		while (store.openServingStreams.get() > 0 && System.nanoTime() < deadline) {
-			Thread.sleep(100);
-		}
-
-		assertEquals(0, store.openServingStreams.get(), "the store stream is closed after 2 s without progress");
+		awaitStoreStreamsEnded(1);
 	}
 
 	/**
@@ -210,9 +214,7 @@ class MediaReadSlotsHttpStackPostgresTest {
 		for (int n = 0; n < 6; n++) {
 			stall(4);
 		}
-		awaitServingReads(6);
-		Thread.sleep(3_500);
-		assertEquals(0, store.openServingStreams.get(), "the store streams were ended after 2 s without progress");
+		awaitStoreStreamsEnded(6);
 
 		String seventh = ready(4);
 		Map<String, String> refused = rawGet(readers.get(4), seventh, false);
@@ -418,6 +420,44 @@ class MediaReadSlotsHttpStackPostgresTest {
 			Thread.sleep(50);
 		}
 		assertEquals(expected, store.servingReads.get());
+	}
+
+	/** That many store streams were opened, and the watchdog (no progress, or the deadline) ended every one. */
+	private void awaitStoreStreamsEnded(int expected) throws InterruptedException {
+		long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+		while (endedStoreStreams() < expected && System.nanoTime() < deadline) {
+			Thread.sleep(50);
+		}
+		assertEquals(expected, store.served.size(), "store streams opened");
+		assertEquals(expected, endedStoreStreams(), "store streams ended while their client reads nothing");
+	}
+
+	private long endedStoreStreams() {
+		return store.served.stream().filter(MediaTestStore.ServedStream::closed).count();
+	}
+
+	/** The request threads of the closed readers gave their slots back, so the next test starts with all of them. */
+	private void awaitEverySlotFree() throws InterruptedException {
+		long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+		while (!everySlotFree()) {
+			assertTrue(System.nanoTime() < deadline, "a read of a closed client still holds its slot after 30 s");
+			Thread.sleep(20);
+		}
+	}
+
+	/** Takes and returns the 32 slots of the instance, at most 6 per reader. */
+	private boolean everySlotFree() {
+		List<MediaReadSlots.Lease> taken = new ArrayList<>();
+		try {
+			for (int n = 0; n < 32; n++) {
+				taken.add(slots.acquire(readers.get(n / 6).userId()));
+			}
+			return true;
+		} catch (MediaRateLimitedException | MediaServerBusyException e) {
+			return false;
+		} finally {
+			taken.forEach(MediaReadSlots.Lease::close);
+		}
 	}
 
 	private Map<String, String> rawGet(TestUser caller, String id, boolean ignored) throws Exception {

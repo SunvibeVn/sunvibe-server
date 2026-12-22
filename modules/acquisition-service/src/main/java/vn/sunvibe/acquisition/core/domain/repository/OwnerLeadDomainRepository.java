@@ -33,6 +33,13 @@ public interface OwnerLeadDomainRepository {
     Optional<OwnerLead> findByIdForShare(OwnerLeadId id);
 
     /**
+     * The same as {@link #findByIdForShare} for a lead assigned to this person. The assignee is part of the locking
+     * query, so a lead of someone else is neither locked nor waited for; one that a running command takes away from
+     * them is waited for and then not found. Only inside a transaction.
+     */
+    Optional<OwnerLead> findAssignedByIdForShare(OwnerLeadId id, String assigneeUserId);
+
+    /**
      * The lead read with a {@code FOR NO KEY UPDATE} row lock held until the caller's transaction ends
      * (survey-checklist submission spec 5.2, 5.4): a native query, because JPA's write lock takes {@code FOR UPDATE},
      * which blocks the key-share locks of concurrent activity inserts. It must be the first load of the row in its
@@ -41,10 +48,16 @@ public interface OwnerLeadDomainRepository {
     Optional<OwnerLead> findByIdForUpdate(OwnerLeadId id);
 
     /**
-     * The lead and intent cycle of every lead in these statuses, of this assignee when one is given (survey-checklist
-     * submission plan PD-4), without loading the leads.
+     * The lead and intent cycle of every lead of this assignee in these statuses, without loading the leads.
      */
-    List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, Optional<String> assigneeUserId);
+    List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, String assigneeUserId);
+
+    /**
+     * The lead and intent cycle of those of these leads that are in one of the statuses and, when an assignee is given,
+     * theirs (survey-checklist submission plan PD-4), in no particular order, without loading the leads.
+     */
+    List<LeadCycle> findCyclesOf(Collection<OwnerLeadId> ids, Collection<OwnerLeadStatus> statuses,
+                                 Optional<String> assigneeUserId);
 
     /** Whether a lead with this id exists, whoever may see it. */
     boolean existsById(OwnerLeadId id);

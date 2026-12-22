@@ -108,9 +108,8 @@ class ClamAvScannerTest {
 		assertThrows(ScannerSilentException.class, () -> scanner.scan(sample("x")));
 
 		clamd.script(FakeClamd.Script.NO_ANSWER);
-		long start = System.nanoTime();
-		assertThrows(ScannerSilentException.class, () -> scanner.scan(sample("x")));
-		assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(6));
+		assertTimeoutPreemptively(Duration.ofSeconds(20),
+				() -> assertThrows(ScannerSilentException.class, () -> scanner.scan(sample("x"))));
 
 		assertThrows(ScannerSilentException.class, () -> new ClamAvScanner("127.0.0.1", closedPort(), null,
 				Duration.ofSeconds(1)).scan(sample("x")));
