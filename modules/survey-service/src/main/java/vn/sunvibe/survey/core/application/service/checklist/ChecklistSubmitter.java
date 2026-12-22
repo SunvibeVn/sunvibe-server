@@ -140,7 +140,7 @@ public class ChecklistSubmitter {
         submissions.save(submission(checklist, lead, context.visit(), states, frozen, now));
         evidence.saveAll(checklist.getId(), frozen);
         ChecklistActivityResult activity = steps.finish(viewer, lead, checklist,
-                ChecklistActivityType.CHECKLIST_SUBMITTED, now);
+                ChecklistActivityType.CHECKLIST_SUBMITTED, null, now);
         return new ChecklistSubmitResult(views.assemble(viewer, lead, locked.ofLead(), checklist), activity.entry());
     }
 

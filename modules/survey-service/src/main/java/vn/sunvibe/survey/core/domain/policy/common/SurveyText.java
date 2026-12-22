@@ -14,6 +14,9 @@ import java.text.Normalizer;
  */
 public final class SurveyText {
 
+    /** The longest reason or basis of a checklist command, in UTF-16 units (survey-checklist spec A-11). */
+    public static final int REASON_MAX = 500;
+
     private SurveyText() {
     }
 

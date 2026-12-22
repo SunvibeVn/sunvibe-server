@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.survey.core.application.service.checklist.ChecklistGroupChecks.EarlierChain;
 import vn.sunvibe.survey.core.application.service.checklist.ChecklistGroupChecks.PlacedAddress;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler.EarlierRevision;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
 import vn.sunvibe.survey.core.application.shared.external.lead.OwnerFormFacts;
@@ -27,8 +28,6 @@ import vn.sunvibe.survey.core.domain.policy.checklist.EarlierHazardChain;
 import vn.sunvibe.survey.core.domain.policy.checklist.SubmittedForm;
 import vn.sunvibe.survey.core.domain.policy.checklist.TemplateV1Rules;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
-import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDomainRepository;
-import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistGroupDomainRepository;
 
 import java.time.LocalDate;
 import java.util.HashMap;
@@ -46,14 +45,11 @@ import java.util.Set;
 @Component
 public class ChecklistGroupChecks {
 
-    private final SurveyChecklistDomainRepository checklists;
-    private final SurveyChecklistGroupDomainRepository groups;
+    private final ChecklistViewAssembler views;
     private final SurveyLeadPort leads;
 
-    public ChecklistGroupChecks(SurveyChecklistDomainRepository checklists, SurveyChecklistGroupDomainRepository groups,
-                                SurveyLeadPort leads) {
-        this.checklists = checklists;
-        this.groups = groups;
+    public ChecklistGroupChecks(ChecklistViewAssembler views, SurveyLeadPort leads) {
+        this.views = views;
         this.leads = leads;
     }
 
@@ -124,23 +120,15 @@ public class ChecklistGroupChecks {
     }
 
     EarlierChain earlierChain(SurveyChecklist checklist, CommandContext context) {
-        List<SurveyChecklist> earlier = checklists.findByLeadId(checklist.getLeadId()).stream()
-                .filter(other -> other.getIntentCycle() == checklist.getIntentCycle()
-                        && other.getChecklistNo() < checklist.getChecklistNo())
-                .toList();
+        List<EarlierRevision> earlier = views.earlierRevisions(checklist);
         Map<String, Set<String>> ids = new HashMap<>();
         Map<String, Map<String, Hazard>> hazards = new HashMap<>();
         Map<String, LocalDate> arrivals = new HashMap<>();
-        if (earlier.isEmpty()) {
-            return new EarlierChain(ids, hazards, arrivals);
-        }
-        var earlierGroups = groups.findAllOf(earlier.stream().map(SurveyChecklist::getId).toList());
         Map<String, SurveyChecklist> byChecklistId = new HashMap<>();
-        earlier.forEach(other -> byChecklistId.put(other.getId().getValue(), other));
+        earlier.forEach(other -> byChecklistId.put(other.hazards().checklistId(), other.checklist()));
         // survey-checklist submission spec 4.6: a revision of the same visit is the same hazard, so no link may name it
-        for (ChecklistHazards other : EarlierHazardChain.linkTargets(earlier.stream()
-                        .map(revision -> ChecklistViewAssembler.hazards(revision, earlierGroups.get(revision.getId())))
-                        .toList(), checklist.getVisitAppointmentId().getValue())) {
+        for (ChecklistHazards other : EarlierHazardChain.linkTargets(
+                earlier.stream().map(EarlierRevision::hazards).toList(), checklist.getVisitAppointmentId().getValue())) {
             Map<String, Hazard> byId = new LinkedHashMap<>();
             other.hazards().forEach(hazard -> byId.put(hazard.hazardId(), hazard));
             hazards.put(other.checklistId(), byId);

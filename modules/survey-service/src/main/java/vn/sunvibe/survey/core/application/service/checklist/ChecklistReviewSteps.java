@@ -41,8 +41,8 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
- * The steps the checklist review commands share (survey-checklist submission spec 5.4): the selected photos locked in
- * the one lock order, the PASSED rules on the frozen rows, and the access-log row of the answer with the History entry.
+ * The steps the checklist commands share (survey-checklist submission spec 5.4): the selected photos locked in the one
+ * lock order, the PASSED rules on the frozen rows, and the access-log row of the answer with the History entry.
  * Each runs in the transaction of the command that calls it.
  */
 @Component
@@ -103,12 +103,15 @@ public class ChecklistReviewSteps {
         return media.lockForUpdate(ids);
     }
 
-    /** The access-log row of the answer, then the History entry, the last write (survey-checklist submission spec 5.4). */
+    /**
+     * The access-log row of the answer, then the History entry, the last write (survey-checklist spec 5.5, A-10,
+     * submission spec 5.4).
+     */
     ChecklistActivityResult finish(SurveyViewer viewer, LeadFacts lead, SurveyChecklist checklist,
-                                   ChecklistActivityType type, Instant now) {
+                                   ChecklistActivityType type, String detailOrNull, Instant now) {
         logAccess(viewer, lead, checklist, now);
         return leads.recordChecklistActivity(lead.leadId(), new ChecklistActivity(type, viewer.userId(),
-                checklist.getId().getValue(), checklist.getChecklistNo(), null, now));
+                checklist.getId().getValue(), checklist.getChecklistNo(), detailOrNull, now));
     }
 
     /** The access-log row of the answer (survey-checklist submission spec 5.4). */
