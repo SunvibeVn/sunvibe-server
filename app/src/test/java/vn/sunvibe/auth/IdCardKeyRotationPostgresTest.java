@@ -228,18 +228,22 @@ class IdCardKeyRotationPostgresTest {
 		assertEquals(List.of(new IdCardKeyRotationResult.Duplicate(old, holder)), rotate(during).duplicates());
 	}
 
-	/** The number of a deleted account is free again, so a live account may hold it too. */
+	/** The number of a deleted account is free again, so a live account may hold it too, under either key. */
 	@Test
-	void rotation_deletedRowWithTheNumberOfALiveOne_movesBoth() {
-		String deleted = account(before.encrypt(FIRST), before.blindIndex(FIRST));
-		jdbc.update("update users set deleted_at = last_update where id = ?", deleted);
-		String live = account(before.encrypt(FIRST), before.blindIndex(FIRST));
+	void rotation_deletedRowWithTheNumberOfALiveOne_isNoDuplicate() {
+		String deletedOld = account(before.encrypt(FIRST), before.blindIndex(FIRST));
+		String deletedNew = account(after.encrypt(SECOND), after.blindIndex(SECOND));
+		jdbc.update("update users set deleted_at = last_update where id in (?, ?)", deletedOld, deletedNew);
+		String liveNew = account(after.encrypt(FIRST), after.blindIndex(FIRST));
+		String liveOld = account(before.encrypt(SECOND), before.blindIndex(SECOND));
 
 		IdCardKeyRotationResult result = rotate(during);
 
 		assertEquals(2, result.rewritten());
-		assertUnderTheNewKeys(deleted, FIRST);
-		assertUnderTheNewKeys(live, FIRST);
+		assertEquals(0, result.remaining());
+		assertUnderTheNewKeys(deletedOld, FIRST);
+		assertUnderTheNewKeys(liveNew, FIRST);
+		assertUnderTheNewKeys(liveOld, SECOND);
 	}
 
 	@Test
