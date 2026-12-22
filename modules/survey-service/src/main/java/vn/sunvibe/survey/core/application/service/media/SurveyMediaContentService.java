@@ -13,6 +13,7 @@ import vn.sunvibe.survey.core.application.command.media.ContentBody;
 import vn.sunvibe.survey.core.application.command.media.UploadContentCommand;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
 import vn.sunvibe.survey.core.application.exception.media.MediaRequestMalformedException;
+import vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException;
 import vn.sunvibe.survey.core.application.exception.media.MediaStoreUnavailableException;
 import vn.sunvibe.survey.core.application.query.media.MediaContentResult;
 import vn.sunvibe.survey.core.application.service.media.SurveyMediaCommandService.ContentClaim;
@@ -86,12 +87,18 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
 
     private MediaContentResult receiveAndCommit(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
                                                 ContentHeaders headers, ContentClaim claim, ContentBody body) {
+        Instant deadline = claim.claimedAt().plus(BODY_DEADLINE);
         SpooledBody spooled;
         try {
-            spooled = spool.receive(body.open(), headers.length(), claim.claimedAt().plus(BODY_DEADLINE));
+            spooled = spool.receive(body.open(), headers.length(), deadline);
         } catch (MediaBodyIncompleteException e) {
             commands.releaseContentClaim(target, claim.token());
             throw e;
+        } catch (MediaSpoolUnavailableException e) {
+            commands.releaseContentClaim(target, claim.token());
+            // the client still sends: the rest is read within the body's own deadline, so the body slot does not outlive it
+            drain(body, headers.length(), deadline);
+            throw notSpooled(target);
         }
         try (spooled) {
             if (!spooled.sha256Hex().equals(headers.sha256Hex())) {
@@ -109,6 +116,12 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
         }
     }
 
+    /** This server's spool failed, not the client and not the store: 503, the same request may be sent again, no store probe. */
+    private static MediaStoreUnavailableException notSpooled(ContentTarget target) {
+        log.warn("Survey photo {} was not received: the spool is unavailable", target.mediaId());
+        return new MediaStoreUnavailableException();
+    }
+
     /** One create-only write of known length (I-3); a store failure answers 503 and asks for a store probe (A-18). */
     private void write(ContentTarget target, ContentClaim claim, SpooledBody spooled) {
         try (InputStream content = spooled.open()) {
@@ -118,6 +131,10 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
                 // a fresh attempt key never exists: the store answered wrongly
                 throw new StoreUnavailableException(StoreUnavailableException.WRONG_ANSWER);
             }
+        } catch (MediaSpoolUnavailableException e) {
+            // the spooled copy could not be opened, so nothing was sent to the store
+            commands.releaseContentClaim(target, claim.token());
+            throw notSpooled(target);
         } catch (StoreUnavailableException | IOException e) {
             String code = e instanceof StoreUnavailableException unavailable ? unavailable.code() : "STORE_IO";
             log.warn("Survey photo {} could not be stored ({})", target.mediaId(), code);
@@ -132,6 +149,9 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
         try {
             store.delete(MediaObjectStore.Bucket.QUARANTINE, key);
         } catch (RuntimeException e) {
+            if (e instanceof StoreUnavailableException) {
+                probes.requestStoreProbe();
+            }
             // the orphan sweep deletes it later (survey-media spec A-17); ids only
             log.warn("Could not delete the upload attempt of survey photo {}", target.mediaId());
         }
@@ -142,7 +162,10 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
      * the answer; a client that stops sending ends the drain at the container's read timeout or the deadline.
      */
     private void drain(ContentBody body, long declaredLength) {
-        Instant deadline = clock.now().plus(BODY_DEADLINE);
+        drain(body, declaredLength, clock.now().plus(BODY_DEADLINE));
+    }
+
+    private void drain(ContentBody body, long declaredLength, Instant deadline) {
         byte[] buffer = new byte[DRAIN_BUFFER];
         long left = declaredLength;
         try {

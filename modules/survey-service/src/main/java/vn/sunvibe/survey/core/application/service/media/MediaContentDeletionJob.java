@@ -38,8 +38,8 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaJobDomainReposi
  * transaction; under the set, photo and job locks it re-checks that the photo is still asked to be deleted, not held,
  * not deleted yet and referenced by no submission (survey-checklist submission spec I-5); it deletes every object under {@code media/<mediaId>/} outside the locks and checks that a
  * listing of that prefix is empty; then, in a short transaction, sets {@code contentDeletedAt} and bumps the set
- * version. Metadata and hashes stay (I-4). A store failure or an object still listed retries the job later; it is
- * retried until done. Each run records the deletion heartbeat (A-18).
+ * version. Metadata and hashes stay (I-4). A store failure, which also asks for a store probe (A-18), or an object still
+ * listed retries the job later; it is retried until done. Each run records the deletion heartbeat (A-18).
  */
 @Service
 public class MediaContentDeletionJob {
@@ -131,6 +131,7 @@ public class MediaContentDeletionJob {
                 return;
             }
         } catch (StoreUnavailableException e) {
+            probes.requestStoreProbe();
             retry(job, token, "STORE_UNAVAILABLE");
             return;
         }

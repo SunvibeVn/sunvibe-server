@@ -8,6 +8,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -39,6 +40,7 @@ import com.github.f4b6a3.ulid.UlidCreator;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
+import vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
@@ -50,7 +52,8 @@ import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
  * body is closed or refused. Each instance holds a lock on its directory while it runs; at start-up it sweeps its own
  * directory and those of instances whose lock is free (stopped or crashed), never a running instance's bodies (code
  * review M8, SV-069). The bytes are counted and hashed while they are written; the total deadline is checked between
- * reads.
+ * reads. A failed read of the request and a failed disk are told apart: the first is an incomplete body, the second is
+ * this server's fault.
  */
 @Component
 public class MediaSpool implements MediaBodySpool {
@@ -234,7 +237,7 @@ public class MediaSpool implements MediaBodySpool {
                     if (!clock.now().isBefore(deadline)) {
                         throw new MediaBodyIncompleteException();
                     }
-                    int read = body.read(buffer, 0, (int) Math.min(buffer.length, left));
+                    int read = readFromClient(body, buffer, (int) Math.min(buffer.length, left));
                     if (read < 0) {
                         throw new MediaBodyIncompleteException();
                     }
@@ -247,13 +250,29 @@ public class MediaSpool implements MediaBodySpool {
             file = null;
             return spooled;
         } catch (IOException e) {
-            // the client stopped, the read timed out or the disk failed: nothing is kept
-            throw new MediaBodyIncompleteException();
+            // creating, writing or closing the file: the disk is full or broken, whatever the client did
+            throw unavailable(e);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         } finally {
             deleteQuietly(file);
         }
+    }
+
+    /** A failed read of the request is the client's: it stopped, or the read timed out. */
+    private static int readFromClient(InputStream body, byte[] buffer, int count) {
+        try {
+            return body.read(buffer, 0, count);
+        } catch (IOException e) {
+            throw new MediaBodyIncompleteException();
+        }
+    }
+
+    /** Logs why the disk failed; the message of a file system exception names the path, so only its reason is logged. */
+    private static MediaSpoolUnavailableException unavailable(IOException e) {
+        String reason = e instanceof FileSystemException file ? file.getReason() : e.getMessage();
+        log.error("The survey media spool failed ({}: {})", e.getClass().getSimpleName(), reason);
+        return new MediaSpoolUnavailableException();
     }
 
     /** The body file, for writing. Package-private so a test can make the disk fail. */
@@ -318,7 +337,7 @@ public class MediaSpool implements MediaBodySpool {
             try {
                 return Files.newInputStream(file);
             } catch (IOException e) {
-                throw new UncheckedIOException("A spooled survey photo body cannot be read.", e);
+                throw unavailable(e);
             }
         }
 

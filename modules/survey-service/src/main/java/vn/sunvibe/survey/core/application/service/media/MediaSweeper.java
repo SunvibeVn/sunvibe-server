@@ -46,8 +46,8 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainReposi
  * left-over sources and orphans, those under {@code media/} only while {@link MediaOrphanGuard} finds their share
  * normal; records overdue deletions as incidents and pauses; records PROCESSING_OFF and stale heartbeats while work is
  * due; runs the probes; purges old budget rows and expired body slots; and, after a complete sweep in which nothing
- * failed or was overdue, resumes intake with the sequence it read first and closes the open incidents. Times come from
- * the application clock.
+ * failed or was overdue, resumes intake with the sequence it read first and, unless that was refused, closes the open
+ * incidents. Times come from the application clock.
  */
 @Service
 public class MediaSweeper {
@@ -152,8 +152,7 @@ public class MediaSweeper {
         // survey-media spec A-18: and neither the open listing run nor the latest complete one kept orphans it could not delete
         if (clean && probed) {
             if (!listingRuns.blocksResume()) {
-                health.resumeIf(seqAtStart, clock.now());
-                incidents.resolveAll(clock.now());
+                resume(seqAtStart);
             } else if (health.read().paused()) {
                 // migration review I-2: the operator sees why a clean sweep does not resume (ids and counts only)
                 log.warn("Survey media intake stays paused: a full listing run kept orphans it could not delete;"
@@ -161,6 +160,24 @@ public class MediaSweeper {
             }
         }
         return true;
+    }
+
+    /**
+     * survey-media spec A-18: the sweep that resumes intake closes the open incidents. A failure recorded while it ran refuses the
+     * resume, and its incident stays open with the pause; an intake that was open all along has nothing to resume.
+     */
+    private void resume(long seqAtStart) {
+        if (health.resumeIf(seqAtStart, clock.now())) {
+            incidents.resolveAll(clock.now());
+            return;
+        }
+        IntakeHealth row = health.read();
+        if (row.failureSeq() == seqAtStart && !row.paused()) {
+            incidents.resolveAll(clock.now());
+        } else if (row.paused()) {
+            log.warn("Survey media intake stays paused: a failure was recorded while the sweep ran; the next sweep"
+                    + " decides");
+        }
     }
 
     // ==================== uploads and processing ====================

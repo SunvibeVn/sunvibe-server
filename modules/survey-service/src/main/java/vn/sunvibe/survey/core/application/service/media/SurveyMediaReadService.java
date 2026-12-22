@@ -1,5 +1,7 @@
 package vn.sunvibe.survey.core.application.service.media;
 
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
@@ -49,7 +51,8 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaDomainRepositor
  * A-30): every read re-checks, without any cache, the caller's lead visibility and that the photo is servable (an ADMIN
  * may read a held photo whose content is present, as MEDIA_HELD_READ); the read slots come after the 404 and 409
  * checks and before the budget and the store call; the access row is written once the store has answered and before
- * the first byte. Refusals write no access row and make no store call. Logs carry ids only.
+ * the first byte. Refusals write no access row and make no store call. A fault of the store, at the open or while the
+ * bytes are read, asks for a store probe (A-18). Logs carry ids only.
  */
 @Service
 public class SurveyMediaReadService implements SurveyMediaReadUseCase {
@@ -126,6 +129,7 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
                 throw new MediaNotAvailableException("status");
             } catch (StoreUnavailableException e) {
                 log.warn("Survey photo {} {} could not be read from the store ({})", mediaId, kind, e.code());
+                probes.requestStoreProbe();
                 throw new MediaStoreUnavailableException();
             }
             try {
@@ -134,8 +138,9 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
                 closeQuietly(object);
                 throw e;
             }
-            return new MediaRead(mediaId, object.content(), object.length(), asDownload,
-                    settings.noProgressTimeout(), clock.now().plus(deadline(kind)), lease, object.abort());
+            StoreContent content = new StoreContent(object, probes);
+            return new MediaRead(mediaId, content, object.length(), asDownload,
+                    settings.noProgressTimeout(), clock.now().plus(deadline(kind)), lease, content::abort);
         } catch (RuntimeException e) {
             lease.close();
             throw e;
@@ -218,8 +223,55 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
     private static void closeQuietly(MediaObjectStore.StoredObject object) {
         try {
             object.close();
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             // released either way
+        }
+    }
+
+    /**
+     * The store stream of a read: a failure while it is read asks for a store probe (survey-media spec A-18), unless this
+     * server ended the stream itself because the client stalled or the deadline passed (A-25).
+     */
+    private static final class StoreContent extends FilterInputStream {
+
+        private final Runnable abort;
+        private final MediaProbeRequests probes;
+        private volatile boolean aborted;
+
+        StoreContent(MediaObjectStore.StoredObject object, MediaProbeRequests probes) {
+            super(object.content());
+            this.abort = object.abort();
+            this.probes = probes;
+        }
+
+        void abort() {
+            aborted = true;
+            abort.run();
+        }
+
+        @Override
+        public int read() throws IOException {
+            try {
+                return super.read();
+            } catch (IOException e) {
+                throw failed(e);
+            }
+        }
+
+        @Override
+        public int read(byte[] buffer, int offset, int count) throws IOException {
+            try {
+                return super.read(buffer, offset, count);
+            } catch (IOException e) {
+                throw failed(e);
+            }
+        }
+
+        private IOException failed(IOException e) {
+            if (!aborted) {
+                probes.requestStoreProbe();
+            }
+            return e;
         }
     }
 
