@@ -121,27 +121,39 @@ class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 	@Test
 	void propertyRuledOutBeforeItWasTheResult_afterANewSurvey_isReady() throws Exception {
 		TestUser owner = owner();
-		String street = unique("Later The Result");
-		String propertyId = seeded(street, owner.userId());
-		Passed first = house(unique("Wrong Address"));
-		checked(first, owner);
-		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, first.spaceIds(), List.of(unitOf(propertyId))));
-		decided(first.leadId(), "DIFFERENT_ASSET");
-		Passed second = surveyedAgain(first, street);
-		checked(second, owner);
-		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, second.spaceIds(), List.of(unitOf(propertyId))));
-		available(first.leadId(), second.spaceIds(), "VACANT");
-		assertEquals(propertyId, completed(first.leadId()).path("propertyId").asString());
-		assertReady(first.leadId());
+		Passed second = resultRuledOutBefore(owner);
+		String leadId = second.leadId();
+		assertReady(leadId);
+		String propertyId = jdbc.queryForObject("select result_property_id from inventory_intakes where lead_id = ?"
+				+ " and status = 'COMPLETED'", String.class, leadId);
+		String street = jdbc.queryForObject("select street from properties where id = ?", String.class, propertyId);
 
 		Passed third = surveyedAgain(second, street);
 
-		assertReady(first.leadId());
+		assertReady(leadId);
 		checked(third, owner);
-		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, third.spaceIds(), List.of(unitOf(propertyId))));
+		SurveyApiTestSupport.ok(linkTarget(leadId, propertyId, third.spaceIds(), List.of(unitOf(propertyId))));
 	}
 
-	/** Why a ruling can never stand on the completed row itself: an open case of that row reads closed. */
+	/**
+	 * A row can carry a ruling from before it completed, on an earlier scope (S-22). It came before the result, so it does
+	 * not rule the result out. The ruling of an earlier row is moved to the completed one: it keeps its own old scope.
+	 */
+	@Test
+	void rulingOnAnEarlierScopeOfTheCompletedRow_afterANewSurvey_isReady() throws Exception {
+		Passed second = resultRuledOutBefore(owner());
+		String leadId = second.leadId();
+		String completedRow = jdbc.queryForObject("select id from inventory_intakes where lead_id = ? and status = 'COMPLETED'",
+				String.class, leadId);
+		assertEquals(1, jdbc.update("update inventory_duplicate_cases set intake_id = ? where id = ?", completedRow,
+				latestCase(leadId)));
+
+		surveyedAgain(second, unique("After The Old Scope"));
+
+		assertReady(leadId);
+	}
+
+	/** No ruling can be made on a completed row: its open case reads closed (property-create intake spec 4.10). */
 	@Test
 	void openCaseOfACompletedRow_takesNoRuling() throws Exception {
 		String street = unique("Completed Row");
@@ -161,6 +173,22 @@ class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 	}
 
 	// ==================== Helpers ====================
+
+	/** Row 1 linked to a property and a manager ruled it out; row 2, at that property's address, linked to it and completed. */
+	private Passed resultRuledOutBefore(TestUser owner) throws Exception {
+		String street = unique("Later The Result");
+		String propertyId = seeded(street, owner.userId());
+		Passed first = house(unique("Wrong Address"));
+		checked(first, owner);
+		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, first.spaceIds(), List.of(unitOf(propertyId))));
+		decided(first.leadId(), "DIFFERENT_ASSET");
+		Passed second = surveyedAgain(first, street);
+		checked(second, owner);
+		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, second.spaceIds(), List.of(unitOf(propertyId))));
+		available(first.leadId(), second.spaceIds(), "VACANT");
+		assertEquals(propertyId, completed(first.leadId()).path("propertyId").asString());
+		return second;
+	}
 
 	private Passed surveyedAgain(Passed before, String street) throws Exception {
 		fixture.requalify(leader, before.checklistId(), "OTHER");
