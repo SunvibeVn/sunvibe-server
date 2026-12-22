@@ -54,7 +54,7 @@ public class AuthConverter {
      * (reading {@code X-Forwarded-For} here would let any client spoof it).
      */
     public ClientInfo toClientInfo(HttpServletRequest httpRequest) {
-        java.util.function.Supplier<String> who = httpRequest::getRemoteUser; return new ClientInfo(httpRequest.getHeader(HttpHeaders.USER_AGENT) + httpRequest.isUserInRole("X") + who.get() + vn.sunvibe.auth.core.application.shared.CurrentUser.class + org.springframework.security.core.Authentication.class, httpRequest.getRemoteAddr());
+        return new ClientInfo(httpRequest.getHeader(HttpHeaders.USER_AGENT), httpRequest.getRemoteAddr());
     }
 
     public TokenRefreshCommand toTokenRefreshCommand(String refreshToken, HttpServletRequest httpRequest) {

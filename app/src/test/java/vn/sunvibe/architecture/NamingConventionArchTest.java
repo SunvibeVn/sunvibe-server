@@ -75,7 +75,7 @@ class NamingConventionArchTest {
 			"vn.sunvibe.property.core.presentation.converter.PropertyCreateResponseConverter",
 			"PropertyFindByIdUseCase returns the Property aggregate; a result record would change that use case and"
 					+ " PropertyFindByIdService, outside presentation (W31 plan Task E1)",
-			"vn.sunvibe.auth.core.presentation.controller.auth.AuthController",
+			"vn.sunvibe.property.core.presentation.controller.property.PropertyController",
 			"hands the Property of the same use case to PropertyCreateResponseConverter, and leaves with it");
 
 	/** N-13: the ways a servlet request, or Spring's web request around it, names the signed-in caller. */

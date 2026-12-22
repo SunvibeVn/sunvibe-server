@@ -20,7 +20,7 @@ import vn.sunvibe.survey.core.application.usecase.checklist.SurveyChecklistRevie
  * {@link ChecklistReviewSteps}.
  */
 @Service
-@Transactional(noRollbackFor = IllegalStateException.class)
+@Transactional
 public class SurveyChecklistReviewCommandService implements SurveyChecklistReviewCommandUseCase {
 
     private final ChecklistSubmitter submitter;
