@@ -22,6 +22,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -69,6 +71,7 @@ class ListingPhotoOutcomePersistencePostgresTest {
 	private static final Duration ONE_MICRO = Duration.of(1, ChronoUnit.MICROS);
 	/** The namespace of the content's lock, "LPCT" (E06S12-P3). */
 	private static final int CONTENT_LOCK_NAMESPACE = 1_280_328_532;
+	private static final Pattern STATUS_LITERAL = Pattern.compile("p\\.status = '([A-Z_]+)'");
 
 	@Autowired
 	private ListingPhotoDomainRepository photos;
@@ -285,7 +288,10 @@ class ListingPhotoOutcomePersistencePostgresTest {
 		assertThrows(IllegalStateException.class, () -> photos.lockContent(sha), "no transaction holds it");
 	}
 
-	/** Spec 5.4: the hash of a source, the hash of a copy and the waiting photos are found by index in a table that grows. */
+	/**
+	 * Spec 5.4: the hash of a source, the hash of a copy and the waiting photos are found by index in a table that grows.
+	 * SV-393 item 2: the index of the waiting photos holds the very status that the sweep asks for.
+	 */
 	@Test
 	void readsOfTheDuplicateCheckAndSweep_useTheirIndexes() {
 		String ofHolders = genericPlan(ListingPhotoJpaRepository.FIND_UNITS_HOLDING_CONTENT,
@@ -294,11 +300,16 @@ class ListingPhotoOutcomePersistencePostgresTest {
 		String ofWaiting = genericPlan(ListingPhotoJpaRepository.FIND_RECEIVED_BEFORE,
 				new Parameter("before", "timestamptz", "'2026-11-01T00:00:00Z'"),
 				new Parameter("limit", "integer", "500"));
+		Matcher statusAsked = STATUS_LITERAL.matcher(ListingPhotoJpaRepository.FIND_RECEIVED_BEFORE);
+		assertTrue(statusAsked.find(), ListingPhotoJpaRepository.FIND_RECEIVED_BEFORE);
+		String conditionOfWaiting = jdbc.queryForObject("SELECT pg_get_expr(indpred, indrelid) FROM pg_index"
+				+ " WHERE indexrelid = 'idx_listing_photos_received_waiting'::regclass", String.class);
 
 		assertAll(
 				() -> assertTrue(ofHolders.contains("idx_listing_photos_content_sha256"), ofHolders),
 				() -> assertTrue(ofHolders.contains("idx_listing_photo_variants_sha256"), ofHolders),
-				() -> assertTrue(ofWaiting.contains("idx_listing_photos_received_waiting"), ofWaiting));
+				() -> assertTrue(ofWaiting.contains("idx_listing_photos_received_waiting"), ofWaiting),
+				() -> assertEquals("((status)::text = '" + statusAsked.group(1) + "'::text)", conditionOfWaiting));
 	}
 
 	private void assertOutcome(ListingPhoto before, PhotoStatus status, PhotoRejectionReason reason, Instant finishedAt) {

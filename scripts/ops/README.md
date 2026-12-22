@@ -230,14 +230,69 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   is allowed only while no photo row exists; a photo removed from a revision keeps its row. This must answer 0, otherwise
   roll forward:
   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photos;"`
-- **Listing photos before a rollback below E06-S12** (the same section): code of E06-S11 cannot read the statuses
-  `READY`, `REJECTED` and `FAILED`. Turn uploads and processing off first, as above, and count once every instance has
-  stopped: with processing off the sweep still ends a photo as `FAILED` that has waited 50 minutes. The rollback is
-  allowed only while no photo row holds one of the three. This must answer 0, otherwise roll forward:
-  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photos WHERE status IN ('READY',
+- **Listing photos before a rollback below E06-S12** (the same section; SV-393): code of E06-S11 cannot read the statuses
+  `READY`, `REJECTED` and `FAILED`, and it never deletes the source that a `RECEIVED` photo still has in the quarantine.
+  Turn uploads and processing off first, as above, and count once every instance has stopped: with processing off the
+  sweep still ends a photo as `FAILED` that has waited 50 minutes. The rollback is allowed only while no photo row holds
+  one of the four. This must answer 0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photos WHERE status IN ('RECEIVED', 'READY',
   'REJECTED', 'FAILED');"`
   In both cases the columns, the tables `listing_photo_jobs` and `listing_photo_variants` and the wider checks stay: they
   do not disturb the older code.
+- **Listing photos before a rollback below E06-S13** (listing-publish E06-S13 spec section 5.10): older code cannot read
+  the history action `PHOTOS_ARRANGED`, the return reasons `PHOTO_NOT_ACCEPTED` and `PHOTO_OUTSIDE_CONSENT` or a decision
+  under checklist version 2. It does not know the mark of a photo that may not be used again either, so it would take the
+  bytes of a marked photo once more, also when a Sale set the mark by a removal and no decision was written. Count once
+  every instance has stopped. A rollback below E06-S12 or E06-S11 needs this count too, beside its own. This must answer
+  0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM listing_history WHERE action =
+  'PHOTOS_ARRANGED') + (SELECT count(*) FROM listing_revision_reviews WHERE checklist_version > 1 OR change_reasons LIKE
+  '%PHOTO_%') + (SELECT count(*) FROM listing_photos WHERE barred_at IS NOT NULL);"`
+  The columns and the tables `listing_media_health` and `listing_photo_read_counts` stay.
+- **One version before listing photo uploads are turned on** (the same section; SV-393): before
+  `app.listing.media.upload-enabled` is turned on in production, or on any further deployment, every instance runs
+  E06-S13 or a later version. An older instance asks neither for the health of the intake nor for the mark of a photo.
+  Staging-local, where uploads are on already, runs one API instance.
+- **The health of the listing photo intake** (listing-publish E06-S13 spec sections 5.5 and 5.10): the one row of
+  `listing_media_health` says for every instance whether listing takes photos. While it does not, a new photo and an
+  upload answer 503 `MEDIA_INTAKE_PAUSED`; reading, removing, ordering, submitting and reviewing go on. In an incident
+  read the row first:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT * FROM listing_media_health;"`
+  - `intake_paused_since` and `pause_reason` are set together while the intake is paused. The pause has an ERROR line,
+    `Listing takes no photos now: the intake is paused (<reason>)`, in the log of the instance that wrote it.
+  - `last_sweep_ok_at` empty or older than 10 minutes closes the intake too, with no reason and no such line: no sweep
+    came to its end. Look for the ERROR line `The sweep of the listing photos broke off at the ...`, or for instances
+    that do not run.
+  - `failure_seq` counts the failures and `last_failure_at` dates the last one; `last_probe_ok_at` is the last probe that
+    passed, `last_worker_beat_at` the last sign of the photo run.
+  - `NOT_STARTED`: no clean sweep has ended since the row was made.
+  - `STORE`, `SCANNER`, `PROCESSOR`: the probe of that service got a wrong answer, or twice in a row none. The WARN line
+    `The <name> probe of the listing photos did not pass (<result>)` says which.
+  - `WORKER_STALE`: a photo waits for its check and nothing has worked on one for 10 minutes.
+  - `PROCESSING_OFF`: `app.listing.media.processing-enabled` is false. No sweep opens the intake while it is.
+  - `DELETION_OVERDUE`: an object that should be gone could not be deleted in time, a source of the quarantine after 60
+    minutes or a copy of the media bucket after 24 hours; the ERROR line counts both.
+  - The row holds one reason, the newest. A sweep names the first it finds of `DELETION_OVERDUE`, `PROCESSING_OFF`,
+    `STORE`, `SCANNER`, `PROCESSOR` and `WORKER_STALE`, so when that one is mended the next sweep may name another.
+  - Only a clean sweep opens the intake again: it came to its end, nothing was overdue, every probe passed and nothing
+    failed since it began. A sweep runs 10 seconds after an instance starts and then every 5 minutes, so mend the cause
+    and wait for `Listing takes photos again: a clean sweep ended the pause`. Never edit the row by hand: an intake
+    opened that way takes photos that nobody can check, store or delete.
+- **A copy of a listing photo that could not be deleted** (the same sections): what to do after an ERROR line with
+  `DELETION_OVERDUE` that counts a copy. The pause for a copy ends by itself once the photo's id is older than 48 hours,
+  whether the copy is gone or not, because the sweep looks no further back. A source needs none of this: it keeps the
+  pause until it is gone.
+  1. Take the newest of these ERROR lines, and compare its count of copies with the deleted copies that the INFO lines of
+     the later sweeps report (`The sweep of the listing photos ended ...`). A new ERROR line comes when a count grows,
+     but not when one copy goes and another comes in the same sweep: the number only says that there is something to look
+     for.
+  2. When a copy was not deleted, or it is not clear, list the keys of the media bucket
+     (`app.listing.media.s3.media-bucket`) outside `health/`, and find those that this answer does not hold:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT concat_ws('/', photo_id, attempt, variant) AS key FROM
+     listing_photo_variants ORDER BY key;"`
+  3. Delete by hand those whose photo id, the first part of the key, is older than 48 hours (ids sort by the time they
+     were made). The younger ones are the sweep's; a run may be writing one of them now, before its row exists. The
+     search ends with the list of the bucket, not with the number of the line.
 - **The public read after a rollback** (listing-publish E06-S7 spec R-7, E06S7-D19; SV-339): on a server rollback below
   E06-S7, the older code never writes `listing_publications`, so a later put live or change leaves its rows stale; and
   the outbox rows of the consumer `listing-unit-advertising` (E05's unit advertising event) go `DEAD` with
