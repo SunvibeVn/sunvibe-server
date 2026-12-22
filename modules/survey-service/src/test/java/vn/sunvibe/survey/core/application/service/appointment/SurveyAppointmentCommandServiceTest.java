@@ -381,6 +381,19 @@ class SurveyAppointmentCommandServiceTest {
         assertEquals(LeadMoveTarget.KEEP, leads.moves().get(1).target());
     }
 
+    /** SV-105 (SCH-09): the survey record is read under the lead lock, so what the lock's holder left counts. */
+    @Test
+    void cancel_readsTheRecordAfterItTookTheLead() {
+        String id = bookedOn(LEAD, false);
+        leads.beforeLockGranted = () -> storedVisit(LEAD, 2, 1);
+
+        SurveyCommandResult result = service.cancel(OWN_A,
+                new CancelAppointmentCommand(id, 1L, 0L, CancelReason.OWNER_CANCELLED, null));
+
+        assertEquals("SURVEY_SCHEDULED", result.lead().status());
+        assertEquals(LeadMoveTarget.KEEP, leads.moves().get(1).target());
+    }
+
     @Test
     void cancel_visitedAppointment_isAStateError() {
         leads.withLead(LEAD, "SURVEY_SCHEDULED", "LONG_TERM_RENT", 1, SALE_A, 0L);
@@ -479,6 +492,15 @@ class SurveyAppointmentCommandServiceTest {
         InvalidSurveyStateException ex = assertThrows(InvalidSurveyStateException.class,
                 () -> service.resume(ALL_LEADER, resume(OTHER_LEAD)));
         assertEquals(List.of("ON_HOLD"), ex.getAllowedValues());
+    }
+
+    /** SV-105 (SCH-09): as for the cancellation, the record is read under the lead lock. */
+    @Test
+    void resume_readsTheRecordAfterItTookTheLead() {
+        leads.withLead(LEAD, "ON_HOLD", "LONG_TERM_RENT", 1, SALE_A, 0L);
+        leads.beforeLockGranted = () -> storedVisit(LEAD, 1, 1);
+
+        assertEquals("SURVEY_SCHEDULED", service.resume(ALL_LEADER, resume(LEAD)).lead().status());
     }
 
     @Test

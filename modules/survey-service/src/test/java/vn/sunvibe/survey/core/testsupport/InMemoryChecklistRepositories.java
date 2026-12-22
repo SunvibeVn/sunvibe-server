@@ -121,6 +121,12 @@ public final class InMemoryChecklistRepositories {
         }
 
         @Override
+        public List<String> findSubmittedLeadIds() {
+            return stored.values().stream().filter(checklist -> checklist.getStatus() == ChecklistStatus.SUBMITTED)
+                    .map(SurveyChecklist::getLeadId).distinct().toList();
+        }
+
+        @Override
         public PageResult<SurveyChecklist> findSubmittedOf(List<String> leadIds, List<Integer> intentCycles, int page,
                                                            int size) {
             List<SurveyChecklist> all = stored.values().stream()

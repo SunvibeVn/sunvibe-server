@@ -107,6 +107,11 @@ public class SurveyChecklistRepositoryAdapter implements SurveyChecklistDomainRe
     }
 
     @Override
+    public List<String> findSubmittedLeadIds() {
+        return jpaRepository.findSubmittedLeadIds();
+    }
+
+    @Override
     public PageResult<SurveyChecklist> findSubmittedOf(List<String> leadIds, List<Integer> intentCycles, int page,
                                                        int size) {
         String[] leads = leadIds.toArray(String[]::new);

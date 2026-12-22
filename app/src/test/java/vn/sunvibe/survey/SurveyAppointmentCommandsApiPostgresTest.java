@@ -72,6 +72,8 @@ class SurveyAppointmentCommandsApiPostgresTest {
 	private TestUser sale;
 	private TestUser otherSale;
 	private TestUser leader;
+	private TestUser customer;
+	private TestUser landlord;
 
 	@BeforeAll
 	void setUp() throws Exception {
@@ -80,6 +82,8 @@ class SurveyAppointmentCommandsApiPostgresTest {
 		sale = survey.user("Command Sale", "SALE");
 		otherSale = survey.user("Command Other Sale", "SALE");
 		leader = survey.user("Command Leader", "SALE_LEADER");
+		customer = survey.user("Command Customer", "CUSTOMER");
+		landlord = survey.user("Command Landlord", "LANDLORD");
 	}
 
 	@AfterAll
@@ -412,6 +416,12 @@ class SurveyAppointmentCommandsApiPostgresTest {
 				proxy("No signal", arrivalDate, "0905 123 456"))), 400, "VALIDATION_FAILED", "proxy.basis.text");
 		assertError(api.post(leader, path(booked.id(), "visit"), visit(booked, arrived, "Visited", otherSale,
 				proxy("No signal", arrivalDate, "Sale called me"))), 422, "PERFORMER_MISMATCH", "performedByUserId");
+		Map<String, Object> nulPerformer = visit(booked, arrived, "Visited", sale,
+				proxy("No signal", arrivalDate, "Sale called me"));
+		// SV-087: only compared with the appointment's surveyors, never sent to the database
+		nulPerformer.put("performedByUserId", sale.userId().substring(0, 25) + "\u0000");
+		assertError(api.post(leader, path(booked.id(), "visit"), nulPerformer), 422, "PERFORMER_MISMATCH",
+				"performedByUserId");
 
 		Result recorded = api.post(leader, path(booked.id(), "visit"), visit(booked, arrived, "Visited", sale,
 				proxy("No signal", arrivalDate, "Sale called me")));
@@ -510,6 +520,29 @@ class SurveyAppointmentCommandsApiPostgresTest {
 		assertError(api.post(otherSale, SurveyApiTestSupport.LEADS + "/" + booked.leadId()
 				+ "/survey-resumptions", resume(booked.leadId(), "Back", LocalDate.now(SurveyTimeRules.ZONE),
 				"Same")), 404, "NOT_FOUND", null);
+	}
+
+	/** SV-105 (SCH-08): the five commands after the booking need a token and a staff role, before anything is looked up. */
+	@Test
+	void everyCommand_withoutATokenOrAStaffRole_isRefused() throws Exception {
+		Booked booked = booked(false);
+		Map<String, Map<String, Object>> commands = new LinkedHashMap<>();
+		commands.put(path(booked.id(), "changes"), change(booked, "Later", booked.start().plus(Duration.ofHours(1)), 60,
+				null, null, null, null));
+		commands.put(path(booked.id(), "confirmation"), confirmation(booked, true, null));
+		commands.put(path(booked.id(), "cancellation"), cancel(booked, "STAFF_CANCELLED", null));
+		commands.put(path(booked.id(), "visit"), visit(booked, booked.start(), "Visited", sale, null));
+		commands.put(SurveyApiTestSupport.LEADS + "/" + booked.leadId() + "/survey-resumptions", resume(booked.leadId(),
+				"Back", LocalDate.now(SurveyTimeRules.ZONE), "Same"));
+
+		for (Map.Entry<String, Map<String, Object>> command : commands.entrySet()) {
+			assertError(api.post(null, command.getKey(), command.getValue()), 401, "UNAUTHORIZED", null);
+			for (TestUser caller : List.of(customer, landlord)) {
+				assertError(api.post(caller, command.getKey(), command.getValue()), 403, "FORBIDDEN", null);
+			}
+		}
+		assertEquals(booked.leadVersion(), survey.version(booked.leadId()));
+		assertEquals("SURVEY_SCHEDULED", survey.leadStatus(booked.leadId()));
 	}
 
 	@Test

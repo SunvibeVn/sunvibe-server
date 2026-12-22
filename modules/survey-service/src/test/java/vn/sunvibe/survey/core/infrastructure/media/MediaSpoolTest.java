@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.FilterOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,9 +25,17 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.slf4j.LoggerFactory;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
+import vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool.SpooledBody;
+import vn.sunvibe.survey.core.domain.policy.media.MediaFileRules;
+import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 import vn.sunvibe.survey.core.testsupport.InMemoryBodySpool;
 
 /**
@@ -97,6 +108,107 @@ class MediaSpoolTest {
         assertThrows(MediaBodyIncompleteException.class, () -> spool.receive(new ByteArrayInputStream(BYTES),
                 BYTES.length, now.minusSeconds(1)));
         assertEquals(0, bodies(own), "deleted when the deadline passed");
+    }
+
+    /** SV-106 (MED-06): only a failed read of the client's body is an incomplete body. */
+    @Test
+    void clientReadFails_bodyIncomplete() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool spool = start(root, A);
+        InputStream broken = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("connection reset");
+            }
+        };
+
+        assertThrows(MediaBodyIncompleteException.class, () -> spool.receive(broken, BYTES.length,
+                now.plusSeconds(600)));
+        assertEquals(0, bodies(root.resolve(A)));
+    }
+
+    /** SV-106 (MED-06): a full disk is reported as the spool's failure, with no path in the log, and keeps no file. */
+    @Test
+    void diskFull_spoolUnavailable_nothingKept_noPathLogged() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            OutputStream openForWrite(Path file) throws IOException {
+                return new FilterOutputStream(super.openForWrite(file)) {
+                    @Override
+                    public void write(byte[] bytes, int from, int count) throws IOException {
+                        throw new IOException("No space left on device");
+                    }
+                };
+            }
+        };
+        spool.start();
+        started.add(spool);
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            assertThrows(MediaSpoolUnavailableException.class, () -> spool.receive(new ByteArrayInputStream(BYTES),
+                    BYTES.length, now.plusSeconds(600)));
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+
+        assertEquals(0, bodies(root.resolve(A)));
+        assertTrue(logs.list.stream().anyMatch(event -> event.getLevel() == Level.ERROR
+                && event.getFormattedMessage().contains("No space left on device")), logs.list.toString());
+        assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage().contains(A)
+                || event.getFormattedMessage().contains("body-")), logs.list.toString());
+    }
+
+    /** SV-106 (MED-06): the disk fails after the file was opened; the caller can tell it from a fault of the store. */
+    @Test
+    void readOfTheSpooledFileFails_isRemembered() throws Exception {
+        MediaSpool spool = new MediaSpool(temp.resolve("spool"), A, () -> now) {
+            @Override
+            InputStream openForRead(Path file) {
+                return new InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        throw new IOException("Input/output error");
+                    }
+                };
+            }
+        };
+        spool.start();
+        started.add(spool);
+
+        try (SpooledBody body = spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(600));
+             InputStream in = body.open()) {
+            assertFalse(body.readFailed());
+            assertThrows(IOException.class, () -> in.read(new byte[8]));
+            assertTrue(body.readFailed());
+        }
+    }
+
+    /** SV-106 (MED-06): the directory is gone, so no body file can be created; then a received file is gone. */
+    @Test
+    void directoryOrFileGone_spoolUnavailable_noPathLogged() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool spool = start(root, A);
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            try (SpooledBody body = spool.receive(new ByteArrayInputStream(BYTES), BYTES.length,
+                    now.plusSeconds(600))) {
+                Files.delete(root.resolve(A).resolve(bodyNames(root.resolve(A)).get(0)));
+                assertThrows(MediaSpoolUnavailableException.class, body::open);
+            }
+            // the lock file is open while the spool runs, and Windows does not delete an open file
+            spool.stop();
+            Files.delete(root.resolve(A).resolve(".lock"));
+            Files.delete(root.resolve(A));
+            assertThrows(MediaSpoolUnavailableException.class, () -> spool.receive(new ByteArrayInputStream(BYTES),
+                    BYTES.length, now.plusSeconds(600)));
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+
+        assertEquals(2, logs.list.stream().filter(event -> event.getLevel() == Level.ERROR).count());
+        assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage().contains(A)
+                || event.getFormattedMessage().contains("body-")), logs.list.toString());
     }
 
     @Test
@@ -215,11 +327,100 @@ class MediaSpoolTest {
         }
     }
 
+    /** SV-415: a disk too small for every body at once is told at start-up; the server starts, no path is logged. */
+    @Test
+    void diskSmallerThanEveryBodyAtOnce_oneWarnWithBothNumbersAndTheSetting_starts() throws Exception {
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            MediaSpool spool = startOnDisk(true, 16 * MediaFileRules.MAX_FILE_BYTES - 1);
+
+            assertEquals(1, logs.list.size(), logs.list.toString());
+            assertEquals(Level.WARN, logs.list.get(0).getLevel());
+            String message = logs.list.get(0).getFormattedMessage();
+            assertTrue(message.contains("holds 319 MiB"), message);
+            assertTrue(message.contains("need 320 MiB"), message);
+            assertTrue(message.contains("app.survey.media.bodies.per-instance"), message);
+            assertFalse(message.contains(temp.getFileName().toString()), message);
+            spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(600)).close();
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+    }
+
+    /** SV-415: enough room, an unknown size (0 on a tmpfs without a limit) and uploads switched off are no warning. */
+    @Test
+    void diskLargeEnough_sizeUnknown_orUploadsOff_noWarn_starts() throws Exception {
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            startOnDisk(true, 16 * MediaFileRules.MAX_FILE_BYTES).stop();
+            startOnDisk(true, 0).stop();
+            startOnDisk(true, null).stop();
+            startOnDisk(false, 1).stop();
+
+            assertEquals(2, logs.list.stream().filter(event -> event.getFormattedMessage().contains("is not known"))
+                    .count(), logs.list.toString());
+            assertTrue(logs.list.stream().noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.WARN)),
+                    logs.list.toString());
+            assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage()
+                    .contains(temp.getFileName().toString())), logs.list.toString());
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+    }
+
+    /** SV-415: the size comes from the real disk of the spool directory (no disk holds 40 PiB). */
+    @Test
+    void diskSize_readFromTheSpoolDirectory() {
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            MediaProperties media = properties(true);
+            media.getBodies().setPerInstance(Integer.MAX_VALUE);
+            MediaSpool spool = new MediaSpool(media, () -> now);
+            started.add(spool);
+            spool.start();
+
+            assertEquals(1, logs.list.size(), logs.list.toString());
+            assertEquals(Level.WARN, logs.list.get(0).getLevel());
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+    }
+
+    /** A started spool on a disk of that size; null: the size cannot be read. */
+    private MediaSpool startOnDisk(boolean uploads, Number size) {
+        MediaSpool spool = new MediaSpool(properties(uploads), () -> now) {
+            @Override
+            long diskBytes() throws IOException {
+                if (size == null) {
+                    throw new IOException("Mount point not found: " + temp);
+                }
+                return size.longValue();
+            }
+        };
+        started.add(spool);
+        spool.start();
+        return spool;
+    }
+
+    private MediaProperties properties(boolean uploads) {
+        MediaProperties media = new MediaProperties();
+        media.setSpoolDir(temp.resolve("spool").toString());
+        media.setUploadEnabled(uploads);
+        return media;
+    }
+
     private MediaSpool start(Path root, String instanceId) {
         MediaSpool spool = new MediaSpool(root, instanceId, () -> now);
         spool.start();
         started.add(spool);
         return spool;
+    }
+
+    private static ListAppender<ILoggingEvent> capture() {
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        ((Logger) LoggerFactory.getLogger(MediaSpool.class)).addAppender(logs);
+        return logs;
     }
 
     private static long bodies(Path dir) throws Exception {

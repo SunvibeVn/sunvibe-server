@@ -10,36 +10,139 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # As secret-scan.yml: the runs of a pull request replace each other; every push to main keeps its own finished run.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    shell: bash   # with pipefail: `gradlew | tee` must not turn a red build green
+
+# `./gradlew build` runs in parts, side by side (SV-322): app-tests divides the tests of :app, checks does everything
+# else, and `build`, the required check, is green only when each part succeeded and together they ran every test class
+# once. A developer's `./gradlew build` still does all of it in one go.
 jobs:
-  build:
+  app-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false   # one red run names every failed test, not only those of the first part
+      matrix:
+        part: [1, 2, 3, 4, 5]   # the number of parts is the length of this list
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v6   # Gradle cache
-      - run: ./gradlew build --no-daemon
-      # The wire check's report: what the API tests reached, with null and value counts. Also when the build fails.
-      - uses: actions/upload-artifact@v7
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - run: |
+          mkdir -p build
+          {
+            node scripts/ci/plan-test-part.mjs "$PART" > build/part.txt &&
+              ./gradlew :app:test -PtestPart=build/part.txt --no-daemon
+          } 2>&1 | tee gradle.log
+        env:
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+      # What `build` reads: the test reports, the output, and the wire check's report of this part
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: wire-contract
-          path: app/build/reports/wire-contract/
+          name: part-app-${{ matrix.part }}
+          path: |
+            gradle.log
+            app/build/test-results/test/*.xml
+            app/build/reports/wire-contract/report.txt
           retention-days: 14
+          overwrite: true   # a part that is run again replaces its first result
+
+  # Everything of `./gradlew build` except :app:test: the tests of the modules, the module boundaries, the packaging and
+  # whatever else is hooked to `build` or `check` later. Not covered: a task that reads the results of :app:test (a
+  # coverage rule, say), which belongs after the parts, in `build`.
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      - run: ./gradlew build -x :app:test --no-daemon 2>&1 | tee gradle.log
       # The checked-in contract must equal what the code exports (H2 test profile, no database needed).
       - name: API contract is fresh (exportOpenApi output equals api/openapi.json)
         run: |
-          ./gradlew exportOpenApi --no-daemon
+          ./gradlew exportOpenApi --no-daemon 2>&1 | tee -a gradle.log
           git diff --exit-code -- api/openapi.json || {
-            echo "::error file=api/openapi.json::api/openapi.json is stale: run ./gradlew exportOpenApi and commit it."
+            echo "::error file=api/openapi.json::api/openapi.json is stale: run ./gradlew exportOpenApi and commit it." | tee -a gradle.log
             exit 1
           }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: part-checks
+          path: |
+            gradle.log
+            modules/*/build/test-results/test/*.xml
+          retention-days: 14
+          overwrite: true
+      # The classes the undivided build would run: the same test tasks without a part, nothing executed. After the upload
+      # above, because these reports take the place of the real ones.
+      - name: List every test class
+        run: ./gradlew test --test-dry-run --no-daemon
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-list
+          path: "**/build/test-results/test/*.xml"
+          retention-days: 14
+          overwrite: true
+
+  # The required check. `if: always()`: without it a failed or cancelled part would skip this job, and GitHub counts a
+  # skipped required check as passed. The script then accepts nothing but `success` from each part.
+  build:
+    if: always()
+    needs: [app-tests, checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{part-*,test-list}"
+          path: parts
+      - name: Every part succeeded and every test class ran once
+        run: node scripts/ci/check-test-parts.mjs parts merged
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+      # The wire check's report: what the API tests reached, with null and value counts. Also when the build fails.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: wire-contract
+          path: merged/report.txt
+          retention-days: 14
+          overwrite: true
+      # The time of each test class, for scripts/ci/test-seconds.tsv (see plan-test-part.mjs)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-seconds
+          path: merged/test-seconds.tsv
+          retention-days: 14
+          overwrite: true
 
   # survey-media plan PD-7: the ClamAV adapter and the clamd boundary against a real clamd container. Its own job:
   # the image loads its signatures at start, which the build does not wait for.
@@ -48,22 +151,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-java@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: ./gradlew :app:realClamdTest --no-daemon
 
   migration-history:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # the base branch and the fork point are needed
-      - name: Committed Flyway migrations are unchanged
+      - name: Committed Flyway migrations are unchanged and new ones come last
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
         run: bash scripts/ci/check-migration-history.sh "$BASE"
@@ -72,8 +175,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
       # Claude/Codex hooks and CI scripts (temporary Git repos only).

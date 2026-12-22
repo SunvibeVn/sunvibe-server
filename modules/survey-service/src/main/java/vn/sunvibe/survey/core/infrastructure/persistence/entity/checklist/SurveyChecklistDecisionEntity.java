@@ -68,4 +68,13 @@ public class SurveyChecklistDecisionEntity {
 
     @Column(name = "lead_status_after", nullable = false, length = 30)
     private String leadStatusAfter;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyChecklistDecisionEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyChecklistDecisionEntityBuilder[hidden]";
+        }
+    }
 }

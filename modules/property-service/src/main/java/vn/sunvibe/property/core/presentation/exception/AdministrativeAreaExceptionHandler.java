@@ -18,6 +18,8 @@ import vn.sunvibe.shared.logging.CorrelationId;
 
 import java.util.List;
 
+import static vn.sunvibe.shared.exception.ApiErrorSupport.isClientDisconnect;
+
 /** ADR-010 error bodies of the public catalog endpoints only (the property endpoints keep their own handler). */
 @RestControllerAdvice(basePackageClasses = AdministrativeAreaController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -48,6 +50,12 @@ public class AdministrativeAreaExceptionHandler {
             return ResponseEntity.status(springError.getStatusCode())
                     .headers(springError.getHeaders())
                     .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, REQUEST_NOT_PROCESSED_MESSAGE, List.of()));
+        }
+        if (isClientDisconnect(e)) {
+            // SV-285: nobody reads the answer, so no body and no ERROR
+            log.debug("Client abandoned the request in the administrative area catalog: {} (correlationId={})",
+                    e.getClass().getName(), CorrelationId.current());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
         log.error("Unexpected error in the administrative area catalog: {} (correlationId={})",
                 e.getClass().getName(), CorrelationId.current());

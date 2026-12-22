@@ -165,4 +165,13 @@ public class SurveyMediaEntity {
     public String toString() {
         return "SurveyMediaEntity[" + id + "]";
     }
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyMediaEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyMediaEntityBuilder[hidden]";
+        }
+    }
 }

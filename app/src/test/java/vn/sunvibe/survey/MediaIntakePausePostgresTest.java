@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 
@@ -37,11 +38,14 @@ import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.MediaApiTestSupport.RawUpload;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
 import vn.sunvibe.survey.core.application.exception.media.MediaIntakePausedException;
+import vn.sunvibe.survey.core.application.service.media.MediaOrphanGuard;
 import vn.sunvibe.survey.core.application.service.media.MediaProbeRunner;
 import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaIncidentRecorder;
+import vn.sunvibe.survey.core.domain.model.media.MediaIncidentKind;
+import vn.sunvibe.survey.core.domain.model.media.PauseReason;
 import vn.sunvibe.survey.core.application.shared.media.MediaSwitches;
 import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.media.common.ProbeResult;
@@ -52,12 +56,14 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaDomainRepositor
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaJobDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaVariantDomainRepository;
+import vn.sunvibe.survey.core.infrastructure.persistence.adapter.media.IntakeHealthJdbcAdapter;
 
 /**
  * Intake pauses and resumes (survey-media spec A-18, 4.4 step 4; SM-14; plan Task A21): every cause pauses create and
  * content on every instance through the shared health row, a sweep resumes only with the failure sequence it read
  * first, overdue deletions open one incident that the resuming sweep closes, and reads, removal and hold go on while
- * paused. A second instance is a second gate and a second sweeper over the same database. Needs Docker.
+ * paused. A second instance is a second gate with its own health adapter, or a second sweeper, over the same database.
+ * Needs Docker.
  */
 class MediaIntakePausePostgresTest extends MediaApiTestBase {
 
@@ -368,7 +374,8 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 		String id = media.insertPhoto(draft.id(), sale.userId(), Row.REMOVED_READY,
 				Instant.now().minus(Duration.ofHours(26)), sha());
 		jdbc.update("update survey_media set content_delete_requested_at = ? where id = ?", ts(-25 * 3600), id);
-		MediaSweeper secondInstance = new MediaSweeper(mediaRepository, sets, jobs, variants, store, counters, slots,
+		MediaSweeper secondInstance = new MediaSweeper(mediaRepository, sets, jobs,
+				new MediaOrphanGuard(store, variants, false), store, counters, slots,
 				health, incidentRecorder, mediaSwitches, probes, listingRuns, clock, transactionManager);
 
 		CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(sweeper::sweep);
@@ -384,6 +391,23 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 		sweeper.sweep();
 
 		assertNull(pausedSince());
+		assertEquals(0, jdbc.queryForObject("select count(*) from survey_media_incidents where resolved_at is null",
+				Integer.class));
+	}
+
+	/** SV-106 (MED-04): the close checks the failure sequence in the same statement, so a later failure keeps its incident. */
+	@Test
+	void incidentsClose_onlyWhileNoFailureCameAfterTheSequenceRead() {
+		Instant now = clock.now();
+		long seqAtStart = health.read().failureSeq();
+		health.recordFailure(PauseReason.DELETION_OVERDUE, true, now);
+		incidentRecorder.overdue(MediaIncidentKind.ORPHAN_OVERDUE, now, List.of("01JMED1A000000000000000001"), now);
+
+		incidentRecorder.resolveAll(seqAtStart, now);
+		assertEquals(1, jdbc.queryForObject("select count(*) from survey_media_incidents where resolved_at is null",
+				Integer.class));
+
+		incidentRecorder.resolveAll(health.read().failureSeq(), now);
 		assertEquals(0, jdbc.queryForObject("select count(*) from survey_media_incidents where resolved_at is null",
 				Integer.class));
 	}
@@ -484,12 +508,17 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 		assertEquals("MEDIA_INTAKE_PAUSED", created.body().path("code").asString());
 		Result content = media.put(sale, pending.mediaId(), pending.bytes());
 		assertEquals(503, content.status(), content.rawBody());
-		assertThrows(MediaIntakePausedException.class, () -> new IntakeGate(health, clock).requireOpen(),
-				"a second instance reads the same row");
+		assertThrows(MediaIntakePausedException.class, () -> new IntakeGate(healthOfASecondInstance(), clock)
+				.requireOpen(), "a second instance reads the same row");
 		if (reasonOrNull != null) {
 			assertEquals(reasonOrNull, jdbc.queryForObject("select pause_reason from survey_media_health where id = 1",
 					String.class));
 		}
+	}
+
+	/** An adapter of its own, so nothing this instance's beans remember can answer for the row. */
+	private IntakeHealthRepository healthOfASecondInstance() {
+		return new IntakeHealthJdbcAdapter(new NamedParameterJdbcTemplate(jdbc), transactionManager);
 	}
 
 	private void assertOpen(String message) {

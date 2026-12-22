@@ -9,6 +9,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import vn.sunvibe.auth.core.application.exception.auth.SendingMailFailedException;
+import vn.sunvibe.auth.core.application.usecase.role.OwnerNoticeKind;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -88,6 +89,41 @@ class EmailServiceTest {
         assertTrue(raw(outbox.sent.get(1)).contains("654321"));
     }
 
+    /**
+     * Owner decision 2026-12-13, spelling 2026-12-19 (register SV-369): a mail names the product 43space. The © line of
+     * the reset mail keeps the company's name, and links keep the domain, until the owner confirms them separately.
+     */
+    @Test
+    void service_mailsSay43space_neverSunvibeButInTheCopyrightLine() throws Exception {
+        java.time.Instant at = java.time.Instant.parse("2026-11-06T02:30:00Z");
+        service.sendRegistrationCodeEmail(ADDRESS, "123456");
+        service.sendEmailBindCodeEmail(ADDRESS, "123456");
+        service.sendEmailChangedNotice(ADDRESS);
+        assertEquals(List.of("Your 43space sign-up code", "Confirm your email for 43space",
+                "Your 43space email was changed"), List.of(outbox.sent.get(0).getSubject(),
+                outbox.sent.get(1).getSubject(), outbox.sent.get(2).getSubject()));
+        assertEquals("Your 43space sign-up code is 123456. It expires in 10 minutes. If you did not ask to sign up,"
+                + " ignore this message.", outbox.sent.get(0).getContent());
+        assertEquals("Your code to use this email on your 43space account is 123456. It expires in 10 minutes. If you"
+                + " did not ask for this, ignore this message.", outbox.sent.get(1).getContent());
+        assertEquals("The email of your 43space account was changed, and this address no longer signs in. If you did not"
+                + " do this, contact 43space.", outbox.sent.get(2).getContent());
+
+        service.sendPasswordResetConfirmationEmail(ADDRESS);
+        for (OwnerNoticeKind kind : OwnerNoticeKind.values()) {
+            service.sendOwnerNotice(ADDRESS, kind.name(), at);
+        }
+        for (MimeMessage message : outbox.sent) {
+            String text = message.getSubject() + "\n" + message.getContent();
+            assertFalse(text.toLowerCase(java.util.Locale.ROOT).contains("sunvibe"), text);
+        }
+
+        String reset = EmailTemplate.getPasswordResetTemplate("123456", BASE_URL + "/reset-password#token=t");
+        assertEquals(List.of("© Sunvibe. All rights reserved."), reset.replace(BASE_URL, "").lines()
+                .filter(line -> line.toLowerCase(java.util.Locale.ROOT).contains("sunvibe"))
+                .map(line -> line.replaceAll("<[^>]+>", "").strip()).toList());
+    }
+
     @Test
     void service_noticeNamesNoAddress() throws Exception {
         service.sendEmailChangedNotice(ADDRESS);
@@ -147,15 +183,15 @@ class EmailServiceTest {
     @Test
     void notify_existingKinds_exactTexts() throws Exception {
         java.time.Instant at = java.time.Instant.parse("2026-11-06T02:30:00Z");
-        String closing = " Time: 2026-11-06 09:30 (Vietnam time). If this was not you, contact Sunvibe and change your"
+        String closing = " Time: 2026-11-06 09:30 (Vietnam time). If this was not you, contact 43space and change your"
                 + " password.";
         List<List<String>> expected = List.of(
                 List.of("OWNER_CONFIRMED", "You confirmed a property link",
-                        "Your Sunvibe account confirmed that you own a property." + closing),
+                        "Your 43space account confirmed that you own a property." + closing),
                 List.of("OWNER_WITHDRAWN", "You withdrew a property link",
-                        "Your Sunvibe account withdrew a property confirmation." + closing),
+                        "Your 43space account withdrew a property confirmation." + closing),
                 List.of("OWNER_CHECK_REFUSED", "A property link could not be confirmed",
-                        "Sunvibe could not confirm a property link for your account." + closing));
+                        "43space could not confirm a property link for your account." + closing));
         for (List<String> kind : expected) {
             outbox.sent.clear();
 
@@ -178,12 +214,12 @@ class EmailServiceTest {
         MimeMessage message = outbox.sent.getFirst();
         String body = (String) message.getContent();
         assertEquals("A brokerage agreement is waiting for you", message.getSubject());
-        assertEquals("Sunvibe sent you a brokerage agreement to read and answer. Sign in to your Sunvibe account to read"
-                + " it. Time: 2026-11-06 09:30 (Vietnam time). If you did not expect this, contact Sunvibe.", body);
+        assertEquals("43space sent you a brokerage agreement to read and answer. Sign in to your 43space account to read"
+                + " it. Time: 2026-11-06 09:30 (Vietnam time). If you did not expect this, contact 43space.", body);
         assertTrue(body.contains("Sign in"), body);
         assertEquals(List.of("2026", "11", "06", "09", "30"),
-                java.util.regex.Pattern.compile("\\d+").matcher(body).results().map(java.util.regex.MatchResult::group)
-                        .toList(), body);
+                java.util.regex.Pattern.compile("\\d+").matcher(body.replace("43space", "")).results()
+                        .map(java.util.regex.MatchResult::group).toList(), body);
         String folded = (message.getSubject() + " " + body).toLowerCase(java.util.Locale.ROOT);
         for (String word : List.of("code", "lead", "address", "unit", "vnd", "%", "http")) {
             assertFalse(folded.contains(word), word + " in " + body);
@@ -202,12 +238,12 @@ class EmailServiceTest {
         MimeMessage message = outbox.sent.getFirst();
         String body = (String) message.getContent();
         assertEquals("A brokerage agreement is in effect", message.getSubject());
-        assertEquals("A brokerage agreement you confirmed was signed and activated by Sunvibe. Sign in to your Sunvibe"
+        assertEquals("A brokerage agreement you confirmed was signed and activated by 43space. Sign in to your 43space"
                 + " account to read it. Time: 2026-11-06 09:30 (Vietnam time). If you did not expect this, contact"
-                + " Sunvibe.", body);
+                + " 43space.", body);
         assertEquals(List.of("2026", "11", "06", "09", "30"),
-                java.util.regex.Pattern.compile("\\d+").matcher(body).results().map(java.util.regex.MatchResult::group)
-                        .toList(), body);
+                java.util.regex.Pattern.compile("\\d+").matcher(body.replace("43space", "")).results()
+                        .map(java.util.regex.MatchResult::group).toList(), body);
         String folded = (message.getSubject() + " " + body).toLowerCase(java.util.Locale.ROOT);
         for (String word : List.of("code", "lead", "address", "unit", "vnd", "%", "http", "number", "document")) {
             assertFalse(folded.contains(word), word + " in " + body);

@@ -40,6 +40,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
@@ -459,7 +460,24 @@ class SurveyExceptionHandlerTest {
         assertEquals("INTERNAL_ERROR", response.getBody().code());
     }
 
-    /** Pin (SV-268 U-17, D-9): a client abort while a JSON answer is written stays with the catch-all as an ERROR. */
+    /** SV-285: the exception Spring's JSON converter really raises when the client closes the connection. */
+    @Test
+    void jsonAnswerCutByTheClient_isNotAnErrorAndHasNoBody() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new HttpMessageNotWritableException(
+                "Could not write JSON: Broken pipe",
+                JacksonIOException.construct(new ClientAbortException(new IOException("Broken pipe")))));
+
+        ILoggingEvent event = onlyEvent();
+        assertEquals(Level.DEBUG, event.getLevel());
+        assertNull(event.getThrowableProxy());
+        assertEquals(500, response.getStatusCode().value());
+        assertNull(response.getBody());
+    }
+
+    /**
+     * Pin (SV-268 U-17, D-9): a write failure without a Jackson exception between it and the abort is not the
+     * shape of a cut answer (SV-285), so it stays with the catch-all as an ERROR.
+     */
     @Test
     void jsonWriteAbort_isStillAnErrorWith500() throws Exception {
         ResponseEntity<ErrorResponse<ValidationError>> response = handle(new HttpMessageNotWritableException(
@@ -469,6 +487,17 @@ class SurveyExceptionHandlerTest {
         assertEquals(Level.ERROR, event.getLevel());
         assertNotNull(event.getThrowableProxy());
         assertEquals(500, response.getStatusCode().value());
+        assertEquals("INTERNAL_ERROR", response.getBody().code());
+    }
+
+    /** SV-268 D-8 for a JSON answer: a stalled client held until the write timeout is still connected. */
+    @Test
+    void jsonWriteTimeout_isStillAnError() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new HttpMessageNotWritableException(
+                "Could not write JSON", JacksonIOException.construct(
+                        new ClientAbortException(new java.net.SocketTimeoutException()))));
+
+        assertEquals(Level.ERROR, onlyEvent().getLevel());
         assertEquals("INTERNAL_ERROR", response.getBody().code());
     }
 

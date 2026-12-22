@@ -19,6 +19,7 @@ import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
 import vn.sunvibe.survey.core.domain.model.security.SecurityAction;
 import vn.sunvibe.survey.core.domain.model.security.SecurityOutcome;
+import vn.sunvibe.survey.core.domain.model.security.SecurityResourceType;
 import vn.sunvibe.survey.core.domain.model.security.SurveySecurityEvent;
 import vn.sunvibe.survey.core.domain.model.log.AccessResourceType;
 import vn.sunvibe.survey.core.domain.model.log.SurveyAccessLog;
@@ -695,17 +696,18 @@ public final class InMemoryMediaRepositories {
         }
 
         @Override
-        public boolean tryLockEventKey(String userId, String resourceId, SecurityAction action,
-                                       SecurityOutcome outcome) {
+        public boolean tryLockEventKey(String userId, SecurityResourceType resourceType, String resourceId,
+                                       SecurityAction action, SecurityOutcome outcome) {
             journal.add("event:lock");
             return true;
         }
 
         @Override
-        public boolean hasRecentEvent(String userId, String resourceId, SecurityAction action,
-                                      SecurityOutcome outcome, Instant since) {
+        public boolean hasRecentEvent(String userId, SecurityResourceType resourceType, String resourceId,
+                                      SecurityAction action, SecurityOutcome outcome, Instant since) {
             return eventSource.get().stream().anyMatch(event -> event.userId().equals(userId)
-                    && event.resourceId().equals(resourceId) && event.action() == action
+                    && event.resourceType() == resourceType && (event.resourceId().equals(resourceId)
+                    || event.resourceId().startsWith(resourceId + ":")) && event.action() == action
                     && event.outcome() == outcome && event.occurredAt().isAfter(since));
         }
 

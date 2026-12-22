@@ -14,6 +14,8 @@ import jakarta.validation.constraints.Size;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadPropertyType;
 import vn.sunvibe.acquisition.core.domain.model.lead.PriceUnit;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableDate;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -33,11 +35,13 @@ public record OwnerIntakeRequest(
         @Pattern(regexp = "\\s*(\\S(.{0,98}\\S)?\\s*)?", flags = Pattern.Flag.DOTALL,
                 message = "Contact name must be at most 100 characters.")
         @Schema(example = "Nguyễn Thị Lan", maxLength = 100, requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String contactName,
 
         @NotBlank(message = "Phone is required.")
         @Schema(description = "Vietnamese phone number: 0 or +84, then 9 digits; spaces, dots, dashes and "
                 + "parentheses are ignored", example = "0909 123 456", requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String phone,
 
         // acquisition-owner-intake spec 6.3: Hibernate @Email accepts a@b, so the domain must also hold a dot. The
@@ -46,6 +50,7 @@ public record OwnerIntakeRequest(
         @Email(message = "Email is not a valid email address.")
         @Pattern(regexp = "|[^@]+@[^@.]+(\\.[^@.]+)+", message = "Email is not a valid email address.")
         @Schema(example = "lan@example.com", maxLength = 254)
+        @StorableText
         String email,
 
         @NotNull(message = "Intent is required.")
@@ -54,15 +59,18 @@ public record OwnerIntakeRequest(
 
         @NotBlank(message = "Province code is required.")
         @Schema(example = "48", requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String provinceCode,
 
         @NotBlank(message = "Ward code is required.")
         @Schema(example = "20242", requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String wardCode,
 
         @NotBlank(message = "Address detail is required.")
         @Size(max = 255, message = "Address detail must be at most 255 characters.")
         @Schema(example = "12 Bạch Đằng, căn A-1203", maxLength = 255, requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String addressDetail,
 
         // A cheap guard only: these checks compare the exponent and never write the number out, so 1e999999999 is
@@ -86,14 +94,17 @@ public record OwnerIntakeRequest(
         AskingPriceRequest askingPrice,
 
         @Schema(example = "2026-11-01")
+        @StorableDate(message = "Available from must be from 0001-01-01 to 9999-12-31.")
         LocalDate availableFrom,
 
         @Size(max = 1000, message = "Notes must be at most 1000 characters.")
         @Schema(maxLength = 1000)
+        @StorableText
         String notes,
 
         @Size(max = 100, message = "Preferred callback time must be at most 100 characters.")
         @Schema(example = "Buổi tối", maxLength = 100)
+        @StorableText
         String preferredCallbackTime,
 
         @NotNull(message = "Consent is required.")
@@ -123,6 +134,7 @@ public record OwnerIntakeRequest(
 
             @Pattern(regexp = "VND", message = "Asking price currency must be VND.")
             @Schema(example = "VND", allowableValues = "VND")
+            @StorableText
             String currency,
 
             PriceUnit unit) {
@@ -138,6 +150,7 @@ public record OwnerIntakeRequest(
             @NotBlank(message = "Consent notice version is required.")
             @Schema(description = "Version of the consent notice the owner was shown",
                     example = "owner-intake-2026-10-21", requiredMode = Schema.RequiredMode.REQUIRED)
+            @StorableText
             String noticeVersion) {
     }
 }

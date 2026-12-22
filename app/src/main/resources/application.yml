@@ -221,6 +221,14 @@ app:
     # in application-dev.yml / application-test.yml and must never be used in prod.
     id-card-key: ${ID_CARD_CRYPTO_KEY}
     id-card-index-key: ${ID_CARD_CRYPTO_INDEX_KEY}
+    # Earlier keys that still read stored values, separated by commas; empty outside a rotation (SV-223,
+    # scripts/ops/README.md section 15). No key may stand in two places.
+    id-card-retired-keys: ${ID_CARD_CRYPTO_RETIRED_KEYS:}
+    id-card-retired-index-keys: ${ID_CARD_CRYPTO_RETIRED_INDEX_KEYS:}
+    id-card-rotation:
+      # Moves the stored numbers to the two active keys, 500 accounts per run; an operator switches it on for a rotation
+      enabled: ${ID_CARD_CRYPTO_ROTATION_ENABLED:false}
+      interval: ${ID_CARD_CRYPTO_ROTATION_INTERVAL:1m}
   acquisition:
     # No default on purpose: startup fails unless it is set. A base64-encoded key of at least 32 bytes that
     # signs the IP and user agent hashes kept as consent proof. The dev/test value lives in
@@ -233,11 +241,13 @@ app:
       enabled: ${ACQUISITION_OWNER_INTAKE_ENABLED:false}
   property:
     # The inventory intake (property-create intake A-11, D5-17): off until its turn-on conditions hold (spec section 9).
-    # The two turn over together; both on stops the start-up.
+    # It never runs beside the legacy direct create: both on stops the start-up.
     intake:
       enabled: ${PROPERTY_INTAKE_ENABLED:false}
+    # The legacy POST /api/v1/properties: off in every environment that does not open it itself; while off it answers 404.
+    # Nothing but its own tests calls it, and its input is not bounded.
     direct-create:
-      enabled: ${PROPERTY_DIRECT_CREATE_ENABLED:true}
+      enabled: ${PROPERTY_DIRECT_CREATE_ENABLED:false}
   brokerage:
     owner-sending:
       # Sending an agreement version to its owner (brokerage-agreement BR-19, E05-S4 spec S4-D8): off by default, so no

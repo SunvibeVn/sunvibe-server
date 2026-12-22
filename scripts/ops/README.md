@@ -1,7 +1,355 @@
-# Survey photo operations runbook
+# Operations runbook
 
-Operations on survey photos (survey-media spec A-23, A-24, A-29, 9.4). Every step goes through the API or a
-configuration switch; direct SQL on the hold columns is not the procedure (spec A-29).
+Sections A to E are for the operator of the first production start and of each switch after it, in the order they are
+done. Section 7 holds the checks of single deployments, 8 to 14 the parts A to E link to. Sections 1 to 6 are operations
+on survey photos (survey-media spec A-23, A-24, A-29, 9.4): every step of theirs goes through the API or a configuration
+switch; direct SQL on the hold columns is not the procedure (spec A-29).
+
+## A. The first production start
+
+**Who and when.** The start, each switch and each release into production are the owner's decision. The operator starts
+a step on the owner's dated word and records the date, the commit, the result of each check and who did it, never a
+value of a setting or a person's data. A failed check is a stop, not a line to come back to.
+
+**What is proven.** The query files ran on throw-away PostgreSQL 17.6 databases with the real migrations and made-up
+rows (2026-12-22). No step here has run on a production host: there is none yet. Text marked *not run* is read from code
+or documents.
+
+**Two forms used below.** A query file is run with `q`, one of the two definitions below; every file A to E name only
+reads, in a `READ ONLY` transaction. **Read the third column:** only `first-start-check` and `property-intake-preflight`
+end with an error on a STOP, the others print it and exit 0. The connection is in `~/.pg_service.conf`, the password in
+`~/.pgpass` (mode 600), never on a command line. Over a network the connection checks the server: `sslmode=verify-full`
+and the CA, in the service file and in `DB_URL` alike. Give `q` a service whose role can only read, and section 13
+another one; in the compose form it is the owner of the database, so type nothing else there.
+
+```bash
+q() { psql "service=<name>" -X -f "scripts/ops/$1"; }                         # either: a database over the network
+q() { sudo docker compose -f <compose-file> --env-file <env-file> exec -T postgres \
+  sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < "scripts/ops/$1"; }   # or: PostgreSQL in the compose file
+```
+
+A switch is a variable in the environment of the API, read once at start-up: set it, restart the instance, then check
+what the API answers. The file says what was asked for, not what runs; never read it back with `docker inspect` or
+`env`, which print the secrets too (section 10). **One API instance, always**: rate limits and id generation hold for
+one only (SV-017, SV-100), so a restart is a short outage, and an old and a new version never run together.
+
+### A1. Before the day
+
+Each line has to be true, with its evidence in the record:
+
+1. **Sign-up can be closed, and what people agree to can be read.** The order below is HO-9 of the auth-email-access
+   hardening spec. It needs the releases W22 and W22c (the sign-up switch, SV-140; separate mail budgets, SV-139), its
+   HO-1 to HO-8 done, and the Terms and Privacy pages public in their approved version (SV-138). None of that is there
+   yet: from the moment the API answers at its public address, anybody can register. **Until it is, this path stops
+   here.**
+2. The host, the database and the web plan are chosen, and the person who gets the alerts has received a trial one
+   (SV-221).
+3. A backup runs on a schedule and one of its dumps was restored on this host (sections 10 and 14). A copy of the env
+   file's keys lies apart from the host and from the dumps: without them the stored ID card numbers are lost.
+4. The image is built from the commit to release, which is on `main` with green CI, and passed its check (section 12).
+5. The settings are in the secret store. The API needs `SPRING_PROFILES_ACTIVE=prod` alone (one of `dev`, `test`, `lan`
+   beside it loads public development keys), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (unset, they fall back to a local
+   database and a published password), `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`,
+   `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY`, and the mail values of section 9. Every key is made for
+   production; none comes from a test environment.
+6. The proxy in front of the API replaces the client's `X-Forwarded-*` headers, and the API trusts that one address:
+   `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` (section 10 "Shape"; SV-016).
+   It also limits the time a request body may take and the requests of one address (SV-070, owner 2026-11-03): a body
+   sent a byte a second is cut off by the proxy.
+7. Every switch is off, written out rather than left to its default:
+
+   | Switch | Value on the first day | Shipped default | Turned on by |
+   |---|---|---|---|
+   | `APP_SURVEY_MEDIA_UPLOADENABLED`, `APP_SURVEY_MEDIA_PROCESSINGENABLED` | `false` | `false` in `prod` | B1 |
+   | `APP_SURVEY_CHECKLIST_SUBMISSIONENABLED` | `false` | `false` | B2 |
+   | `AUTH_EMAIL_REGISTRATION_ENABLED` (hardening spec, from W22) | `false` | `false` | step 10 of A2, then A3 |
+   | `PROPERTY_INTAKE_ENABLED` | `false` | `false` | C |
+   | `PROPERTY_DIRECT_CREATE_ENABLED` | `false` | `true` in releases before server PR #160 | nobody: the old way in (SV-217) |
+   | `LISTING_PUBLIC_READ_ENABLED` | `false` | `false` | D |
+   | `APP_LISTING_MEDIA_UPLOADENABLED`, `APP_LISTING_MEDIA_PROCESSINGENABLED` (releases with E06-S12) | `false` | `false` | E |
+   | `AUTH_PHONE_MODE`; `SMS_PROVIDER` | `off`; `none` | `off`; `none` | the owner; no section here |
+   | `ACQUISITION_OWNER_INTAKE_ENABLED` | `false` | `false` | the owner, after the legal review of its consent text (acquisition-owner-intake BR-15) and SV-016; no section yet |
+   | `BROKERAGE_OWNER_SENDING_ENABLED` | `false` | `false` | the owner, after the legal evidence gap SV-180; no section yet |
+
+   `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
+
+### A2. The day
+
+1. **The database is new and empty**: `SELECT count(*) FROM pg_tables WHERE schemaname = 'public';` answers 0. Otherwise
+   this is no first start: do the deploy checks of section 7, and those of C1 and section 8 when the history ends before
+   their migrations.
+2. Start one instance. Flyway runs every migration before the API answers; the files themselves took 1 second on an
+   empty throw-away database (133 files, 2026-12-22). A failed file rolls back and the start ends with its name in the
+   log: fix the cause and start again. On a database that holds nothing yet, a new empty one is the simplest way back.
+3. `GET /api/v1/public/provinces` answers 200 with a list. There is no health path yet (SV-098); do not add one here:
+   with today's settings it would show its details to anybody.
+4. **What is closed answers closed**, asked from outside: `GET /api/v1/public/listings` 404,
+   `POST /api/v1/public/owner-intake-requests` 404, `GET /v3/api-docs` not 200, and a well-formed
+   `POST /api/v1/auth/registration/email/send-code` 403 `REGISTRATION_CLOSED` (a 400, 429 or 503 says nothing about the
+   switch). The start-up log names `prod` as the only active profile.
+5. `q first-start-check.sql` exits 0, and the five lines `first start: 0` say 0. `migrations_applied` and
+   `last_migration` are the number of lines and the last line of this list, made in a checkout of the released commit (a
+   Java migration missing from the image is skipped without a word). Keep the output: it holds the migration times.
+
+   ```bash
+   git ls-tree -r --name-only <commit> -- modules app \
+     | grep -E 'src/main/(resources|java)/db/migration/V[0-9]{12}__' | sed 's#.*/##' | sort
+   ```
+
+6. From another network: only the proxy's ports connect, not the API's and not PostgreSQL's.
+7. **Two clients have two rate limits, and nobody picks their own.** From one address repeat a failed sign-in without a
+   pause, for an email that has no account, each time with another made-up `X-Forwarded-For`. It must reach a 429 of the
+   API, whose body holds the code `RATE_LIMITED` (one without it is the proxy's own limit and proves nothing: slow down
+   until the proxy lets the calls through, but stay faster than one every 6 seconds); let it run on. Meanwhile send five
+   from a second address, on another network and for another email: all five get 401. The limit refills every 6 seconds,
+   so a second client that is tried later, or once, proves nothing. No 429 at all: clients choose their address. A 429
+   for the second client: everybody shares one bucket. Then three calls of `GET /api/v1/public/provinces`, each of which
+   must get 403, as in check (c) of `scripts/ops/test-env/smoke.sh`: `Origin: https://<api host>:9999` with
+   `X-Forwarded-Port: 9999`; `Origin: http://<api host>` with `X-Forwarded-Proto: http`;
+   `Origin: https://<a host that is not allowed>` with `X-Forwarded-Host: <that host>`. Any other result: stop, and
+   correct line 6 of A1.
+8. Take a backup now and run its check (section 10): this empty one proves the schedule and the alert, not the data.
+9. The web app gets the API's address and is deployed again; its version and the API's are the pair that was tested.
+10. **The sign-up window**, at most 30 minutes, named by the owner. Before it: the written list of the people who sign
+    up in it: the owner's own account and, if the owner agrees, the staff (HO-9 names the owner's account only, so their
+    dated answer comes before the day). Without the staff the path stops after step 11 until the owner names a second
+    window under the same rules. Sign-up on, restart; they sign up; the mail smoke test of section 9 on the owner's
+    account; sign-up off, restart; well-formed send-code, verify-code and complete calls each answer 403
+    `REGISTRATION_CLOSED`; a hidden form closes nothing. Strangers can register meanwhile, without a staff role.
+11. The first administrator (section 13). That account grants `ADMIN` alone, and an `ADMIN` grants the other roles: only
+    to accounts on the list, each confirmed by voice.
+12. `POST /api/v1/properties` with a staff token answers 404 (the old way in is closed). Staff sign in on the real web
+    address, are still signed in after a reload and after 16 minutes (the cookie, HTTPS and the canonical host, SV-024),
+    and open the workspace. Then the switches: **B1, B2, A3, C, D, E**, one at a time, each on its own day, the next one
+    only when the checks of the last one held.
+
+**Going back.** Before step 10 there is nothing to lose: stop the API and give it a new empty database. From the first
+account on, the way back is a corrected release (forward), or a restore, which loses everything written after the backup
+(section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
+the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
+keep one number to one account. For agreements no floor is written down: ask before a rollback. **Switch off, stop every
+instance, then read the floor numbers**; a number read while the API runs does not count.
+
+**Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
+
+### A3. Public sign-up on and off (SV-138, SV-139, SV-140)
+
+**Conditions.** Line 1 of A1 holds and A2 is done. The mail budgets are sized for the expected peak (HO-6), and somebody
+gets the alert when a recovery mail is refused.
+
+**Command** (names of the hardening spec, not in a release yet). `AUTH_EMAIL_REGISTRATION_ENABLED=true` in the API,
+restart; then build and deploy the web app with `NEXT_PUBLIC_AUTH_SIGNUP_OPEN=true`.
+
+**Check.** A new person reads both pages from the form, signs up and signs in; a password recovery mail still arrives.
+
+**Go back.** The API's switch first, then the web app's; the three calls of step 10 answer 403 `REGISTRATION_CLOSED`
+again. **Cannot be undone:** the accounts made, and what their holders agreed to.
+
+## B. Survey
+
+### B1. Survey photos on (SV-069)
+
+**Conditions** (survey-media spec 9.4):
+
+- The buckets are private: no public URL, custom domain, CORS rule or bucket lock; the quarantine expires by itself; the
+  token is limited to them, has an end date and stands only in the environment.
+- The workflow `R2 contract` passed against test buckets of the same provider (it runs by hand).
+- The release pins ClamAV 1.5.5 or later (SV-392; `main` does not on 2026-12-22), and `clamd --version` on the host says
+  so. The images of `clamd` and the processor are scanned for known holes, with a time to patch the owner has set.
+- `clamd` with fresh signatures and the processor run beside the API as `docker/clamav` and `docker/media-processor`
+  define them, and the clamd check of section 7 holds on this host.
+- The spool folder is a mount on tmpfs or on a volume outside backups, and `APP_SURVEY_MEDIA_SPOOLDIR` names it. Unset,
+  raw photos go to the temporary folder of the container without a warning. The proxy passes a body of 20 MB and does
+  not write it to disk.
+- The disk of the spool folder holds at least `bodies.per-instance` x 20 MiB for each instance that keeps its bodies on
+  it: 320 MiB with the default of 16 (SV-415). At a start with uploads on, a smaller disk gives one warning, "The survey
+  media spool disk holds", with both numbers, and the API starts all the same: enlarge the disk, or lower
+  `APP_SURVEY_MEDIA_BODIES_PERINSTANCE`, but keep it well above `bodies.per-user` (3), or one person can take every
+  place. A tmpfs is memory of the container of the API: raise its memory limit by as much. The check knows neither the
+  free space nor the other instances, and a size it cannot read is only noted ("is not known").
+- The owner has settled the open lines of SV-069, the paging of the lead history (SV-055) among them.
+- The incident order of section 1 has a named person.
+
+**Command.** The adapters first, uploads last: `APP_SURVEY_MEDIA_STORE=s3` with `_S3_ENDPOINT` (https),
+`_S3_QUARANTINEBUCKET`, `_S3_MEDIABUCKET` and `SURVEY_MEDIA_S3_ACCESS_KEY_ID`, `SURVEY_MEDIA_S3_SECRET_ACCESS_KEY`;
+`APP_SURVEY_MEDIA_SPOOLDIR`; `APP_SURVEY_MEDIA_SCANNER=clamav` with `_CLAMAV_HOST`;
+`APP_SURVEY_MEDIA_PROCESSOR_KIND=isolated` with `_PROCESSOR_HOST`, `_PROCESSOR_PORT` and `_PROCESSOR_VERSION` (the
+digest of the image); `APP_SURVEY_MEDIA_PROCESSINGENABLED=true`. Restart, check, then
+`APP_SURVEY_MEDIA_UPLOADENABLED=true` and restart again. With one adapter missing the API does not start and names the
+property.
+
+**Check.** The start-up log has neither "The survey media spool disk holds" nor "The size of the survey media spool disk
+is not known"; with the second, compare the size by hand (`df -h`). `q survey-media-status.sql`: `intake|open` within
+some minutes, both times minutes old, no open incident. A staff member uploads one photo to a checklist: it becomes
+ready, and `photos_on_their_way` falls back to 0. A request for one stored object without a key is refused by the store.
+
+**Go back.** `APP_SURVEY_MEDIA_UPLOADENABLED=false` and restart: no new photo; reading, removal and clean-up go on, so
+leave the adapters as they are. To hide every photo: section 3. **Cannot be undone:** once `photos_received_ever` or
+`photo_history_rows` is above 0, no server older than the photo slice runs on this database again: it cannot read those
+rows, and it would not delete a photo on time. With both 0, a rollback still waits until uploads are off,
+`photos_on_their_way`, `pending_jobs` and `open_incidents` are 0, `last_sweep_ok_at` is later than that restart, and the
+quarantine bucket holds nothing outside `quarantine/health/` (survey-media spec 7.4).
+
+### B2. Checklist submission and review on (SV-090)
+
+**Conditions.** B1 holds and photos are served: a submission needs uploads, a decision needs reading. The web app of the
+same release is deployed. On a database that was migrated step by step, the two deploys of section 7 ("The checklist
+review deploy", "The requalification deploy") were done with **every old instance stopped**.
+`q checklist-review-status.sql`: each line with `STOP unless 0` says 0. Its last lines are the migration times SV-090 asks
+for: keep them.
+
+**Command.** `APP_SURVEY_CHECKLIST_SUBMISSIONENABLED=true`, restart.
+
+**Check.** One checklist is submitted and `waiting_for_review` goes up by one; a second person decides it.
+
+**Go back.** `false` and restart: nobody can submit; what was submitted stays and can still be decided. **Cannot be
+undone:** after the first submission or QUALIFIED lead no older server can read the data, so a fault is fixed forward.
+Before any rollback `submitted_checklists`, `qualified_leads` and `requalification_marks` must all be 0.
+
+## C. Inventory intake on (SV-160)
+
+### C1. Only for a database that already holds properties, before `V202611061000` to `V202611061015`
+
+A first start on an empty database skips C1: its index files meet no row. Otherwise:
+
+1. **Stop every old API instance**, in a quiet window. `V202611061002` builds a plain unique index, and writes to
+   `units` wait while it does.
+2. `q property-intake-preflight.sql` exits 0. A hit that stops the deploy is taken to the owner with the rows it lists;
+   there is no repair script. Read every line `wards_not_in_catalog`: the API compares names without case, accents and
+   punctuation, so such a difference is harmless. Any other is a hit, a prefix such as `Phường` or `P.` too: the
+   duplicate check would miss that property. Take those to the owner as well. Above 100,000 rows the index files cannot
+   be replaced any more (they are committed), and the only way left is the plain build with the server stopped: the
+   owner decides.
+3. Start the new instance. A failed file rolls back, and a restart tries it again. When the same file fails twice, stop,
+   run the preflight again and take its rows to the owner.
+
+### C2. The switch
+
+**Conditions** (property-create intake spec 9, T-1 to T-5):
+
+- B1 and B2 are on. Owners can sign up and confirm: section 8 done where it applies, A3 done, step 7 of A2 passed.
+- The rules for keeping and deleting owner proofs, requests, cases and logs are in force, and something deletes the
+  snapshots of expired requests, which no release does yet (SV-012, SV-013, SV-117), and the managers who check an owner
+  have the call script.
+- `q property-intake-status.sql`: every line `STOP unless 0` says 0, and `properties_without_ward_code` is at most
+  10,000. Above that an index comes first.
+
+**Command.** Together: `PROPERTY_INTAKE_ENABLED=true` and `PROPERTY_DIRECT_CREATE_ENABLED=false`, restart. With both on
+the API does not start (`cannot both be on`).
+
+**Check.** `POST /api/v1/properties` with a staff token answers 404. A staff member opens the intake of a QUALIFIED
+lead.
+
+**Go back.** `PROPERTY_INTAKE_ENABLED=false` and restart; leave direct create `false`. Every path of the intake then
+answers 404, for staff and for owners with an open request; nothing is deleted, and `intakes_open` counts what waits. A
+request keeps its end date meanwhile. **Cannot be undone:** with `intakes` above 0 no server older than the intake runs
+on this database again. Fix forward; never put a `NOT NULL` back on `properties`.
+
+## D. The public listing read on and off (SV-339)
+
+Two switches: the API's `LISTING_PUBLIC_READ_ENABLED` and the web app's `NEXT_PUBLIC_LISTING_PUBLIC_READ_ENABLED`, which
+is fixed when the web app is **built**. The API's is the one that protects data.
+
+**Conditions** (ADR-012 "Prerequisites only the owner can provide"; D11-8 in the hub's
+`docs/setup/decision-delegation.md`, which is the full list and wins over this one). On 2026-12-22 several do not hold,
+so **this section stops here until they do**:
+
+- E07-S4 is in the release and was verified on the staging target with a page opened before the stop: a listing that is
+  paused or taken down leaves a page the web app has stored within 10 minutes, 60 in an incident. Without it, a
+  suspected fraud stays readable for up to an hour.
+- SV-011 is closed or the owner has accepted it in writing; SV-343 has passed; an urgent unpublish is never refused
+  (LP-18); the listing of one real landlord went through the whole flow; and "Off" below was rehearsed.
+- The web app does not follow a redirect with its service key (SV-352, item 1).
+- The web host limits requests per visitor on `/properties/*` and `/rentals/*`, and its plan allows commercial use.
+- Somebody watches the alerts. The lawyer has read the public wording. The company's contact channel is real and the
+  same in `LISTING_COMPANY_CHANNEL` and in the web app.
+- The API and the web server hold the same `LISTING_READ_SERVICE_KEY`, made for production and kept out of preview
+  builds, and `LISTING_READ_VISITOR_IP_HEADER` names the header the web host itself writes (SV-345). Proof, before "On":
+  a throw-away function on the same web host that returns only the value of that header, called with the header forged,
+  returns the real address; then delete it. The API shows this address nowhere. No such header: leave the variable
+  empty. Step 7 of A2 passed.
+- `q listing-public-read-status.sql`: all three lines `STOP unless 0` say 0. Each code under `published_without_row`
+  answers 404 until it is put live or resumed again.
+
+**On.** `LISTING_PUBLIC_READ_ENABLED=true`, restart, check the API; then build and deploy the web app with
+`NEXT_PUBLIC_LISTING_PUBLIC_READ_ENABLED=true` (exactly `true`).
+
+**Check.** Without signing in, `<api>` being the API's origin:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' "<api>/api/v1/public/listings"             # 200; 404 while the switch is off
+curl -s -D - -o /dev/null "<api>/api/v1/public/listings/<a visible code>"           # 200 and Cache-Control: no-store
+curl -s -o /dev/null -w '%{http_code}\n' "<api>/api/v1/public/listings/TD-2222-2222" # 404
+```
+
+Read one answer in full: no address, name, phone number or internal id. The home page shows the list and a listing
+opens, in a private window. Open a test listing's page, then pause the listing: the API answers 404 at once, and the
+open page's address is gone from the web app within 10 minutes. Run the query again after a minute:
+`rows_the_job_has_not_seen` is 0 and `visible_by_the_job` is one lower.
+
+**Off.** `LISTING_PUBLIC_READ_ENABLED=false` and restart: the API answers 404 for every code from then on. A report sent
+from a stored page is still answered as accepted (202) but not kept. Pages the web app stored stay for up to 60 minutes;
+**when it is urgent, also build and deploy the web app with its switch `false`**, which starts with an empty store. To
+hide one listing, use the urgent unpublish in the workspace, not the switch. **Check:** the list and one known code
+answer 404 at the API, and a page that was open before the switch is gone from the web app, at once after the new build,
+else within 60 minutes.
+
+**Cannot be undone:** what visitors and search engines copied. Before a server rollback below E06-S7: section 7, "The
+public read after a rollback".
+
+## E. Listing photos on (SV-390, SV-393); only in releases that hold E06-S12
+
+On 2026-12-22 this code is on `staging` and not on `main`: `q listing-photos-status.sql` prints
+`listing_photo_tables|missing` on a release without it, and then there is nothing to turn on.
+
+**Before the deploy that brings it.** The same query: `survey_media_variants` is at most 1,000,000. `V202612211105`
+builds a plain index on that table, and new photo copies wait meanwhile; above that number the owner decides first.
+
+**Conditions:**
+
+- **Every instance runs that release and no older one can come back.** An older one cannot read the new photo states.
+- Two private buckets of the listing's own, with a quarantine that expires after one day, and an access key that reaches
+  only them. The API does not start when a bucket or the key is the survey's.
+- The release holds the fix of SV-396 (none does on 2026-12-22): the clean-up of listing photos deletes every stored
+  object that has no row, so an API that starts on an empty or wrongly restored database can delete the photos of the
+  last 48 hours.
+- The listing's key is refused on the survey's buckets and the survey's key on the listing's; a request without a key is
+  refused on all of them. The start compares names only.
+- The store refuses to overwrite: a second write of one key with `If-None-Match: *` answers 412. For R2 the workflow of
+  B1 shows it. Another store is checked by hand in each bucket (*not run*): the second of two equal calls must fail with
+  `PreconditionFailed`; then delete the object. Use a key made for this check and revoke it afterwards: the profile
+  leaves it in a file.
+
+  ```bash
+  aws --profile <listing-photos> --endpoint-url <store> s3api put-object --bucket <bucket> --key check/create-only \
+    --body <a small file> --if-none-match '*'
+  ```
+
+- `clamd` was restarted with the release's `clamd.conf` (10 threads); the clamd check of section 7 holds.
+- A second processor, `listing-media-processor` of `docker/media-processor/compose.yaml`, from the survey processor's
+  image, on a network of its own with the API.
+- A private spool folder for the listing's bodies, on tmpfs or outside backups: 16 bodies of 20 MB at most at one time.
+
+**Command.** All under `APP_LISTING_MEDIA_`: `STORE=s3`, `S3_ENDPOINT` (https), `S3_QUARANTINEBUCKET`, `S3_MEDIABUCKET`,
+`SPOOLDIR`, `SCANNER=clamav`, `CLAMAV_HOST`, `PROCESSOR_KIND=isolated`, `PROCESSOR_HOST`, `PROCESSOR_PORT`,
+`PROCESSOR_VERSION`, `PROCESSINGENABLED=true`, and the key in `LISTING_MEDIA_S3_ACCESS_KEY_ID` and
+`LISTING_MEDIA_S3_SECRET_ACCESS_KEY`. Restart, check, then `APP_LISTING_MEDIA_UPLOADENABLED=true` and restart again. A
+missing or shared part stops the start and is named.
+
+**Check.** Upload a photo that holds a GPS position to a test listing. It becomes ready; `q listing-photos-status.sql`
+says 0 for `ready_without_three_copies`; the three copies, fetched with the listing's key, hold no metadata
+(`exiftool`). Upload a photo of a survey: it is refused as a duplicate. While both processors work, compare their uids
+and networks (section 7, "The two image processors apart").
+
+**Go back.** `APP_LISTING_MEDIA_UPLOADENABLED=false` and restart. Wait until `received_not_finished` is 0, then
+`APP_LISTING_MEDIA_PROCESSINGENABLED=false` and restart: turned off first, processing leaves photos that end as failed
+after 50 minutes. A run that is working when the API stops goes on with further photos (SV-393), so stop the API only at
+0 as well. After a restore of the database, keep uploads and processing off and `APP_LISTING_MEDIA_STORE` at `none`
+until the stored keys were compared with the rows: section 4 covers survey photos only.
+
+**Cannot be undone:** with `photo_rows` above 0 no server older than E06-S11 runs on this database again, with
+`finished_photos` above 0 none older than E06-S12. The second number can be 0 while `received_not_finished` is not: a
+rollback then loses those photos, because their originals expire in the quarantine; people have to upload them again.
 
 ## 1. Containment order for an incident
 
@@ -51,7 +399,34 @@ scripts/ops/hold-media.sh affected.txt SECURITY_INCIDENT https://api.sunvibe.vn
 
 ## 4. Reconciliation after a database restore
 
-A restore can bring back photo rows whose stored objects were deleted after the backup (spec 5.1).
+A restore can bring back photo rows whose stored objects were deleted after the backup (spec 5.1). It also loses the rows
+of every photo stored after the backup. Those photos are still in the bucket, and **the first sweep, seconds after the
+start, deletes them for good** unless the safety stop of section 6.1 sees them; it does not see a loss of half of the
+recent photos or less (last night's backup restored in the afternoon, for example). So before the first start of any
+API instance on the restored database:
+
+- Keep every API instance stopped while rows are restored or copied back, also for a repair later.
+- Compare all keys, not a sample. List every key under `media/` into a file, one per line (an S3 client), then in psql:
+
+  ```sql
+  CREATE TEMP TABLE bucket_keys (key text PRIMARY KEY);
+  \copy bucket_keys FROM 'keys.txt'
+  -- every stored object without a row; an empty status means that the photo's own row is missing too
+  SELECT b.key, m.status FROM bucket_keys b
+  LEFT JOIN survey_media_variants v ON v.storage_key = b.key
+  LEFT JOIN survey_media m ON m.id = split_part(b.key, '/', 2)
+  WHERE v.storage_key IS NULL ORDER BY b.key;
+  ```
+
+  In a sound database this is empty or a few left-overs. After a restore, take every object it names for a photo that
+  the backup lost, also one with a status: a photo still waiting at backup time may have been finished after it.
+- For lost photos, restore a newer backup if there is one. Otherwise copy the objects first, under the same keys, to a
+  private bucket of the same account without a public URL, custom domain or CORS rule; never to a personal machine, and
+  not under `media/` of the live bucket. No deletion job reaches the copy: delete it as soon as the rows are back or the
+  loss is confirmed.
+- To run the API meanwhile without any clean-up, start it with uploads off (`app.survey.media.upload-enabled=false`) and
+  every media adapter set to `none`: then no sweep, listing or content deletion is scheduled, and photos are off. Keep
+  that short, because removed photos and raw sources are not deleted in that time either.
 
 1. **When:** for the first start after a database restore only. Keep uploads off
    (`app.survey.media.upload-enabled=false`) and set `APP_SURVEY_MEDIA_RECONCILE_AFTER_RESTORE=true` on one instance.
@@ -79,7 +454,8 @@ A restore can bring back photo rows whose stored objects were deleted after the 
    survey_media WHERE content_missing_at >= '<start time>');`
    `UPDATE survey_media SET content_missing_at = NULL, version = version + 1 WHERE content_missing_at >= '<start time>';`
 5. **Then:** remove the property (and the force setting) and restart (they must not stay on). Let the sweep and the daily full listing remove
-   the orphans (objects no restored row references); check that no `ORPHAN_OVERDUE` incident stays open. Tell the
+   the orphans (objects no restored row references); check that no `ORPHAN_OVERDUE` incident stays open. When more than
+   half of the photos they look at have lost their rows they delete nothing and pause intake: section 6.1. Tell the
    holders of the marked photos to upload them again as new photos.
 
 ## 5. Index recovery
@@ -122,6 +498,43 @@ lock). Several ABANDONED runs in a row mean the listing cannot finish within 24 
 trigger far exceeded, or a page that fails every time (see the run's "stopped a run" error log), and it goes to the
 owner. Changing `undeleted_count`, `start_after_key`, `started_at` or `finished_at` by hand is not the procedure: they
 encode the run's outcome and the next due time.
+
+### 6.1 The orphan safety stop
+
+The store keeps no versions, so a photo deleted by mistake is gone. Before the sweep or the full listing deletes an
+object under `media/` that no database row references, it checks how many such objects there are. It deletes none of
+them when they are more than half of at least 20 objects over 60 minutes old (a photo has three): on one listed page, in
+the whole bucket (full listing), or among the most recent objects (both; the last 48 hours, or further back until 20 are
+found). That is the sign of an empty or wrongly restored database, or of an API started with the store settings of
+another environment. It is a last net, not a check of a restore: at half or less the objects are deleted (section 4).
+Raw sources under `quarantine/` are still deleted.
+
+What you see: the error log `Survey media orphan deletion stopped: N of M object(s) under media/ have no stored row`,
+an open `ORPHAN_OVERDUE` incident, and intake paused with `DELETION_OVERDUE`. The full listing also counts the objects it
+kept in `undeleted_count`, so a clean sweep does not open intake again. For the full extent read that count: the
+incident's `media_count` is that of the last loop that wrote it. Reads and removals go on.
+
+1. **Before any row is restored or copied back, stop every API instance.** While rows come back, the share falls under
+   half and the next sweep deletes the photos whose rows are still missing. Until then the stop holds by itself. Delete
+   nothing in the bucket.
+2. Compare: is this the right database for these buckets, and is it the backup you meant? List the objects without a row
+   with the query of section 4. The logs name only the first 20 photos, mostly the oldest, so they do not answer this.
+3. **Wrong database, wrong bucket or wrong backup:** correct the connection or the store settings, or restore the right
+   backup (section 4), and start again. The next sweep clears the pause; if a full listing had stopped too, the first
+   sweep after the next listing does, about 25 hours at most after that one started.
+4. **Left-overs in a sound database:** processing that failed again and again on a quiet site. This is the case only when
+   the database was **not** restored since these objects were written and every line of the query has a status. Fix the
+   cause of the failures, then go on as in 5; no photo is lost.
+5. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go), or
+   case 4: keep the result of the query, set `APP_SURVEY_MEDIA_DELETE_ORPHANS_FORCE=true` on every instance (one without
+   it would stop again) and start. The start logs that the stop is off, and each pass that would have stopped logs its
+   counts. The sweep deletes the last 48 hours at once; the full listing deletes the rest in its next run, at most about
+   25 hours after the last one started, and intake opens after that. Then remove the property and restart (it must not
+   stay on). The delete cannot be undone.
+
+Take the decision to the owner the same day. The kept objects may include photos whose holder removed them after the
+backup, and removed content has to be gone within 24 hours (ADR-011 decision 6). That is a reason to decide soon, never
+to use the override without the conditions of 4 or 5.
 
 ## 7. Go-live and deploy checks
 
@@ -219,9 +632,11 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   person. The two tables `listing_pauses` and `listing_takedowns` stay; nothing reads them in the older code.
 - **The archive and the takedown mark after a rollback** (listing-publish E06-S9 spec section 5.5): code older than
   E06-S9 reads `ARCHIVED` as before and never reads `listing_archives` or `listing_takedown_handlings`, but it does not
-  refuse an approval of a marked listing. Before the rollback, list the open marks (the listings with an open takedown,
-  `listing_takedowns.reinstated_at IS NULL`, and no row in `listing_takedown_handlings`, whose listing is archived) and
-  hold the reviews of the later listings of those units until the slice is deployed again; rolling forward needs
+  refuse an approval of a marked listing. Before the rollback, list the open marks with
+  `scripts/ops/listing-open-takedown-marks.sql` (read-only): every takedown neither reinstated nor handled, whatever the
+  state of its listing, because a listing whose agreement ended carries its mark before its archive is stored. Hold the
+  reviews of the later listings of those units until the slice is deployed again, and run the file again before every
+  approval meanwhile: the older code can still take a listing down, and a new later listing can appear. Rolling forward needs
   nothing, and the job's next run stores the archives the older code left effective only.
 - **Listing photos before a rollback below E06-S11** (listing-publish E06-S12 spec section 5.10; SV-386): code older than
   E06-S11 cannot read the history actions `PHOTO_ADDED` and `PHOTO_REMOVED`, and it submits a revision without looking at
@@ -301,7 +716,8 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   1. Never run an old and a new instance together, at the rollback or at the deploy after it: the public read may serve
      a revision the old instance replaced (SV-338 section 2). No instance of E06-S7 or later runs during steps 2 to 4.
   2. Delete every publication row; its `listing_publication_fees` rows go with it by the cascade. Each listing then
-     answers 404 on the public path until its next put live (E06S7-D4); the listings themselves stay:
+     answers 404 on the public path until its next put live, or its next resume or reinstatement to Published (E06S7-D4,
+     E06S8-D7); the listings themselves stay:
      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM listing_publications;"`
   3. Settle the `DEAD` rows of the consumer. A row of it still `PENDING` goes `DEAD` once it was due for 5 minutes with
      the older code running, so run this after that wait and list again (`scripts/ops/outbox-dead-list.sql`, section
@@ -310,12 +726,13 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM outbox_events WHERE status = 'DEAD' AND consumer =
      'listing-unit-advertising';"`
      Once the consumer exists again, requeueing them instead is possible with
-     `scripts/ops/outbox-requeue-dead-consumer.sql` (`-v consumer=listing-unit-advertising`, section 11).
-  4. Check before the deploy; all three must be 0:
+     `scripts/ops/outbox-requeue-dead-consumer.sql` (`-v consumer=listing-unit-advertising`, section 11). Then `dead_rows`
+     in step 4 is not 0 before the deploy: it must be the number of the rows kept for this, and 0 after the requeue.
+  4. Check before the deploy; all three must be 0 (`dead_rows` as step 3 says when its rows were kept):
      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM listing_publications) AS publications,
      (SELECT count(*) FROM listing_publication_fees) AS fees, (SELECT count(*) FROM outbox_events WHERE status =
      'DEAD' AND consumer = 'listing-unit-advertising') AS dead_rows;"`
-  After the deploy the public path answers 404 for every listing until its next put live; the switch
+  After the deploy the public path answers 404 for every listing until its next put live, resume or reinstatement; the switch
   `app.listing.public-read.enabled` (`LISTING_PUBLIC_READ_ENABLED`) is the owner's and stays as it was.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)
@@ -543,9 +960,13 @@ the proof is the outside port check of step 7.
 
    ```bash
    cd /opt/sunvibe/server
-   sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml up -d --build
+   sudo scripts/ops/build-api-image.sh sunvibe-api:test-env &&
+     sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml up -d --no-build
    sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml ps
    ```
+
+   The first line builds the image from the commit, not from the files of the folder, and gives it the name the compose
+   file uses only when it passes its check (section 12).
 
 7. The smoke checks. From another machine, then within one minute from the VM itself as the second client:
 
@@ -566,8 +987,10 @@ with `sudo git -C /opt/sunvibe/server log -p ORIG_HEAD..HEAD -- scripts/ops/env/
 root's, so git needs `sudo`) that the pull added that key; only then run
 `sudo /opt/sunvibe/server/scripts/ops/test-env/gen-secrets.sh --new <KEY> /opt/sunvibe/test.env`. A key the pull did not
 add is a lost line: the owner puts back its old value (never the example's `<generated>` line, which the script would fill
-anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the `up -d --build`
-command of step 6. Flyway migrates at start. `sudo docker image prune -f` frees the old images.
+anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the build and the `up`
+command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the new one
+runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
+(to go back, build the old commit again; not one from before SV-223 once an ID card number is stored, section 15).
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
@@ -579,8 +1002,18 @@ logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five f
 30 19 * * * root /opt/sunvibe/server/scripts/ops/test-env/backup-db.sh -f /opt/sunvibe/server/docker/test-env/compose.yaml --env-file /opt/sunvibe/test.env >> /var/log/sunvibe-test-backup.log 2>&1
 ```
 
-`backup-db.sh` writes `/var/backups/sunvibe-test/sunvibe-test-<UTC time>.dump` (mode 600) through a temporary name, keeps
-the 7 newest, and exits 1 without touching the earlier dumps when the dump fails.
+`backup-db.sh` writes `/var/backups/sunvibe-test/sunvibe-test-<UTC time>.dump` (mode 600) through a temporary name, with
+its SHA-256 in `<dump>.sha256`, and exits 1 without touching the earlier dumps when the dump fails. It keeps the 7 newest
+dumps (`--keep <n>`) and, with `--keep-weekly <n>`, the newest dump of each of the n most recent weeks as well; the rest
+goes. A dump holds every personal datum of the database, so these two numbers also decide how long data deleted from the
+application lives on in backups. `--prefix <name>` separates the dumps of two environments in one folder.
+
+A job that stopped running reports nothing. `check-backups.sh --dir /var/backups/sunvibe-test --max-age-hours 26` exits 1
+with the reason when the newest dump is missing, older than that, not a dump, not what its checksum file says, or less
+than half the size of the largest dump kept: an emptied database still dumps without an error, and the last good dump is
+rotated out after `--keep` nights. A database that lost its rows but not its schema can pass while there is little data.
+Run it after every backup, from whatever tells a person (none is set up on this VM; SV-221). It does not replace a
+restore.
 
 **Restore into a scratch database** (a check, or before copying data back by hand), with `restore-db.sh`:
 
@@ -589,13 +1022,63 @@ sudo /opt/sunvibe/server/scripts/ops/test-env/restore-db.sh -f /opt/sunvibe/serv
   --env-file /opt/sunvibe/test.env --dump /var/backups/sunvibe-test/<dump>
 ```
 
-It restores the dump (`pg_restore --no-owner --no-privileges --exit-on-error`) into a new database `restore_check` (`--db
-<name>` picks another name) of the postgres service, prints the exact row count of every table as `<schema>.<table> <rows>`
-and `tables: <n>`, and drops the scratch database again; `--keep` leaves it for a look by hand. It refuses the live
-database and any database that already exists, so it never overwrites data, and a failed restore drops the half-restored
-scratch database and exits 1 (2 for a bad command line). To compare with the source, run the same count on the source
-database; the reconciliation after a restore is the one of section 4. The script does not restore into the live database:
-a recovery is a decision of the owner, made with the dump kept by `--keep`.
+It refuses a dump that does not match its checksum file, restores it (`pg_restore --no-owner --no-privileges
+--exit-on-error`) into a new database `restore_check` (`--db <name>` picks another name) of the postgres service, prints
+the exact row count of every table as `<schema>.<table> <rows>` and `tables: <n>`, and drops the scratch database again.
+It refuses the live database and any database that already exists, so it never overwrites data, and a failed restore drops
+the half-restored scratch database and exits 1 (2 for a bad command line). The restore runs the dump's SQL as the
+superuser of the server: use only dumps this environment made. `--keep` leaves the scratch database for a look by hand: a
+second full copy of the personal data that no retention job cleans, so drop it the same day with the command the script
+prints.
+
+To compare with the source, take its fingerprint (rows and a checksum per table, sequences, counts of indexes and
+constraints; never a value) while nothing writes to it, make the dump, and pass the file:
+
+```bash
+cd /opt/sunvibe/server && T=scripts/ops/test-env && F="-f docker/test-env/compose.yaml --env-file /opt/sunvibe/test.env"
+sudo install -d -m 700 /var/backups/sunvibe-test
+sudo docker compose $F stop api
+sudo $T/db-fingerprint.sh $F | sudo tee /var/backups/sunvibe-test/source.txt > /dev/null
+sudo $T/backup-db.sh $F
+sudo docker compose $F start api
+sudo $T/restore-db.sh $F --dump /var/backups/sunvibe-test/<dump> --compare /var/backups/sunvibe-test/source.txt
+```
+
+**Recover after the database is lost.** A decision of the owner: everything written after the dump is gone. The lost
+database is not touched while it can still be read. Use the same env file: the ID card numbers and hashes in the dump are
+read with its keys, and without them they are lost, so the env file needs its own copy outside the VM, apart from the
+dumps. `$F` and `$T` are those of the comparison above.
+
+1. An empty database, without the API (its Flyway would fill it first, and the restore then refuses it):
+   - on a new VM: put the saved env file at `/opt/sunvibe/test.env` first (without it, step 4 makes new keys), then steps
+     1 to 5 of the first start, the dump and its `.sha256` copied there, the image built, and
+     `sudo docker compose $F up -d --wait postgres`;
+   - on the same VM: `sudo $T/set-aside-db.sh $F && sudo docker compose $F up -d --wait postgres`. The script stops the
+     containers, copies the lost volume to `<volume>_lost_<UTC time>`, compares the two file by file and removes the
+     original only when they are the same. When the copy fails, start nothing: PostgreSQL would write to the only copy. It
+     needs free disk space of the size of the volume. The copy holds personal data: remove it (`sudo docker volume rm`)
+     when the owner says it is not needed any more.
+2. `sudo $T/restore-db.sh $F --dump <dump> --into-empty-live`. It works only on the service's own database, while that is
+   empty and nobody is connected, in one transaction: a failure leaves it empty, so it can be run again. Copy
+   `<dump>.sha256` with the dump: without it the dump is not checked, and the script only says so.
+3. End every session, reset link and one-time code the dump brought back. Some of them were ended after the dump, and the
+   record of that is lost with the database, so a revoked token would work again. Everyone signs in again:
+
+   ```bash
+   sudo docker compose $F exec -T postgres sh -c 'psql -X -q -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' \
+     < $T/end-sessions.sql
+   ```
+
+4. Were the ID card keys rotated after the dump? Count the rows per key (section 15 step 1); the owner puts the key of every
+   id that is not active into the retired lists first. Without it those accounts cannot sign in and their numbers count as
+   free. Then start the API, of the commit that made the dump or a later one (Flyway migrates forward, never back), with the
+   command of step 6 of the first start. With survey photos on, first set the reconciliation of section 4 for this one start.
+5. The smoke checks of step 7, a sign-in, and the newest rows of the business: the last lead and the last registration.
+6. What changed after the dump is back as it was. A password changed since then is the old one again: an account that
+   changed it because it was stolen needs a reset. An account locked, a role revoked or data deleted since then: repeat
+   those acts from what people and the logs still know. A confirmation request to an owner that was used, declined or
+   voided since then is open again until its 7 days end: whoever sent it checks it. An outbox row may be delivered a second
+   time (its consumers allow that, section 11).
 
 **The first staff account (owner decision OD-3; test environment only).** After the owner signs up on
 `https://test.sunvibe.vn`:
@@ -609,8 +1092,8 @@ sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.
 
 It grants `SUPER_ADMIN` to the one active account with that email and prints the account's roles; a second run changes
 nothing. It refuses, grants nothing and exits 3 when no single active account matches. The grant writes no audit event.
-The owner signs in again; then `SUPER_ADMIN` grants `ADMIN` through the API. Never run it on a production database: SV-142's
-production runbook is hardening F9.
+The owner signs in again; then `SUPER_ADMIN` grants `ADMIN` through the API. Never run it on a production database: section
+13 is the runbook there.
 
 **Teardown.** The key `sunvibe_test_ed25519` (plan D-9) serves this VM only, so it goes with it.
 
@@ -642,3 +1125,183 @@ logs `OUTBOX_DEAD` once per row, and `OUTBOX_DEAD_ROWS dead=<n>` in every status
 Consumers are idempotent and read the current state (ADR-014 decision 6), so a requeued row delivered twice does no harm.
 `OUTBOX_REMOVAL_FAILED` is no dead row: a removal consumer retries every 5 minutes without limit, and the line asks for the
 cause to be fixed while it retries.
+
+## 12. The API image (SV-218)
+
+`docker/api/Dockerfile` builds the image on the machine that runs it. There is no registry yet: that choice goes with the
+hosting. From a clean checkout of the commit to deploy:
+
+```bash
+scripts/ops/build-api-image.sh                     # sunvibe-api:<first 12 digits of the commit>
+scripts/ops/check-api-image.sh <image> [<commit>]  # the same check on any image, for example before a deploy
+```
+
+The build takes the files of the commit (`git archive`), not those of the folder, and refuses a checkout with an
+uncommitted or untracked file; `build-api-image.sh <name>` gives the image that name too, once it passed the check. The
+check fails (exit 1) unless the image names the full commit in its label `org.opencontainers.image.revision`, runs as a
+user that is not root, has no value under a name like a secret and no URL with a password in its environment, labels or
+build history, and holds only `app.jar`, which its process cannot change. Neither script reads an env file: every secret
+reaches the container when it starts. Neither looks into the jar, or for known vulnerabilities in the packages of the
+image. Rebuild when a base image is updated (both are pinned by digest), not only when the code changes.
+
+Which commit runs: `docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' <image>`, on the
+image. `docker inspect` on the container prints its secrets.
+
+## 13. The first administrator of an environment (SV-142; auth-email-access hardening spec HO-7)
+
+On an empty database nobody can enter the staff area: the API grants no `SUPER_ADMIN`, and only a `SUPER_ADMIN` grants
+`ADMIN`. **Who:** the operator with access to the database runs it; the holder of the account is the owner (hardening note,
+decision 7). **When:** once per environment, in the step the production order gives it (HO-9). No password is typed, set or
+read by the operator.
+
+1. The holder signs up on the web like anyone else and proves the email with the code sent to it. While public sign-up is
+   closed, this is the short window HO-9 describes. A strong password of its own: this account can grant every staff role.
+2. The operator looks the account up. The script shows its id, the time it was made and its roles, and changes nothing.
+   From the folder of the checkout, with the compose file and env file of the environment; `read` takes the address, so it
+   stands in no command line, shell history or `sudo` log. First the address alone, then the rest:
+
+   ```bash
+   read -r -p 'address: ' ADDRESS
+   ```
+
+   ```bash
+   Q="'"; [[ "$ADDRESS" != *\\* ]] || unset ADDRESS   # a backslash is a command to psql
+   grant() { { printf "\\set email '%s'\n" "${ADDRESS//$Q/$Q$Q}"; cat scripts/ops/grant-first-super-admin.sql; } \
+     | sudo docker compose -f <compose-file> --env-file <env-file> exec -T postgres \
+       sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@" -f -; }
+   grant
+   ```
+
+   On a managed database the last part of the pipe is `psql service=<name> -X "$@" -f -`, with the connection in
+   `~/.pg_service.conf` and the password in `~/.pgpass` (mode 600), never in a URL on the command line. Check with the
+   holder, by voice, that the time is when they signed up.
+3. `grant -v confirm='<user id>'`. It grants `SUPER_ADMIN` and writes the audit event `ROLE_GRANTED`
+   (`by=grant-first-super-admin.sql`) in one transaction. Then `unset ADDRESS`.
+4. It refuses and exits 3, granting nothing, when a live account already holds `SUPER_ADMIN`, when no single active account
+   has proven that email, or when the id is another account's. A refusal because of an existing `SUPER_ADMIN` nobody
+   expected is an incident: stop and tell the owner.
+5. The holder signs out and in again, so that the token carries the new role, and opens the staff area. Then they grant
+   `ADMIN` to the people who need it through the staff API, and use the `SUPER_ADMIN` account for that alone.
+6. Verify, read only: `SELECT u.id, u.created_date FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON
+   r.id = ur.role_id WHERE r.name = 'SUPER_ADMIN' AND u.deleted_at IS NULL;` answers that one id. Record the date, the
+   environment, the operator and the user id; never the email.
+
+The account is the only one of its kind: when its holder loses the password, the recovery by email is the way back, so its
+mailbox needs two-factor sign-in. When mailbox and password are both lost, the script refuses because the old account still
+holds the role: that is the owner's decision, not a step of this runbook.
+
+## 14. Rehearse the loss of the database (SV-219)
+
+```bash
+scripts/ops/test-env/rehearse-restore.sh --image <api image> [--audit-rows <n>]
+```
+
+It runs on any machine with Docker, on containers of its own and with made-up data: migrate, seed, fingerprint, back up,
+restore into a scratch database, remove the database with its volume, recover into a new one, compare, end the sessions,
+start the API, sign in, grant the first administrator (section 13). It also proves that the live database, a name in use
+and a dump cut short are refused, each for its own reason, and that setting a lost database aside twice keeps the first
+copy. One line per step with its seconds; everything it made is removed at the end. Run it after a change of
+these scripts, of the PostgreSQL version or of the image. It proves the procedure and the files, not the backups of an
+environment: for those, restore a real dump on the real host (section 10) at the interval the owner sets, and record it.
+
+## 15. Rotate the keys of the ID card numbers (SV-223)
+
+A stored ID card number names the key it was written with: `users.id_card_number` is `v1.<key id>.<base64>` (AES-256-GCM)
+and `users.id_card_number_hash`, which finds a number in use, is `v1.<key id>.<hash>` (HMAC-SHA256). The key id is the start
+of a SHA-256 of the key: it needs no setting, and nobody gets the key back from it. A value without a name comes from
+before SV-223; the API reads it with every key it has. The two **active** keys write. The **retired** keys only read:
+
+| Env key | Holds |
+|---|---|
+| `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY` | the active encryption key and the active index key, base64 of 32 bytes each |
+| `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS` | earlier keys, separated by commas; no line outside a rotation |
+| `ID_CARD_CRYPTO_ROTATION_ENABLED` | `true` lets the API rewrite the stored rows; no line outside a rotation |
+| `ID_CARD_CRYPTO_ROTATION_INTERVAL` | the pause between two batches of 500 rows; `1m` without a line |
+
+The API refuses to start when a key is no key or stands in two places. When it starts it logs the ids, never a key:
+`ID_CARD_KEYS encryption active=<id> retired=[<ids>] index active=<id> retired=[<ids>]`.
+
+**When:** after a leak or a suspicion of one, when somebody who knew the keys leaves, and at the interval the owner sets.
+**Who:** the owner approves every run on real numbers; note the date. Whoever may open the env file changes it (in the test
+environment only the owner, section 10). Rotate both keys together unless only one is lost.
+
+**Recreate, not restart.** `docker compose restart`, and `stop` then `start`, keep the old environment: the keys would not
+change. Below, "start the API again" is `up -d --no-build --force-recreate api` with the usual files (`$F` of section 10),
+then a look at the new `ID_CARD_KEYS` line.
+
+1. Take a backup. Count the rows per key: `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/ops/id-card-key-usage.sql`, or
+   where the database publishes no port
+   `sudo docker compose $F exec -T postgres sh -c 'psql -X -q -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < scripts/ops/id-card-key-usage.sql`.
+   It prints `purpose|key id|live rows|deleted rows`, no value. Every id must be in the `ID_CARD_KEYS` line, or that key is
+   missing. Two entries are no ids and never stand in that line: `untagged`, a value from before SV-223, whose key shows only
+   in step 4 (`unreadable` when it is missing), and `other`, a form the API never wrote: look at what did. The rows of
+   `encryption` and of `index` add up to the same number. Note these ids with the backup: it needs their keys.
+2. Make two new keys, each with `openssl rand -base64 32`, straight into the secret store. In the env file, with an editor
+   and never on a command line: move the two active keys to the front of the retired lists, put the new ones in their
+   place, set `ID_CARD_CRYPTO_ROTATION_ENABLED=true`. **Renew the copy of the env file outside the host now**: once the new
+   keys write, a backup cannot be read without them.
+3. **Stop every instance of the API, then start it again,** not one after the other: while two instances have different
+   active index keys, the unique index does not see that both store the same number. Let no users in before the
+   `ID_CARD_KEYS` line shows the new ids as active and every id of step 1 as retired. A missing index key makes no error: a
+   number in use would simply be accepted again.
+4. Wait for `ID_CARD_KEY_ROTATION rewritten=.. skipped=.. duplicates=0 unreadable=0 remaining=0 passEnded=true`. People
+   work on meanwhile. A row held by a sign-in is skipped and taken in the next pass.
+5. Count again as in step 1: only the two new ids, and the same totals plus the new sign-ups. Then **remove** the lines of
+   the two retired lists and of the switch (an empty value fails `gen-secrets.sh --check`), start the API again and renew the
+   copy of the env file. Keep the old keys in the secret store, marked retired with the date, for as long as a backup that
+   needs them is kept; then delete them there. After a restore of such a backup, put them in the retired lists before the API
+   starts and rotate again.
+
+**Stop:** set the switch to `false` and start the API again, or just stop the API: each row changes in one statement, both
+columns together, so a stop at any moment leaves no half-written row. Keep the retired keys configured. **Repeat:** switch it
+on again; it takes only the rows that are not under the active keys. **Go back:** swap the active and the retired keys and
+follow steps 3 to 5; never back to a key that leaked. An API version from before SV-223 cannot read the new form, and every
+saved account gets that form even without a rotation: before the first deploy of SV-223, step 1 must print nothing, or there
+is no way back to an older image.
+
+**Rows that stay** (`remaining` does not reach 0). `ID_CARD_KEY_ROTATION_LEFT` names up to 20 accounts by user id:
+
+- `reason=duplicate` with `users=[<a>=<b>]`: both live accounts hold the same number, `<b>` under the active index key. It
+  comes from step 3 not followed, or from a sign-up while an index key was missing. **Urgent:** `<a>` still signs in, but a
+  change or reset of its password, a new e-mail and a phone confirmation fail with 500 until it is settled, and its old keys
+  must stay configured. Which account keeps the number is the owner's decision; the other one is emptied as below.
+- `reason=unreadable`: the key of the row is not configured, or the value was changed. Find the key by its id, see below.
+
+An `index` count that stays while `remaining=0` is a hash without a number. The API never writes one; look at what did.
+
+**A leaked key.** The encryption key with a copy of the database or a backup gives every number. The index key is as serious:
+there are few enough ID card numbers to try them all. A rotation protects the live rows from then on, not the copies that
+are already out, nor what still holds the old values: older backups, `_lost_` volumes (section 10), the freed space in
+the table's own files until `VACUUM FULL users` in a quiet hour, and the log of PostgreSQL. That log gets a hash whenever the
+unique index refuses one: when somebody signs up with a number at the moment the rotation moves it, and at every failed save
+of a `duplicate` account. Delete what the owner does not need. Whether people must be told is the owner's decision.
+
+**A lost key.**
+
+- The index key alone: no number is lost, but a number in use is not recognised until its hash is built again.
+  1. Where `AUTH_PHONE_MODE` is `on`, close the sign-up by phone, the only way a number comes in. Prefer `legacy-login`, with
+     `AUTH_PHONE_LEGACY_LOGIN_UNTIL` a few days ahead: accounts without a verified e-mail still sign in with phone and
+     password, the others by e-mail. `off` stops the sign-in by phone too, and so locks out accounts that hold a number. Both
+     also stop the phone confirmation and the password reset by SMS.
+  2. Put a new active index key in, leave the lost one out of the list, and rotate, with
+     `ID_CARD_CRYPTO_ROTATION_INTERVAL=1s` for a short time. The hashes are built again from the numbers.
+  3. Open the sign-up at `remaining=0`. When whole passes end with `rewritten=0 skipped=0` and rows remain, only the rows
+     named above are left. With `duplicate` rows alone it may open: `<b>` makes the number recognised, and the pair still has
+     to be settled. With `unreadable` rows it stays closed, because their numbers are not recognised: put their encryption
+     key back, or the owner has those accounts emptied.
+  4. To open it, set `AUTH_PHONE_MODE` back in the env file and start the API again; the changed line alone does nothing.
+- The encryption key: the numbers under it are gone, in every backup too. No script brings them back, and the accounts that
+  hold one cannot sign in (500), because the API reads the whole account. First look in the secret store, the env files of
+  the hosts and their backups, and put the key in the retired list: everything works again. Only when it is lost for good,
+  and on the owner's decision, empty those accounts. The app has no form yet in which they could give the number again.
+- So the active and the retired keys are kept in the secret store and in one more place than the host that runs the API.
+
+**Empty an account** (the owner's decision, with a backup): in one transaction, commit only when the row count is the one
+expected. By user id for a duplicate, and for the accounts of `reason=unreadable` whose value is `untagged`:
+`BEGIN; UPDATE users SET id_card_number = NULL, id_card_number_hash = NULL WHERE id = '<user id>';`. For every row of a lost
+key the condition is `starts_with(id_card_number, 'v1.<key id>.')`, and the count is the one of the script for that id.
+
+**Rehearse** it on any machine with Docker, on containers of its own and with made-up data, after a change of this code or of
+the image: `scripts/ops/test-env/rehearse-key-rotation.sh --image <api image>`. It goes through steps 2 to 5, takes the key
+away and puts it back, checks sign-in and the refusal of a number in use after every step, and finds no key, number, stored
+value or hash in the logs of the API and of PostgreSQL. One line per step; everything it made is removed at the end.

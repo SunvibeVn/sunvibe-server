@@ -57,4 +57,13 @@ public class SurveyMediaListingRunEntity {
     public String toString() {
         return "SurveyMediaListingRunEntity[" + id + "]";
     }
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyMediaListingRunEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyMediaListingRunEntityBuilder[hidden]";
+        }
+    }
 }

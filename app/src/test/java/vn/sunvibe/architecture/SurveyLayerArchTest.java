@@ -111,7 +111,7 @@ class SurveyLayerArchTest {
 	 * SV-274. Every controller of survey, wherever it sits and however it is annotated ({@code @RestController} or a
 	 * {@code @Controller}), carries a class-level {@code @PreAuthorize}. A method-level one replaces the class one for
 	 * that method, it is not combined with it: each one in survey today names a subset of its class's roles. This rule
-	 * does not read the expressions.
+	 * reads no expression; {@link PresentationLayerArchTest} compares the roles.
 	 */
 	@Test
 	void controllers_carryAClassLevelPreAuthorize() {

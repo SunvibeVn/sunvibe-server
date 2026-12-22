@@ -9,8 +9,9 @@ import java.util.Map;
 
 /**
  * The canonical JSON a submission's hash is taken over (survey-checklist submission plan PD-1): {@code {"evidence":
- * [...], "groups": {<GROUP_KEY>: <stored content>}}} with sorted keys, entries sorted by photo id, nulls written and
- * numbers as stored. A port, so the JSON library stays out of the use case.
+ * [...], "groups": {<GROUP_KEY>: <stored content>}}} with sorted keys, entries sorted by photo id, nulls written
+ * (except those of a field added later, {@code ChecklistDocumentCodec.ADDED_FIELDS}) and numbers as stored. A port, so
+ * the JSON library stays out of the use case.
  */
 public interface SubmissionCanonicalForm {
 

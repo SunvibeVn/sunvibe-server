@@ -327,6 +327,8 @@ class ChecklistDecisionApiPostgresTest extends MediaApiTestBase {
 				survey.version(ready.leadId()))));
 
 		assertRefused(passed(leader, ready.checklistId()), 403, "CHECKLIST_REVIEW_NOT_ALLOWED", "reviewer");
+		// a repeat within the minute is refused the same way and writes no second row (SV-052)
+		assertRefused(passed(leader, ready.checklistId()), 403, "CHECKLIST_REVIEW_NOT_ALLOWED", "reviewer");
 
 		assertEquals(1, jdbc.queryForObject("select count(*) from survey_security_events where lead_id = ?"
 				+ " and action = 'REVIEW' and outcome = 'NOT_INDEPENDENT'", Integer.class, ready.leadId()));
@@ -390,6 +392,33 @@ class ChecklistDecisionApiPostgresTest extends MediaApiTestBase {
 
 		assertRefused(decide(leader, ready.checklistId(), body(review.version(ready.checklistId()) + 5, "PASSED")),
 				409, "CONCURRENT_MODIFICATION", "expectedVersion");
+	}
+
+	/** SV-087: PostgreSQL refuses U+0000 in text: a 400 on the field, never a 500, and no decision is stored. */
+	@Test
+	void decide_nulInReviewText_400() throws Exception {
+		Ready ready = submitted();
+		String nul = "Thiếu\u0000 giấy tờ";
+		for (String field : List.of("reason", "notes", "limitations")) {
+			Map<String, Object> body = body(review.version(ready.checklistId()), "NEEDS_CHANGES");
+			body.put("needsChangesKind", "DOCUMENTS_ONLY");
+			body.put("reason", "Bring the title deed");
+			body.put(field, nul);
+
+			assertRefused(decide(leader, ready.checklistId(), body), 400, "VALIDATION_FAILED", field);
+		}
+		Map<String, Object> marked = body(review.version(ready.checklistId()), "NEEDS_CHANGES");
+		marked.put("needsChangesKind", "DOCUMENTS_ONLY");
+		marked.put("reason", "Bring the title deed");
+		marked.put("rejectedEvidence", List.of(Map.of("mediaId", ready.photos().get(1), "reason", nul)));
+		assertRefused(decide(leader, ready.checklistId(), marked), 400, "VALIDATION_FAILED",
+				"rejectedEvidence.0.reason");
+		marked.put("rejectedEvidence", List.of(Map.of("mediaId", "A\u0000", "reason", "Blurred")));
+		assertRefused(decide(leader, ready.checklistId(), marked), 400, "VALIDATION_FAILED",
+				"rejectedEvidence.0.mediaId");
+
+		assertEquals(0, jdbc.queryForObject("select count(*) from survey_checklist_decisions where checklist_id = ?",
+				Integer.class, ready.checklistId()));
 	}
 
 	@Test

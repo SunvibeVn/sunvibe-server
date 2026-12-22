@@ -34,6 +34,11 @@ public interface SurveyChecklistJpaRepository extends JpaRepository<SurveyCheckl
     @Query(value = "select * from survey_checklists where id = :id for no key update", nativeQuery = true)
     Optional<SurveyChecklistEntity> findForNoKeyUpdateById(@Param("id") String id);
 
+    /** The status is a literal, so that uq_survey_checklists_submitted_per_cycle, a partial index, can answer it. */
+    @Query(value = "select distinct c.lead_id from survey_checklists c where c.status = 'SUBMITTED'",
+            nativeQuery = true)
+    List<String> findSubmittedLeadIds();
+
     /** Plan PD-4: the two arrays pair up by position, one bind each however many leads the viewer sees. */
     @Query(value = "select c.* from survey_checklists c"
             + " join unnest(cast(:leadIds as varchar[]), cast(:cycles as integer[])) as live(lead_id, intent_cycle)"

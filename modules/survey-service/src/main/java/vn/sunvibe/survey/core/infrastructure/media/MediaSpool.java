@@ -1,5 +1,6 @@
 package vn.sunvibe.survey.core.infrastructure.media;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -8,6 +9,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -39,8 +41,10 @@ import com.github.f4b6a3.ulid.UlidCreator;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
+import vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool;
+import vn.sunvibe.survey.core.domain.policy.media.MediaFileRules;
 import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
 
 /**
@@ -50,13 +54,16 @@ import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
  * body is closed or refused. Each instance holds a lock on its directory while it runs; at start-up it sweeps its own
  * directory and those of instances whose lock is free (stopped or crashed), never a running instance's bodies (code
  * review M8, SV-069). The bytes are counted and hashed while they are written; the total deadline is checked between
- * reads.
+ * reads. A failed read of the request and a failed disk are told apart: the first is an incomplete body, the second is
+ * this server's fault. At start-up a disk smaller than every body this instance may receive at once is warned about
+ * (SV-415); it never stops the start.
  */
 @Component
 public class MediaSpool implements MediaBodySpool {
 
     private static final Logger log = LoggerFactory.getLogger(MediaSpool.class);
     private static final int BUFFER = 64 * 1024;
+    private static final long MIB = 1024 * 1024;
     private static final String LOCK = ".lock";
     private static final Pattern INSTANCE_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     /** survey-media spec A-17: a body file is gone within an hour of receipt; older earlier-layout files are swept. */
@@ -70,21 +77,29 @@ public class MediaSpool implements MediaBodySpool {
     private final Path root;
     private final Path directory;
     private final MediaClock clock;
+    /** How many bodies this instance may keep at once; 0 when none can arrive (uploads off). */
+    private final int bodiesAtOnce;
     private FileChannel lockChannel;
     private FileLock lock;
 
     @Autowired
     public MediaSpool(MediaProperties media, MediaClock clock) {
-        this(Path.of(media.getSpoolDir()), media.getInstanceId(), clock);
+        this(Path.of(media.getSpoolDir()), media.getInstanceId(), clock,
+                media.isUploadEnabled() ? media.getBodies().getPerInstance() : 0);
     }
 
     public MediaSpool(Path root, String instanceId, MediaClock clock) {
+        this(root, instanceId, clock, 0);
+    }
+
+    private MediaSpool(Path root, String instanceId, MediaClock clock, int bodiesAtOnce) {
         if (instanceId == null || !INSTANCE_ID.matcher(instanceId).matches()) {
             throw new IllegalArgumentException("The media instance id is letters, digits, '-' or '_' (1 to 64).");
         }
         this.root = root;
         this.directory = root.resolve(instanceId);
         this.clock = clock;
+        this.bodiesAtOnce = bodiesAtOnce;
     }
 
     /**
@@ -114,10 +129,38 @@ public class MediaSpool implements MediaBodySpool {
             deleteBodies(directory);
             sweepStoppedInstances();
             sweepEarlierLayout();
+            warnWhenDiskTooSmall();
         } catch (IOException e) {
             // a failed start runs no @PreDestroy: give the lock back here
             stop();
             throw new UncheckedIOException("The survey media spool directory cannot be prepared.", e);
+        }
+    }
+
+    /**
+     * One warning when the disk cannot hold every body this instance may receive at once: uploads would then answer 503
+     * under load. Only the size of the disk is compared, not its free space or what other instances keep on it.
+     */
+    private void warnWhenDiskTooSmall() {
+        long needed = bodiesAtOnce * MediaFileRules.MAX_FILE_BYTES;
+        if (needed == 0) {
+            return;
+        }
+        long size;
+        try {
+            size = diskBytes();
+        } catch (IOException e) {
+            // the message may name the path
+            size = 0;
+        }
+        if (size <= 0) {
+            // a tmpfs without a limit reports 0
+            log.info("The size of the survey media spool disk is not known; {} bodies at once need {} MiB",
+                    bodiesAtOnce, needed / MIB);
+        } else if (size < needed) {
+            log.warn("The survey media spool disk holds {} MiB, but {} bodies at once need {} MiB: enlarge the disk of "
+                    + "app.survey.media.spool-dir or lower app.survey.media.bodies.per-instance", size / MIB,
+                    bodiesAtOnce, needed / MIB);
         }
     }
 
@@ -229,12 +272,12 @@ public class MediaSpool implements MediaBodySpool {
             MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
             byte[] buffer = new byte[BUFFER];
             long left = length;
-            try (OutputStream out = Files.newOutputStream(file, StandardOpenOption.WRITE)) {
+            try (OutputStream out = openForWrite(file)) {
                 while (left > 0) {
                     if (!clock.now().isBefore(deadline)) {
                         throw new MediaBodyIncompleteException();
                     }
-                    int read = body.read(buffer, 0, (int) Math.min(buffer.length, left));
+                    int read = readFromClient(body, buffer, (int) Math.min(buffer.length, left));
                     if (read < 0) {
                         throw new MediaBodyIncompleteException();
                     }
@@ -247,13 +290,48 @@ public class MediaSpool implements MediaBodySpool {
             file = null;
             return spooled;
         } catch (IOException e) {
-            // the client stopped, the read timed out or the disk failed: nothing is kept
-            throw new MediaBodyIncompleteException();
+            // creating, writing or closing the file: the disk is full or broken, whatever the client did
+            throw unavailable(e);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         } finally {
             deleteQuietly(file);
         }
+    }
+
+    /** A failed read of the request is the client's: it stopped, or the read timed out. */
+    private static int readFromClient(InputStream body, byte[] buffer, int count) {
+        try {
+            return body.read(buffer, 0, count);
+        } catch (IOException e) {
+            throw new MediaBodyIncompleteException();
+        }
+    }
+
+    /** Logs why the disk failed; the message of a file system exception names the path, so only its reason is logged. */
+    private static void logFailure(IOException e) {
+        String reason = e instanceof FileSystemException file ? file.getReason() : e.getMessage();
+        log.error("The survey media spool failed ({}: {})", e.getClass().getSimpleName(), reason);
+    }
+
+    private static MediaSpoolUnavailableException unavailable(IOException e) {
+        logFailure(e);
+        return new MediaSpoolUnavailableException();
+    }
+
+    /** The size of the disk that holds the bodies. Package-private so a test can choose it. */
+    long diskBytes() throws IOException {
+        return Files.getFileStore(directory).getTotalSpace();
+    }
+
+    /** The body file, for writing. Package-private so a test can make the disk fail. */
+    OutputStream openForWrite(Path file) throws IOException {
+        return Files.newOutputStream(file, StandardOpenOption.WRITE);
+    }
+
+    /** The body file, for reading. Package-private so a test can make the disk fail. */
+    InputStream openForRead(Path file) throws IOException {
+        return Files.newInputStream(file);
     }
 
     private static void deleteQuietly(Path file) {
@@ -286,11 +364,12 @@ public class MediaSpool implements MediaBodySpool {
     }
 
     /** A body in its spool file; closing deletes the file. */
-    private static final class Spooled implements SpooledBody {
+    private final class Spooled implements SpooledBody {
 
         private final Path file;
         private final String sha256Hex;
         private final long length;
+        private volatile boolean readFailed;
 
         Spooled(Path file, String sha256Hex, long length) {
             this.file = file;
@@ -311,10 +390,39 @@ public class MediaSpool implements MediaBodySpool {
         @Override
         public InputStream open() {
             try {
-                return Files.newInputStream(file);
+                return new FilterInputStream(openForRead(file)) {
+                    @Override
+                    public int read() throws IOException {
+                        try {
+                            return super.read();
+                        } catch (IOException e) {
+                            throw failed(e);
+                        }
+                    }
+
+                    @Override
+                    public int read(byte[] buffer, int offset, int count) throws IOException {
+                        try {
+                            return super.read(buffer, offset, count);
+                        } catch (IOException e) {
+                            throw failed(e);
+                        }
+                    }
+                };
             } catch (IOException e) {
-                throw new UncheckedIOException("A spooled survey photo body cannot be read.", e);
+                throw unavailable(e);
             }
+        }
+
+        private IOException failed(IOException e) {
+            readFailed = true;
+            logFailure(e);
+            return e;
+        }
+
+        @Override
+        public boolean readFailed() {
+            return readFailed;
         }
 
         @Override

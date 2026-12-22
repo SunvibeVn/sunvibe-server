@@ -4,11 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Connection;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -26,6 +30,7 @@ import org.springframework.test.context.ActiveProfiles;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import com.zaxxer.hikari.HikariDataSource;
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
@@ -73,6 +78,9 @@ class ChecklistReadApiPostgresTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private DataSource dataSource;
 
 	private SurveyApiTestSupport survey;
 	private ChecklistApiTestSupport checklists;
@@ -245,6 +253,87 @@ class ChecklistReadApiPostgresTest {
 		for (Map<String, Object> event : events) {
 			assertTrue(correlationIds.contains((String) event.get("correlation_id")), event.toString());
 		}
+	}
+
+	/** SV-052: repeated refusals of one resource leave one row a minute, with the id the server gave the request. */
+	@Test
+	void repeatedRefusals_writeOneSecurityEventPerResource_withTheServerRequestId() throws Exception {
+		Visit visit = checklists.visited(leader, sale);
+		String id = checklists.started(sale, visit.appointmentId());
+
+		for (int round = 1; round <= 3; round++) {
+			assertEquals(404, api.get(otherSale, blockPath(visit)).status());
+			assertEquals(404, checklists.read(otherSale, id).status());
+			assertEquals(404, checklists.checkpoint(otherSale, id, round).status());
+			assertEquals(403, checklists.takeOver(leader, id, visit).status());
+		}
+
+		List<Map<String, Object>> events = jdbc.queryForList("select resource_type, resource_id, request_id from"
+				+ " survey_security_events where lead_id = ? order by occurred_at, id", visit.leadId());
+		assertEquals(List.of("LEAD:" + visit.leadId(), "CHECKLIST:" + id, "CHECKPOINT:" + id + ":1",
+				"CHECKLIST:" + id), events.stream().map(event -> event.get("resource_type") + ":"
+						+ event.get("resource_id")).toList());
+		assertTrue(events.stream().allMatch(event -> event.get("request_id") != null), events.toString());
+	}
+
+	/**
+	 * SV-052: a refusal's event waits until the request has given its connection back. With one connection free, a
+	 * writer that asked for a second one while the request holds the first would time out and lose the row.
+	 */
+	@Test
+	void refusals_withOneFreeConnection_areStillRecorded() throws Exception {
+		Visit visit = checklists.visited(leader, sale);
+		String id = checklists.started(sale, visit.appointmentId());
+
+		withOneFreeConnection(() -> {
+			assertEquals(404, api.get(otherSale, blockPath(visit)).status());
+			assertEquals(404, checklists.read(otherSale, id).status());
+			assertEquals(403, checklists.takeOver(leader, id, visit).status());
+			return null;
+		});
+
+		assertEquals(List.of("LEAD:READ", "CHECKLIST:READ", "CHECKLIST:TAKEOVER"), eventKinds(visit));
+	}
+
+	/** SV-052: the photo list and the photo commands too. */
+	@Test
+	void refusedPhotoRequests_withOneFreeConnection_areStillRecorded() throws Exception {
+		Visit visit = checklists.visited(leader, sale);
+		String id = checklists.started(sale, visit.appointmentId());
+
+		withOneFreeConnection(() -> {
+			assertEquals(404, api.get(otherSale, "/api/v1/staff/survey-checklists/" + id + "/media").status());
+			assertEquals(404, new MediaApiTestSupport(checklists, jdbc).create(otherSale, id,
+					MediaApiTestSupport.exterior("a".repeat(64))).status());
+			return null;
+		});
+
+		assertEquals(List.of("MEDIA_SET:READ", "MEDIA_SET:UPLOAD"), eventKinds(visit));
+	}
+
+	private List<String> eventKinds(Visit visit) {
+		return checklists.securityEvents(visit.leadId()).stream().map(event -> event.get("resource_type") + ":"
+				+ event.get("action")).toList();
+	}
+
+	/** Holds every connection of the pool but one while the calls run; a wait for a second one outlasts the client. */
+	private void withOneFreeConnection(Callable<Void> calls) throws Exception {
+		HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
+		List<Connection> taken = new ArrayList<>();
+		try {
+			while (taken.size() < pool.getMaximumPoolSize() - 1) {
+				taken.add(pool.getConnection());
+			}
+			calls.call();
+		} finally {
+			for (Connection connection : taken) {
+				connection.close();
+			}
+		}
+	}
+
+	private static String blockPath(Visit visit) {
+		return SurveyApiTestSupport.LEADS + "/" + visit.leadId() + "/survey";
 	}
 
 	@Test

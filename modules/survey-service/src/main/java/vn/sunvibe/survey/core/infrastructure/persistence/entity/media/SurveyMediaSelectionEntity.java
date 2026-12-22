@@ -60,4 +60,13 @@ public class SurveyMediaSelectionEntity {
 
     @Column(name = "deselection_correction_basis_text", length = 500)
     private String correctionBasisText;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyMediaSelectionEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyMediaSelectionEntityBuilder[hidden]";
+        }
+    }
 }

@@ -58,6 +58,7 @@ import java.util.List;
 
 import static vn.sunvibe.shared.exception.ApiErrorSupport.anyInChain;
 import static vn.sunvibe.shared.exception.ApiErrorSupport.findCause;
+import static vn.sunvibe.shared.exception.ApiErrorSupport.isClientDisconnect;
 import static vn.sunvibe.shared.exception.ApiErrorSupport.jsonPath;
 import static vn.sunvibe.shared.exception.ApiErrorSupport.parameterName;
 import static vn.sunvibe.shared.exception.ApiErrorSupport.sortedByField;
@@ -299,6 +300,12 @@ public class AcquisitionExceptionHandler {
             return ResponseEntity.status(springError.getStatusCode())
                     .headers(springError.getHeaders())
                     .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, REQUEST_NOT_PROCESSED_MESSAGE, List.of()));
+        }
+        if (isClientDisconnect(e)) {
+            // SV-285: nobody reads the answer, so no body and no ERROR
+            log.debug("Client abandoned the request in acquisition: {} (correlationId={})", e.getClass().getName(),
+                    CorrelationId.current());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
         if (anyInChain(e, AcquisitionExceptionHandler::quotesRequestData)) {
             // The message and the stack trace (with its causes) can quote submitted values, e.g. a SQL key

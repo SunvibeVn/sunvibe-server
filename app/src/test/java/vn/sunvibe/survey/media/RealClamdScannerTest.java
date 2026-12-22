@@ -22,7 +22,9 @@ import vn.sunvibe.media.common.ScanSamples;
 /**
  * The ClamAV adapter against a real {@code clamd} (survey-media spec A-15; plan PD-7): EICAR is FOUND, a clean JPEG is
  * OK, VERSION carries a signature date. The image loads its signatures at start, so this is slow and tagged:
- * {@code ./gradlew :app:realClamdTest}.
+ * {@code ./gradlew :app:realClamdTest}. The start waits for clamd's own answer, the image's check that a PING gets a
+ * PONG: Testcontainers' port check only searches {@code /proc/net/tcp} for the port's digits, which another connection's
+ * port, queue or timer can hold while clamd still loads, and then every scan is silence (SV-370).
  */
 @Tag("real-clamd")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -33,7 +35,9 @@ class RealClamdScannerTest {
 
 	private final GenericContainer<?> clamd = new GenericContainer<>(CLAMAV)
 			.withExposedPorts(3310)
-			.waitingFor(Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(10)));
+			// The signatures of the pinned image: no download from ClamAV's servers and no reload under a test
+			.withEnv("CLAMAV_NO_FRESHCLAMD", "true")
+			.waitingFor(Wait.forSuccessfulCommand("clamdcheck.sh").withStartupTimeout(Duration.ofMinutes(10)));
 	private ClamAvScanner scanner;
 
 	@BeforeAll

@@ -9,7 +9,8 @@ import java.text.Normalizer;
  * The one cleaning and checking rule of the free text staff type into survey commands (survey-schedule BR-4, survey-schedule spec
  * A-14, A-24): Unicode NFC and trimmed, inner spaces and line breaks kept; optional text that is blank counts as
  * absent, required text keeps at least one character; a Vietnamese phone number is refused (survey BR-4: no number of
- * a third party). Messages name the field and never quote the text.
+ * a third party), and so is U+0000, which the database cannot store (SV-087). Messages name the field and never quote
+ * the text.
  */
 public final class SurveyText {
 
@@ -17,11 +18,12 @@ public final class SurveyText {
     }
 
     /**
-     * Required text of 1..max characters without a phone number, cleaned.
+     * Required text of 1..max characters without a NUL character or a phone number, cleaned.
      *
      * @throws InvalidSurveyValueException on the field
      */
     public static String require(String field, String value, int max) {
+        requireStorable(field, value);
         String text = clean(value);
         if (text == null || text.isEmpty() || text.length() > max) {
             throw new InvalidSurveyValueException(field, field + " must be between 1 and " + max + " characters.");
@@ -33,16 +35,15 @@ public final class SurveyText {
     }
 
     /**
-     * As {@link #require}, also refusing U+0000, which PostgreSQL cannot store (SV-087): the answer is a 400 on the
-     * field, not a database error.
+     * Refuses U+0000, which PostgreSQL takes neither in a stored text nor in a query parameter (SV-087): the answer is a
+     * 400 on the field, not a database error. Null passes.
      *
      * @throws InvalidSurveyValueException on the field
      */
-    public static String requireStorable(String field, String value, int max) {
+    public static void requireStorable(String field, String value) {
         if (value != null && value.indexOf('\u0000') >= 0) {
             throw new InvalidSurveyValueException(field, field + " must not contain a NUL character.");
         }
-        return require(field, value, max);
     }
 
     /**

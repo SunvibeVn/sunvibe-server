@@ -266,6 +266,23 @@ class MediaCarriedPostgresTest extends MediaApiTestBase {
 				+ " and action = 'DESELECT' and outcome = 'NOT_VISIBLE'", Integer.class, carried.visit().leadId()));
 	}
 
+	/** SV-052: a repeat over HTTP leaves one row, with the server's request id. */
+	@Test
+	void deselect_refusedOverHttp_writesOneEventWithTheRequestId() throws Exception {
+		Carried carried = carried(sale, 58);
+		Map<String, Object> body = new java.util.LinkedHashMap<>();
+		body.put("correction", null);
+
+		for (int n = 0; n < 2; n++) {
+			assertEquals(403, checklists.api().post(leader, ChecklistApiTestSupport.CHECKLISTS + "/" + carried.second()
+					+ "/media/" + carried.photo() + "/deselection", body).status());
+		}
+
+		assertEquals(1, jdbc.queryForObject("select count(*) from survey_security_events where lead_id = ?"
+				+ " and action = 'DESELECT' and outcome = 'NOT_ASSIGNEE' and request_id is not null", Integer.class,
+				carried.visit().leadId()));
+	}
+
 	// ==================== the G1 cascade ====================
 
 	@Test

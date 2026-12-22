@@ -230,6 +230,16 @@ class OwnerLeadIntentChangeApiPostgresTest {
 		assertError(post(leadId, body(version - 1, "SHORT_TERM_RENT", null, "Short", today(), "Owner said so")),
 				409, "CONCURRENT_MODIFICATION", "expectedVersion");
 
+		// SV-087: text the database cannot store
+		assertError(post(leadId, body(version, "SHORT_TERM_RENT", null, "Short\u0000", today(), "Owner said so")), 400,
+				"VALIDATION_FAILED", "reason");
+		assertError(post(leadId, body(version, "SHORT_TERM_RENT", null, "Short", today(), "Owner\u0000 said so")), 400,
+				"VALIDATION_FAILED", "basis.text");
+		Map<String, Object> nulCurrency = new LinkedHashMap<>(nightPrice(800_000));
+		nulCurrency.put("currency", "VN\u0000");
+		assertError(post(leadId, body(version, "SHORT_TERM_RENT", nulCurrency, "Short", today(), "Owner said so")), 400,
+				"VALIDATION_FAILED", "askingPrice.currency");
+
 		Map<String, Object> missingPrice = body(version, "SHORT_TERM_RENT", null, "Short", today(), "Owner said so");
 		missingPrice.remove("askingPrice");
 		Result missing = post(leadId, missingPrice);

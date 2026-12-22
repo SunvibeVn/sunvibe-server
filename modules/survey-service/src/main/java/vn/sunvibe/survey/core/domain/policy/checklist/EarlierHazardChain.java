@@ -68,7 +68,7 @@ public final class EarlierHazardChain {
     }
 
     /**
-     * What a {@code previous} link may name (spec 4.6): a revision of an earlier visit, also a non-latest one; a
+     * What a {@code previous} link may name (survey-checklist submission spec 4.6): a revision of an earlier visit, also a non-latest one; a
      * revision of the same visit is the same hazard, not an earlier one.
      */
     public static List<ChecklistHazards> linkTargets(List<ChecklistHazards> earlierOfCycle, String ownVisitId) {

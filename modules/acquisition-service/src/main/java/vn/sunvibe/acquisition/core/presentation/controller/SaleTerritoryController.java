@@ -27,6 +27,7 @@ import vn.sunvibe.acquisition.core.presentation.resolver.LeadViewerResolver;
 import vn.sunvibe.acquisition.core.presentation.converter.OwnerLeadResponseConverter;
 import vn.sunvibe.acquisition.core.presentation.dto.request.AssignTerritoryRequest;
 import vn.sunvibe.acquisition.core.presentation.dto.response.SaleTerritoryResponse;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 
 import java.util.List;
@@ -74,7 +75,7 @@ public class SaleTerritoryController {
     public ResponseEntity<List<SaleTerritoryResponse>> list(
             @Parameter(description = "Province code", example = "48")
             @RequestParam(name = "provinceCode")
-            @NotBlank(message = "Province code is required.") String provinceCode) {
+            @NotBlank(message = "Province code is required.") @StorableText String provinceCode) {
         return ResponseEntity.ok(territoryUseCase.list(provinceCode).stream()
                 .map(responseConverter::toTerritory)
                 .toList());

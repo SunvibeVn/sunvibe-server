@@ -358,6 +358,34 @@ class MediaProcessingWorkerTest {
                 "its variants are deleted");
     }
 
+    /** SV-106 (MED-05), survey-media spec A-18: a source the store fails to delete asks for a store probe. */
+    @Test
+    void sourceDeleteFails_readyAllTheSame_asksForAStoreProbe() {
+        SurveyMedia photo = processing();
+        h.store.failDeletes = true;
+
+        worker.runOnce();
+
+        assertEquals(MediaStatus.READY, stored(photo).getStatus());
+        assertTrue(stored(photo).getSourceDeletedAt() == null, "the sweep deletes it later");
+        assertEquals(1, h.probes.store);
+    }
+
+    /** SV-106 (MED-05): so does an own variant that stays behind a lost lease. */
+    @Test
+    void variantDeleteFails_asksForAStoreProbe() {
+        SurveyMedia photo = processing();
+        normalizer.beforeAnswer = () -> {
+            h.jobs.stealLease(job(photo).id(), "01JOTHERWORKERLEASE0000001");
+            h.store.failDeletes = true;
+        };
+
+        worker.runOnce();
+
+        assertEquals(MediaStatus.PROCESSING, stored(photo).getStatus());
+        assertTrue(h.probes.store > 0);
+    }
+
     @Test
     void lostLease_outcomeNotCommitted_ownObjectsDeleted() {
         SurveyMedia photo = processing();

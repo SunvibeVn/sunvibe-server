@@ -2,6 +2,7 @@ package vn.sunvibe.config;
 
 import jakarta.mail.AuthenticationFailedException;
 import lombok.extern.log4j.Log4j2;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -9,16 +10,23 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import tools.jackson.core.JacksonException;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
 import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
+import vn.sunvibe.shared.exception.ApiErrorSupport;
 import vn.sunvibe.shared.exception.ApplicationException;
 import vn.sunvibe.shared.exception.BaseBusinessException;
 import vn.sunvibe.shared.exception.ValidationException;
+import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.shared.time.AppClock;
 
+import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @RestControllerAdvice
 @Log4j2
@@ -71,10 +79,20 @@ public class GlobalServerExceptionHandler {
             }
             return response.body(new BaseErrorModel(status, clientErrorMessage(status), AppClock.currentUTC()));
         }
-        log.error("Unhandled System Error: ", e);
+        if (ApiErrorSupport.isClientDisconnect(e)) {
+            // SV-285: nobody reads the answer, so no body and no ERROR
+            log.debug("Client abandoned the request: {} (correlationId={})", e.getClass().getName(),
+                    CorrelationId.current());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
+        }
+        if (ApiErrorSupport.anyInChain(e, GlobalServerExceptionHandler::quotesRequestData)) {
+            log.error("Unexpected error: {} (causes={}, correlationId={})", e.getClass().getName(), causeClasses(e),
+                    CorrelationId.current());
+        } else {
+            log.error("Unexpected error: {} (correlationId={})", e.getClass().getName(), CorrelationId.current(), e);
+        }
 
         BaseErrorModel errorResponse = new BaseErrorModel(HttpStatus.INTERNAL_SERVER_ERROR.value(), SystemErrorMessage.INTERNAL_ERROR, AppClock.currentUTC());
-        log.error(e.getClass());
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResponse);
     }
@@ -128,6 +146,21 @@ public class GlobalServerExceptionHandler {
         BaseErrorModel errorMessage = new BaseErrorModel(HttpStatus.NOT_FOUND.value(), SystemErrorMessage.RESOURCE_NOT_FOUND, AppClock.currentUTC());
 
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(errorMessage);
+    }
+
+    /**
+     * Database, JSON and validation errors may quote request data in their message, and a stack trace prints the
+     * messages of the whole chain. The module handlers have their own list, by what their endpoints can raise.
+     */
+    private static boolean quotesRequestData(Throwable e) {
+        return e instanceof DataAccessException || e instanceof SQLException || e instanceof JacksonException
+                || e instanceof jakarta.validation.ValidationException;
+    }
+
+    /** The classes of the causes, outermost first and at most 20, without their messages. */
+    private static String causeClasses(Throwable e) {
+        return Stream.iterate(e.getCause(), Objects::nonNull, Throwable::getCause).limit(20)
+                .map(cause -> cause.getClass().getName()).collect(Collectors.joining(" <- "));
     }
 
     /** The class of an exception and of its cause, without their messages (no PII in logs). */

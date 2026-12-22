@@ -612,18 +612,20 @@ class SurveyLeadServiceTest {
         assertEquals(2, activities.all().size());
     }
 
-    /** plan PD-4: the leads a review queue can show, by the viewer's access. */
+    /** plan PD-4, SV-086: which of the named leads a review queue can show, by the viewer's access. */
     @Test
     void visibleOpenLeadCycles_scheduledAndHeldOfTheViewer() {
         OwnerLead own = stored(OwnerLeadStatus.SURVEY_SCHEDULED, SALE_A);
         OwnerLead held = stored(OwnerLeadStatus.ON_HOLD, SALE_A);
-        stored(OwnerLeadStatus.CONTACTED, SALE_A);
+        OwnerLead contacted = stored(OwnerLeadStatus.CONTACTED, SALE_A);
         OwnerLead other = stored(OwnerLeadStatus.SURVEY_SCHEDULED, SALE_B);
+        stored(OwnerLeadStatus.SURVEY_SCHEDULED, SALE_A); // open and visible, but not named
+        List<String> named = List.of(id(own), id(held), id(contacted), id(other), "not-a-lead-id");
 
-        assertEquals(Set.of(id(own), id(held)), service.visibleOpenLeadCycles(
+        assertEquals(Set.of(id(own), id(held)), service.visibleOpenLeadCycles(named,
                 new SurveyLeadViewer(SALE_A, SurveyLeadAccess.OWN)).stream().map(SurveyLeadCycle::leadId)
                 .collect(java.util.stream.Collectors.toSet()));
-        assertEquals(Set.of(id(own), id(held), id(other)), service.visibleOpenLeadCycles(
+        assertEquals(Set.of(id(own), id(held), id(other)), service.visibleOpenLeadCycles(named,
                 new SurveyLeadViewer(LEADER, SurveyLeadAccess.ALL)).stream().map(SurveyLeadCycle::leadId)
                 .collect(java.util.stream.Collectors.toSet()));
     }

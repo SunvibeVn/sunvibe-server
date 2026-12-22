@@ -54,6 +54,12 @@ public interface SurveyChecklistDomainRepository {
     List<SurveyChecklist> findByVisitAppointmentIds(Collection<SurveyAppointmentId> visitIds);
 
     /**
+     * The leads that have a SUBMITTED revision, each once. Of any cycle and any lead status: a revision nobody decided
+     * before its lead was closed or changed its requirement stays SUBMITTED.
+     */
+    List<String> findSubmittedLeadIds();
+
+    /**
      * One page of the SUBMITTED revisions of these lead cycles, oldest submission first, with the size of the whole set
      * (survey-checklist submission plan PD-4). {@code leadIds} and {@code intentCycles} pair up by position; the page is
      * zero-based.

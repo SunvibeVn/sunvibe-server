@@ -8,6 +8,7 @@ import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.presentation.dto.request.OwnerIntakeRequest.AskingPriceRequest;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 import java.time.LocalDate;
 import java.util.Optional;
@@ -42,6 +43,7 @@ public record ChangeLeadIntentRequest(
         @Size(max = 500, message = "Reason must be at most 500 characters.")
         @Schema(description = "Why the requirement changed; no phone number", maxLength = 500,
                 requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String reason,
 
         @NotNull(message = "Basis is required.")
@@ -60,6 +62,7 @@ public record ChangeLeadIntentRequest(
             @NotNull(message = "Basis text is required.")
             @Size(max = 500, message = "Basis text must be at most 500 characters.")
             @Schema(description = "No phone number", maxLength = 500, requiredMode = Schema.RequiredMode.REQUIRED)
+            @StorableText
             String text) {
 
         @Override
