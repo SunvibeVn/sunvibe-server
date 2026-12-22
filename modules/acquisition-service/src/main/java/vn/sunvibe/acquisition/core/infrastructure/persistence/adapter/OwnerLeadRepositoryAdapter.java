@@ -134,6 +134,10 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
             String requestCode = criteria.requestCode().get();
             filters = filters.and((root, query, cb) -> cb.equal(root.get("requestCode"), requestCode));
         }
+        // JPA takes the offset as an int: a page past the largest one is a page past the end, not an error
+        if ((long) page * size > Integer.MAX_VALUE) {
+            return new PageResult<>(List.of(), page, size, jpaRepository.count(filters));
+        }
         // The id breaks the tie between leads created at the same instant, so the pages never overlap
         Page<OwnerLeadEntity> found = jpaRepository.findAll(filters,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));

@@ -289,6 +289,25 @@ class OwnerLeadApiPostgresTest {
 		assertFalse(newest.isBefore(next));
 	}
 
+	/**
+	 * SV-104 ACQ-05: a page whose first row is past the largest offset the database query takes is a page past the end
+	 * like any other: no items, and the size of the whole list. The page number that still fits answers the same.
+	 */
+	@Test
+	void list_pagePastTheLargestOffset_returnsNoItemsAndTheTotal() throws Exception {
+		String query = "?scope=all&wardCode=" + HOA_KHANH;
+		submit(HOA_KHANH);
+		long total = okList(saleLeader, query + "&size=1").body().path("totalElements").asLong();
+
+		for (String paging : List.of("&size=100&page=21474836", "&size=100&page=21474837", "&size=2&page=2147483647")) {
+			Result result = okList(saleLeader, query + paging);
+
+			assertEquals(List.of(), ids(result), paging);
+			assertEquals(total, result.body().path("totalElements").asLong(), paging);
+			assertTrue(paging.endsWith("page=" + result.body().path("page").asInt()), result.rawBody());
+		}
+	}
+
 	// ==================== Q9-11: detail and access log ====================
 
 	/** Q9-11: every detail GET writes one access-log row; the list writes none; the detail holds no hash. */
