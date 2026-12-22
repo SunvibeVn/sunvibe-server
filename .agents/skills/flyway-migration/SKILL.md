@@ -5,7 +5,7 @@ description: Create a new Flyway migration safely. Use whenever a database schem
 <!-- Generated from .claude/skills/flyway-migration/SKILL.md by scripts/ai-config (sync); edit the source, then run sync. -->
 1. git fetch, then find the latest migration across ALL modules and app on both origin/main and origin/staging, not only
    in your checkout (versions are global; flyway.md has the ordering rule):
-   for b in origin/main origin/staging; do git ls-tree -r --name-only $b | grep -E 'db/migration/.*V[0-9]{12}__' | sed 's#.*/##' | sort | tail -1; done
+   for b in origin/main origin/staging; do echo "$b $(git ls-tree -r --name-only --full-tree $b | grep -E 'db/migration/.*V[0-9]{12}__' | sed 's#.*/##' | sort | tail -1)"; done
    Pick the next version with the pattern V<yyyyMMddHHmm>__<snake_case_desc>.sql, using the current time and a value
    later than both.
 2. Put the file in the owning module's db/migration folder (the cross-cutting `outbox_events` is owned by `app`,

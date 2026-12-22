@@ -116,7 +116,7 @@ replaces its entry with the new classes. The list, with a reason per class, and 
 | Result | what a command returns | existing query results keep their name |
 | View | what a query returns | |
 | Facts | read snapshot passed across a port | |
-| Row | one row as it is stored or read: a record in `domain/` (`StaffAccountRow`, the insert-only `ChecklistTakeoverRow`) or the projection interface of a JPA query (`CycleRow`) | a record or an interface, never an `*Entity` or a DTO |
+| Row | one row as it is stored or read; in a feature module a record in `domain/` (`StaffAccountRow`, the insert-only `ChecklistTakeoverRow`) or the projection interface of a JPA query (`CycleRow`), in the outbox the worker's `ClaimedRow` | a record or an interface, never an `*Entity` or a DTO |
 | Type | classification that is stored or exposed | |
 | Kind | a discriminator used only inside code | |
 | Input | nested part of a request DTO | top-level stays `*Request` |
