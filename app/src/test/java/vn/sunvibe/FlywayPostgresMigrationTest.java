@@ -170,8 +170,16 @@ class FlywayPostgresMigrationTest {
 						"V202612211103__create_listing_photo_variants.sql",
 						"V202612211104__index_listing_photos.sql",
 						"V202612211105__index_survey_media_variants_sha256.sql",
+						"V202612221000__add_listing_revision_photo_order.sql",
+						"V202612221001__index_listing_revision_photos_cover.sql",
+						"V202612221002__add_listing_photo_bar.sql",
+						"V202612221003__validate_listing_photo_order_and_bar.sql",
+						"V202612221004__widen_listing_review_reasons.sql",
+						"V202612221005__validate_listing_review_reasons.sql",
+						"V202612221006__create_listing_media_health.sql",
+						"V202612221007__create_listing_photo_read_counts.sql",
 						"R__property_master_data.sql"),
-				applied.subList(applied.size() - 124, applied.size()));
+				applied.subList(applied.size() - 132, applied.size()));
 	}
 
 	/** property-units spec section 4, W8-14: units, ownerships and properties.version come from Flyway. */

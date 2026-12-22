@@ -80,12 +80,14 @@ class ListingPhotoMigrationPostgresTest {
 						"created_at timestamp with time zone - NO", "upload_deadline timestamp with time zone - NO",
 						"claim_token character 26 YES", "claimed_until timestamp with time zone - YES",
 						"received_at timestamp with time zone - YES", "quarantine_key character varying 80 YES",
-						"rejection_reason character varying 40 YES", "finished_at timestamp with time zone - YES"),
+						"rejection_reason character varying 40 YES", "finished_at timestamp with time zone - YES",
+						"barred_at timestamp with time zone - YES", "barred_by character varying 26 YES"),
 				columnsOf("listing_photos"));
 		assertEquals(List.of(
 						"listing_id character varying 26 NO", "revision_no integer - NO", "photo_id character varying 26 NO",
 						"added_at timestamp with time zone - NO", "removed_at timestamp with time zone - YES",
-						"removed_by character varying 26 YES"),
+						"removed_by character varying 26 YES", "position integer - YES", "is_cover boolean - NO",
+						"not_accepted boolean - NO"),
 				columnsOf("listing_revision_photos"));
 	}
 
@@ -151,7 +153,9 @@ class ListingPhotoMigrationPostgresTest {
 		refused("listing_revision_photos_pkey", member(listing, 1, photo), Map.of("removed_at", AT, "removed_by", SALE));
 		assertEquals(List.of(
 						"idx_listing_revision_photos_photo (photo_id) false",
-						"listing_revision_photos_pkey (listing_id, revision_no, photo_id) true"),
+						"listing_revision_photos_pkey (listing_id, revision_no, photo_id) true",
+						"uq_listing_revision_photos_cover (listing_id, revision_no)"
+								+ " WHERE (is_cover AND (removed_at IS NULL)) true"),
 				indexesOf("listing_revision_photos"));
 	}
 
@@ -177,7 +181,7 @@ class ListingPhotoMigrationPostgresTest {
 
 	@Test
 	void constraints_allValidIndexesValid() {
-		assertEquals(19 + 4, jdbc.queryForObject("SELECT count(*) FROM pg_constraint WHERE contype <> 'n' AND conrelid IN"
+		assertEquals(20 + 5,jdbc.queryForObject("SELECT count(*) FROM pg_constraint WHERE contype <> 'n' AND conrelid IN"
 				+ " ('listing_photos'::regclass, 'listing_revision_photos'::regclass)", Integer.class));
 		assertEquals(List.of(), jdbc.queryForList("SELECT conname FROM pg_constraint WHERE NOT convalidated AND conrelid IN"
 				+ " ('listing_photos'::regclass, 'listing_revision_photos'::regclass)", String.class));
