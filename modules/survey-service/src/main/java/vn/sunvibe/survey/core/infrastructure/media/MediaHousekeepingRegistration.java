@@ -15,7 +15,7 @@ import vn.sunvibe.survey.core.infrastructure.config.MediaScheduling;
  * every adapter is {@code none}, whatever processing says. The sweep runs at start-up (after the configured start
  * delay, none by default) and then every 5 minutes, so intake opens only after the first complete sweep; the poll
  * runs requested probes and the re-runs of incomplete ones every 10 seconds. The spool's clean-up of left bodies runs as
- * often as the sweep but as a task of its own, so a failing store or database never holds it back.
+ * often as the sweep but as a task of its own, so a sweep that fails on the store or the database does not skip it.
  */
 @Component
 public class MediaHousekeepingRegistration {

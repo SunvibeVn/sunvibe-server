@@ -75,7 +75,7 @@ public class SurveyMediaReadController {
         this.clock = clock;
     }
 
-    /** Beans end after the web server has stopped, so no new stream asks for a watchdog; a last one still has its deadline. */
+    /** Beans end after the web server has stopped, so no new stream asks for a watchdog; a last one checks between chunks. */
     @PreDestroy
     void stop() {
         watchdogs.shutdownNow();
