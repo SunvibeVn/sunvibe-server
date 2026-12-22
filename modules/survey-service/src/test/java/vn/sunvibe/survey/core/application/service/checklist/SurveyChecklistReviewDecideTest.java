@@ -7,7 +7,6 @@ import vn.sunvibe.survey.core.application.command.checklist.SubmitChecklistComma
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNotAllowedException;
-import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistDecideResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMove;
@@ -199,10 +198,13 @@ class SurveyChecklistReviewDecideTest {
     }
 
     @Test
-    void decide_leadRefusesTheMove_isAnInvalidState() {
+    void decide_leadRefusesTheMove_isRefusedOnTheLeadStatus() {
         h.leads.failNextApply = new LeadMoveRefusedException("ON_HOLD");
 
-        assertThrows(InvalidSurveyStateException.class, () -> h.reviews.decide(all(LEADER), passed(version)));
+        ChecklistDecisionNotAllowedException refused = assertThrows(ChecklistDecisionNotAllowedException.class,
+                () -> h.reviews.decide(all(LEADER), passed(version)));
+
+        assertEquals(List.of("lead.status"), refused.fields());
     }
 
     // ==================== what it writes ====================

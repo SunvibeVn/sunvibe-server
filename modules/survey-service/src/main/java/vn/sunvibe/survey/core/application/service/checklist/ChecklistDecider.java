@@ -7,7 +7,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.survey.core.application.command.checklist.DecideChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNotAllowedException;
-import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistDecideResult;
 import vn.sunvibe.survey.core.application.query.common.LeadState;
@@ -186,7 +185,7 @@ public class ChecklistDecider {
         } catch (LeadVersionConflictException e) {
             throw new SurveyConcurrentModificationException("expectedVersion");
         } catch (LeadMoveRefusedException e) {
-            throw new InvalidSurveyStateException(List.of());
+            throw new ChecklistDecisionNotAllowedException(List.of("lead.status"));
         }
     }
 
