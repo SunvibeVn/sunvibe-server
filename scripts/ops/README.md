@@ -15,13 +15,17 @@ value of a setting or a person's data. A failed check is a stop, not a line to c
 rows (2026-12-22). No step here has run on a production host: there is none yet. Text marked *not run* is read from code
 or documents.
 
-**Two forms used below.** A query file is run with `q`; every file A to E name only reads, in a `READ ONLY` transaction.
-The connection is in `~/.pg_service.conf`, the password in `~/.pgpass` (mode 600), never on a command line:
+**Two forms used below.** A query file is run with `q`, one of the two definitions below; every file A to E name only
+reads, in a `READ ONLY` transaction. **Read the third column:** only `first-start-check` and `property-intake-preflight`
+end with an error on a STOP, the others print it and exit 0. The connection is in `~/.pg_service.conf`, the password in
+`~/.pgpass` (mode 600), never on a command line. Over a network the connection checks the server: `sslmode=verify-full`
+and the CA, in the service file and in `DB_URL` alike. Use a role that can only read: `READ ONLY` holds for these files,
+not for what is typed next.
 
 ```bash
-q() { psql "service=<name>" -X -f "scripts/ops/$1"; }                         # a database reached over the network
+q() { psql "service=<name>" -X -f "scripts/ops/$1"; }                         # either: a database over the network
 q() { sudo docker compose -f <compose-file> --env-file <env-file> exec -T postgres \
-  sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < "scripts/ops/$1"; }   # PostgreSQL in the compose file
+  sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < "scripts/ops/$1"; }   # or: PostgreSQL in the compose file
 ```
 
 A switch is a variable in the environment of the API, read once at start-up: set it, restart the instance, then check
@@ -33,9 +37,11 @@ one only (SV-017, SV-100), so a restart is a short outage, and an old and a new 
 
 Each line has to be true, with its evidence in the record:
 
-1. **Sign-up can be closed.** The server has no such switch yet (SV-140): from the moment the API answers at its public
-   address, anybody can register. The planned order (hardening spec HO-9) starts closed and opens for at most 30
-   minutes. Until the switch exists this path stops here.
+1. **Sign-up can be closed, and what people agree to can be read.** The order below is HO-9 of the auth-email-access
+   hardening spec. It needs the releases W22 and W22c (the sign-up switch, SV-140; separate mail budgets, SV-139), its
+   HO-1 to HO-8 done, and the Terms and Privacy pages public in their approved version (SV-138). None of that is there
+   yet: from the moment the API answers at its public address, anybody can register. **Until it is, this path stops
+   here.**
 2. The host, the database and the web plan are chosen, and the person who gets the alerts has received a trial one
    (SV-221).
 3. A backup runs on a schedule and one of its dumps was restored on this host (sections 10 and 14). A copy of the env
@@ -48,6 +54,8 @@ Each line has to be true, with its evidence in the record:
    production; none comes from a test environment.
 6. The proxy in front of the API replaces the client's `X-Forwarded-*` headers, and the API trusts that one address:
    `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` (section 10 "Shape"; SV-016).
+   It also limits the time a request body may take and the requests of one address (SV-070, owner 2026-11-03): a body
+   sent a byte a second is cut off by the proxy.
 7. Every switch is off, written out rather than left to its default:
 
    | Switch | Value on the first day | Shipped default | Turned on by |
@@ -57,6 +65,8 @@ Each line has to be true, with its evidence in the record:
    | `PROPERTY_INTAKE_ENABLED` | `false` | `false` | C |
    | `PROPERTY_DIRECT_CREATE_ENABLED` | `false` | `true` in releases before server PR #160 | nobody: the old way in (SV-217) |
    | `LISTING_PUBLIC_READ_ENABLED` | `false` | `false` | D |
+   | `APP_LISTING_MEDIA_UPLOADENABLED`, `APP_LISTING_MEDIA_PROCESSINGENABLED` (releases with E06-S12) | `false` | `false` | E |
+   | `AUTH_PHONE_MODE`; `SMS_PROVIDER` | `off`; `none` | `off`; `none` | the owner; no section here |
    | `ACQUISITION_OWNER_INTAKE_ENABLED` | `false` | `false` | the owner, after the legal review of its consent text (acquisition-owner-intake BR-15) and SV-016; no section yet |
    | `BROKERAGE_OWNER_SENDING_ENABLED` | `false` | `false` | the owner, after the legal evidence gap SV-180; no section yet |
 
@@ -68,27 +78,63 @@ Each line has to be true, with its evidence in the record:
 2. Start one instance. Flyway runs every migration before the API answers; @@TIME@@. A failed file rolls back and the
    start ends with its name in the log: fix the cause and start again. On a database that holds nothing yet, a new empty
    one is the simplest way back.
-3. `GET /actuator/health` answers 200 and `GET /api/v1/public/provinces` a list.
-4. `q first-start-check.sql` exits 0, and the five lines `first start: 0` say 0. Keep its output: it holds the migration
-   times.
-5. From another network: only the proxy's ports connect, not the API's and not PostgreSQL's.
-6. **Two clients have two rate limits.** From one address, 11 failed sign-ins within a minute end in 429; in the same
-   minute one from another address gets 401. If it gets 429 too, everybody shares one bucket: stop, and correct line 6
-   of A1.
-7. Take a backup now and run its check (section 10): this empty one proves the schedule and the alert, not the data.
-8. The web app gets the API's address and is deployed again; its version and the API's are the pair that was tested.
-9. **The sign-up window**, at most 30 minutes, with a named person: sign-up on, restart; the owner's own account signs
-   up; the mail smoke test of section 9 on that account; sign-up off, restart; a new sign-up is refused.
-10. The first administrator (section 13), who then grants the staff their roles.
-11. Staff sign in on the real web address, are still signed in after a reload and after 16 minutes (the cookie, HTTPS
-    and the canonical host, SV-024), and open the workspace. Nothing else is open. Then the switches: **B1, B2, C, D,
-    E**, one at a time, each on its own day, the next one only when the checks of the last one held.
+3. `GET /api/v1/public/provinces` answers 200 with a list. There is no health path yet (SV-098); do not add one here:
+   with today's settings it would show its details to anybody.
+4. **What is closed answers closed**, asked from outside: `GET /api/v1/public/listings` 404,
+   `POST /api/v1/public/owner-intake-requests` 404, `GET /v3/api-docs` not 200 (the `prod` profile runs), and the
+   sign-up call `POST /api/v1/auth/registration/email/send-code` refused as closed.
+5. `q first-start-check.sql` exits 0, and the five lines `first start: 0` say 0. `migrations_applied` and
+   `last_migration` are the number of lines and the last line of this list, made in a checkout of the released commit (a
+   Java migration missing from the image is skipped without a word). Keep the output: it holds the migration times.
 
-**Going back.** Before step 9 there is nothing to lose: stop the API and give it a new empty database. From the first
+   ```bash
+   git ls-tree -r --name-only <commit> -- modules app \
+     | grep -E 'src/main/(resources|java)/db/migration/V[0-9]{12}__' | sed 's#.*/##' | sort
+   ```
+
+6. From another network: only the proxy's ports connect, not the API's and not PostgreSQL's.
+7. **Two clients have two rate limits, and nobody picks their own.** From one address repeat a failed sign-in without a
+   pause, for an email that has no account, each time with another made-up `X-Forwarded-For`. It must reach 429; let it
+   run on. Meanwhile send five from a second address: all five get 401. The limit refills every 6 seconds, so a second
+   client that is tried later, or once, proves nothing. No 429 at all: clients choose their address. A 429 for the
+   second client: everybody shares one bucket. Then a preflight of the sign-in with the web app's origin and a forged
+   `X-Forwarded-Port`, `-Proto` or `-Host` gets the same answer as without it, as check (c) of
+   `scripts/ops/test-env/smoke.sh` does for the test names. Any other result: stop, and correct line 6 of A1.
+8. Take a backup now and run its check (section 10): this empty one proves the schedule and the alert, not the data.
+9. The web app gets the API's address and is deployed again; its version and the API's are the pair that was tested.
+10. **The sign-up window**, at most 30 minutes, named by the owner. Before it: the written list of the people who sign
+    up in it: the owner's own account and, if the owner agrees, the staff (HO-9 names the owner's account only;
+    otherwise staff wait for A3). Sign-up on, restart; they sign up; the mail smoke test of section 9 on the owner's
+    account; sign-up off, restart; the send-code, verify-code and complete calls of the API are refused, not only the
+    form hidden. Strangers can register meanwhile, without a staff role.
+11. The first administrator (section 13). That account grants `ADMIN` alone, and an `ADMIN` grants the other roles: only
+    to accounts on the list, each confirmed by voice.
+12. `POST /api/v1/properties` with a staff token answers 404 (the old way in is closed). Staff sign in on the real web
+    address, are still signed in after a reload and after 16 minutes (the cookie, HTTPS and the canonical host, SV-024),
+    and open the workspace. Then the switches: **B1, B2, A3, C, D, E**, one at a time, each on its own day, the next one
+    only when the checks of the last one held.
+
+**Going back.** Before step 10 there is nothing to lose: stop the API and give it a new empty database. From the first
 account on, the way back is a corrected release (forward), or a restore, which loses everything written after the backup
-(section 10). An older image runs on the newer schema only above the floors named in B1 to E and section 7.
+(section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
+the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
+keep one number to one account. For agreements no floor is written down: ask before a rollback. **Switch off, stop every
+instance, then read the floor numbers**; a number read while the API runs does not count.
 
 **Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
+
+### A3. Public sign-up on and off (SV-138, SV-139, SV-140)
+
+**Conditions.** Line 1 of A1 holds and A2 is done. The mail budgets are sized for the expected peak (HO-6), and somebody
+gets the alert when a recovery mail is refused.
+
+**Command** (names of the hardening spec, not in a release yet). `AUTH_EMAIL_REGISTRATION_ENABLED=true` in the API,
+restart; then build and deploy the web app with `NEXT_PUBLIC_AUTH_SIGNUP_OPEN=true`.
+
+**Check.** A new person reads both pages from the form, signs up and signs in; a password recovery mail still arrives.
+
+**Go back.** The API's switch first, then the web app's: a hidden form closes nothing. **Cannot be undone:** the
+accounts made, and what their holders agreed to.
 
 ## B. Survey
 
@@ -99,21 +145,27 @@ account on, the way back is a corrected release (forward), or a restore, which l
 - The buckets are private: no public URL, custom domain, CORS rule or bucket lock; the quarantine expires by itself; the
   token is limited to them, has an end date and stands only in the environment.
 - The workflow `R2 contract` passed against test buckets of the same provider (it runs by hand).
+- The release pins ClamAV 1.5.5 or later (SV-392; `main` does not on 2026-12-22), and `clamd --version` on the host says
+  so. The images of `clamd` and the processor are scanned for known holes, with a time to patch the owner has set.
 - `clamd` with fresh signatures and the processor run beside the API as `docker/clamav` and `docker/media-processor`
   define them, and the clamd check of section 7 holds on this host.
-- The spool is on tmpfs or on a volume outside backups. The proxy passes a body of 20 MB and does not write it to disk.
+- The spool folder is a mount on tmpfs or on a volume outside backups, and `APP_SURVEY_MEDIA_SPOOLDIR` names it. Unset,
+  raw photos go to the temporary folder of the container without a warning. The proxy passes a body of 20 MB and does
+  not write it to disk.
 - The owner has settled the open lines of SV-069, the paging of the lead history (SV-055) among them.
 - The incident order of section 1 has a named person.
 
 **Command.** The adapters first, uploads last: `APP_SURVEY_MEDIA_STORE=s3` with `_S3_ENDPOINT` (https),
 `_S3_QUARANTINEBUCKET`, `_S3_MEDIABUCKET` and `SURVEY_MEDIA_S3_ACCESS_KEY_ID`, `SURVEY_MEDIA_S3_SECRET_ACCESS_KEY`;
-`APP_SURVEY_MEDIA_SCANNER=clamav` with `_CLAMAV_HOST`; `APP_SURVEY_MEDIA_PROCESSOR_KIND=isolated` with
-`_PROCESSOR_HOST`, `_PROCESSOR_PORT` and `_PROCESSOR_VERSION` (the digest of the image);
-`APP_SURVEY_MEDIA_PROCESSINGENABLED=true`. Restart, check, then `APP_SURVEY_MEDIA_UPLOADENABLED=true` and restart again.
-With one adapter missing the API does not start and names the property.
+`APP_SURVEY_MEDIA_SPOOLDIR`; `APP_SURVEY_MEDIA_SCANNER=clamav` with `_CLAMAV_HOST`;
+`APP_SURVEY_MEDIA_PROCESSOR_KIND=isolated` with `_PROCESSOR_HOST`, `_PROCESSOR_PORT` and `_PROCESSOR_VERSION` (the
+digest of the image); `APP_SURVEY_MEDIA_PROCESSINGENABLED=true`. Restart, check, then
+`APP_SURVEY_MEDIA_UPLOADENABLED=true` and restart again. With one adapter missing the API does not start and names the
+property.
 
 **Check.** `q survey-media-status.sql`: `intake|open` within some minutes, both times minutes old, no open incident. A
-staff member uploads one photo to a checklist: it becomes ready, and `photos_on_their_way` falls back to 0.
+staff member uploads one photo to a checklist: it becomes ready, and `photos_on_their_way` falls back to 0. A request
+for one stored object without a key is refused by the store.
 
 **Go back.** `APP_SURVEY_MEDIA_UPLOADENABLED=false` and restart: no new photo; reading, removal and clean-up go on, so
 leave the adapters as they are. To hide every photo: section 3. **Cannot be undone:** once `photos_received_ever` or
@@ -147,19 +199,22 @@ A first start on an empty database skips C1: its index files meet no row. Otherw
 1. **Stop every old API instance**, in a quiet window. `V202611061002` builds a plain unique index, and writes to
    `units` wait while it does.
 2. `q property-intake-preflight.sql` exits 0. A hit that stops the deploy is taken to the owner with the rows it lists;
-   there is no repair script. Read every line `wards_not_in_catalog`: the API compares normalized names, so a difference
-   in case or accents may be harmless; a name that is no ward is not. Above 100,000 rows the index files cannot be
-   replaced any more (they are committed), and the only way left is the plain build with the server stopped: the owner
-   decides.
-3. Start the new instance. A failed file rolls back, and a restart tries it again.
+   there is no repair script. Read every line `wards_not_in_catalog`: the API compares names without case, accents and
+   punctuation, so such a difference is harmless. Any other is a hit, a prefix such as `Phường` or `P.` too: the
+   duplicate check would miss that property. Take those to the owner as well. Above 100,000 rows the index files cannot
+   be replaced any more (they are committed), and the only way left is the plain build with the server stopped: the
+   owner decides.
+3. Start the new instance. A failed file rolls back, and a restart tries it again. When the same file fails twice, stop,
+   run the preflight again and take its rows to the owner.
 
 ### C2. The switch
 
 **Conditions** (property-create intake spec 9, T-1 to T-5):
 
-- B1 and B2 are on. Owners can sign up and confirm: section 8 done where it applies, sign-up open, line 6 of A1 proven.
-- The rules for keeping and deleting owner proofs, requests, cases and logs are in force (SV-012, SV-013), and the
-  managers who check an owner have the call script.
+- B1 and B2 are on. Owners can sign up and confirm: section 8 done where it applies, A3 done, step 7 of A2 passed.
+- The rules for keeping and deleting owner proofs, requests, cases and logs are in force, and something deletes the
+  snapshots of expired requests, which no release does yet (SV-012, SV-013, SV-117), and the managers who check an owner
+  have the call script.
 - `q property-intake-status.sql`: every line `STOP unless 0` says 0, and `properties_without_ward_code` is at most
   10,000. Above that an index comes first.
 
@@ -179,17 +234,24 @@ on this database again. Fix forward; never put a `NOT NULL` back on `properties`
 Two switches: the API's `LISTING_PUBLIC_READ_ENABLED` and the web app's `NEXT_PUBLIC_LISTING_PUBLIC_READ_ENABLED`, which
 is fixed when the web app is **built**. The API's is the one that protects data.
 
-**Conditions** (ADR-012 "Prerequisites only the owner can provide"):
+**Conditions** (ADR-012 "Prerequisites only the owner can provide"; D11-8 in the hub's
+`docs/setup/decision-delegation.md`, which is the full list and wins over this one). On 2026-12-22 several do not hold,
+so **this section stops here until they do**:
 
+- E07-S4 is in the release: a listing that is paused or taken down leaves a page the web app has stored within 10
+  minutes, 60 in an incident. Without it, a suspected fraud stays readable for up to an hour.
+- SV-011 is closed or the owner has accepted it in writing; SV-343 has passed; an urgent unpublish is never refused
+  (LP-18); the listing of one real landlord went through the whole flow; and "Off" below was rehearsed.
+- The web app does not follow a redirect with its service key (SV-352, item 1).
 - The web host limits requests per visitor on `/properties/*` and `/rentals/*`, and its plan allows commercial use.
 - Somebody watches the alerts. The lawyer has read the public wording. The company's contact channel is real and the
   same in `LISTING_COMPANY_CHANNEL` and in the web app.
 - The API and the web server hold the same `LISTING_READ_SERVICE_KEY`, made for production and kept out of preview
-  builds, and `LISTING_READ_VISITOR_IP_HEADER` names the header the web host itself writes. Line 6 of A1 is proven.
-- The owner knows the delay: this release has no signal from the API to the web app. A listing that is paused or taken
-  down leaves the API at once, but a page the web app has stored can stay for up to 60 minutes.
-- `q listing-public-read-status.sql`: both lines `STOP unless 0` say 0. Each code under `published_without_row` answers
-  404 until it is put live or resumed again.
+  builds, and `LISTING_READ_VISITOR_IP_HEADER` names the header the web host itself writes (SV-345). Proof: a request to
+  the web host with that header forged reaches the API with the address of the connection. No such header: leave the
+  variable empty. Step 7 of A2 passed.
+- `q listing-public-read-status.sql`: all three lines `STOP unless 0` say 0. Each code under `published_without_row`
+  answers 404 until it is put live or resumed again.
 
 **On.** `LISTING_PUBLIC_READ_ENABLED=true`, restart, check the API; then build and deploy the web app with
 `NEXT_PUBLIC_LISTING_PUBLIC_READ_ENABLED=true` (exactly `true`).
@@ -204,12 +266,14 @@ curl -s -o /dev/null -w '%{http_code}\n' "<api>/api/v1/public/listings/TD-2222-2
 
 Read one answer in full: no address, name, phone number or internal id. The home page shows the list and a listing
 opens, in a private window. Pause a test listing: the API answers 404 at once. Run the query again after a minute:
-`rows_the_job_has_not_seen` is 0.
+`rows_the_job_has_not_seen` is 0 and `visible_by_the_job` is one lower.
 
 **Off.** `LISTING_PUBLIC_READ_ENABLED=false` and restart: the API answers 404 for every code from then on. A report sent
 from a stored page is still answered as accepted (202) but not kept. Pages the web app stored stay for up to 60 minutes;
 **when it is urgent, also build and deploy the web app with its switch `false`**, which starts with an empty store. To
-hide one listing, use the urgent unpublish in the workspace, not the switch.
+hide one listing, use the urgent unpublish in the workspace, not the switch. **Check:** the list and one known code
+answer 404 at the API, and a page that was open before the switch is gone from the web app, at once after the new build,
+else within 60 minutes.
 
 **Cannot be undone:** what visitors and search engines copied. Before a server rollback below E06-S7: section 7, "The
 public read after a rollback".
@@ -227,9 +291,15 @@ builds a plain index on that table, and new photo copies wait meanwhile; above t
 - **Every instance runs that release and no older one can come back.** An older one cannot read the new photo states.
 - Two private buckets of the listing's own, with a quarantine that expires after one day, and an access key that reaches
   only them. The API does not start when a bucket or the key is the survey's.
+- The release holds the fix of SV-396 (none does on 2026-12-22): the clean-up of listing photos deletes every stored
+  object that has no row, so an API that starts on an empty or wrongly restored database can delete the photos of the
+  last 48 hours.
+- The listing's key is refused on the survey's buckets and the survey's key on the listing's; a request without a key is
+  refused on all of them. The start compares names only.
 - The store refuses to overwrite: a second write of one key with `If-None-Match: *` answers 412. For R2 the workflow of
   B1 shows it. Another store is checked by hand in each bucket (*not run*): the second of two equal calls must fail with
-  `PreconditionFailed`; then delete the object.
+  `PreconditionFailed`; then delete the object. Use a key made for this check and revoke it afterwards: the profile
+  leaves it in a file.
 
   ```bash
   aws --profile <listing-photos> --endpoint-url <store> s3api put-object --bucket <bucket> --key check/create-only \
@@ -255,7 +325,8 @@ and networks (section 7, "The two image processors apart").
 **Go back.** `APP_LISTING_MEDIA_UPLOADENABLED=false` and restart. Wait until `received_not_finished` is 0, then
 `APP_LISTING_MEDIA_PROCESSINGENABLED=false` and restart: turned off first, processing leaves photos that end as failed
 after 50 minutes. A run that is working when the API stops goes on with further photos (SV-393), so stop the API only at
-0 as well.
+0 as well. After a restore of the database, keep uploads and processing off and `APP_LISTING_MEDIA_STORE` at `none`
+until the stored keys were compared with the rows: section 4 covers survey photos only.
 
 **Cannot be undone:** with `photo_rows` above 0 no server older than E06-S11 runs on this database again, with
 `finished_photos` above 0 none older than E06-S12. The second number can be 0 while `received_not_finished` is not: a
@@ -562,7 +633,7 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM listing_publications) AS publications,
      (SELECT count(*) FROM listing_publication_fees) AS fees, (SELECT count(*) FROM outbox_events WHERE status =
      'DEAD' AND consumer = 'listing-unit-advertising') AS dead_rows;"`
-  After the deploy the public path answers 404 for every listing until its next put live; the switch
+  After the deploy the public path answers 404 for every listing until its next put live, resume or reinstatement; the switch
   `app.listing.public-read.enabled` (`LISTING_PUBLIC_READ_ENABLED`) is the owner's and stays as it was.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)

@@ -8,6 +8,8 @@
 \pset fieldsep '|'
 
 BEGIN TRANSACTION READ ONLY;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 SELECT 'intake', coalesce(pause_reason, 'open'), 'open once every part answers' FROM survey_media_health WHERE id = 1
 UNION ALL SELECT 'last_probe_ok_at', coalesce(last_probe_ok_at::text, 'never'), 'minutes ago' FROM survey_media_health WHERE id = 1

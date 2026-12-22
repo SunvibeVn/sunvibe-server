@@ -4,8 +4,8 @@
 -- filter on ARCHIVED misses marks.
 -- One line per takedown and later listing of the same unit and transaction type:
 --   earlier code|its state|taken down at|reason|unit id|later code|its state
--- Hold every review of a later listing that is not ARCHIVED. An empty later code: hold the first listing somebody creates
--- for that unit. (README section 7, "The archive and the takedown mark after a rollback".)
+-- Hold every review of a later listing that is not ARCHIVED. No later listing, or only ARCHIVED ones: hold the next
+-- one somebody creates for that unit. (README section 7, "The archive and the takedown mark after a rollback".)
 -- Usage: psql "service=<name>" -X -f scripts/ops/listing-open-takedown-marks.sql
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -14,6 +14,8 @@
 \pset fieldsep '|'
 
 BEGIN TRANSACTION READ ONLY;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 SELECT o.code, o.state, t.taken_down_at, t.reason_group, o.unit_id, l.code, l.state
 FROM listing_takedowns t

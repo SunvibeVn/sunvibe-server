@@ -1,7 +1,9 @@
 -- property-create intake spec 9 (W21, SV-160): what V202611061000 to V202611061015 will meet in a database that already
--- holds properties, before they run. Read-only; ids, codes and ward names of properties and units only. For a database whose
--- history ends before V202611061000: it refuses a later one, where the codes it looks for are legitimate. A new, empty
--- database needs none of this. Run it once the old servers have stopped (README section C).
+-- holds properties, before they run. Read-only; ids, codes and ward names of properties and units only; a
+-- ward or a unit code is what staff typed, so read the output before it goes into a record. For a database with the units
+-- and the place catalog (from V202610161101) that has not finished the intake migrations, a run that failed half-way
+-- included: after the last one the codes it looks for are legitimate, and it refuses. A new, empty database needs none of
+-- this. Run it once the old servers have stopped (README section C).
 -- Prints check|value|expected, then at most 50 rows per hit as hit|id|value; exits non-zero on a hit that stops the deploy.
 -- Usage: psql "service=<name>" -X -f scripts/ops/property-intake-preflight.sql
 \set QUIET on
@@ -11,11 +13,16 @@
 \pset fieldsep '|'
 
 BEGIN TRANSACTION READ ONLY;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM flyway_schema_history WHERE version >= '202611061000' AND success) THEN
+    IF EXISTS (SELECT 1 FROM flyway_schema_history WHERE version = '202611061015' AND success) THEN
         RAISE EXCEPTION 'property-intake-preflight: the intake migrations have run; use property-intake-status.sql';
+    END IF;
+    IF to_regclass('public.units') IS NULL OR to_regclass('public.wards') IS NULL THEN
+        RAISE EXCEPTION 'property-intake-preflight: this history ends before V202610161101; the units or the wards are missing';
     END IF;
 END
 $$;
@@ -33,6 +40,8 @@ UNION ALL SELECT 'values_the_code_refuses', count(*)::text, 'STOP unless 0' FROM
        OR property_type NOT IN ('STUDIO', 'ONE_BEDROOM', 'TWO_BEDROOM', 'THREE_BEDROOM', 'FOUR_BEDROOM', 'DUPLEX',
                                 'PENTHOUSE')
 UNION ALL SELECT 'wards_not_in_catalog', count(*)::text, 'read each: the API compares normalized names' FROM properties p
+    WHERE NOT EXISTS (SELECT 1 FROM wards w WHERE w.name = p.ward)
+UNION ALL SELECT 'ward_names_not_in_catalog', count(DISTINCT p.ward)::text, 'the list below shows 50 at most' FROM properties p
     WHERE NOT EXISTS (SELECT 1 FROM wards w WHERE w.name = p.ward)
 UNION ALL SELECT 'properties', count(*)::text, 'STOP above 100000; above 10000 an index comes before the switch' FROM properties
 UNION ALL SELECT 'units', count(*)::text, 'STOP above 100000' FROM units

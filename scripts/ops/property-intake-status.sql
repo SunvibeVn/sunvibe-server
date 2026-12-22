@@ -8,6 +8,8 @@
 \pset fieldsep '|'
 
 BEGIN TRANSACTION READ ONLY;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
 
 SELECT 'intake_migrations_missing', (16 - count(*))::text, 'STOP unless 0' FROM flyway_schema_history
     WHERE success AND version BETWEEN '202611061000' AND '202611061015'
