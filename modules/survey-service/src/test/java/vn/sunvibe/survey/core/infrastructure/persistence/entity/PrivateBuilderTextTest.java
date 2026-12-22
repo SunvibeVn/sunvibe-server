@@ -7,10 +7,12 @@ import vn.sunvibe.survey.core.infrastructure.persistence.entity.appointment.Surv
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.appointment.SurveyAppointmentRevisionEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.appointment.SurveyResumptionEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistDecisionEntity;
+import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistEvidenceEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistEvidenceRejectionEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistGroupEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistRequalificationEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistSaveEntity;
+import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistSubmissionEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.checklist.SurveyChecklistTakeoverEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.media.SurveyMediaEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.media.SurveyMediaListingRunEntity;
@@ -30,7 +32,8 @@ class PrivateBuilderTextTest {
             SurveyChecklistRequalificationEntity.class, SurveyMediaEntity.class, SurveyMediaListingRunEntity.class,
             SurveyMediaSelectionEntity.class, SurveyMediaVariantEntity.class, SurveyAppointmentEntity.class,
             SurveyAppointmentEventEntity.class, SurveyAppointmentRevisionEntity.class, SurveyResumptionEntity.class,
-            SurveyChecklistGroupEntity.class, SurveyChecklistSaveEntity.class, SurveyChecklistTakeoverEntity.class})
+            SurveyChecklistGroupEntity.class, SurveyChecklistSaveEntity.class, SurveyChecklistTakeoverEntity.class,
+            SurveyChecklistSubmissionEntity.class, SurveyChecklistEvidenceEntity.class})
     void builder_printsNoField(Class<?> entity) throws Exception {
         String printed = entity.getMethod("builder").invoke(null).toString();
 
