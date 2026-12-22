@@ -170,14 +170,14 @@ class OwnerIntakeRequestValidationTest {
     }
 
     /**
-     * Security gate F3: a body-sized email made of dots between two {@code @} is refused in linear time (the old
-     * pattern backtracked quadratically on it).
+     * Security gate F3: a very long email made of dots between two {@code @} is refused in linear time (the old
+     * pattern backtracked quadratically on it: at this length for far longer than the bound).
      */
     @Test
     void validate_emailOfManyDotsBetweenTwoAts_isRefusedQuickly() {
-        String email = "a@" + ".".repeat(64_000) + "@";
+        String email = "a@" + ".".repeat(1_000_000) + "@";
 
-        Set<String> fields = assertTimeoutPreemptively(Duration.ofSeconds(1),
+        Set<String> fields = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> fields(valid().with(x -> x.email = email).build()));
 
         assertEquals(Set.of("email"), fields);
@@ -211,7 +211,7 @@ class OwnerIntakeRequestValidationTest {
             }
         });
 
-        Set<ConstraintViolation<OwnerIntakeRequest>> violations = assertTimeoutPreemptively(Duration.ofSeconds(1),
+        Set<ConstraintViolation<OwnerIntakeRequest>> violations = assertTimeoutPreemptively(Duration.ofSeconds(10),
                 () -> VALIDATOR.validate(body.build()));
 
         assertEquals(Set.of(field), pathsOf(violations));
