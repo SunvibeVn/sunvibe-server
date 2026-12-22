@@ -11,7 +11,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -50,7 +52,14 @@ class MediaOrphanStopTest {
     private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
     private final List<String> journal = new ArrayList<>();
     private final InMemoryMediaRepositories.Media media = new InMemoryMediaRepositories.Media(journal);
-    private final InMemoryMediaRepositories.Variants variants = new InMemoryMediaRepositories.Variants();
+    /** The rows are gone, as while a restore runs under the API. */
+    private boolean rowsLost;
+    private final InMemoryMediaRepositories.Variants variants = new InMemoryMediaRepositories.Variants() {
+        @Override
+        public Set<String> findStoredKeys(Collection<String> keys) {
+            return rowsLost ? Set.of() : super.findStoredKeys(keys);
+        }
+    };
     private final InMemoryMediaStore store = new InMemoryMediaStore(journal);
     private final InMemoryIntakeHealth health = new InMemoryIntakeHealth().open(NOW);
     private final InMemoryMediaIncidents incidents = new InMemoryMediaIncidents();
@@ -137,6 +146,20 @@ class MediaOrphanStopTest {
 
         assertAllStored(lost);
         assertEquals(110, incidents.open().get(0).count());
+    }
+
+    /**
+     * The limit of the stop: a restore that lost half of the recent photos or fewer looks like left-overs, and they go.
+     * The runbook has the operator compare database and bucket before the first start (scripts/ops/README.md 4).
+     */
+    @Test
+    void sweep_restoredDatabase_atMostHalfWithoutRows_isNotRecognised() {
+        photos(100, Duration.ofHours(40), true);
+        List<String> lost = photos(80, Duration.ofHours(3), false);
+
+        sweeper().sweep();
+
+        assertAllGone(lost);
     }
 
     @Test
@@ -267,17 +290,82 @@ class MediaOrphanStopTest {
         assertEquals(0, runs.run.undeletedCount());
     }
 
+    /** Old rows are lost and the recent ones are sound: only the judgement of the whole bucket sees it. */
+    @Test
+    void listing_oldRowsMissing_recentOnesSound_deletesNothing() {
+        List<String> lost = photos(40, Duration.ofDays(30), false);
+        photos(20, Duration.ofHours(3), true);
+
+        listing().runOnce();
+
+        assertAllStored(lost);
+        assertEquals(120, runs.run.undeletedCount());
+    }
+
     /** A run that resumes judges the whole bucket again, not only what is left of it. */
     @Test
     void listing_resumedRun_judgesFromTheStart() {
-        List<String> before = photos(8, Duration.ofDays(20), false);
-        List<String> rest = photos(1, Duration.ofDays(10), false);
+        List<String> before = photos(40, Duration.ofDays(30), false);
+        photos(20, Duration.ofHours(5), true);
+        List<String> rest = photos(1, Duration.ofHours(3), false);
         resumeAfter(before.get(before.size() - 1));
 
         listing().runOnce();
 
         assertAllStored(before);
         assertAllStored(rest);
+    }
+
+    /** The rows vanish after a sound first page (a restore under the running API): the second page stops the run. */
+    @Test
+    void listing_rowsLostAfterJudging_laterPageDeletesNothing() {
+        photos(1, Duration.ofDays(40), false);
+        photos(340, Duration.ofDays(30), true);
+        List<String> later = photos(100, Duration.ofDays(20), true);
+        photos(7, Duration.ofHours(5), true);
+        // the run's first page, two judging pages and the recent window come before its second page
+        onListing(5, () -> rowsLost = true);
+
+        listing().runOnce();
+
+        assertAllStored(later);
+        assertTrue(runs.run.undeletedCount() >= 300, "counted as not deleted");
+        assertTrue(runs.blocksResume());
+    }
+
+    /** The rows come back while the run judges: the page's first answer is out of date and nothing of it may go. */
+    @Test
+    void listing_rowsBackAfterJudging_orphansOfThePageReadAgain() {
+        photos(30, Duration.ofDays(20), true);
+        List<String> late = photos(2, Duration.ofDays(10), false);
+        onListing(3, () -> rows(late));
+
+        listing().runOnce();
+
+        assertAllStored(late);
+        assertTrue(incidents.open().isEmpty(), "they are no orphans");
+        assertNull(health.row.intakePausedSince());
+    }
+
+    /**
+     * survey-media spec A-18, BR-18 (SV-069): what a page found is recorded once its progress is written, and kept when
+     * the listing of a later page fails.
+     */
+    @Test
+    void listing_laterPageFails_firstPageStaysRecorded() {
+        List<String> orphans = photos(1, Duration.ofDays(40), false);
+        List<String> stored = photos(340, Duration.ofDays(30), true);
+        photos(7, Duration.ofHours(5), true);
+        store.mediaPagesBeforeListFailure = 4;
+
+        listing().runOnce();
+
+        assertAllGone(orphans);
+        assertNull(runs.run.finishedAtOrNull(), "the run stopped at its second page");
+        assertEquals(stored.get(996), runs.run.startAfterKeyOrNull(), "it goes on after its first 1,000 keys");
+        assertEquals(1, incidents.open().get(0).count());
+        assertEquals(PauseReason.DELETION_OVERDUE, health.row.pauseReason());
+        assertEquals(1, probeRequests.store);
     }
 
     /** No answer means no judgement: nothing goes, the overdue orphan is recorded, and the page is read again later. */
@@ -306,6 +394,19 @@ class MediaOrphanStopTest {
         assertAllStored(orphans);
         assertEquals("ANOTHER", runs.run.leaseTokenOrNull());
         assertNull(runs.run.finishedAtOrNull());
+    }
+
+    /** Reading the recent window renews no lease on the way: it is checked once more before the first delete. */
+    @Test
+    void listing_leaseLostWhileReadingTheRecentWindow_deletesNothing() {
+        photos(30, Duration.ofDays(20), true);
+        List<String> orphans = photos(1, Duration.ofDays(10), false);
+        runs.progressBeforeLeaseLost = 1;
+
+        listing().runOnce();
+
+        assertAllStored(orphans);
+        assertEquals("ANOTHER", runs.run.leaseTokenOrNull());
     }
 
     // ==================== helpers ====================
@@ -365,6 +466,16 @@ class MediaOrphanStopTest {
     /** A ULID of that time; later calls sort after earlier ones of the same time. */
     private String id(Instant at) {
         return MediaSweeper.ulidTime(at) + String.format("%016d", ++photos);
+    }
+
+    /** Runs the action at the start of the n-th listing. */
+    private void onListing(int n, Runnable action) {
+        int[] listings = {0};
+        store.beforeList = () -> {
+            if (++listings[0] == n) {
+                action.run();
+            }
+        };
     }
 
     private void resumeAfter(String key) {

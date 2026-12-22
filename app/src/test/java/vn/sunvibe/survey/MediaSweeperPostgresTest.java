@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -233,7 +234,7 @@ class MediaSweeperPostgresTest extends MediaApiTestBase {
 	/** SV-213: recent objects the database does not know, more than half of them, stay; intake pauses with an incident. */
 	@Test
 	void mostRecentObjectsWithoutRows_mediaKept_quarantineCleaned_intakePaused() {
-		List<String> photos = new java.util.ArrayList<>();
+		List<String> photos = new ArrayList<>();
 		for (int i = 0; i < 1500; i++) {
 			String key = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
 			MediaApiTestSupport.storedObject(store, Bucket.MEDIA, key, Duration.ofHours(3));

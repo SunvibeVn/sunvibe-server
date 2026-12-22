@@ -51,7 +51,18 @@ scripts/ops/hold-media.sh affected.txt SECURITY_INCIDENT https://api.sunvibe.vn
 
 ## 4. Reconciliation after a database restore
 
-A restore can bring back photo rows whose stored objects were deleted after the backup (spec 5.1).
+A restore can bring back photo rows whose stored objects were deleted after the backup (spec 5.1). It also loses the rows
+of every photo stored after the backup. Those photos are still in the bucket, and **the first sweep, seconds after the
+start, deletes them for good** unless the safety stop of section 6.1 sees them; it does not see a loss of half of the
+recent photos or less (last night's backup restored in the afternoon, for example). So before the first start of any
+API instance on the restored database:
+
+- Keep every API instance stopped while rows are restored or copied back, also for a repair later.
+- Compare the newest row, `SELECT max(created_at) FROM survey_media_variants;`, with the newest object under `media/` in
+  the bucket (its last-modified time, in the R2 dashboard or an S3 client).
+- Objects newer than the newest row are photos this backup lost. Restore a newer backup if there is one, or copy these
+  objects somewhere safe first. To run the API meanwhile without any clean-up, start it with every media adapter set to
+  `none`: no sweep and no full listing is scheduled then, and photos are off.
 
 1. **When:** for the first start after a database restore only. Keep uploads off
    (`app.survey.media.upload-enabled=false`) and set `APP_SURVEY_MEDIA_RECONCILE_AFTER_RESTORE=true` on one instance.
@@ -79,8 +90,8 @@ A restore can bring back photo rows whose stored objects were deleted after the 
    survey_media WHERE content_missing_at >= '<start time>');`
    `UPDATE survey_media SET content_missing_at = NULL, version = version + 1 WHERE content_missing_at >= '<start time>';`
 5. **Then:** remove the property (and the force setting) and restart (they must not stay on). Let the sweep and the daily full listing remove
-   the orphans (objects no restored row references); check that no `ORPHAN_OVERDUE` incident stays open. When the
-   restored database has lost many rows they delete nothing instead and pause intake: section 6.1. Tell the
+   the orphans (objects no restored row references); check that no `ORPHAN_OVERDUE` incident stays open. When more than
+   half of the photos they look at have lost their rows they delete nothing and pause intake: section 6.1. Tell the
    holders of the marked photos to upload them again as new photos.
 
 ## 5. Index recovery
@@ -128,25 +139,38 @@ encode the run's outcome and the next due time.
 
 The store keeps no versions, so a photo deleted by mistake is gone. Before the sweep or the full listing deletes an
 object under `media/` that no database row references, it checks how many such objects there are. It deletes none of
-them when they are more than half of at least 20 objects over 60 minutes old: on one listed page, in the whole bucket
-(full listing), or among the most recent objects (both; the last 48 hours, or further back until 20 are found). That is
-the sign of an empty or wrongly restored database, or of an API started with the store settings of another environment.
+them when they are more than half of at least 20 objects over 60 minutes old (a photo has three): on one listed page, in
+the whole bucket (full listing), or among the most recent objects (both; the last 48 hours, or further back until 20 are
+found). That is the sign of an empty or wrongly restored database, or of an API started with the store settings of
+another environment. It is a last net, not a check of a restore: at half or less the objects are deleted (section 4).
 Raw sources under `quarantine/` are still deleted.
 
 What you see: the error log `Survey media orphan deletion stopped: N of M object(s) under media/ have no stored row`,
 an open `ORPHAN_OVERDUE` incident, and intake paused with `DELETION_OVERDUE`. The full listing also counts the objects it
-kept in `undeleted_count`, so a clean sweep does not open intake again. Reads and removals go on.
+kept in `undeleted_count`, so a clean sweep does not open intake again. For the full extent read that count: the
+incident's `media_count` is that of the last loop that wrote it. Reads and removals go on.
 
-1. Stop and compare: is this the right database for these buckets, and is it the backup you meant? Compare
-   `SELECT count(*), min(created_at), max(created_at) FROM survey_media_variants;` with what the bucket holds. Do not
-   delete anything in the bucket.
-2. **Wrong database or wrong bucket:** correct the connection or the store settings and restart. For a wrong backup,
-   restore the right one (section 4). The next sweep, and the next full listing if one had stopped, clear the pause.
-3. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): set
-   `APP_SURVEY_MEDIA_DELETE_ORPHANS_FORCE=true` on every instance (one without it would stop again) and restart. The
-   start logs that the stop is off. The sweep deletes the last 48 hours at once; the full listing deletes the rest in
-   its next run, at most 24 hours after the last one started, and intake opens after that. Then remove the property
-   and restart (it must not stay on). The delete cannot be undone.
+1. **Stop every API instance first.** While rows come back, the share falls under half and the next sweep deletes the
+   photos whose rows are still missing. (Or start with every media adapter `none`, as in section 4.) Delete nothing in the
+   bucket.
+2. Compare: is this the right database for these buckets, and is it the backup you meant?
+   `SELECT count(*), min(created_at), max(created_at) FROM survey_media_variants;` against what the bucket holds.
+3. **Wrong database, wrong bucket or wrong backup:** correct the connection or the store settings, or restore the right
+   backup (section 4), and start again. The next sweep clears the pause; if a full listing had stopped too, the next
+   listing does, at most 24 hours after that one started.
+4. **Right database, no row lost:** the objects are left-overs of processing that failed again and again on a quiet
+   site. The photo ids the overdue error log names then have a row in `survey_media`: not `READY`, or `READY` with
+   variant rows that name another attempt (`media/<photo id>/<attempt>/...`). Fix the cause of the failures, then go on
+   as in 5; no photo is lost.
+5. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go), or
+   case 4: write down the counts and the photo ids the logs give, set
+   `APP_SURVEY_MEDIA_DELETE_ORPHANS_FORCE=true` on every instance (one without it would stop again) and start. The start
+   logs that the stop is off, and each pass that would have stopped logs its counts. The sweep deletes the last 48 hours
+   at once; the full listing deletes the rest in its next run, at most 24 hours after the last one started, and intake
+   opens after that. Then remove the property and restart (it must not stay on). The delete cannot be undone.
+
+Do not leave the stop standing: the kept objects may include photos whose holder removed them after the backup, and
+removed content has to be gone within 24 hours (ADR-011 decision 6).
 
 ## 7. Go-live and deploy checks
 

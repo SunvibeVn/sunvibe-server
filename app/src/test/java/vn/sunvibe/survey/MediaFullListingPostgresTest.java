@@ -139,7 +139,7 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 		assertTrue(job(probes).runOnce());
 
 		assertNull(jdbc.queryForObject("select finished_at from survey_media_listing_runs", Timestamp.class),
-				"the run stopped at its second page");
+				"the run stopped before it listed to the end");
 		assertTrue(jdbc.queryForObject("select media_count from survey_media_incidents where kind = 'ORPHAN_OVERDUE'"
 				+ " and resolved_at is null", Integer.class) >= 1);
 		assertNotNull(pausedSince());
@@ -384,7 +384,8 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	}
 
 	private MediaFullListingJob job(MediaProbeRequests probes, boolean force) {
-		return new MediaFullListingJob(runs, new MediaOrphanGuard(store, variants, force), store, incidents, health, clock, ulids, probes);
+		return new MediaFullListingJob(runs, new MediaOrphanGuard(store, variants, force), store, incidents, health,
+				clock, ulids, probes);
 	}
 
 	private static final class RecordingProbeRequests implements MediaProbeRequests {

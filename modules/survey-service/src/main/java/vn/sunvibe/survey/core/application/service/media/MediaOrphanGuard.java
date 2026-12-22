@@ -25,11 +25,14 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaVariantDomainRe
  * loops therefore judge first and delete after: when the orphans are too many, neither deletes any; they stay counted
  * as orphans that could not be deleted, open the ORPHAN_OVERDUE incident and pause intake (survey-media BR-18).
  *
- * <p>The threshold is the restore reconciliation's, read the other way round: more than half of at least
- * {@link #MIN_SAMPLE} objects. In a sound database an orphan is a rare left-over (a crash between a put and its row, or
- * a failed delete), never most of what is stored. Fewer objects than the sample are no evidence, and ADR-011 decision 5
- * still wants their orphans gone. The share is taken over all pages together and over each page: keys are time-ordered,
- * so a database restored to an earlier day shows as pages without rows long before it shows in the whole bucket.
+ * <p>The threshold follows the restore reconciliation's: more than half of a sample of {@link #MIN_SAMPLE}. In a sound
+ * database an orphan is a rare left-over (a crash between a put and its row, or a failed delete), never most of what is
+ * stored. The sample is counted in objects, of which a photo has three, where the reconciliation counts photos: the
+ * stop works from about seven photos on. So the left-overs of a job that keeps failing can trip it on a quiet site; an
+ * operator lets those go (scripts/ops/README.md 6.1), while a photo deleted by mistake never comes back. Below the
+ * sample there is no evidence, and ADR-011 decision 5 still wants the orphans gone. The share is taken over all pages
+ * together and over each page: keys are time-ordered, so a database restored to an earlier day shows as pages without
+ * rows long before it shows in the whole bucket. Half or less is not recognised as a wrong database.
  *
  * <p>Quarantine is not judged: ADR-011 decision 5 ends every upload before its source is 55 minutes old, so what is
  * older is no longer usable whatever the database says, and survey-media BR-4 wants it gone within the hour.
@@ -99,7 +102,7 @@ public class MediaOrphanGuard {
     boolean stopsRecent(Share window, Instant now) {
         Share recent = window;
         Duration back = RECENT;
-        for (int i = 0; !force && recent.objects < MIN_SAMPLE && i < WIDENINGS; i++) {
+        for (int i = 0; recent.objects < MIN_SAMPLE && i < WIDENINGS; i++) {
             back = back.multipliedBy(2);
             recent = share();
             eachPage(keyBefore(now.minus(back)), now, collect(recent));
@@ -136,9 +139,21 @@ public class MediaOrphanGuard {
         return parts.length > 1 && MEDIA_ID.matcher(parts[1]).matches() ? parts[1] : "?";
     }
 
+    /** Whether the orphans of this one page must stay. */
+    boolean stops(Judged page) {
+        Share share = share();
+        share.add(page);
+        return stops(share);
+    }
+
     /** Whether nothing may be deleted, by this share; logs counts only. */
     boolean stops(Share share) {
         if (!share.abnormal()) {
+            return false;
+        }
+        if (force) {
+            log.warn("Survey media orphan safety stop is switched off by app.survey.media.delete-orphans-force: {} of {}"
+                    + " object(s) under media/ have no stored row and may be deleted", share.orphans, share.objects);
             return false;
         }
         log.error("Survey media orphan deletion stopped: {} of {} object(s) under media/ have no stored row (an empty or"
@@ -146,8 +161,8 @@ public class MediaOrphanGuard {
         return true;
     }
 
-    private boolean tooMany(long orphans, long objects) {
-        return !force && objects >= MIN_SAMPLE && orphans * 2 > objects;
+    private static boolean tooMany(long orphans, long objects) {
+        return objects >= MIN_SAMPLE && orphans * 2 > objects;
     }
 
     Share share() {
@@ -155,7 +170,7 @@ public class MediaOrphanGuard {
     }
 
     /** The objects and orphans of the pages added so far. */
-    final class Share {
+    static final class Share {
 
         private long objects;
         private long orphans;

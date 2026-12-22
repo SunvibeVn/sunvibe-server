@@ -32,8 +32,8 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaListingRunDomai
  * The daily full listing of {@code media/} (survey-media spec 4.4 step 4, A-18): one run at a time with a lease; pages
  * of at most 1,000 keys from the run's stored key, listed and deleted outside any transaction, each page's progress
  * written by a fenced update, so a killed run resumes and a fenced-out runner stops. It deletes orphans as the sweep
- * does (no stored variant row, over 60 minutes), after {@link MediaOrphanGuard} judged the whole of {@code media/}: with
- * an abnormal share the run deletes none and counts them all as not deleted. An orphan over 24 hours, and every orphan
+ * does (no stored variant row, over 60 minutes), after {@link MediaOrphanGuard} judged the whole of {@code media/}, and
+ * each page again: with an abnormal share the run deletes no more and counts them all as not deleted. An orphan over 24 hours, and every orphan
  * the stop keeps, opens or counts in ORPHAN_OVERDUE and pauses intake once its page's progress is written; the orphans
  * it could not delete stay counted in the run, which blocks a resume (A-18), and a failed listing or delete asks for a
  * store probe. A run open over 24 hours is abandoned with an ids-only error log. Its duration is logged (an upgrade
@@ -120,17 +120,13 @@ public class MediaFullListingJob {
             }
             List<ListedObject> orphans = orphanGuard.judge(page, now).orphans();
             int overdueBefore = overdue.size();
-            for (ListedObject orphan : orphans) {
-                if (!orphan.lastModified().isAfter(now.minus(ORPHAN_OVERDUE))) {
-                    overdue.add(MediaOrphanGuard.photoIdOf(orphan.key()));
-                }
-            }
             if (judgement == null && !orphans.isEmpty()) {
                 try {
                     judgement = judgeBucket(run, token, after, now);
                 } catch (StoreUnavailableException e) {
                     couldNotList(run, e);
                     // nothing was deleted and this page is read again later; what is overdue is known all the same
+                    addOverdue(overdue, orphans, now);
                     recordOverdue(overdue, overdueBefore);
                     return;
                 }
@@ -139,6 +135,14 @@ public class MediaFullListingJob {
                 leaseLost(run);
                 return;
             }
+            if (judgement == Judgement.DELETE && !orphans.isEmpty()) {
+                // the rows are read again right before the delete: judging takes minutes, and a restore under a running
+                // API can change what this page's orphans are, or leave a later page without rows
+                MediaOrphanGuard.Judged fresh = orphanGuard.judge(page, now);
+                orphans = fresh.orphans();
+                judgement = orphanGuard.stops(fresh) ? Judgement.STOP : Judgement.DELETE;
+            }
+            addOverdue(overdue, orphans, now);
             int undeleted;
             if (judgement == Judgement.STOP) {
                 orphans.forEach(orphan -> overdue.add(MediaOrphanGuard.photoIdOf(orphan.key())));
@@ -168,8 +172,8 @@ public class MediaFullListingJob {
 
     /**
      * A read-only pass over the whole of {@code media/}, whatever key the run resumes from, then over the last 48 hours
-     * as the sweep reads them, so this loop never deletes what the sweep keeps. Each page of the first renews the lease
-     * and moves no key.
+     * as the sweep reads them, so this loop never deletes what the sweep keeps. Each page of the first, and the end of
+     * the second, renews the lease and moves no key.
      */
     private Judgement judgeBucket(ListingRun run, String token, String after, Instant now) {
         MediaOrphanGuard.Share bucket = orphanGuard.share();
@@ -181,6 +185,10 @@ public class MediaFullListingJob {
             return Judgement.LEASE_LOST;
         }
         boolean stop = orphanGuard.stops(bucket) || orphanGuard.stopsRecent(orphanGuard.recent(now), now);
+        // the recent pages were read without a renewal: a runner that lost its lease meanwhile deletes nothing
+        if (!runs.progress(run.id(), token, after, 0, 0, clock.now().plus(LEASE))) {
+            return Judgement.LEASE_LOST;
+        }
         return stop ? Judgement.STOP : Judgement.DELETE;
     }
 
@@ -207,6 +215,15 @@ public class MediaFullListingJob {
                     + " logged", run.id(), undeleted, LOGGED_PER_PAGE);
         }
         return undeleted;
+    }
+
+    /** The photos whose orphans on this page are over 24 hours. */
+    private static void addOverdue(Set<String> overdue, List<ListedObject> orphans, Instant now) {
+        for (ListedObject orphan : orphans) {
+            if (!orphan.lastModified().isAfter(now.minus(ORPHAN_OVERDUE))) {
+                overdue.add(MediaOrphanGuard.photoIdOf(orphan.key()));
+            }
+        }
     }
 
     private void recordOverdue(Set<String> overdue, int before) {
