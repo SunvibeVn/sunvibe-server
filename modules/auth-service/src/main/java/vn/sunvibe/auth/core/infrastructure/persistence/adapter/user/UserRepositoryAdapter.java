@@ -70,7 +70,7 @@ public class UserRepositoryAdapter implements UserDomainRepository {
 
     @Override
     public boolean existsByIdCardNumber(IdCardNumber idCardNumber) {
-        return userJpaRepository.existsByIdCardNumberHash(idCardNumberHash(idCardNumber));
+        return userJpaRepository.existsByIdCardNumberHashIn(cryptoService.blindIndexForms(idCardNumber.getValue()));
     }
 
     @Override
@@ -230,7 +230,7 @@ public class UserRepositoryAdapter implements UserDomainRepository {
         return found;
     }
 
-    /** The only place the ID card number's blind index (lookup hash) is derived. */
+    /** The lookup hash an account is stored with: always the one of the active index key. */
     private String idCardNumberHash(IdCardNumber idCardNumber) {
         return cryptoService.blindIndex(idCardNumber.getValue());
     }

@@ -769,3 +769,69 @@ and a dump cut short are refused, each for its own reason, and that setting a lo
 copy. One line per step with its seconds; everything it made is removed at the end. Run it after a change of
 these scripts, of the PostgreSQL version or of the image. It proves the procedure and the files, not the backups of an
 environment: for those, restore a real dump on the real host (section 10) at the interval the owner sets, and record it.
+
+## 15. Rotate the keys of the ID card numbers (SV-223)
+
+A stored ID card number names the key it was written with: `users.id_card_number` is `v1.<key id>.<base64>` (AES-256-GCM)
+and `users.id_card_number_hash`, which finds a number in use, is `v1.<key id>.<hash>` (HMAC-SHA256). The key id is the start
+of a SHA-256 of the key: it needs no setting, and nobody gets the key back from it. A value without a name comes from
+before SV-223; the API reads it with every key it has. The two **active** keys write. The **retired** keys only read:
+
+| Env key | Holds |
+|---|---|
+| `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY` | the active encryption key and the active index key, base64 of 32 bytes each |
+| `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS` | earlier keys, separated by commas; empty outside a rotation |
+| `ID_CARD_CRYPTO_ROTATION_ENABLED` | `true` lets the API rewrite the stored rows; default `false` |
+| `ID_CARD_CRYPTO_ROTATION_INTERVAL` | the pause between two batches of 500 rows; default `1m` |
+
+The API refuses to start when a key is no key or stands in two places. When it starts it logs the ids, never a key:
+`ID_CARD_KEYS encryption active=<id> retired=[<ids>] index active=<id> retired=[<ids>]`.
+
+**When:** after a leak or a suspicion of one, when somebody who knew the keys leaves, and at the interval the owner sets.
+**Who:** the operator who holds the env file and the secret store. Rotate both keys together unless only one is lost.
+
+1. Take a backup and note which keys it needs (the ids of the log line). Count the rows per key:
+   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/ops/id-card-key-usage.sql` prints
+   `purpose|key id|live rows|deleted rows`, no value. Every id it prints must be in the log line, or that key is missing.
+2. Make two new keys, each with `openssl rand -base64 32`, straight into the secret store. In the env file, with an editor
+   and never on a command line: move the two active keys to the front of the retired lists, put the new ones in their
+   place, set `ID_CARD_CRYPTO_ROTATION_ENABLED=true`.
+3. **Stop every instance of the API, then start it.** Not one after the other: while two instances have different active
+   index keys, the unique index does not see that both store the same number.
+4. Wait for `ID_CARD_KEY_ROTATION rewritten=.. skipped=.. duplicates=0 unreadable=0 remaining=0 passEnded=true`. People
+   work on meanwhile. A row held by a sign-in is skipped and taken in the next pass.
+5. Run the script of step 1 again: only the two new ids. Then empty both retired lists, set the switch to `false` and
+   restart. Keep the old keys in the secret store, marked retired with the date, for as long as a backup that needs them is
+   kept; then delete them there. After a restore of such a backup, put them in the retired lists and rotate again.
+
+**Stop:** set the switch to `false` and restart, or just stop the API: each row changes in one statement, both columns
+together, so a stop at any moment leaves no half-written row. Keep the retired keys configured. **Repeat:** switch it on again;
+it takes only the rows that are not under the active keys. **Go back:** swap the active and the retired keys and rotate again.
+An API version from before SV-223 cannot read the new form, so do not go back to one once a number is stored.
+
+**Rows that stay** (`remaining` does not reach 0). `ID_CARD_KEY_ROTATION_LEFT` names up to 20 accounts by user id:
+
+- `reason=duplicate`: two live accounts hold the same number, each under another index key (step 3 not followed, or a sign-up
+  while an index key was missing). The row keeps its old keys, so keep them configured. Which account keeps the number is the
+  owner's decision.
+- `reason=unreadable`: the key of the row is not configured, or the value was changed. Find the key by its id, see below.
+
+**A leaked key.** The encryption key with a copy of the database or a backup gives every number. The index key is as serious:
+there are few enough ID card numbers to try them all. A rotation protects the database from then on, not the copies that are
+already out, nor older backups: delete those the owner does not need. Whether people must be told is the owner's decision.
+
+**A lost key.**
+
+- The index key alone: no number is lost. Put a new active index key in, leave the lost one out of the list, rotate. The
+  hashes are built again from the numbers. Until `remaining=0` a number in use is not recognised at sign-up.
+- The encryption key: the numbers under it are gone, in every backup too. No script brings them back, and the accounts that
+  hold one cannot sign in (500), because the API reads the whole account. First look in the secret store, the env files of
+  the hosts and their backups, and put the key in the retired list: everything works again. Only when it is lost for good,
+  and on the owner's decision, empty the two columns of those accounts, which must then give their number again:
+  `UPDATE users SET id_card_number = NULL, id_card_number_hash = NULL WHERE id_card_number LIKE 'v1.<key id>.%';`
+- So the active and the retired keys are kept in the secret store and in one more place than the host that runs the API.
+
+**Rehearse** it on any machine with Docker, on containers of its own and with made-up data, after a change of this code or of
+the image: `scripts/ops/test-env/rehearse-key-rotation.sh --image <api image>`. It goes through steps 2 to 5, takes the key
+away and puts it back, checks sign-in and the refusal of a number in use after every step, and finds no key and no number
+in the logs. One line per step; everything it made is removed at the end.

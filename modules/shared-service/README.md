@@ -11,9 +11,9 @@ No business entities and no repositories here.
 | `exception` | Base exceptions: `DomainException` (+ `BusinessRuleViolationException`, `ResourceNotFoundException`, `ValidationException`), `ApplicationException`, `BaseBusinessException`. Global HTTP mapping for `ApplicationException`, `ValidationException` and `BaseBusinessException` is in `vn.sunvibe.config.GlobalServerExceptionHandler` (`app`); module `*ExceptionHandler`s map the rest |
 | `dto.response.error` | Shared error format: `ErrorResponse`, `BaseErrorModel`, `ValidationError` |
 | `constant`, `constant.error` | `Status`, `SystemErrorMessage` string constants |
-| `crypto` | `CryptoService` (field encryption + blind index), `AesGcmCryptoService` (AES-256-GCM, HMAC-SHA256) |
+| `crypto` | `CryptoService` (field encryption + blind index), `AesGcmCryptoService` (AES-256-GCM, HMAC-SHA256; every stored value names its key, retired keys still read: `scripts/ops/README.md` section 15) |
 | `generator.id` | `IdGenerator` with `SnowflakeIdGenerator`, `UlidGenerator`, `UuidGenerator` (`@Qualifier` `Snowflake`, `Ulid`, `Uuid`) |
 | `security` | `AuthenticatedUser` (caller's user id for any module) |
 | `time` | `AppClock` (`currentUTC()` Instant; `currentLocalTime()` LocalDateTime in the JVM default zone) |
 
-Tests: `src/test/java/vn/sunvibe/shared/crypto/AesGcmCryptoServiceTest`.
+Tests: `src/test/java/vn/sunvibe/shared/crypto/AesGcmCryptoServiceTest`, `AesGcmCryptoServiceKeyRotationTest`.
