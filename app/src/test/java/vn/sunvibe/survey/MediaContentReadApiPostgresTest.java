@@ -246,6 +246,7 @@ class MediaContentReadApiPostgresTest extends MediaApiTestBase {
 	void actuatorHealth_showsNoMediaDetail() throws Exception {
 		Result health = checklists.api().get(null, "/actuator/health");
 
+		assertEquals(200, health.status(), health.rawBody());
 		assertFalse(health.rawBody().toLowerCase(Locale.ROOT).contains("media"), health.rawBody());
 	}
 
