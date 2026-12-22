@@ -1,11 +1,13 @@
 package vn.sunvibe.survey.core.presentation.controller.media;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,8 +16,11 @@ import java.lang.reflect.Method;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -49,6 +54,7 @@ class SurveyMediaReadControllerStreamTest {
 	private final Logger logger = (Logger) LoggerFactory.getLogger(SurveyExceptionHandler.class);
 	private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 	private Level loggerLevel;
+	private final SurveyMediaReadController controller = new SurveyMediaReadController(null, null, Instant::now);
 
 	@BeforeEach
 	void captureHandlerLog() {
@@ -63,6 +69,7 @@ class SurveyMediaReadControllerStreamTest {
 	void releaseHandlerLog() {
 		logger.detachAppender(logs);
 		logger.setLevel(loggerLevel);
+		controller.stop();
 		MDC.clear();
 	}
 
@@ -82,7 +89,7 @@ class SurveyMediaReadControllerStreamTest {
 		};
 		MediaRead read = read(new ByteArrayInputStream(new byte[1024]), Instant.now().plusSeconds(60));
 
-		IOException thrown = assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read,
+		IOException thrown = assertThrows(IOException.class, () -> controller.stream(read,
 				closedClient));
 		handle(thrown);
 
@@ -104,7 +111,7 @@ class SurveyMediaReadControllerStreamTest {
 		};
 		MediaRead read = read(new ByteArrayInputStream(new byte[1024]), Instant.now().plusSeconds(60));
 
-		IOException thrown = assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read,
+		IOException thrown = assertThrows(IOException.class, () -> controller.stream(read,
 				closedClient));
 		handle(thrown);
 
@@ -123,7 +130,7 @@ class SurveyMediaReadControllerStreamTest {
 		};
 		MediaRead read = read(brokenStore, Instant.now().plusSeconds(60));
 
-		IOException thrown = assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read,
+		IOException thrown = assertThrows(IOException.class, () -> controller.stream(read,
 				OutputStream.nullOutputStream()));
 		handle(thrown);
 
@@ -136,7 +143,7 @@ class SurveyMediaReadControllerStreamTest {
 	void stream_deadlinePassed_staysAnError() throws Exception {
 		MediaRead read = read(new ByteArrayInputStream(new byte[1024]), Instant.now().minusSeconds(1));
 
-		IOException thrown = assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read,
+		IOException thrown = assertThrows(IOException.class, () -> controller.stream(read,
 				OutputStream.nullOutputStream()));
 		handle(thrown);
 
@@ -180,7 +187,7 @@ class SurveyMediaReadControllerStreamTest {
 		MediaRead read = read(content, Instant.now().plusMillis(300));
 
 		IOException thrown = assertTimeoutPreemptively(Duration.ofSeconds(10),
-				() -> assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read, stalledClient)));
+				() -> assertThrows(IOException.class, () -> controller.stream(read, stalledClient)));
 		handle(thrown);
 
 		assertEquals(1, logs.list.size(), () -> "log events: " + logs.list);
@@ -209,7 +216,7 @@ class SurveyMediaReadControllerStreamTest {
 		};
 		MediaRead read = read(new ByteArrayInputStream(new byte[1024]), Instant.now().plusSeconds(60));
 
-		IOException thrown = assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read,
+		IOException thrown = assertThrows(IOException.class, () -> controller.stream(read,
 				timedOutClient));
 		handle(thrown);
 
@@ -255,7 +262,7 @@ class SurveyMediaReadControllerStreamTest {
 		MediaRead read = read(blocked, Instant.now().plusMillis(300));
 
 		assertTimeoutPreemptively(Duration.ofSeconds(5),
-				() -> assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read,
+				() -> assertThrows(IOException.class, () -> controller.stream(read,
 						OutputStream.nullOutputStream())));
 		assertEquals(0, storeClosed.getCount(), "the store stream was closed");
 	}
@@ -290,7 +297,7 @@ class SurveyMediaReadControllerStreamTest {
 		};
 		MediaRead read = read(content, Instant.now().plusMillis(300));
 
-		assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read, slowClient));
+		assertThrows(IOException.class, () -> controller.stream(read, slowClient));
 		assertEquals(0, storeClosed.getCount(), "the watchdog ended the store stream while the write was blocked");
 	}
 
@@ -325,8 +332,68 @@ class SurveyMediaReadControllerStreamTest {
 		};
 		MediaRead read = read(content, Duration.ofMillis(300), Instant.now().plus(Duration.ofHours(1)));
 
-		assertThrows(IOException.class, () -> SurveyMediaReadController.stream(read, stalledClient));
+		assertThrows(IOException.class, () -> controller.stream(read, stalledClient));
 		assertEquals(0, storeClosed.getCount(), "the watchdog ended the store stream");
+	}
+
+	/**
+	 * SV-106 (MED-10): the deadline comes from the media clock, so that clock says how much time is left; a machine whose
+	 * wall clock says otherwise, or is set forward during the read, ends nothing.
+	 */
+	@Test
+	void stream_wallClockPastTheDeadlineOfTheMediaClock_wholePhotoSent() throws Exception {
+		Instant start = Instant.parse("2026-11-02T03:00:00Z");
+		Iterator<Instant> readings = List.of(start, start.plus(Duration.ofHours(2)), start.plus(Duration.ofHours(4)))
+				.iterator();
+		SurveyMediaReadController onItsOwnClock = new SurveyMediaReadController(null, null, readings::next);
+		ByteArrayOutputStream client = new ByteArrayOutputStream();
+		try {
+			onItsOwnClock.stream(read(new ByteArrayInputStream(new byte[200 * 1024]), start.plusSeconds(60)), client);
+		} finally {
+			onItsOwnClock.stop();
+		}
+
+		assertEquals(200 * 1024, client.size());
+	}
+
+	/** SV-106 (MED-13): the watchdog thread belongs to the controller and ends with it. */
+	@Test
+	void stop_endsTheWatchdogThread() throws Exception {
+		AtomicReference<Thread> watchdog = new AtomicReference<>();
+		CountDownLatch storeClosed = new CountDownLatch(1);
+		InputStream content = new ByteArrayInputStream(new byte[1024]) {
+			@Override
+			public void close() {
+				watchdog.set(Thread.currentThread());
+				storeClosed.countDown();
+			}
+		};
+		OutputStream stalledClient = new OutputStream() {
+			@Override
+			public void write(int b) throws IOException {
+				write(new byte[] {(byte) b}, 0, 1);
+			}
+
+			@Override
+			public void write(byte[] buffer, int offset, int length) throws IOException {
+				try {
+					if (!storeClosed.await(10, TimeUnit.SECONDS)) {
+						throw new IllegalStateException("the watchdog did not end the store stream");
+					}
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+				throw new IOException("The client went away.");
+			}
+		};
+		assertThrows(IOException.class, () -> controller.stream(read(content, Instant.now().plusMillis(100)),
+				stalledClient));
+		assertTrue(watchdog.get().isAlive(), "it waits for the next read");
+
+		controller.stop();
+
+		watchdog.get().join(Duration.ofSeconds(5));
+		assertFalse(watchdog.get().isAlive(), "the thread ended with its controller");
 	}
 
 	private static MediaRead read(InputStream content, Instant deadline) {
