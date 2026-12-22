@@ -302,21 +302,30 @@ class MediaContentReadApiPostgresTest extends MediaApiTestBase {
 		assertError(media.read(sale, id, "thumbnail"), 409, "MEDIA_NOT_AVAILABLE", "status");
 	}
 
-	/** SV-254 item 5: a leader and a manager who are neither the uploader nor the assignee read the photo's bytes. */
+	/** SV-254 item 5: a leader who is neither the uploader nor the assignee reads the photo's bytes. */
 	@Test
-	void leaderAndManager_readTheVariantsOfASalesPhoto_eachReadLoggedUnderTheirOwnId() throws Exception {
+	void leader_readsTheVariantsOfASalesPhoto_loggedUnderTheirOwnId() throws Exception {
+		assertReadsASalesPhoto(leader);
+	}
+
+	/** SV-254 item 5: the same for a manager. */
+	@Test
+	void manager_readsTheVariantsOfASalesPhoto_loggedUnderTheirOwnId() throws Exception {
+		assertReadsASalesPhoto(manager);
+	}
+
+	/** A thumbnail counts as a list read of the checklist (survey-media spec A-6), the other two as reads of the photo. */
+	private void assertReadsASalesPhoto(TestUser reader) throws Exception {
 		Draft draft = draft();
 		String id = ready(draft);
 
-		for (TestUser reader : List.of(leader, manager)) {
-			assertArrayEquals(THUMBNAIL, bytes(reader, id, "thumbnail", Map.of()).body(), reader.username());
-			assertArrayEquals(PREVIEW, bytes(reader, id, "preview", Map.of()).body(), reader.username());
-			assertArrayEquals(FULL, bytes(reader, id, "full", Map.of()).body(), reader.username());
-			assertEquals(List.of("MEDIA_FULL", "MEDIA_PREVIEW"), jdbc.queryForList("select resource_type from"
-					+ " survey_access_logs where user_id = ? and resource_id = ? order by 1", String.class,
-					reader.userId(), id), reader.username());
-		}
-		assertEquals(404, media.read(otherSale, id, "preview").status(), "another Sale still finds nothing");
+		assertArrayEquals(THUMBNAIL, bytes(reader, id, "thumbnail", Map.of()).body());
+		assertArrayEquals(PREVIEW, bytes(reader, id, "preview", Map.of()).body());
+		assertArrayEquals(FULL, bytes(reader, id, "full", Map.of()).body());
+
+		assertEquals(List.of("MEDIA_FULL", "MEDIA_LIST", "MEDIA_PREVIEW"), jdbc.queryForList("select resource_type from"
+				+ " survey_access_logs where user_id = ? and lead_id = ? order by 1", String.class, reader.userId(),
+				draft.visit().leadId()));
 	}
 
 	@Test

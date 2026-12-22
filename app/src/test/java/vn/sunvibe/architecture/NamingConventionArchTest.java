@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
+import com.tngtech.archunit.core.domain.AccessTarget.FieldAccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -31,7 +32,6 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.lang.syntax.elements.GivenClassesConjunction;
 
 import jakarta.persistence.AttributeConverter;
-import jakarta.servlet.http.HttpServletRequest;
 
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLead;
 import vn.sunvibe.auth.core.application.shared.CurrentUser;
@@ -78,7 +78,7 @@ class NamingConventionArchTest {
 			"vn.sunvibe.property.core.presentation.controller.property.PropertyController",
 			"hands the Property of the same use case to PropertyCreateResponseConverter, and leaves with it");
 
-	/** N-13: the ways a servlet request names the signed-in caller. */
+	/** N-13: the ways a servlet request, or Spring's web request around it, names the signed-in caller. */
 	private static final Set<String> CALLER_OF_REQUEST = Set.of("getUserPrincipal", "getRemoteUser", "isUserInRole");
 
 	/** N-14: the aggregates the {@code *LayerArchTest} classes name. */
@@ -205,7 +205,7 @@ class NamingConventionArchTest {
 	 * {@code CurrentPrincipal}, so no converter fails a request on its own reading of the security context. Since the
 	 * W30/W31 plan amendment of 2026-11-08 (SV-272) the rule names {@code CurrentPrincipal} too: spec 4.3 says a
 	 * converter reads no security context, and through that reader it would. SV-278 closes the other ways to the caller:
-	 * auth's {@code CurrentUser}, any Spring Security type and the servlet request's own methods; reading an address or a
+	 * auth's {@code CurrentUser}, any Spring Security type and the request's own methods; reading an address or a
 	 * header from the request stays allowed.
 	 */
 	@Test
@@ -221,7 +221,7 @@ class NamingConventionArchTest {
 	 * Clean-up spec N-14 (section 4.2): presentation may use domain enums, records and exceptions, but no repository
 	 * interface, no class that holds rules ({@code *Policy}, {@code *Rules}) and no aggregate of a {@code *LayerArchTest}.
 	 * ArchUnit counts method calls and field reads too, not only imports, but only by the class that owns the method, so
-	 * the second condition adds the types a called method takes and returns: an aggregate that is only passed through
+	 * the second condition adds the types a called method takes and returns and those of a read field: an aggregate that is only passed through
 	 * counts (SV-278). What stays is in
 	 * {@link #PRESENTATION_DOMAIN_ALLOWLIST}, which only shrinks, except that splitting a listed class replaces its entry
 	 * with the new classes.
@@ -238,7 +238,7 @@ class NamingConventionArchTest {
 		for (String entry : PRESENTATION_DOMAIN_ALLOWLIST.keySet()) {
 			DescribedPredicate<JavaClass> isEntry = DescribedPredicate.describe("are " + entry,
 					origin -> topLevelName(origin).equals(entry));
-			if (!classes.contains(entry)
+			if (!classes.contain(entry)
 					|| !presentationUsesNoRepositoryRulesOrAggregate(isEntry).evaluate(classes).hasViolation()) {
 				unneeded.add(entry);
 			}
@@ -273,24 +273,26 @@ class NamingConventionArchTest {
 				.of(noClasses().that().resideInAPackage(CORE + ".presentation..").and(origins)
 						.should().dependOnClassesThat(repositoryRulesOrAggregate()))
 				.and(classes().that().resideInAPackage(CORE + ".presentation..").and(origins)
-						.should(callNoMethodThatTakesOrReturns(repositoryRulesOrAggregate())));
+						.should(useNoMemberThatPasses(repositoryRulesOrAggregate())));
 	}
 
 	/** Reads the erased types of the call and, where the method is among the imported classes, its type arguments too. */
-	private static ArchCondition<JavaClass> callNoMethodThatTakesOrReturns(DescribedPredicate<JavaClass> forbidden) {
-		return new ArchCondition<>("call no method that takes or returns " + forbidden.getDescription()) {
+	private static ArchCondition<JavaClass> useNoMemberThatPasses(DescribedPredicate<JavaClass> forbidden) {
+		return new ArchCondition<>("use no method or field that passes " + forbidden.getDescription()) {
 			@Override
 			public void check(JavaClass origin, ConditionEvents events) {
 				for (JavaAccess<?> access : origin.getAccessesFromSelf()) {
-					if (!(access.getTarget() instanceof CodeUnitAccessTarget target)) {
-						continue;
+					Set<JavaClass> types = new HashSet<>();
+					if (access.getTarget() instanceof FieldAccessTarget field) {
+						types.add(field.getRawType());
+					} else if (access.getTarget() instanceof CodeUnitAccessTarget target) {
+						types.addAll(target.getRawParameterTypes());
+						types.add(target.getRawReturnType());
+						target.resolveMember().ifPresent(method -> {
+							types.addAll(method.getReturnType().getAllInvolvedRawTypes());
+							method.getParameterTypes().forEach(type -> types.addAll(type.getAllInvolvedRawTypes()));
+						});
 					}
-					Set<JavaClass> types = new HashSet<>(target.getRawParameterTypes());
-					types.add(target.getRawReturnType());
-					target.resolveMember().ifPresent(method -> {
-						types.addAll(method.getReturnType().getAllInvolvedRawTypes());
-						method.getParameterTypes().forEach(type -> types.addAll(type.getAllInvolvedRawTypes()));
-					});
 					types.stream().filter(forbidden).forEach(type -> events.add(SimpleConditionEvent.violated(origin,
 							access.getDescription() + " passes " + type.getName())));
 				}
@@ -299,9 +301,8 @@ class NamingConventionArchTest {
 	}
 
 	private static DescribedPredicate<JavaAccess<?>> readsTheCallerOfTheRequest() {
-		return DescribedPredicate.describe("the target reads the caller of a servlet request",
-				access -> CALLER_OF_REQUEST.contains(access.getName())
-						&& access.getTargetOwner().isAssignableTo(HttpServletRequest.class));
+		return DescribedPredicate.describe("the target reads the caller of a request",
+				access -> CALLER_OF_REQUEST.contains(access.getName()));
 	}
 
 	private static DescribedPredicate<JavaClass> allowlistedInPresentation() {
