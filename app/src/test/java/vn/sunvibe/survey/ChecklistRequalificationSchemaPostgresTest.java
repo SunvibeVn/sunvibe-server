@@ -42,6 +42,8 @@ class ChecklistRequalificationSchemaPostgresTest {
 
 	/** The last version before this slice. */
 	private static final String PREVIOUS_VERSION = "202611051011";
+	/** The version that adds the column. */
+	private static final String COLUMN_VERSION = "202611051940";
 
 	private static final OffsetDateTime T0 = OffsetDateTime.of(2026, 11, 4, 9, 0, 0, 0, ZoneOffset.UTC);
 	private static final String SALE = "01RQLSALE00000000000000001";
@@ -68,6 +70,8 @@ class ChecklistRequalificationSchemaPostgresTest {
 	private String oldLead;
 	private List<Map<String, Object>> oldChecklistsBefore;
 	private List<Map<String, Object>> oldChecklistsAfter;
+	private List<Map<String, Object>> storageBefore;
+	private List<Map<String, Object>> storageAfterTheColumn;
 
 	@BeforeAll
 	void migrateOldDatabaseWithRowsThenRequalification() {
@@ -82,7 +86,11 @@ class ChecklistRequalificationSchemaPostgresTest {
 		passed(newChecklist(oldLead, 1, newVisit(oldLead, 1, 1), 1));
 		newChecklist(oldLead, 2, newVisit(oldLead, 2, 1), 1);
 		oldChecklistsBefore = oldChecklists();
+		storageBefore = oldChecklistStorage();
 
+		Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(COLUMN_VERSION).load()
+				.migrate();
+		storageAfterTheColumn = oldChecklistStorage();
 		Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
 		oldChecklistsAfter = oldChecklists();
 	}
@@ -93,6 +101,16 @@ class ChecklistRequalificationSchemaPostgresTest {
 	}
 
 	// ==================== populated data (spec 5.2) ====================
+
+	/**
+	 * SV-157: the column is a metadata change. A rewrite of the table gives it a new file, and an UPDATE of a row gives
+	 * that row a new place and a new xmin.
+	 */
+	@Test
+	void migrate_addsTheColumn_withoutRewritingARow() {
+		assertEquals(2, storageBefore.size(), "no old row: the comparison proves nothing");
+		assertEquals(storageBefore, storageAfterTheColumn);
+	}
 
 	@Test
 	void migrate_populatedSchema_keepsRowsAndValidatesEveryConstraint() {
@@ -452,6 +470,12 @@ class ChecklistRequalificationSchemaPostgresTest {
 	/** A fresh 26-character id with the marker. */
 	private String id(String marker) {
 		return String.format("01RQL%s%017d", marker, sequence.incrementAndGet());
+	}
+
+	/** Where each old row lies: the file of the table, the place in it and the transaction that wrote it. */
+	private List<Map<String, Object>> oldChecklistStorage() {
+		return jdbc.queryForList("SELECT c.id, pg_relation_filenode('survey_checklists') AS file, c.ctid::text AS place,"
+				+ " c.xmin::text AS writer FROM survey_checklists c WHERE c.lead_id = ? ORDER BY c.id", oldLead);
 	}
 
 	private List<Map<String, Object>> oldChecklists() {
