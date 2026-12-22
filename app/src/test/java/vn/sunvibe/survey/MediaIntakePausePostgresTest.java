@@ -37,6 +37,7 @@ import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 import vn.sunvibe.survey.MediaApiTestSupport.RawUpload;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
 import vn.sunvibe.survey.core.application.exception.media.MediaIntakePausedException;
+import vn.sunvibe.survey.core.application.service.media.MediaOrphanGuard;
 import vn.sunvibe.survey.core.application.service.media.MediaProbeRunner;
 import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
@@ -368,7 +369,8 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 		String id = media.insertPhoto(draft.id(), sale.userId(), Row.REMOVED_READY,
 				Instant.now().minus(Duration.ofHours(26)), sha());
 		jdbc.update("update survey_media set content_delete_requested_at = ? where id = ?", ts(-25 * 3600), id);
-		MediaSweeper secondInstance = new MediaSweeper(mediaRepository, sets, jobs, variants, store, counters, slots,
+		MediaSweeper secondInstance = new MediaSweeper(mediaRepository, sets, jobs,
+				new MediaOrphanGuard(store, variants, false), store, counters, slots,
 				health, incidentRecorder, mediaSwitches, probes, listingRuns, clock, transactionManager);
 
 		CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(sweeper::sweep);

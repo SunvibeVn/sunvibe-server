@@ -79,7 +79,8 @@ A restore can bring back photo rows whose stored objects were deleted after the 
    survey_media WHERE content_missing_at >= '<start time>');`
    `UPDATE survey_media SET content_missing_at = NULL, version = version + 1 WHERE content_missing_at >= '<start time>';`
 5. **Then:** remove the property (and the force setting) and restart (they must not stay on). Let the sweep and the daily full listing remove
-   the orphans (objects no restored row references); check that no `ORPHAN_OVERDUE` incident stays open. Tell the
+   the orphans (objects no restored row references); check that no `ORPHAN_OVERDUE` incident stays open. When the
+   restored database has lost many rows they delete nothing instead and pause intake: section 6.1. Tell the
    holders of the marked photos to upload them again as new photos.
 
 ## 5. Index recovery
@@ -122,6 +123,30 @@ lock). Several ABANDONED runs in a row mean the listing cannot finish within 24 
 trigger far exceeded, or a page that fails every time (see the run's "stopped a run" error log), and it goes to the
 owner. Changing `undeleted_count`, `start_after_key`, `started_at` or `finished_at` by hand is not the procedure: they
 encode the run's outcome and the next due time.
+
+### 6.1 The orphan safety stop
+
+The store keeps no versions, so a photo deleted by mistake is gone. Before the sweep or the full listing deletes an
+object under `media/` that no database row references, it checks how many such objects there are. It deletes none of
+them when they are more than half of at least 20 objects over 60 minutes old: on one listed page, in the whole bucket
+(full listing), or among the most recent objects (both; the last 48 hours, or further back until 20 are found). That is
+the sign of an empty or wrongly restored database, or of an API started with the store settings of another environment.
+Raw sources under `quarantine/` are still deleted.
+
+What you see: the error log `Survey media orphan deletion stopped: N of M object(s) under media/ have no stored row`,
+an open `ORPHAN_OVERDUE` incident, and intake paused with `DELETION_OVERDUE`. The full listing also counts the objects it
+kept in `undeleted_count`, so a clean sweep does not open intake again. Reads and removals go on.
+
+1. Stop and compare: is this the right database for these buckets, and is it the backup you meant? Compare
+   `SELECT count(*), min(created_at), max(created_at) FROM survey_media_variants;` with what the bucket holds. Do not
+   delete anything in the bucket.
+2. **Wrong database or wrong bucket:** correct the connection or the store settings and restart. For a wrong backup,
+   restore the right one (section 4). The next sweep, and the next full listing if one had stopped, clear the pause.
+3. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): set
+   `APP_SURVEY_MEDIA_DELETE_ORPHANS_FORCE=true` on every instance (one without it would stop again) and restart. The
+   start logs that the stop is off. The sweep deletes the last 48 hours at once; the full listing deletes the rest in
+   its next run, at most 24 hours after the last one started, and intake opens after that. Then remove the property
+   and restart (it must not stay on). The delete cannot be undone.
 
 ## 7. Go-live and deploy checks
 

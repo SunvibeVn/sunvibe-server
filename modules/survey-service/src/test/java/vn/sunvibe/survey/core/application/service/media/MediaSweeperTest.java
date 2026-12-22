@@ -69,8 +69,8 @@ class MediaSweeperTest {
     private final Scanner scanner = new Scanner();
     private final MediaProbeRunner probes = new MediaProbeRunner(store, scanner, new Normalizer(), health, now::get);
     private final NoListingRuns listingRuns = new NoListingRuns();
-    private final MediaSweeper sweeper = new MediaSweeper(media, sets, jobs, variants, store, counters, slots,
-            health, new MediaIncidentRecorder(incidents, transactions), switches, probes, listingRuns,
+    private final MediaSweeper sweeper = new MediaSweeper(media, sets, jobs,
+            new MediaOrphanGuard(store, variants, false), store, counters, slots, health, new MediaIncidentRecorder(incidents, transactions), switches, probes, listingRuns,
             now::get, transactions);
 
     @Test

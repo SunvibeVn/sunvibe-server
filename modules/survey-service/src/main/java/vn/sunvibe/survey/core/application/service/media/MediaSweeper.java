@@ -38,16 +38,16 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaDomainRepositor
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaJobDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaListingRunDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainRepository;
-import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaVariantDomainRepository;
 
 /**
  * The sweep (survey-media spec 4.4 step 4, A-17, A-18): every 5 minutes and once at start-up, whatever processing
  * says. It reads {@code failure_seq} first; ends stale uploads and processing under the set and photo locks, one photo
  * or checklist per transaction, with store deletes outside the locks (mark, delete, confirm); deletes expired records,
- * left-over sources and orphans; records overdue deletions as incidents and pauses; records PROCESSING_OFF and stale
- * heartbeats while work is due; runs the probes; purges old budget rows and expired body slots; and, after a complete
- * sweep in which nothing failed or was overdue, resumes intake with the sequence it read first and closes the open
- * incidents. Times come from the application clock.
+ * left-over sources and orphans, those under {@code media/} only while {@link MediaOrphanGuard} finds their share
+ * normal; records overdue deletions as incidents and pauses; records PROCESSING_OFF and stale heartbeats while work is
+ * due; runs the probes; purges old budget rows and expired body slots; and, after a complete sweep in which nothing
+ * failed or was overdue, resumes intake with the sequence it read first and closes the open incidents. Times come from
+ * the application clock.
  */
 @Service
 public class MediaSweeper {
@@ -58,9 +58,7 @@ public class MediaSweeper {
     static final Duration EXPIRED_KEPT = Duration.ofHours(24);
     static final Duration QUARANTINE_ORPHAN_AGE = Duration.ofMinutes(55);
     static final Duration SOURCE_OVERDUE = Duration.ofMinutes(60);
-    static final Duration MEDIA_ORPHAN_AGE = Duration.ofMinutes(60);
     static final Duration ORPHAN_OVERDUE = Duration.ofHours(24);
-    static final Duration MEDIA_WINDOW = Duration.ofHours(48);
     static final Duration DELETION_OVERDUE = Duration.ofHours(24);
     static final Duration HEARTBEAT_STALE = Duration.ofMinutes(10);
     static final Duration BUDGETS_KEPT = Duration.ofHours(2);
@@ -73,7 +71,7 @@ public class MediaSweeper {
     private final SurveyMediaDomainRepository media;
     private final SurveyMediaSetDomainRepository sets;
     private final SurveyMediaJobDomainRepository jobs;
-    private final SurveyMediaVariantDomainRepository variants;
+    private final MediaOrphanGuard orphanGuard;
     private final MediaObjectStore store;
     private final MediaCountersRepository counters;
     private final SurveyMediaBodySlotDomainRepository slots;
@@ -86,7 +84,7 @@ public class MediaSweeper {
     private final TransactionTemplate transaction;
 
     public MediaSweeper(SurveyMediaDomainRepository media, SurveyMediaSetDomainRepository sets,
-                        SurveyMediaJobDomainRepository jobs, SurveyMediaVariantDomainRepository variants,
+                        SurveyMediaJobDomainRepository jobs, MediaOrphanGuard orphanGuard,
                         MediaObjectStore store, MediaCountersRepository counters,
                         SurveyMediaBodySlotDomainRepository slots, IntakeHealthRepository health,
                         MediaIncidentRecorder incidents, MediaSwitches switches, MediaProbeRunner probes,
@@ -95,7 +93,7 @@ public class MediaSweeper {
         this.media = media;
         this.sets = sets;
         this.jobs = jobs;
-        this.variants = variants;
+        this.orphanGuard = orphanGuard;
         this.store = store;
         this.counters = counters;
         this.slots = slots;
@@ -330,32 +328,35 @@ public class MediaSweeper {
     }
 
     /**
-     * {@code media/} objects over 60 minutes that no stored variant row references, listing only keys after
-     * {@code media/<the ULID time of now minus 48 hours>} (media ids are time-ordered server ULIDs).
+     * {@code media/} objects over 60 minutes that no stored variant row references, among the keys of the last 48 hours.
+     * They are found first and deleted after: an abnormal share deletes none and records them all (SV-213).
      */
     private boolean deleteMediaOrphans(Overdue overdue) {
         Instant now = clock.now();
-        boolean ok = true;
-        String after = "media/" + ulidTime(now.minus(MEDIA_WINDOW));
-        while (true) {
-            ObjectPage page = store.list(Bucket.MEDIA, "media/", after, PAGE);
-            List<ListedObject> old = page.objects().stream().filter(object -> object.lastModified() != null
-                    && !object.lastModified().isAfter(now.minus(MEDIA_ORPHAN_AGE))).toList();
-            Set<String> stored = variants.findStoredKeys(old.stream().map(ListedObject::key).toList());
-            for (ListedObject object : old) {
-                if (stored.contains(object.key())) {
-                    continue;
+        List<String> keys = new ArrayList<>();
+        MediaOrphanGuard.Share window = orphanGuard.share();
+        orphanGuard.eachPage(MediaOrphanGuard.recentStart(now), now, page -> {
+            window.add(page);
+            for (ListedObject orphan : page.orphans()) {
+                if (!orphan.lastModified().isAfter(now.minus(ORPHAN_OVERDUE))) {
+                    overdue.orphans.add(MediaOrphanGuard.photoIdOf(orphan.key()));
                 }
-                if (!object.lastModified().isAfter(now.minus(ORPHAN_OVERDUE))) {
-                    overdue.orphans.add(mediaIdOf(object.key()));
-                }
-                ok &= delete(Bucket.MEDIA, object.key());
+                keys.add(orphan.key());
             }
-            if (!page.truncated() || page.objects().isEmpty()) {
-                return ok;
-            }
-            after = page.objects().get(page.objects().size() - 1).key();
+            return true;
+        });
+        if (keys.isEmpty()) {
+            return true;
         }
+        if (orphanGuard.stopsRecent(window, now)) {
+            keys.forEach(key -> overdue.orphans.add(MediaOrphanGuard.photoIdOf(key)));
+            return true;
+        }
+        boolean ok = true;
+        for (String key : keys) {
+            ok &= delete(Bucket.MEDIA, key);
+        }
+        return ok;
     }
 
     // ==================== health ====================
