@@ -18,6 +18,7 @@ import org.springframework.stereotype.Controller;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.properties.CanBeAnnotated;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -33,7 +34,10 @@ class PresentationLayerArchTest {
 
 	private static final String CORE = "vn.sunvibe.*.core";
 
-	/** The modules whose controllers serve staff with these four roles only; others also know LISTING_REVIEWER. */
+	/**
+	 * The modules this rule covers. Their public and owner controllers carry no {@code @PreAuthorize}, so it says nothing
+	 * about them. Listing also serves LISTING_REVIEWER; brokerage names the same four roles but is not covered yet.
+	 */
 	private static final String[] STAFF_MODULES = {"vn.sunvibe.acquisition.core..", "vn.sunvibe.property.core..",
 			"vn.sunvibe.survey.core.."};
 
@@ -47,6 +51,8 @@ class PresentationLayerArchTest {
 	private static final Pattern ROLE_EXPRESSION =
 			Pattern.compile("hasRole\\('\\w+'\\)|hasAnyRole\\('\\w+'(?:\\s*,\\s*'\\w+')*\\)");
 	private static final Pattern ROLE_NAME = Pattern.compile("'(\\w+)'");
+
+	private static final String COMPOSED = " has @PreAuthorize through another annotation, which this rule does not read";
 
 	private static JavaClasses classes;
 
@@ -90,12 +96,16 @@ class PresentationLayerArchTest {
 			@Override
 			public void check(JavaClass controller, ConditionEvents events) {
 				Set<String> ofClass = STAFF_ROLES;
-				if (controller.isAnnotatedWith(PreAuthorize.class)) {
+				if (isOnlyMetaAnnotated(controller)) {
+					events.add(SimpleConditionEvent.violated(controller, controller.getName() + COMPOSED));
+				} else if (controller.isAnnotatedWith(PreAuthorize.class)) {
 					ofClass = check(controller.getName(), controller.getAnnotationOfType(PreAuthorize.class), STAFF_ROLES,
 							controller, events);
 				}
 				for (JavaMethod method : controller.getAllMethods()) {
-					if (method.isAnnotatedWith(PreAuthorize.class)) {
+					if (isOnlyMetaAnnotated(method)) {
+						events.add(SimpleConditionEvent.violated(controller, method.getFullName() + COMPOSED));
+					} else if (method.isAnnotatedWith(PreAuthorize.class)) {
 						check(method.getFullName(), method.getAnnotationOfType(PreAuthorize.class), ofClass, controller,
 								events);
 					}
@@ -114,6 +124,11 @@ class PresentationLayerArchTest {
 				return roles.get();
 			}
 		};
+	}
+
+	/** True for an annotation that carries {@code @PreAuthorize} itself: its roles would not be read. */
+	private static boolean isOnlyMetaAnnotated(CanBeAnnotated target) {
+		return target.isMetaAnnotatedWith(PreAuthorize.class) && !target.isAnnotatedWith(PreAuthorize.class);
 	}
 
 	/** The roles of a plain {@code hasRole} or {@code hasAnyRole}; empty for any other expression. */

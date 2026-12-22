@@ -1,15 +1,13 @@
 package vn.sunvibe.architecture;
 
-import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
-import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
-import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.name;
-import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -59,11 +57,13 @@ class AcquisitionLayerArchTest {
 				.check(classes);
 	}
 
-	/** Rebuilding a stored lead, consent, territory or History row elsewhere would skip the checks of its factory. */
+	/** Rebuilding a stored lead, consent, territory or History row elsewhere would skip the checks of its factory; {@code X::load} counts. */
 	@Test
 	void load_ofDomainObjects_isCalledOnlyByPersistence() {
 		noClasses().that().resideOutsideOfPackage(ROOT + ".infrastructure.persistence..")
-				.should().callMethodWhere(target(name("load")).and(target(owner(resideInAPackage(DOMAIN)))))
+				.should().accessTargetWhere(DescribedPredicate.describe("the target is load of a domain class",
+						access -> access.getName().equals("load")
+								&& JavaClass.Predicates.resideInAPackage(DOMAIN).test(access.getTargetOwner())))
 				.check(classes);
 	}
 

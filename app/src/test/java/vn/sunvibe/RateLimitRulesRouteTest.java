@@ -69,9 +69,11 @@ class RateLimitRulesRouteTest {
 	void everyRule_limitsARoute() {
 		Map<String, Set<String>> routes = routesByRule();
 
-		assertFalse(properties.rules().isEmpty());
-		assertEquals(List.of(), properties.rules().stream().map(RateLimitRulesRouteTest::name)
-				.filter(rule -> !routes.containsKey(rule)).toList(), "rules that limit no route");
+		List<String> names = properties.rules().stream().map(RateLimitRulesRouteTest::name).toList();
+		assertFalse(names.isEmpty());
+		assertEquals(names.stream().distinct().toList(), names, "a second rule for one method and path never applies");
+		assertEquals(List.of(), names.stream().filter(rule -> !routes.containsKey(rule)).toList(),
+				"rules that limit no route");
 	}
 
 	@Test
@@ -80,7 +82,8 @@ class RateLimitRulesRouteTest {
 
 		assertEquals(new TreeSet<>(WILDCARD_ROUTES.keySet()), properties.rules().stream()
 				.filter(rule -> PathPatternParser.defaultInstance.parse(rule.path()).hasPatternSyntax())
-				.map(RateLimitRulesRouteTest::name).collect(Collectors.toCollection(TreeSet::new)));
+				.map(RateLimitRulesRouteTest::name).collect(Collectors.toCollection(TreeSet::new)),
+				"a wildcard rule and its routes belong in WILDCARD_ROUTES");
 		WILDCARD_ROUTES.forEach((rule, expected) -> {
 			Set<String> covered = routes.getOrDefault(rule, Set.of());
 			assertTrue(covered.containsAll(expected), rule + " covers " + covered + ", expected " + expected);

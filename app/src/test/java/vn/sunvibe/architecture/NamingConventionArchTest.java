@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
@@ -271,34 +270,41 @@ class NamingConventionArchTest {
 		noClasses().that().areTopLevelClasses().should().resideInAPackage(CORE + ".domain.policy").check(classes);
 	}
 
-	/** Naming standard, the word {@code Row} (SV-279): one row as it is stored or read: a record or a projection. */
+	/**
+	 * Naming standard, the word {@code Row} (SV-279): one row as it is stored or read, so a record of the domain or the
+	 * projection interface of a JPA query; never an entity or a DTO.
+	 */
 	@Test
-	void rows_areRecordsOrProjections() {
-		classes().that().resideInAPackage(CORE + "..").and().haveSimpleNameEndingWith("Row")
-				.should().beRecords().orShould().beInterfaces()
+	void rows_areDomainRecordsOrQueryProjections() {
+		classes().that().resideInAPackage(CORE + "..").and().haveSimpleNameEndingWith("Row").and().areNotInterfaces()
+				.should().beRecords().andShould().resideInAPackage(CORE + ".domain..")
+				.check(classes);
+		classes().that().resideInAPackage(CORE + "..").and().haveSimpleNameEndingWith("Row").and().areInterfaces()
+				.should().resideInAPackage(PERSISTENCE_REPOSITORY)
 				.check(classes);
 	}
 
 	/**
 	 * Naming standard, the words {@code Checks} and {@code Steps} (SV-279): collaborators of a use case implementation, so
-	 * they sit beside it and run in its transaction. Neither opens one, and neither is the use case.
+	 * they sit beside it, and neither is the use case.
 	 */
 	@Test
 	void checksAndSteps_areCollaboratorsOfAService() {
-		classes().that().resideInAPackage(CORE + "..")
-				.and(HasName.Predicates.nameMatching(".*(Checks|Steps)"))
-				.should().resideInAPackage(CORE + ".application.service..")
+		checksAndSteps().should().resideInAPackage(CORE + ".application.service..")
 				.andShould().notBeAnnotatedWith(Service.class)
-				.andShould().notBeAnnotatedWith(Transactional.class)
+				.andShould().notBeAssignableTo(JavaClass.Predicates.simpleNameEndingWith("UseCase"))
 				.check(classes);
 	}
 
-	/** The same words: the methods open no transaction either. */
+	/** The same words: they run in the transaction of their caller, so neither annotation nor template opens one. */
 	@Test
-	void checksAndSteps_methodsOpenNoTransaction() {
-		noMethods().that().areDeclaredInClassesThat(HasName.Predicates.nameMatching("vn\\.sunvibe\\..*(Checks|Steps)"))
-				.should().beAnnotatedWith(Transactional.class)
+	void checksAndSteps_openNoTransaction() {
+		checksAndSteps().should().onlyDependOnClassesThat().resideOutsideOfPackage("org.springframework.transaction..")
 				.check(classes);
+	}
+
+	private static GivenClassesConjunction checksAndSteps() {
+		return classes().that().resideInAPackage(CORE + "..").and(HasName.Predicates.nameMatching(".*(Checks|Steps)"));
 	}
 
 	private static ArchRule presentationUsesNoRepositoryRulesOrAggregate(DescribedPredicate<JavaClass> origins) {
