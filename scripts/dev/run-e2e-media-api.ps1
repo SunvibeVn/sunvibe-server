@@ -44,6 +44,8 @@ try {
     & .\gradlew.bat :app:bootRun "--args=$arguments"
 }
 finally {
+    # Compose reports on stderr; under 'Stop' Windows PowerShell 5.1 ends the script on it, before the store is deleted (SV-137)
+    $ErrorActionPreference = 'Continue'
     docker compose -f $compose down 2>$null | Out-Null
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
     Write-Host "survey-media e2e: stopped; store root $root deleted"
