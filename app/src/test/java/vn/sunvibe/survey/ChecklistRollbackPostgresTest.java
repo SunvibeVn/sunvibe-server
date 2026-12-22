@@ -43,11 +43,11 @@ import vn.sunvibe.survey.ChecklistReviewApiSupport.Ready;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyLeadPort;
 
 /**
- * A checklist command is one transaction (survey-checklist spec 5.5): when its History insert, the last write but the
- * access log, fails, nothing of the command stays. The double delegates to the real port, then throws, only for the lead
- * the test names.
- * The commands of a submitted record and its photos are checked against every row of the lead, and each runs once more
- * without the failure, so a refusal for another reason cannot pass for a rollback (SV-254). Needs Docker.
+ * A checklist command is one transaction (survey-checklist spec 5.5): when its History insert, the last write (only a
+ * decision logs its access after it), fails, nothing of the command stays. The double delegates to the real port, then
+ * throws, only for the lead the test names. The commands of a submitted record and its photos are checked against the
+ * lead's checklist and photo rows, and each runs once more without the failure, so a refusal for another reason cannot
+ * pass for a rollback (SV-254). Needs Docker.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,

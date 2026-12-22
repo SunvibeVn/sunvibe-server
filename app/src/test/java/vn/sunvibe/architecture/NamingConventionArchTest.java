@@ -221,8 +221,8 @@ class NamingConventionArchTest {
 	 * Clean-up spec N-14 (section 4.2): presentation may use domain enums, records and exceptions, but no repository
 	 * interface, no class that holds rules ({@code *Policy}, {@code *Rules}) and no aggregate of a {@code *LayerArchTest}.
 	 * ArchUnit counts method calls and field reads too, not only imports, but only by the class that owns the method, so
-	 * the second condition adds the types a called method takes and returns and those of a read field: an aggregate that is only passed through
-	 * counts (SV-278). What stays is in
+	 * the second condition adds the types a called method takes and returns and those of a read field: an aggregate that
+	 * is only passed through counts (SV-278). What stays is in
 	 * {@link #PRESENTATION_DOMAIN_ALLOWLIST}, which only shrinks, except that splitting a listed class replaces its entry
 	 * with the new classes.
 	 */
@@ -276,7 +276,7 @@ class NamingConventionArchTest {
 						.should(useNoMemberThatPasses(repositoryRulesOrAggregate())));
 	}
 
-	/** Reads the erased types of the call and, where the method is among the imported classes, its type arguments too. */
+	/** Reads the erased types of a call or field and, for a method of the imported classes, its type arguments too. */
 	private static ArchCondition<JavaClass> useNoMemberThatPasses(DescribedPredicate<JavaClass> forbidden) {
 		return new ArchCondition<>("use no method or field that passes " + forbidden.getDescription()) {
 			@Override
