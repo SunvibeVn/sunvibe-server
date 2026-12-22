@@ -267,8 +267,8 @@ class MediaSchedulingStartupTest {
                 }
             });
         }
-        // execute() returns before the thread runs, and a slot counts as busy only once it does
-        assertTrue(running.await(10, TimeUnit.SECONDS), "both worker threads started");
+        // a starting pool thread counts as free for a moment, just before it takes its task
+        assertTrue(running.await(10, TimeUnit.SECONDS), "both tasks run");
         assertEquals(0, scheduling.freeWorkerThreads(), "every worker slot is busy");
         MediaProbeRunner runner = new MediaProbeRunner(h.store, scanner, normalizer, h.health, h.clock);
 
