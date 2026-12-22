@@ -13,7 +13,7 @@ RUN sed -i -E "s#^URIs: http://deb.debian.org/(debian|debian-security)\$#URIs: h
       /etc/apt/sources.list.d/debian.sources \
  && ! grep -r "deb.debian.org" /etc/apt/sources.list.d \
  && apt-get update -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 -o APT::Update::Error-Mode=any \
- && apt-get upgrade -y -o Acquire::Retries=5 \
+ && apt-get upgrade -y --with-new-pkgs -o Acquire::Retries=5 \
  && apt-get install -y --no-install-recommends -o Acquire::Retries=5 \
       imagemagick=8:7.1.1.43+dfsg1-1+deb13u15 \
       libimage-exiftool-perl=13.25+dfsg-1 \

@@ -61,7 +61,7 @@ spring:
         # writes personal data (name, phone, email, address) to the logs; the constraint name is still logged
         logServerErrorDetail: false
 # One public answer, GET /actuator/health: UP or DOWN and nothing else (SV-098; what a host may conclude from it:
-# scripts/ops/README.md section 12). HealthEndpointApiTest holds each line.
+# scripts/ops/README.md section 12). HealthEndpointApiTest holds that answer. No rate limit on purpose: security.md.
 management:
   endpoints:
     web:

@@ -122,8 +122,9 @@ class HealthEndpointApiTest {
 
 	@Test
 	void health_databaseGone_answersDownAndNothingElse() throws Exception {
-		HealthContributor database = contributors.unregisterContributor("db");
+		HealthContributor database = contributors.getContributor("db");
 		assertInstanceOf(DataSourceHealthIndicator.class, database);
+		contributors.unregisterContributor("db");
 		try {
 			contributors.registerContributor("db", new DataSourceHealthIndicator(
 					new DriverManagerDataSource("jdbc:postgresql://localhost:1/nobody-answers", "nobody", "")));

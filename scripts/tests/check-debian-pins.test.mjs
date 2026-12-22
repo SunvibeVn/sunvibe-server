@@ -1,4 +1,4 @@
-// Behavior of scripts/ci/check-debian-pins.sh (SV-220): 0 when no package of an image is behind Debian's security archive,
+// Behavior of scripts/ci/check-debian-pins.sh (SV-220): 0 when no package of an image is behind Debian,
 // 1 with the names when one is, 2 when it could not tell. The image Dockerfiles install from a dated snapshot, so this
 // check alone says that a fix is out: anything unclear must be red. A stub `docker` first on PATH stands in for Docker;
 // the comparison inside the image runs for real in the weekly job, first against an image known to be behind.
@@ -13,7 +13,9 @@ import { findBash, REPO_DIR, writeFile } from "./helpers.mjs";
 const read = (...path) => readFileSync(join(REPO_DIR, ...path), "utf8").replace(/\r\n/g, "\n");
 const INSTALLS = "FROM debian:trixie-slim\nRUN apt-get install -y \\\n      libvips42t64=8.16.1-1 \\\n      libstdc++6=14.2.0-19\n";
 const CURRENT = "compared 120 900";
-const KNOWN_BEHIND = `behind libc6 2.41-12+deb13u4 2.41-12+deb13u6\n${CURRENT}`;
+const LIBC = "behind libc6 2.41-12+deb13u4 2.41-12+deb13u6";
+const BASE_FILES = "behind base-files 13.8+deb13u7 13.8+deb13u8";
+const KNOWN_BEHIND = `${BASE_FILES}\n${LIBC}\n${CURRENT}`;
 
 /** Runs the check over `files`; `answers` maps an image's folder name (or `known`) to what the container prints. */
 function check(answers, { files = { "docker/one/Dockerfile": INSTALLS }, env = {} } = {}) {
@@ -59,8 +61,8 @@ test("packagesBehind_failWithTheirNames_andSayWhichArePinned", () => {
     { env: { GITHUB_ACTIONS: "true" } },
   );
   assert.equal(status, 1, output);
-  assert.match(output, /^BEHIND docker\/one\/Dockerfile: libheif1 1\.23\.6-2, the fix is 1\.23\.7-2$/m);
-  assert.match(output, /^BEHIND docker\/one\/Dockerfile: libstdc\+\+6 14\.2\.0-19, the fix is 14\.2\.0-20 \(pinned\)$/m);
+  assert.match(output, /^BEHIND docker\/one\/Dockerfile: libheif1 1\.23\.6-2, Debian has 1\.23\.7-2$/m);
+  assert.match(output, /^BEHIND docker\/one\/Dockerfile: libstdc\+\+6 14\.2\.0-19, Debian has 14\.2\.0-20 \(pinned\)$/m);
   assert.match(output, /^::error file=docker\/one\/Dockerfile::.*: libheif1 libstdc\+\+6$/m);
 });
 
@@ -77,9 +79,12 @@ test("everyImage_isAskedAndNamed", () => {
 });
 
 test("anImageKnownToBeBehindThatPasses_isABlindCheck", () => {
-  const { status, output } = check({ known: CURRENT, one: CURRENT });
-  assert.equal(status, 2, output);
-  assert.match(output, /blind/);
+  // libc6 is behind in the security archive, base-files in the stable archive alone: each proves one of the two
+  for (const [known, missed] of [[CURRENT, "libc6"], [`${LIBC}\n${CURRENT}`, "base-files"], [`${BASE_FILES}\n${CURRENT}`, "libc6"]]) {
+    const { status, output } = check({ known, one: CURRENT });
+    assert.equal(status, 2, output);
+    assert.match(output, new RegExp(`${missed} .*blind`));
+  }
 });
 
 test("anAnswerThatIsNotWhole_isNeverAPass", () => {
@@ -99,11 +104,12 @@ test("everyImageDockerfileThatInstallsPackages_usesOneDatedSnapshot", () => {
   const files = readdirSync(join(REPO_DIR, "docker"), { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && readdirSync(join(REPO_DIR, "docker", entry.name)).includes("Dockerfile"))
     .map((entry) => ({ name: entry.name, text: read("docker", entry.name, "Dockerfile") }))
-    .filter(({ text }) => /apt-get .*install/.test(text));
-  assert.deepEqual(files.map(({ name }) => name).filter((name) => name === "media-processor"), ["media-processor"]);
+    .filter(({ text }) => /\bapt(-get)?\b[^&|;]*\binstall\b/.test(text));
+  assert.deepEqual(files.map(({ name }) => name).filter((name) => name.startsWith("media-")).sort(), ["media-fixtures", "media-processor"]);
   const dates = files.map(({ name, text }) => {
     const date = /^ARG DEBIAN_SNAPSHOT=(\d{8}T\d{6}Z)$/m.exec(text)?.[1];
     assert.ok(date, name);
+    assert.match(text, /^FROM debian[:@]/m, `${name}: the check finds its images by this line`);
     assert.match(text, /snapshot\.debian\.org\/archive\/\\1\/\$\{DEBIAN_SNAPSHOT\}/, name);
     return date;
   });

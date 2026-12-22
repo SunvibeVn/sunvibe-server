@@ -1073,10 +1073,13 @@ image. `docker inspect` on the container prints its secrets.
 thing, whether the API gets a working database connection. Mail, the photo store, ClamAV and the photo processor are left
 out on purpose: without them the API still serves everything else.
 
-- Use GET: a HEAD is answered 401. Give the check a timeout of about 5 seconds and count no answer as DOWN: with the
+- Use GET: a HEAD is answered 401. Give the check a timeout of about 5 seconds and count no answer as a failure: with the
   database gone or every connection taken, the 503 comes only after the pool's 30 seconds.
-- **It may take an instance out of traffic or call somebody. It must not restart the API by itself:** a restart does not
-  bring a database back, and the API does not start without one. A host that can only restart on a failed check needs the
+- Act on several failures in a row (three, 10 to 30 seconds apart), never on one: a short moment with every connection
+  taken fails a check while the API still serves.
+- **What a failure does: it calls somebody.** With one instance, taking it out of traffic closes the whole API; that is
+  for a host with a second one. **It must not restart the API by itself:** a restart does not bring a database back, and
+  the API does not start without one. A host that can only restart on a failed check needs the
   liveness answer first, which is not open today: `management.endpoint.health.probes.enabled: true`, a rule for
   `/actuator/health/liveness` in `SecurityConfig`, and the tests of `HealthEndpointApiTest` changed with them.
 - At a start it answers nothing until the migrations are done; give the host's check that long before it counts.
@@ -1085,8 +1088,13 @@ out on purpose: without them the API still serves everything else.
 
 `docker/media-processor` and `docker/media-fixtures` install from `snapshot.debian.org` as it was on `DEBIAN_SNAPSHOT`, so
 their packages change only when that date does. The workflow `Debian pins` compares them with Debian's live security
-archive every Monday and fails with the names of the packages that are behind. It can be started by hand (Actions, Debian
-pins, Run workflow), or run as `bash scripts/ci/check-debian-pins.sh` on a machine with Docker. When it is red:
+and stable archives every Monday and fails with the names of the packages that are behind. It can be started by hand (Actions, Debian
+pins, Run workflow), or run as `bash scripts/ci/check-debian-pins.sh` on a machine with Docker.
+
+**Nothing else says that a fix is out.** GitHub mails a failed scheduled run only to the person who last changed its
+schedule, and it switches scheduled workflows off in a public repository after 60 days without activity. So before each
+deploy, and once a month, look at the last run: green, and less than 8 days old. Who gets the alert is open (SV-221).
+When it is red:
 
 1. Set `DEBIAN_SNAPSHOT` in both Dockerfiles to a time after the fix came out, the same in both.
 2. A package marked `(pinned)` also gets its new version in the Dockerfile. A build that cannot find a pinned version
@@ -1094,6 +1102,8 @@ pins, Run workflow), or run as `bash scripts/ci/check-debian-pins.sh` on a machi
 3. Run the check again until it passes, and open a pull request: its build runs the processor's tests on the new image.
 4. After the merge, build the processor image on each host that runs it and set the new `processor.version` there.
 
+The check knows neither a hole that Debian has not fixed yet, nor the API and ClamAV images, nor what a host runs: a host
+with an older image is behind while the job is green. The scan of ADR-011 before the go-live of the photos stays due.
 "cannot tell" (exit 2) is no verdict: Debian or the snapshot service did not answer, or a build failed. Run it again.
 
 ## 13. The first administrator of an environment (SV-142; auth-email-access hardening spec HO-7)
