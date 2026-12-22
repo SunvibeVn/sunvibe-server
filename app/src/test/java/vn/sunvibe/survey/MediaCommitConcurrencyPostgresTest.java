@@ -1,7 +1,6 @@
 package vn.sunvibe.survey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -11,8 +10,8 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -34,7 +33,8 @@ import vn.sunvibe.survey.MediaApiTestSupport.RawUpload;
 /**
  * Concurrent content uploads on PostgreSQL (survey-media spec 4.4 step 2, 5.4; SM-9; plan Task A14): the conditional
  * claim lets one upload of a photo in, the other answers 409 MEDIA_UPLOAD_IN_PROGRESS, one source is stored, and
- * concurrent commits on one checklist never deadlock. Needs Docker.
+ * concurrent commits on one checklist never deadlock. The commands of a race all wait at once behind the media-set row the
+ * test holds ({@link MediaApiTestSupport#race}). Needs Docker.
  */
 class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 
@@ -52,6 +52,9 @@ class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private DataSource dataSource;
 
 	private SurveyApiTestSupport survey;
 	private ChecklistApiTestSupport checklists;
@@ -111,13 +114,14 @@ class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 		byte[] bytes = MediaApiTestSupport.bytes(512 * 1024, 71);
 		String id = media.created(sale, checklistId, bytes);
 
-		List<Result> results = parallel(2, i -> media.put(sale, id, bytes));
+		Callable<Result> put = () -> media.put(sale, id, bytes);
+		// both have read the photo as waiting for its content when the first of them claims it
+		List<Result> results = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool,
+				List.of(put, put), 2);
 
-		for (Result result : results) {
-			assertTrue(result.status() == 202 || (result.status() == 409
-					&& "MEDIA_UPLOAD_IN_PROGRESS".equals(result.body().path("code").asString())), result.rawBody());
-		}
-		assertTrue(results.stream().anyMatch(r -> r.status() == 202));
+		assertEquals(202, results.get(0).status(), results.get(0).rawBody());
+		assertEquals(409, results.get(1).status(), results.get(1).rawBody());
+		assertEquals("MEDIA_UPLOAD_IN_PROGRESS", results.get(1).body().path("code").asString());
 		assertEquals("PROCESSING", status(id));
 		assertEquals(1, sources(id));
 	}
@@ -126,19 +130,30 @@ class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 	void pgStatDeadlocks_unchanged() throws Exception {
 		long before = deadlocks();
 		String checklistId = draft();
-		List<byte[]> files = new ArrayList<>();
-		List<String> ids = new ArrayList<>();
-		for (int i = 0; i < 3; i++) {
-			byte[] bytes = MediaApiTestSupport.bytes(128 * 1024, 80 + i);
-			files.add(bytes);
-			ids.add(media.created(sale, checklistId, bytes));
+		List<RawUpload> uploads = new ArrayList<>();
+		List<Callable<String>> commits = new ArrayList<>();
+		List<String> statuses;
+		try {
+			for (int i = 0; i < 3; i++) {
+				byte[] bytes = MediaApiTestSupport.bytes(128 * 1024, 80 + i);
+				String id = media.created(sale, checklistId, bytes);
+				RawUpload upload = media.openUpload(sale, id, bytes.length, MediaApiTestSupport.digest(bytes));
+				uploads.add(upload);
+				upload.send(Arrays.copyOf(bytes, bytes.length - 1));
+				awaitStatus(id, "RECEIVING");
+				commits.add(() -> upload.send(Arrays.copyOfRange(bytes, bytes.length - 1, bytes.length))
+						.answer(30_000).get(":status"));
+			}
+			statuses = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool, commits,
+					3);
+		} finally {
+			for (RawUpload upload : uploads) {
+				upload.close();
+			}
 		}
-
-		List<Result> results = parallel(3, i -> media.put(sale, ids.get(i), files.get(i)));
 		Thread.sleep(1_500);
 
-		assertTrue(results.stream().allMatch(r -> r.status() == 202), results.stream().map(Result::rawBody)
-				.toList().toString());
+		assertEquals(List.of("202", "202", "202"), statuses);
 		assertEquals(before, deadlocks());
 	}
 
@@ -147,24 +162,6 @@ class MediaCommitConcurrencyPostgresTest extends MediaApiTestBase {
 	private String draft() throws Exception {
 		Visit visit = checklists.visited(leader, sale);
 		return checklists.started(sale, visit.appointmentId());
-	}
-
-	@FunctionalInterface
-	private interface Call {
-		Result apply(int index) throws Exception;
-	}
-
-	private List<Result> parallel(int n, Call call) throws Exception {
-		List<Callable<Result>> calls = new ArrayList<>();
-		for (int i = 0; i < n; i++) {
-			int index = i;
-			calls.add(() -> call.apply(index));
-		}
-		List<Result> results = new ArrayList<>();
-		for (Future<Result> future : pool.invokeAll(calls, 120, TimeUnit.SECONDS)) {
-			results.add(future.get());
-		}
-		return results;
 	}
 
 	private String status(String mediaId) {

@@ -36,7 +36,8 @@ import vn.sunvibe.survey.MediaApiTestSupport.Row;
 /**
  * Concurrent creates on PostgreSQL (survey-media spec 4.4 step 1, 5.4 lock order, A-3, A-5; SM-5, SM-9; plan Task
  * A13): the per-user advisory lock and the set lock serialize them, the 100 cap holds under parallel creates, the
- * first creates of a checklist share one set row, a twin create is a replay, and nothing deadlocks. Needs Docker.
+ * first creates of a checklist share one set row, a twin create is a replay, and nothing deadlocks. The creates of a
+ * race all wait at once behind a lock the test holds ({@link MediaApiTestSupport#race}). Needs Docker.
  */
 class MediaCreateConcurrencyPostgresTest extends MediaApiTestBase {
 
@@ -95,8 +96,9 @@ class MediaCreateConcurrencyPostgresTest extends MediaApiTestBase {
 		media.insertPhotos(checklistId, sale.userId(), Row.READY, 80, earlier, 1000L, "cap-ready");
 		media.insertPhotos(checklistId, sale.userId(), Row.AWAITING_CONTENT, 19, earlier, 1000L, "cap-pending");
 
-		List<Result> results = parallel(10, i -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
-				MediaApiTestSupport.sha("cap-parallel-" + i))));
+		List<Result> results = parallel(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), 10,
+				i -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
+						MediaApiTestSupport.sha("cap-parallel-" + i))));
 
 		assertEquals(1, results.stream().filter(r -> r.status() == 201).count(), statuses(results));
 		List<Result> refused = results.stream().filter(r -> r.status() != 201).toList();
@@ -113,8 +115,9 @@ class MediaCreateConcurrencyPostgresTest extends MediaApiTestBase {
 	void tenParallelFirstCreatesWithoutSetRow_oneSetRowTenPhotosDistinctNumbers() throws Exception {
 		String checklistId = draft();
 
-		List<Result> results = parallel(10, i -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
-				MediaApiTestSupport.sha("first-parallel-" + i))));
+		List<Result> results = parallel(MediaApiTestSupport.holdUserLock(dataSource, jdbc, sale.userId()), 10,
+				i -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
+						MediaApiTestSupport.sha("first-parallel-" + i))));
 
 		assertTrue(results.stream().allMatch(r -> r.status() == 201), statuses(results));
 		assertEquals(1, media.setRows(checklistId));
@@ -152,8 +155,9 @@ class MediaCreateConcurrencyPostgresTest extends MediaApiTestBase {
 		long before = deadlocks();
 		String checklistId = draft();
 
-		List<Result> results = parallel(10, i -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
-				MediaApiTestSupport.sha("deadlock-" + (i % 3)))));
+		List<Result> results = parallel(MediaApiTestSupport.holdUserLock(dataSource, jdbc, sale.userId()), 10,
+				i -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
+						MediaApiTestSupport.sha("deadlock-" + (i % 3)))));
 		Thread.sleep(1_500);
 
 		assertTrue(results.stream().allMatch(r -> r.status() == 201 || r.status() == 409), statuses(results));
@@ -168,17 +172,14 @@ class MediaCreateConcurrencyPostgresTest extends MediaApiTestBase {
 		return checklists.started(sale, visit.appointmentId());
 	}
 
-	private List<Result> parallel(int n, Call call) throws Exception {
+	/** {@code n} calls that all wait behind the held lock before it is let go. */
+	private List<Result> parallel(MediaApiTestSupport.HeldLock held, int n, Call call) throws Exception {
 		List<Callable<Result>> calls = new ArrayList<>();
 		for (int i = 0; i < n; i++) {
 			int index = i;
 			calls.add(() -> call.apply(index));
 		}
-		List<Result> results = new ArrayList<>();
-		for (Future<Result> future : pool.invokeAll(calls, 120, TimeUnit.SECONDS)) {
-			results.add(future.get());
-		}
-		return results;
+		return MediaApiTestSupport.race(held, pool, calls, n);
 	}
 
 	/** One request of a parallel batch. */
