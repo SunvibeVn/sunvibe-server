@@ -15,7 +15,8 @@ public record ListingRevisionPhotosResponse(
         int revisionNo,
         @ArraySchema(arraySchema = @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                 description = "Of a Draft, the photos it holds now, the ones still waiting for their bytes included; of"
-                        + " any other revision, the received ones; in the order they were added, at most 20"))
+                        + " any other revision, the received ones; at most 20, in the Sale's order: a photo without a"
+                        + " place comes last, by the time it was added"))
         List<ListingPhotoItemResponse> photos,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         ListingPhotoConsentResponse consent,

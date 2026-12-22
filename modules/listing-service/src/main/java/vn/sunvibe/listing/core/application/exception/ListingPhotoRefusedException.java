@@ -13,6 +13,8 @@ public final class ListingPhotoRefusedException extends RuntimeException {
 
     /** Why the command was refused: the name is the error code. */
     public enum Reason {
+        /** listing-publish US-3 AC-1, E-7: E05 answers for the unit, and it may not be advertised at all now. */
+        ADVERTISING_RIGHT_OFF(409, "This unit may not be advertised now."),
         /** listing-publish US-3 AC-1, BR-5: the unit's current permission does not allow listing photos. */
         PHOTO_PERMISSION_OFF(409, "Listing photos of this unit are not permitted now."),
         /** listing-publish US-3 AC-1, BR-5: it does not allow photos of the outside. */

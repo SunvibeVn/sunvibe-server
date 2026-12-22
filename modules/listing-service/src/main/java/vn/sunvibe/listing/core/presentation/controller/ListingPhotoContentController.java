@@ -90,7 +90,8 @@ public class ListingPhotoContentController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED,"
                     + " CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, MEDIA_CONTENT_ALREADY_RECEIVED, MEDIA_UPLOAD_EXPIRED"
-                    + " (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, PHOTO_PERMISSION_OFF,"
+                    + " (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, ADVERTISING_RIGHT_OFF (the unit may not be"
+                    + " advertised now at all), PHOTO_PERMISSION_OFF (its photo consent is off),"
                     + " EXTERIOR_PERMISSION_OFF, PHOTO_SAME_AS_SURVEY (the file is a survey photo),"
                     + " PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has received the file) or"
                     + " PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)",

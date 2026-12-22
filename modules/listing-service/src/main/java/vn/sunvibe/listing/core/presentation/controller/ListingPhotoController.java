@@ -92,7 +92,8 @@ public class ListingPhotoController {
                     + " no such revision: one answer for all",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "MEDIA_UPLOAD_DISABLED, " + LISTING_STATE
-                    + ", IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), PHOTO_PERMISSION_OFF,"
+                    + ", IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), ADVERTISING_RIGHT_OFF (the"
+                    + " unit may not be advertised now at all), PHOTO_PERMISSION_OFF (its photo consent is off),"
                     + " EXTERIOR_PERMISSION_OFF, PHOTO_LIMIT_REACHED (20 photos), PHOTO_SAME_AS_SURVEY (the file is a"
                     + " survey photo), PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has the file) or"
                     + " PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)",

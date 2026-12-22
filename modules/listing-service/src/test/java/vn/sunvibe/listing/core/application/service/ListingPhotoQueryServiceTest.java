@@ -183,20 +183,20 @@ class ListingPhotoQueryServiceTest {
     @Test
     void revisionPhotos_consentLimitMayUpload() {
         RevisionPhotosView open = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
-        assertEquals(new RevisionPhotosView(1, List.of(), true, false, 20, true), open);
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, true), open);
         assertTrue(rights.calls().stream().noneMatch(call -> call.startsWith("answerUnderShareLock")));
 
         ListingViewer leaderNotDrafter = new ListingViewer("01LEADER", Set.of("ROLE_SALE_LEADER"));
-        assertEquals(new RevisionPhotosView(1, List.of(), true, false, 20, false),
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, false),
                 service.revisionPhotos(LISTING, 1, leaderNotDrafter));
         assertFalse(serviceWith(settings(false)).revisionPhotos(LISTING, 1, SALE_VIEWER).mayUpload());
 
         rights.review(review(false, false));
-        assertEquals(new RevisionPhotosView(1, List.of(), false, false, 20, false),
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, true, 20, false),
                 service.revisionPhotos(LISTING, 1, SALE_VIEWER));
         StubAdvertisingRightPort silent = new StubAdvertisingRightPort();
         silent.standing(standing(false, SALE));
-        assertEquals(new RevisionPhotosView(1, List.of(), false, false, 20, false), new ListingPhotoQueryService(
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, false, 20, false), new ListingPhotoQueryService(
                 listings, photos, silent, photographers, staff, settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER));
 
         rights.review(review(true, true));
@@ -212,6 +212,19 @@ class ListingPhotoQueryServiceTest {
         RevisionPhotosView full = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
         assertEquals(20, full.photos().size());
         assertFalse(full.mayUpload());
+    }
+
+    /** E06-S13 spec 4.3: E05 without an answer for the pair is no right to advertise. */
+    @Test
+    void revisionPhotos_noAnswerOfE05_advertisingAllowedFalse() {
+        assertTrue(service.revisionPhotos(LISTING, 1, SALE_VIEWER).advertisingAllowed());
+        StubAdvertisingRightPort silent = new StubAdvertisingRightPort();
+        silent.standing(standing(false, SALE));
+
+        RevisionPhotosView view = new ListingPhotoQueryService(listings, photos, silent, photographers, staff,
+                settings(true)).revisionPhotos(LISTING, 1, SALE_VIEWER);
+
+        assertFalse(view.advertisingAllowed());
     }
 
     @Test

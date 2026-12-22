@@ -24,7 +24,8 @@ public class ListingPhotoResponseConverter {
 
     public ListingRevisionPhotosResponse toRevisionPhotos(RevisionPhotosView view) {
         return new ListingRevisionPhotosResponse(view.revisionNo(), view.photos().stream().map(this::toItem).toList(),
-                new ListingPhotoConsentResponse(view.interior(), view.exterior()), view.limit(), view.mayUpload());
+                new ListingPhotoConsentResponse(view.interior(), view.exterior(), view.advertisingAllowed()),
+                view.limit(), view.mayUpload());
     }
 
     public ListingPhotographersResponse toPhotographers(PhotographersView view) {

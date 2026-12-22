@@ -21,6 +21,7 @@ import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
 import vn.sunvibe.listing.core.application.shared.external.account.PhotographerDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
@@ -360,11 +361,16 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     /**
      * listing-publish US-3 AC-1, BR-5: the unit's current photo permission, read while E05's agreement row is held under
      * its share lock, so a permission taken back at the same time waits for this command or is seen by it. No answer is
-     * no permission.
+     * no permission. When E05 says that the unit may not be advertised at all, that is the refusal (US-3 E-7): the photo
+     * consent, which E05 then answers as off, is not what is missing.
      */
     private void requirePermission(ListingRow row, SpaceLabel label) {
-        Optional<AdvertisingReviewFacts> review = rights.answerUnderShareLock(row.unitId(), row.agreementId())
-                .flatMap(answer -> rights.review(row.unitId(), row.agreementId()));
+        Optional<AdvertisingAnswerFacts> answer = rights.answerUnderShareLock(row.unitId(), row.agreementId());
+        if (answer.isPresent() && !answer.get().allowed()) {
+            throw refused(Reason.ADVERTISING_RIGHT_OFF);
+        }
+        Optional<AdvertisingReviewFacts> review =
+                answer.flatMap(given -> rights.review(row.unitId(), row.agreementId()));
         if (!PhotoPermissionPolicy.mayUpload(review.map(AdvertisingReviewFacts::interiorPhotos).orElse(false))) {
             throw refused(Reason.PHOTO_PERMISSION_OFF);
         }

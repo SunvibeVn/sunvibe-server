@@ -5927,7 +5927,7 @@
                 }
               }
             },
-            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, MEDIA_CONTENT_ALREADY_RECEIVED, MEDIA_UPLOAD_EXPIRED (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, PHOTO_PERMISSION_OFF, EXTERIOR_PERMISSION_OFF, PHOTO_SAME_AS_SURVEY (the file is a survey photo), PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has received the file) or PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)"
+            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, MEDIA_CONTENT_ALREADY_RECEIVED, MEDIA_UPLOAD_EXPIRED (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, ADVERTISING_RIGHT_OFF (the unit may not be advertised now at all), PHOTO_PERMISSION_OFF (its photo consent is off), EXTERIOR_PERMISSION_OFF, PHOTO_SAME_AS_SURVEY (the file is a survey photo), PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has received the file) or PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)"
           },
           "413" : {
             "content" : {
@@ -7012,7 +7012,7 @@
                 }
               }
             },
-            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), PHOTO_PERMISSION_OFF, EXTERIOR_PERMISSION_OFF, PHOTO_LIMIT_REACHED (20 photos), PHOTO_SAME_AS_SURVEY (the file is a survey photo), PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has the file) or PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)"
+            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), ADVERTISING_RIGHT_OFF (the unit may not be advertised now at all), PHOTO_PERMISSION_OFF (its photo consent is off), EXTERIOR_PERMISSION_OFF, PHOTO_LIMIT_REACHED (20 photos), PHOTO_SAME_AS_SURVEY (the file is a survey photo), PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has the file) or PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)"
           },
           "413" : {
             "content" : {
@@ -23105,6 +23105,10 @@
       "ListingPhotoConsent" : {
         "type" : "object",
         "properties" : {
+          "advertisingAllowed" : {
+            "type" : "boolean",
+            "description" : "The unit may be advertised now at all; when false, interior and exterior are false too, whatever the photo consent says"
+          },
           "exterior" : {
             "type" : "boolean",
             "description" : "Photos of the outside are allowed too"
@@ -23114,7 +23118,7 @@
             "description" : "Listing photos of the unit are allowed"
           }
         },
-        "required" : [ "exterior", "interior" ]
+        "required" : [ "advertisingAllowed", "exterior", "interior" ]
       },
       "ListingPhotoCreateRequest" : {
         "type" : "object",
@@ -24116,7 +24120,7 @@
           },
           "photos" : {
             "type" : "array",
-            "description" : "Of a Draft, the photos it holds now, the ones still waiting for their bytes included; of any other revision, the received ones; in the order they were added, at most 20",
+            "description" : "Of a Draft, the photos it holds now, the ones still waiting for their bytes included; of any other revision, the received ones; at most 20, in the Sale's order: a photo without a place comes last, by the time it was added",
             "items" : {
               "$ref" : "#/components/schemas/ListingPhotoItem"
             }

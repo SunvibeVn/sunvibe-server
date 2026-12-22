@@ -118,8 +118,8 @@ class ListingPhotoOpenApiTest {
 		List<String> state = List.of("LISTING_ARCHIVED", "CONCURRENT_MODIFICATION", "REVISION_NOT_DRAFT");
 		assertCodes("post", PHOTOS, "400", "VALIDATION_FAILED", "MALFORMED_REQUEST");
 		assertCodes("post", PHOTOS, "409", state.toArray(String[]::new));
-		assertCodes("post", PHOTOS, "409", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "PHOTO_PERMISSION_OFF",
-				"EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY",
+		assertCodes("post", PHOTOS, "409", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "ADVERTISING_RIGHT_OFF",
+				"PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY",
 				"PHOTO_NOT_REUSABLE");
 		assertCodes("post", PHOTOS, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("post", PHOTOS, "415", "MALFORMED_REQUEST");
@@ -130,8 +130,8 @@ class ListingPhotoOpenApiTest {
 		assertCodes("put", CONTENT, "400", "MALFORMED_REQUEST", "Content-Length", "Content-Digest", "body");
 		assertCodes("put", CONTENT, "409", state.toArray(String[]::new));
 		assertCodes("put", CONTENT, "409", "MEDIA_UPLOAD_DISABLED", "MEDIA_CONTENT_ALREADY_RECEIVED",
-				"MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF",
-				"PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_NOT_REUSABLE");
+				"MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "ADVERTISING_RIGHT_OFF", "PHOTO_PERMISSION_OFF",
+				"EXTERIOR_PERMISSION_OFF", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_NOT_REUSABLE");
 		assertCodes("put", CONTENT, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("put", CONTENT, "415", "MALFORMED_REQUEST", "Content-Type");
 		assertCodes("put", CONTENT, "422", "PHOTO_DETAILS_REFUSED", "capturedOn.TOO_EARLY");
@@ -231,7 +231,8 @@ class ListingPhotoOpenApiTest {
 		assertSchema("ListingRevisionPhotos", Map.of("revisionNo", "integer int32", "photos",
 				"array of #/components/schemas/ListingPhotoItem", "consent", "#/components/schemas/ListingPhotoConsent",
 				"limit", "integer int32", "mayUpload", "boolean"));
-		assertSchema("ListingPhotoConsent", Map.of("interior", "boolean", "exterior", "boolean"));
+		assertSchema("ListingPhotoConsent",
+				Map.of("interior", "boolean", "exterior", "boolean", "advertisingAllowed", "boolean"));
 		assertSchema("ListingPhotographers", Map.of("items", "array of #/components/schemas/ListingPhotographer"));
 		assertSchema("ListingPhotographer", Map.of("userId", "string", "displayName", "string"));
 

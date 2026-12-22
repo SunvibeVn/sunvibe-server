@@ -88,7 +88,7 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                                 names.get(member.photo().photographerId()), now))
                         .toList(),
                 interior, review.map(AdvertisingReviewFacts::exteriorPhotos).orElse(false),
-                ListingPhotoRules.MAX_PHOTOS, mayUpload);
+                review.map(AdvertisingReviewFacts::allowed).orElse(false), ListingPhotoRules.MAX_PHOTOS, mayUpload);
     }
 
     @Override
