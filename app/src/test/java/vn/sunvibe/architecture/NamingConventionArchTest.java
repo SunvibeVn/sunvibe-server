@@ -3,28 +3,38 @@ package vn.sunvibe.architecture;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 
 import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
+import com.tngtech.archunit.core.domain.AccessTarget.FieldAccessTarget;
+import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.lang.ArchCondition;
+import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.CompositeArchRule;
+import com.tngtech.archunit.lang.ConditionEvents;
+import com.tngtech.archunit.lang.SimpleConditionEvent;
 import com.tngtech.archunit.lang.syntax.elements.GivenClassesConjunction;
 
 import jakarta.persistence.AttributeConverter;
 
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLead;
+import vn.sunvibe.auth.core.application.shared.CurrentUser;
 import vn.sunvibe.auth.core.domain.model.user.aggregate.AppUser;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
@@ -53,7 +63,9 @@ class NamingConventionArchTest {
 
 	/**
 	 * N-14: the top-level presentation classes that may still use a repository, rules or an aggregate, each with its
-	 * reason; their nested classes follow them. The list only shrinks.
+	 * reason; their nested classes follow them. The list only shrinks, and an entry that is no longer needed fails
+	 * {@link #presentationDomainAllowlist_everyEntryIsStillNeeded}. {@code PropertyController} came with the wider rule of
+	 * SV-278: it is no new use, the rule did not see it before.
 	 */
 	private static final Map<String, String> PRESENTATION_DOMAIN_ALLOWLIST = Map.of(
 			"vn.sunvibe.survey.core.presentation.converter.ChecklistResponseConverter",
@@ -62,7 +74,12 @@ class NamingConventionArchTest {
 					+ " (application/shared)",
 			"vn.sunvibe.property.core.presentation.converter.PropertyCreateResponseConverter",
 			"PropertyFindByIdUseCase returns the Property aggregate; a result record would change that use case and"
-					+ " PropertyFindByIdService, outside presentation (W31 plan Task E1)");
+					+ " PropertyFindByIdService, outside presentation (W31 plan Task E1)",
+			"vn.sunvibe.property.core.presentation.controller.property.PropertyController",
+			"hands the Property of the same use case to PropertyCreateResponseConverter, and leaves with it");
+
+	/** N-13: the ways a servlet request, or Spring's web request around it, names the signed-in caller. */
+	private static final Set<String> CALLER_OF_REQUEST = Set.of("getUserPrincipal", "getRemoteUser", "isUserInRole");
 
 	/** N-14: the aggregates the {@code *LayerArchTest} classes name. */
 	private static final Set<String> AGGREGATES = Set.of(
@@ -187,28 +204,46 @@ class NamingConventionArchTest {
 	 * Clean-up spec N-13: a converter maps what it is given. The caller comes from a resolver or
 	 * {@code CurrentPrincipal}, so no converter fails a request on its own reading of the security context. Since the
 	 * W30/W31 plan amendment of 2026-11-08 (SV-272) the rule names {@code CurrentPrincipal} too: spec 4.3 says a
-	 * converter reads no security context, and through that reader it would.
+	 * converter reads no security context, and through that reader it would. SV-278 closes the other ways to the caller:
+	 * auth's {@code CurrentUser}, any Spring Security type and the request's own methods; reading an address or a
+	 * header from the request stays allowed.
 	 */
 	@Test
 	void presentationConverters_doNotReadTheSecurityContext() {
 		noClasses().that().resideInAPackage(PRESENTATION_CONVERTER)
-				.should().dependOnClassesThat().belongToAnyOf(SecurityContextHolder.class, CurrentPrincipal.class)
+				.should().dependOnClassesThat(JavaClass.Predicates.belongToAnyOf(CurrentPrincipal.class, CurrentUser.class)
+						.or(JavaClass.Predicates.resideInAPackage("org.springframework.security..")))
+				.orShould().accessTargetWhere(readsTheCallerOfTheRequest())
 				.check(classes);
 	}
 
 	/**
 	 * Clean-up spec N-14 (section 4.2): presentation may use domain enums, records and exceptions, but no repository
 	 * interface, no class that holds rules ({@code *Policy}, {@code *Rules}) and no aggregate of a {@code *LayerArchTest}.
-	 * ArchUnit counts method calls and field reads too, not only imports. What stays is in
+	 * ArchUnit counts method calls and field reads too, not only imports, but only by the class that owns the method, so
+	 * the second condition adds the types a called method takes and returns and those of a read field: an aggregate that
+	 * is only passed through counts (SV-278). What stays is in
 	 * {@link #PRESENTATION_DOMAIN_ALLOWLIST}, which only shrinks, except that splitting a listed class replaces its entry
 	 * with the new classes.
 	 */
 	@Test
 	void presentation_usesNoRepositoryRulesOrAggregate() {
-		noClasses().that().resideInAPackage(CORE + ".presentation..")
-				.and(DescribedPredicate.not(allowlistedInPresentation()))
-				.should().dependOnClassesThat(repositoryRulesOrAggregate())
-				.check(classes);
+		presentationUsesNoRepositoryRulesOrAggregate(DescribedPredicate.not(allowlistedInPresentation())).check(classes);
+	}
+
+	/** N-14: the list only shrinks, so an entry whose class is gone or needs no exception any more has to go (SV-278). */
+	@Test
+	void presentationDomainAllowlist_everyEntryIsStillNeeded() {
+		Set<String> unneeded = new TreeSet<>();
+		for (String entry : PRESENTATION_DOMAIN_ALLOWLIST.keySet()) {
+			DescribedPredicate<JavaClass> isEntry = DescribedPredicate.describe("are " + entry,
+					origin -> topLevelName(origin).equals(entry));
+			if (!classes.contain(entry)
+					|| !presentationUsesNoRepositoryRulesOrAggregate(isEntry).evaluate(classes).hasViolation()) {
+				unneeded.add(entry);
+			}
+		}
+		assertEquals(Set.of(), unneeded, "entries of the N-14 allowlist that no violation needs");
 	}
 
 	/**
@@ -231,6 +266,43 @@ class NamingConventionArchTest {
 	@Test
 	void domainPolicy_hasNoLooseClass() {
 		noClasses().that().areTopLevelClasses().should().resideInAPackage(CORE + ".domain.policy").check(classes);
+	}
+
+	private static ArchRule presentationUsesNoRepositoryRulesOrAggregate(DescribedPredicate<JavaClass> origins) {
+		return CompositeArchRule
+				.of(noClasses().that().resideInAPackage(CORE + ".presentation..").and(origins)
+						.should().dependOnClassesThat(repositoryRulesOrAggregate()))
+				.and(classes().that().resideInAPackage(CORE + ".presentation..").and(origins)
+						.should(useNoMemberThatPasses(repositoryRulesOrAggregate())));
+	}
+
+	/** Reads the erased types of a call or field and, for a method of the imported classes, its type arguments too. */
+	private static ArchCondition<JavaClass> useNoMemberThatPasses(DescribedPredicate<JavaClass> forbidden) {
+		return new ArchCondition<>("use no method or field that passes " + forbidden.getDescription()) {
+			@Override
+			public void check(JavaClass origin, ConditionEvents events) {
+				for (JavaAccess<?> access : origin.getAccessesFromSelf()) {
+					Set<JavaClass> types = new HashSet<>();
+					if (access.getTarget() instanceof FieldAccessTarget field) {
+						types.add(field.getRawType());
+					} else if (access.getTarget() instanceof CodeUnitAccessTarget target) {
+						types.addAll(target.getRawParameterTypes());
+						types.add(target.getRawReturnType());
+						target.resolveMember().ifPresent(method -> {
+							types.addAll(method.getReturnType().getAllInvolvedRawTypes());
+							method.getParameterTypes().forEach(type -> types.addAll(type.getAllInvolvedRawTypes()));
+						});
+					}
+					types.stream().filter(forbidden).forEach(type -> events.add(SimpleConditionEvent.violated(origin,
+							access.getDescription() + " passes " + type.getName())));
+				}
+			}
+		};
+	}
+
+	private static DescribedPredicate<JavaAccess<?>> readsTheCallerOfTheRequest() {
+		return DescribedPredicate.describe("the target reads the caller of a request",
+				access -> CALLER_OF_REQUEST.contains(access.getName()));
 	}
 
 	private static DescribedPredicate<JavaClass> allowlistedInPresentation() {
