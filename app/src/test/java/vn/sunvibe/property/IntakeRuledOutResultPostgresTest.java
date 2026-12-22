@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.LinkedHashMap;
@@ -10,14 +11,16 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * SV-302: a manager ruled that the lead's earlier result is another asset, so no legal target is left and the gate asks
  * for reconciliation (property-create BR-20, D5-12: nothing lifts it). The gate reads the ruling from the cases of the
- * current row alone; these tests ask whether it survives the row. Needs Docker.
+ * current row alone; the first tests ask whether it survives the row, the pins hold what must not stop. Needs Docker.
  */
 class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 
@@ -45,6 +48,163 @@ class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 		close(ruledOut.leadId());
 
 		assertNeedsReconciliation(ruledOut.leadId());
+		assertTrue(reasons(blockOk(leader, ruledOut.leadId())).contains("NOT_QUALIFIED"));
+	}
+
+	// ==================== Pins: what does not stop the gate ====================
+
+	@Test
+	void closedLead_withoutARuling_isOnlyNotQualified() throws Exception {
+		Passed first = house(unique("Closed Unruled"));
+		createdHouse(first, owner());
+
+		close(first.leadId());
+
+		JsonNode block = blockOk(leader, first.leadId());
+		assertTrue(reasons(block).contains("NOT_QUALIFIED"), block.path("gate").toString());
+		assertNoReconciliation(first.leadId());
+	}
+
+	@Test
+	void noRuling_afterANewSurvey_isReady() throws Exception {
+		Passed first = house(unique("Never Ruled"));
+		createdHouse(first, owner());
+
+		surveyedAgain(first, unique("Never Ruled Again"));
+
+		assertReady(first.leadId());
+	}
+
+	/** A create that hits another property: the ruling frees the create and says nothing about its own result. */
+	@Test
+	void rulingOnAnotherProperty_afterANewSurvey_isReady() throws Exception {
+		String street = unique("Two Houses");
+		seeded(street, owner().userId());
+		Passed first = house(street);
+		TestUser owner = owner();
+		checked(first, owner);
+		SurveyApiTestSupport.ok(createTarget(first.leadId(), null));
+		decided(first.leadId(), "DIFFERENT_ASSET");
+		SurveyApiTestSupport.ok(createTarget(first.leadId(), null));
+		available(first.leadId(), first.spaceIds(), "VACANT");
+		completed(first.leadId());
+
+		surveyedAgain(first, unique("Two Houses Again"));
+
+		assertReady(first.leadId());
+	}
+
+	/** A LINK_PLACE case on the earlier result that ends in SAME_ASSET is no ruling against it. */
+	@Test
+	void linkPlaceCaseRuledTheSameAsset_afterANewSurvey_isReady() throws Exception {
+		Passed first = house(unique("Same House"));
+		TestUser owner = owner();
+		JsonNode result = createdHouse(first, owner);
+		String propertyId = result.path("propertyId").asString();
+		Passed again = surveyedAgain(first, unique("Same House Typed Twice"));
+		checked(again, owner);
+		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, again.spaceIds(), List.of(unitOf(propertyId))));
+		assertEquals("CASE_OPEN", blockOk(sale, first.leadId()).path("status").asString());
+		assertReady(first.leadId());
+		decided(first.leadId(), "SAME_ASSET");
+
+		surveyedAgain(again, unique("Same House Third"));
+
+		assertReady(first.leadId());
+	}
+
+	/**
+	 * S-22 and S-26: a ruling binds its own intake and scope (property-create intake spec 4.7). Here
+	 * the property was ruled out before it was the lead's result, a later intake linked to it at a matching place, and LINK
+	 * to it works again at the next survey.
+	 */
+	@Test
+	void propertyRuledOutBeforeItWasTheResult_afterANewSurvey_isReady() throws Exception {
+		TestUser owner = owner();
+		String street = unique("Later The Result");
+		String propertyId = seeded(street, owner.userId());
+		Passed first = house(unique("Wrong Address"));
+		checked(first, owner);
+		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, first.spaceIds(), List.of(unitOf(propertyId))));
+		decided(first.leadId(), "DIFFERENT_ASSET");
+		Passed second = surveyedAgain(first, street);
+		checked(second, owner);
+		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, second.spaceIds(), List.of(unitOf(propertyId))));
+		available(first.leadId(), second.spaceIds(), "VACANT");
+		assertEquals(propertyId, completed(first.leadId()).path("propertyId").asString());
+		assertReady(first.leadId());
+
+		Passed third = surveyedAgain(second, street);
+
+		assertReady(first.leadId());
+		checked(third, owner);
+		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, third.spaceIds(), List.of(unitOf(propertyId))));
+	}
+
+	/** Why a ruling can never stand on the completed row itself: an open case of that row reads closed. */
+	@Test
+	void openCaseOfACompletedRow_takesNoRuling() throws Exception {
+		String street = unique("Completed Row");
+		seeded(street, owner().userId());
+		Passed first = house(street);
+		checked(first, owner());
+		SurveyApiTestSupport.ok(createTarget(first.leadId(), null));
+		decided(first.leadId(), "DIFFERENT_ASSET");
+		SurveyApiTestSupport.ok(createTarget(first.leadId(), null));
+		available(first.leadId(), first.spaceIds(), "VACANT");
+		completed(first.leadId());
+		String caseId = latestCase(first.leadId());
+		jdbc.update("update inventory_duplicate_cases set status = 'OPEN', outcome = null, basis = null,"
+				+ " decided_by_user_id = null, decided_at = null, version = 0 where id = ?", caseId);
+
+		assertRefused(409, "INTAKE_STATE", ruled(caseId, "DIFFERENT_ASSET"));
+	}
+
+	// ==================== Helpers ====================
+
+	private Passed surveyedAgain(Passed before, String street) throws Exception {
+		fixture.requalify(leader, before.checklistId(), "OTHER");
+		return fixture.revisit(leader, sale, before.leadId(), "WHOLE", "HOUSE", street, "A1");
+	}
+
+	private void assertReady(String leadId) throws Exception {
+		JsonNode gate = blockOk(leader, leadId).path("gate");
+		assertTrue(gate.path("ready").asBoolean(), gate.toString());
+	}
+
+	private void assertNoReconciliation(String leadId) throws Exception {
+		JsonNode block = blockOk(leader, leadId);
+		assertFalse(reasons(block).contains(RECONCILIATION), block.path("gate").toString());
+	}
+
+	/** A property at this address, with an ownership row and one unit. */
+	private String seeded(String address, String ownerId) {
+		String id = property(ownerId, WARD, WARD_NAME, address, "HOUSE", AddressNormalizer.normalize(address));
+		ownership(id, ownerId);
+		unit(id, "U1", "AVAILABLE");
+		return id;
+	}
+
+	private String unitOf(String propertyId) {
+		return jdbc.queryForObject("select id from units where property_id = ?", String.class, propertyId);
+	}
+
+	/** A manager's ruling on the lead's latest case. */
+	private void decided(String leadId, String outcome) throws Exception {
+		SurveyApiTestSupport.ok(ruled(latestCase(leadId), outcome));
+	}
+
+	private String latestCase(String leadId) {
+		return jdbc.queryForObject("select c.id from inventory_duplicate_cases c join inventory_intakes i on i.id = c.intake_id"
+				+ " where i.lead_id = ? order by c.created_at desc, c.id desc limit 1", String.class, leadId);
+	}
+
+	private Result ruled(String caseId, String outcome) throws Exception {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("outcome", outcome);
+		body.put("basis", "Checked both files");
+		body.put("expectedVersion", 0);
+		return api.post(manager, CASES + "/" + caseId + "/decision", body);
 	}
 
 	private void assertNeedsReconciliation(String leadId) throws Exception {
@@ -64,13 +224,7 @@ class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 		checked(again, owner);
 		SurveyApiTestSupport.ok(linkTarget(first.leadId(), propertyId, again.spaceIds(), List.of(unitId)));
 		assertEquals("CASE_OPEN", blockOk(sale, first.leadId()).path("status").asString());
-		String caseId = jdbc.queryForObject("select id from inventory_duplicate_cases where candidate_property_id = ?",
-				String.class, propertyId);
-		Map<String, Object> body = new LinkedHashMap<>();
-		body.put("outcome", "DIFFERENT_ASSET");
-		body.put("basis", "Another house");
-		body.put("expectedVersion", 0);
-		SurveyApiTestSupport.ok(api.post(manager, CASES + "/" + caseId + "/decision", body));
+		decided(first.leadId(), "DIFFERENT_ASSET");
 		assertNeedsReconciliation(first.leadId());
 		return again;
 	}
