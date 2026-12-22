@@ -20,7 +20,9 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -34,6 +36,8 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.CODE;
@@ -62,13 +66,14 @@ class ListingPublicationQueryServiceTest {
     private static final ListingPublicationView.DisplayAnswer HOLDS =
             new ListingPublicationView.DisplayAnswer(true, List.of(), List.of());
 
+    private final InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository();
     private InMemoryListingRepository listings = new InMemoryListingRepository();
     private StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private StubUnitInventoryPort units = new StubUnitInventoryPort();
 
     private ListingPublicationQueryService service() {
-        return new ListingPublicationQueryService(listings, rights, new DisplayConditionsAssembler(rights, units,
-                listings));
+        return new ListingPublicationQueryService(listings, photos, rights, new DisplayConditionsAssembler(rights,
+                units, listings));
     }
 
     @Test
@@ -202,14 +207,14 @@ class ListingPublicationQueryServiceTest {
 
         assertEquals(new LiveDifferenceView(2, LiveDifferenceView.Comparison.COMPARED,
                 new LiveDifferenceView.LiveRevision(1, CREATED, live, RevisionFixtures.inEffectTerms()),
-                List.of(ComparedPart.TITLE)), view);
+                List.of(ComparedPart.TITLE), new PhotoDifference(List.of(), List.of(), false, false)), view);
     }
 
     @Test
     void liveDifference_noLive_noLiveRevision() {
         world(ListingState.UNPUBLISHED, false, approved(1, RevisionFixtures.inEffectTerms()));
 
-        assertEquals(new LiveDifferenceView(1, LiveDifferenceView.Comparison.NO_LIVE_REVISION, null, List.of()),
+        assertEquals(new LiveDifferenceView(1, LiveDifferenceView.Comparison.NO_LIVE_REVISION, null, List.of(), null),
                 service().liveDifference(LISTING, 1, REVIEWER));
     }
 
@@ -217,8 +222,29 @@ class ListingPublicationQueryServiceTest {
     void liveDifference_isLive_isLiveRevision() {
         world(ListingState.PUBLISHED, false, live(1));
 
-        assertEquals(new LiveDifferenceView(1, LiveDifferenceView.Comparison.IS_LIVE_REVISION, null, List.of()),
+        assertEquals(new LiveDifferenceView(1, LiveDifferenceView.Comparison.IS_LIVE_REVISION, null, List.of(), null),
                 service().liveDifference(LISTING, 1, REVIEWER));
+    }
+
+    /** E06-S13 spec 4.8, S13-AC-10: photos are read and answered only when two revisions are compared. */
+    @Test
+    void liveDifference_notCompared_photosNullNoPhotoRead() {
+        world(ListingState.UNPUBLISHED, false, approved(1, RevisionFixtures.inEffectTerms()));
+        LiveDifferenceView noLive = service().liveDifference(LISTING, 1, REVIEWER);
+        world(ListingState.PUBLISHED, false, live(1));
+        LiveDifferenceView isLive = service().liveDifference(LISTING, 1, REVIEWER);
+
+        assertAll(
+                () -> assertEquals(LiveDifferenceView.Comparison.NO_LIVE_REVISION, noLive.comparison()),
+                () -> assertNull(noLive.photosOrNull()),
+                () -> assertEquals(LiveDifferenceView.Comparison.IS_LIVE_REVISION, isLive.comparison()),
+                () -> assertNull(isLive.photosOrNull()),
+                () -> assertEquals(List.of(), photos.calls()));
+
+        // the live revision compared with another one: the members of both, and nothing else of the photos
+        world(ListingState.PUBLISHED, false, live(1), RevisionFixtures.pending(2));
+        assertNotNull(service().liveDifference(LISTING, 2, REVIEWER).photosOrNull());
+        assertEquals(List.of("findMembers", "findMembers"), photos.calls());
     }
 
     @Test

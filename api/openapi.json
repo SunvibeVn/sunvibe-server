@@ -6608,7 +6608,7 @@
             "description" : "INTERNAL_ERROR"
           }
         },
-        "summary" : "Copy a Live, Approved or Needs changes revision into a new Draft with its content and terms snapshot",
+        "summary" : "Copy a Live, Approved or Needs changes revision into a new Draft with its content, its terms snapshot and its photos that may be used again",
         "tags" : [ "Listing" ]
       }
     },
@@ -6815,7 +6815,7 @@
                 }
               }
             },
-            "description" : "COMPARED with the live revision and the parts that differ, NO_LIVE_REVISION or IS_LIVE_REVISION"
+            "description" : "COMPARED with the live revision, the parts that differ and what differs in the photos (added, taken out, another cover, another order), NO_LIVE_REVISION or IS_LIVE_REVISION"
           },
           "401" : {
             "content" : {
@@ -6858,7 +6858,7 @@
             "description" : "INTERNAL_ERROR (also for a live revision read without its terms snapshot)"
           }
         },
-        "summary" : "What a revision changes against the live revision: its title, description, features and terms by value",
+        "summary" : "What a revision changes against the live revision: its title, description, features and terms by value, and its photos",
         "tags" : [ "Listing" ]
       }
     },
@@ -23003,10 +23003,10 @@
         "properties" : {
           "changedParts" : {
             "type" : "array",
-            "description" : "The parts of the asked revision that differ from the live one by value, in this order; TERMS when the values of the two snapshots differ, not their source or capture time; empty unless comparison is COMPARED",
+            "description" : "The parts of the asked revision that differ from the live one by value, in this order; TERMS when the values of the two snapshots differ, not their source or capture time; PHOTOS when a photo was added or taken out, or the cover or the order changed; empty unless comparison is COMPARED",
             "items" : {
               "type" : "string",
-              "enum" : [ "TITLE", "DESCRIPTION", "FEATURES", "TERMS" ]
+              "enum" : [ "TITLE", "DESCRIPTION", "FEATURES", "TERMS", "PHOTOS" ]
             }
           },
           "comparison" : {
@@ -23022,13 +23022,21 @@
             } ],
             "description" : "The live revision; null unless comparison is COMPARED"
           },
+          "photos" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ListingPhotoDifference"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What differs in the photos the two revisions show; empty lists and false when nothing does; null unless comparison is COMPARED"
+          },
           "revisionNo" : {
             "type" : "integer",
             "format" : "int32",
             "description" : "The revision asked"
           }
         },
-        "required" : [ "changedParts", "comparison", "live", "revisionNo" ]
+        "required" : [ "changedParts", "comparison", "live", "photos", "revisionNo" ]
       },
       "ListingLiveRevision" : {
         "type" : "object",
@@ -23184,6 +23192,34 @@
           }
         },
         "required" : [ "caption", "capturedOn", "contentSha256", "photographerId", "sizeBytes", "spaceLabel", "takenAtUnit", "takenWhilePermitted", "unitUnoccupied", "uploadKey" ]
+      },
+      "ListingPhotoDifference" : {
+        "type" : "object",
+        "properties" : {
+          "addedPhotoIds" : {
+            "type" : "array",
+            "description" : "The photos of the asked revision that the live one does not have, in the asked revision's order",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "coverChanged" : {
+            "type" : "boolean",
+            "description" : "Another cover, or a cover on one side only"
+          },
+          "orderChanged" : {
+            "type" : "boolean",
+            "description" : "The photos both revisions have stand in another order"
+          },
+          "removedPhotoIds" : {
+            "type" : "array",
+            "description" : "The photos of the live revision that the asked one does not have, in the live revision's order",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "addedPhotoIds", "coverChanged", "orderChanged", "removedPhotoIds" ]
       },
       "ListingPhotoItem" : {
         "type" : "object",

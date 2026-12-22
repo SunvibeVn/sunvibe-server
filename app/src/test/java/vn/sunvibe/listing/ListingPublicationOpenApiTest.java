@@ -23,10 +23,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The three publication operations and their six schemas in the contract (listing-publish E06-S6 spec sections 4.1 to
- * 4.4; PL-12, PL-15): explicit operationIds, the tag, each answer's status and the codes its description names, the
- * bodies by reference; every property required, only {@code live} and {@code approved} nullable, each nullable reference
- * as {@code anyOf} of its reference and null, the closed lists listed; and the changed texts of the copy, the decision
+ * The three publication operations and their seven schemas in the contract (listing-publish E06-S6 spec sections 4.1 to
+ * 4.4, E06-S13 spec 4.8; PL-12, PL-15): explicit operationIds, the tag, each answer's status and the codes its
+ * description names, the bodies by reference; every property required, only {@code live}, {@code approved} and
+ * {@code photos} nullable, each nullable reference as {@code anyOf} of its reference and null, the closed lists listed; and the changed texts of the copy, the decision
  * and the freshness record, word for word. Read from {@code /v3/api-docs} with the annotations of
  * {@link ListingReviewOpenApiTest}, so its context is reused.
  */
@@ -38,7 +38,8 @@ class ListingPublicationOpenApiTest {
 	private static final String BASE = "/api/v1/staff/listings";
 	private static final String REVISION = BASE + "/{listingId}/revisions/{revisionNo}";
 	private static final List<String> SCHEMAS = List.of("ListingPublication", "ListingPublicationLive",
-			"ListingPublicationApproved", "ListingDisplayAnswer", "ListingLiveDifference", "ListingLiveRevision");
+			"ListingPublicationApproved", "ListingDisplayAnswer", "ListingLiveDifference", "ListingLiveRevision",
+			"ListingPhotoDifference");
 	private static final List<String> REASONS = List.of("LISTING_STATE", "ADVERTISING_RIGHT", "TERMS_NOT_IN_EFFECT",
 			"UNIT_NOT_AVAILABLE", "FRESHNESS");
 	private static final List<String> GROUPS = List.of("NO_AGREEMENT", "NOT_IN_EFFECT", "NOT_STARTED", "SUSPENDED",
@@ -158,15 +159,18 @@ class ListingPublicationOpenApiTest {
 		expectedProperties.put("ListingPublicationLive", List.of("display", "revisionNo", "wentLiveAt"));
 		expectedProperties.put("ListingPublicationApproved", List.of("display", "revisionNo", "termsSource"));
 		expectedProperties.put("ListingDisplayAnswer", List.of("holds", "reasonGroups", "reasons"));
-		expectedProperties.put("ListingLiveDifference", List.of("changedParts", "comparison", "live", "revisionNo"));
+		expectedProperties.put("ListingLiveDifference", List.of("changedParts", "comparison", "live", "photos",
+				"revisionNo"));
 		expectedProperties.put("ListingLiveRevision", List.of("description", "features", "revisionNo", "terms", "title",
 				"wentLiveAt"));
+		expectedProperties.put("ListingPhotoDifference", List.of("addedPhotoIds", "coverChanged", "orderChanged",
+				"removedPhotoIds"));
 		assertEquals(expectedProperties, properties);
 		assertEquals(expectedProperties, required);
 		Map<String, List<String>> expectedNullable = new LinkedHashMap<>();
 		SCHEMAS.forEach(name -> expectedNullable.put(name, List.of()));
 		expectedNullable.put("ListingPublication", List.of("approved", "live"));
-		expectedNullable.put("ListingLiveDifference", List.of("live"));
+		expectedNullable.put("ListingLiveDifference", List.of("live", "photos"));
 		assertEquals(expectedNullable, nullable);
 
 		// the nullable references are anyOf of the reference and null; the others plain references
@@ -174,6 +178,7 @@ class ListingPublicationOpenApiTest {
 		nullableReferences.put("ListingPublication.live", "#/components/schemas/ListingPublicationLive");
 		nullableReferences.put("ListingPublication.approved", "#/components/schemas/ListingPublicationApproved");
 		nullableReferences.put("ListingLiveDifference.live", "#/components/schemas/ListingLiveRevision");
+		nullableReferences.put("ListingLiveDifference.photos", "#/components/schemas/ListingPhotoDifference");
 		Map<String, List<String>> options = new LinkedHashMap<>();
 		Map<String, List<String>> expectedOptions = new LinkedHashMap<>();
 		nullableReferences.forEach((key, reference) -> {
@@ -201,7 +206,8 @@ class ListingPublicationOpenApiTest {
 		closed.put("ListingDisplayAnswer.reasons[]", REASONS);
 		closed.put("ListingDisplayAnswer.reasonGroups[]", GROUPS);
 		closed.put("ListingLiveDifference.comparison", List.of("COMPARED", "NO_LIVE_REVISION", "IS_LIVE_REVISION"));
-		closed.put("ListingLiveDifference.changedParts[]", List.of("TITLE", "DESCRIPTION", "FEATURES", "TERMS"));
+		closed.put("ListingLiveDifference.changedParts[]", List.of("TITLE", "DESCRIPTION", "FEATURES", "TERMS",
+				"PHOTOS"));
 		Map<String, List<String>> listed = new LinkedHashMap<>();
 		for (String key : closed.keySet()) {
 			JsonNode property = key.endsWith("[]") ? property(schemas, key.substring(0, key.length() - 2)).path("items")
@@ -228,7 +234,7 @@ class ListingPublicationOpenApiTest {
 	void texts_existingOperations() {
 		Map<String, String> texts = new LinkedHashMap<>();
 		texts.put("copyListingRevision summary", "Copy a Live, Approved or Needs changes revision into a new Draft with"
-				+ " its content and terms snapshot");
+				+ " its content, its terms snapshot and its photos that may be used again");
 		texts.put("copyListingRevision 409", "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale),"
 				+ " REVISION_NOT_COPYABLE (the revision is not Live, Approved or Needs changes) or OPEN_REVISION_EXISTS");
 		texts.put("decideListingRevision summary", "Approve, return or reject a Pending review revision; an approval"

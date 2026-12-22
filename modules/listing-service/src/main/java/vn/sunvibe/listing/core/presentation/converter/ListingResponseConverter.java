@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.application.query.UnitLocationResult;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionFeatures;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
 import vn.sunvibe.listing.core.presentation.dto.response.AgreementListingsResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingCreatedResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingCreationResponse;
@@ -34,6 +35,7 @@ import vn.sunvibe.listing.core.presentation.dto.response.ListingItemResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingLiveDifferenceResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingLiveRevisionResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPendingTermsResponse;
+import vn.sunvibe.listing.core.presentation.dto.response.ListingPhotoDifferenceResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicationApprovedResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicationLiveResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicationResponse;
@@ -212,11 +214,14 @@ public class ListingResponseConverter {
     /** The live difference read; the live revision in the revision read's schemas of features and terms (E06S6-D12). */
     public ListingLiveDifferenceResponse toLiveDifference(LiveDifferenceView view) {
         LiveDifferenceView.LiveRevision live = view.liveOrNull();
+        PhotoDifference photos = view.photosOrNull();
         return new ListingLiveDifferenceResponse(view.revisionNo(), view.comparison().name(),
                 live == null ? null : new ListingLiveRevisionResponse(live.revisionNo(), live.wentLiveAt(),
                         live.content().titleOrNull(), live.content().descriptionOrNull(),
                         toFeatures(live.content().features()), toSnapshot(live.terms())),
-                view.changedParts().stream().map(Enum::name).toList());
+                view.changedParts().stream().map(Enum::name).toList(),
+                photos == null ? null : new ListingPhotoDifferenceResponse(photos.added(), photos.removed(),
+                        photos.coverChanged(), photos.orderChanged()));
     }
 
     private static ListingDisplayAnswerResponse toDisplay(ListingPublicationView.DisplayAnswer display) {

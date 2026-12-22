@@ -3,6 +3,7 @@ package vn.sunvibe.listing.core.application.query;
 import vn.sunvibe.listing.core.domain.model.listing.ComparedPart;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
 
 import java.time.Instant;
 import java.util.List;
@@ -14,9 +15,11 @@ import java.util.List;
  *
  * @param liveOrNull   the live revision, only when it is another revision ({@code COMPARED})
  * @param changedParts the parts that differ, in the order of {@link ComparedPart}; empty unless {@code COMPARED}
+ * @param photosOrNull what differs in the photos (E06-S13 spec 4.8), empty when nothing does; null unless
+ *                     {@code COMPARED}
  */
 public record LiveDifferenceView(int revisionNo, Comparison comparison, LiveRevision liveOrNull,
-                                 List<ComparedPart> changedParts) {
+                                 List<ComparedPart> changedParts, PhotoDifference photosOrNull) {
 
     public LiveDifferenceView {
         changedParts = List.copyOf(changedParts);
