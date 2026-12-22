@@ -1,5 +1,6 @@
 package vn.sunvibe.survey.core.testsupport;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -18,9 +19,12 @@ import vn.sunvibe.survey.core.application.service.media.MediaUploadSteps;
 import vn.sunvibe.survey.core.application.service.media.SurveyMediaCommandService;
 import vn.sunvibe.survey.core.application.service.media.SurveyMediaContentService;
 import vn.sunvibe.survey.core.application.service.media.SurveyMediaQueryService;
+import vn.sunvibe.survey.core.application.service.media.SurveyMediaReadService;
 import vn.sunvibe.survey.core.application.shared.media.MediaAccessLogger;
 import vn.sunvibe.survey.core.application.shared.media.MediaReadBudgetLimits;
 import vn.sunvibe.survey.core.application.shared.media.MediaReadBudgets;
+import vn.sunvibe.survey.core.application.shared.media.MediaReadSettings;
+import vn.sunvibe.survey.core.application.shared.media.MediaReadSlots;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaBodySlots;
@@ -81,6 +85,7 @@ public final class MediaServiceHarness {
     public final SurveyMediaCommandService commands;
     public final SurveyMediaContentService contents;
     public final SurveyMediaQueryService lists;
+    public final SurveyMediaReadService reads;
 
     public MediaServiceHarness() {
         counters.eventSource = base.securityEvents::all;
@@ -109,6 +114,12 @@ public final class MediaServiceHarness {
                 new MediaReadBudgets(counters, recorder, clock, transactions, MediaReadBudgetLimits.SPEC),
                 new MediaAccessLogger(base.accessLogs, counters, snowflakes, clock, transactions), recorder,
                 transactions);
+        MediaReadSettings readSettings = new MediaReadSettings(6, 40, Duration.ofSeconds(10), Duration.ofSeconds(120),
+                Duration.ofSeconds(60), Duration.ofSeconds(30));
+        reads = new SurveyMediaReadService(loader, media, new MediaReadSlots(readSettings),
+                new MediaReadBudgets(counters, recorder, clock, transactions, MediaReadBudgetLimits.SPEC), store,
+                new MediaAccessLogger(base.accessLogs, counters, snowflakes, clock, transactions), switches, readSettings,
+                recorder, probes, clock, transactions);
     }
 
     /**

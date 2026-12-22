@@ -409,6 +409,42 @@ class SurveyMediaContentServiceTest {
         assertEquals(1, h.store.deleted.size(), "a partial object is deleted");
     }
 
+    /** SV-106 (MED-06): a full or broken spool disk is this server's fault: 503, not the client's 400 on body. */
+    @Test
+    void spoolFailsWhileReceiving_503_claimReleased_restDrained_noStoreCall() {
+        String id = created();
+        h.spool.failReceive = true;
+        ByteArrayInputStream sent = new ByteArrayInputStream(BYTES);
+        h.journal.clear();
+
+        assertThrows(MediaStoreUnavailableException.class, () -> upload(command(id), new ContentBody(sent)));
+
+        assertEquals(0, sent.available(), "the rest of the body is drained, so the client reads the answer");
+        assertEquals(MediaStatus.AWAITING_CONTENT, h.media.stored(SurveyMediaId.of(id)).orElseThrow().getStatus());
+        assertEquals(0, h.slots.countLive(SALE_A, h.clock.now()));
+        assertFalse(h.journal.contains("store:put"));
+        assertEquals(0, h.probes.store, "the store did not fail");
+
+        h.spool.failReceive = false;
+        assertEquals(MediaStatus.PROCESSING, upload(command(id), body(BYTES)).media().status(), "sent again");
+    }
+
+    /** SV-106 (MED-06): the claim does not wait for the 15-minute sweep, and the answer is no 500. */
+    @Test
+    void spooledBodyCannotBeOpened_503_claimReleased_noStoreCall() {
+        String id = created();
+        h.spool.failOpen = true;
+        h.journal.clear();
+
+        assertThrows(MediaStoreUnavailableException.class, () -> upload(command(id), body(BYTES)));
+
+        assertEquals(MediaStatus.AWAITING_CONTENT, h.media.stored(SurveyMediaId.of(id)).orElseThrow().getStatus());
+        assertEquals(0, h.spool.open);
+        assertEquals(0, h.slots.countLive(SALE_A, h.clock.now()));
+        assertFalse(h.journal.contains("store:put"));
+        assertEquals(0, h.probes.store);
+    }
+
     // ==================== commit ====================
 
     @Test

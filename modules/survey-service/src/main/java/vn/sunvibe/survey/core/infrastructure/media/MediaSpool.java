@@ -229,7 +229,7 @@ public class MediaSpool implements MediaBodySpool {
             MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
             byte[] buffer = new byte[BUFFER];
             long left = length;
-            try (OutputStream out = Files.newOutputStream(file, StandardOpenOption.WRITE)) {
+            try (OutputStream out = openForWrite(file)) {
                 while (left > 0) {
                     if (!clock.now().isBefore(deadline)) {
                         throw new MediaBodyIncompleteException();
@@ -254,6 +254,11 @@ public class MediaSpool implements MediaBodySpool {
         } finally {
             deleteQuietly(file);
         }
+    }
+
+    /** The body file, for writing. Package-private so a test can make the disk fail. */
+    OutputStream openForWrite(Path file) throws IOException {
+        return Files.newOutputStream(file, StandardOpenOption.WRITE);
     }
 
     private static void deleteQuietly(Path file) {

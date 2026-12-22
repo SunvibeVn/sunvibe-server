@@ -27,6 +27,7 @@ import vn.sunvibe.survey.core.application.shared.media.MediaSwitches;
 import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
+import vn.sunvibe.survey.core.application.shared.external.media.MediaProbeRequests;
 import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.media.store.StoreObjectNotFoundException;
 import vn.sunvibe.media.store.StoreUnavailableException;
@@ -64,13 +65,14 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
     private final MediaSwitches switches;
     private final MediaReadSettings settings;
     private final SecurityEventRecorder events;
+    private final MediaProbeRequests probes;
     private final MediaClock clock;
     private final TransactionTemplate readTransaction;
 
     public SurveyMediaReadService(ChecklistContextLoader loader, SurveyMediaDomainRepository media,
                                   MediaReadSlots slots, MediaReadBudgets budgets, MediaObjectStore store,
                                   MediaAccessLogger accessLogger, MediaSwitches switches, MediaReadSettings settings,
-                                  SecurityEventRecorder events, MediaClock clock,
+                                  SecurityEventRecorder events, MediaProbeRequests probes, MediaClock clock,
                                   PlatformTransactionManager transactionManager) {
         this.loader = loader;
         this.media = media;
@@ -81,6 +83,7 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
         this.switches = switches;
         this.settings = settings;
         this.events = events;
+        this.probes = probes;
         this.clock = clock;
         this.readTransaction = new TransactionTemplate(transactionManager);
         this.readTransaction.setReadOnly(true);

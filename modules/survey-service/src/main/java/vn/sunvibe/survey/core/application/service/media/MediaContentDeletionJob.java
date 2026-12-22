@@ -18,6 +18,7 @@ import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaSetLocks.LockedSets;
 import vn.sunvibe.survey.core.application.shared.media.MediaSetLocks;
 import vn.sunvibe.survey.core.application.shared.external.media.EvidenceReferencePort;
+import vn.sunvibe.survey.core.application.shared.external.media.MediaProbeRequests;
 import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.media.store.MediaObjectStore.ListedObject;
@@ -60,13 +61,14 @@ public class MediaContentDeletionJob {
     private final MediaClock clock;
     private final IdGenerator<String> ulids;
     private final TransactionTemplate transaction;
+    private final MediaProbeRequests probes;
 
     public MediaContentDeletionJob(SurveyMediaJobDomainRepository jobs, SurveyMediaDomainRepository media,
                                    MediaSetLocks setLocks, EvidenceReferencePort references,
                                    MediaObjectStore store,
                                    IntakeHealthRepository health, MediaClock clock,
                                    @Qualifier("Ulid") IdGenerator<String> ulids,
-                                   PlatformTransactionManager transactionManager) {
+                                   PlatformTransactionManager transactionManager, MediaProbeRequests probes) {
         this.jobs = jobs;
         this.media = media;
         this.setLocks = setLocks;
@@ -76,6 +78,7 @@ public class MediaContentDeletionJob {
         this.clock = clock;
         this.ulids = ulids;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.probes = probes;
     }
 
     /** Runs due deletions until none is left. */

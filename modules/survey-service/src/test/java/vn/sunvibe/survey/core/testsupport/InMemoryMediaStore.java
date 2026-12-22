@@ -26,6 +26,12 @@ public final class InMemoryMediaStore implements MediaObjectStore {
     public int mediaPagesBeforeListFailure = -1;
     /** The last-modified time of an object by its path, as a listing gives it; none unless a test sets one. */
     private final Map<String, Instant> lastModified = new LinkedHashMap<>();
+    /** Deletes fail like a store that answers a server error. */
+    public boolean failDeletes;
+    /** Opening an object fails like a store that does not answer. */
+    public boolean failGets;
+    /** An opened object fails when it is read, like a connection the store drops. */
+    public boolean breakReads;
     /** Runs at the start of every listing, so a test can act while a job is between its claim and its answer. */
     public Runnable beforeList = () -> { };
     /** Probes fail like a store that does not answer (spec A-18). */
@@ -75,9 +81,20 @@ public final class InMemoryMediaStore implements MediaObjectStore {
 
     @Override
     public StoredObject get(Bucket bucket, String key) {
+        if (failGets) {
+            throw new StoreUnavailableException("STORE_TIMEOUT");
+        }
         byte[] bytes = objects.get(path(bucket, key));
         if (bytes == null) {
             throw new StoreObjectNotFoundException();
+        }
+        if (breakReads) {
+            return new StoredObject(new InputStream() {
+                @Override
+                public int read() throws IOException {
+                    throw new IOException("connection reset");
+                }
+            }, bytes.length);
         }
         return new StoredObject(new ByteArrayInputStream(bytes), bytes.length);
     }
@@ -90,6 +107,9 @@ public final class InMemoryMediaStore implements MediaObjectStore {
     @Override
     public void delete(Bucket bucket, String key) {
         journal.add("store:delete");
+        if (failDeletes) {
+            throw new StoreUnavailableException("STORE_5XX");
+        }
         deleted.add(path(bucket, key));
         objects.remove(path(bucket, key));
     }

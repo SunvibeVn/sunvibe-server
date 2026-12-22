@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
+import vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool;
 
 /**
@@ -20,12 +21,20 @@ public final class InMemoryBodySpool implements MediaBodySpool {
 
     public int open;
     public int received;
+    /** Receiving fails after the first byte, like a spool disk that is full. */
+    public boolean failReceive;
+    /** Opening a received body fails, like a spool file that can no longer be read. */
+    public boolean failOpen;
     public Runnable afterRead = () -> { };
 
     @Override
     public SpooledBody receive(InputStream body, long length, Instant deadline) {
         byte[] bytes;
         try {
+            if (failReceive) {
+                body.read();
+                throw new MediaSpoolUnavailableException();
+            }
             bytes = body.readNBytes((int) length);
         } catch (IOException e) {
             throw new MediaBodyIncompleteException();
@@ -52,6 +61,9 @@ public final class InMemoryBodySpool implements MediaBodySpool {
 
             @Override
             public InputStream open() {
+                if (failOpen) {
+                    throw new MediaSpoolUnavailableException();
+                }
                 return new ByteArrayInputStream(bytes);
             }
 

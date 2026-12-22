@@ -138,6 +138,52 @@ class MediaSweeperTest {
         assertTrue(incidents.open().isEmpty());
     }
 
+    /** SV-106 (MED-04): the resume was refused, so the incident of the failure that refused it stays open. */
+    @Test
+    void overdueRecordedDuringCleanSweep_staysPaused_incidentStaysOpen() {
+        health.pause(PauseReason.STORE, T0);
+        store.beforeList = () -> {
+            store.beforeList = () -> { };
+            health.recordFailure(PauseReason.DELETION_OVERDUE, true, T0);
+            incidents.recordOverdue(MediaIncidentKind.ORPHAN_OVERDUE, T0, 1, T0);
+        };
+
+        assertTrue(sweeper.sweep());
+
+        assertNotNull(health.row.intakePausedSince(), "the failure moved the sequence: no resume");
+        assertEquals(1, incidents.open().size());
+
+        assertTrue(sweeper.sweep());
+
+        assertNull(health.row.intakePausedSince(), "the next clean sweep resumes");
+        assertTrue(incidents.open().isEmpty());
+    }
+
+    /** SV-106 (MED-04): a failure that did not pause an open intake leaves the incidents to the next sweep. */
+    @Test
+    void failureWithoutPauseDuringCleanSweep_incidentStaysOpen() {
+        incidents.recordOverdue(MediaIncidentKind.SOURCE_OVERDUE, T0, 1, T0);
+        store.beforeList = () -> {
+            store.beforeList = () -> { };
+            health.recordFailure(PauseReason.STORE, false, T0);
+        };
+
+        sweeper.sweep();
+
+        assertEquals(1, incidents.open().size());
+    }
+
+    /** A clean sweep of an intake that is not paused has nothing to resume and still closes what is open. */
+    @Test
+    void cleanSweepOfAnOpenIntake_closesIncidents() {
+        incidents.recordOverdue(MediaIncidentKind.SOURCE_OVERDUE, T0, 1, T0);
+
+        sweeper.sweep();
+
+        assertNull(health.row.intakePausedSince());
+        assertTrue(incidents.open().isEmpty());
+    }
+
     /** Migration review I-2: a clean sweep that may not resume says why, with no key or name. */
     @Test
     void cleanSweepWhileListingRunBlocks_staysPaused_warnsWhy() {
