@@ -66,7 +66,8 @@ public class SecurityEventRecorder {
     /**
      * A staff caller was refused on an existing resource of the lead (survey-checklist BR-20, survey-media spec A-19):
      * written after completion and only when no event of the same user, resource, action and outcome exists in the last
-     * minute.
+     * minute. Only for a thread that serves a request: elsewhere nothing writes a deferred event, so a job uses
+     * {@link #recordInTransaction}.
      */
     public void refusedThrottled(String userId, String leadId, SecurityResourceType resourceType, String resourceId,
                                  SecurityAction action, SecurityOutcome outcome) {
@@ -83,8 +84,8 @@ public class SecurityEventRecorder {
 
     /**
      * Writes this thread's deferred refusal events, each throttled in its own short transaction (survey-media spec
-     * A-19). The request's filter calls it after the request, when open-in-view has given its connection back; the media
-     * content paths, which run without open-in-view, call it as soon as their own transaction has ended.
+     * A-19). The request's filter calls it after the request, when open-in-view has given its connection back; the photo
+     * content read, which runs without open-in-view, calls it as soon as its own transaction has ended.
      */
     public void flushDeferred() {
         List<SurveySecurityEvent> pending = DEFERRED.get();

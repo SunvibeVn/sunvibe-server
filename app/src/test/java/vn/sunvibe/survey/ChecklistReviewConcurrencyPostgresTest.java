@@ -427,18 +427,26 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 
 	@Test
 	void startRevision_twoParallel_oneRevision() throws Exception {
-		for (int round = 0; round < ROUNDS; round++) {
-			Ready ready = submitted();
-			review.needsChanges(leader, ready.checklistId(), "DOCUMENTS_ONLY");
-			Map<String, Object> body = new LinkedHashMap<>();
-			body.put("intake", null);
+		Ready ready = submitted();
+		review.needsChanges(leader, ready.checklistId(), "DOCUMENTS_ONLY");
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("intake", null);
+		Callable<Result> start = () -> checklists.api().post(sale, ChecklistReviewApiSupport.CHECKLISTS + "/"
+				+ ready.checklistId() + "/revisions", body);
+		// The first start stops with its revision inserted; the second passed the same checks and waits on the insert
+		Pause pause = arm(ACTIVITY, ready.leadId());
+		Future<Result> first = async(start);
+		awaitReached(pause, "first start");
+		Future<Result> second = async(start);
+		awaitLockWaiter("second start");
+		pause.release.countDown();
 
-			List<Result> results = race(index -> checklists.api().post(sale, ChecklistReviewApiSupport.CHECKLISTS + "/"
-					+ ready.checklistId() + "/revisions", body));
-
-			assertOneWins(results, 201);
-			assertEquals(2, count("select count(*) from survey_checklists where lead_id = ?", ready.leadId()));
-		}
+		Result started = first.get(60, TimeUnit.SECONDS);
+		assertEquals(201, started.status(), started.rawBody());
+		Result refused = second.get(60, TimeUnit.SECONDS);
+		assertEquals(409, refused.status(), refused.rawBody());
+		assertEquals("CHECKLIST_ALREADY_STARTED", refused.body().path("code").asString());
+		assertEquals(2, count("select count(*) from survey_checklists where lead_id = ?", ready.leadId()));
 	}
 
 	// ==================== cancellation and resumption (SV-105, SCH-09) ====================

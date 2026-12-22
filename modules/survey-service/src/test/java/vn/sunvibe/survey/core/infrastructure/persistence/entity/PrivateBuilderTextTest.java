@@ -13,8 +13,9 @@ import vn.sunvibe.survey.core.infrastructure.persistence.entity.media.SurveyMedi
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
- * The entities with private text or storage keys promise that no {@code toString} prints them (survey BR-4). Lombok's
- * generated builder prints every field, so each of them overrides it (SV-157).
+ * The entities whose Javadoc promises that no {@code toString} prints their private text or storage keys (survey BR-4).
+ * Lombok's generated builder prints every field, so each of them overrides it (SV-157). The builders of the appointment,
+ * group, save, takeover and resumption entities make no such promise and still print theirs.
  */
 class PrivateBuilderTextTest {
 

@@ -48,7 +48,8 @@ class MediaListApiPostgresTest extends MediaApiTestBase {
 	private int port;
 
 	/** The photo rows, their variants and the selections; not the set row or the intake health. */
-	private static final Pattern PHOTO_TABLES = Pattern.compile("\\bsurvey_media(_variants|_selections)?\\b");
+	private static final Pattern PHOTO_TABLES = Pattern.compile(
+			"\\b(survey_media(_variants)?|survey_checklist_media_selections)\\b");
 
 	@Autowired
 	private UserDomainRepository userRepository;
@@ -166,7 +167,9 @@ class MediaListApiPostgresTest extends MediaApiTestBase {
 		System.out.println("SV-257: 200 with 40 photos ran " + whole.size() + " statements, 204 ran " + poll.size()
 				+ ":\n  " + String.join("\n  ", poll));
 		assertEquals(204, again.status(), again.rawBody());
-		assertTrue(whole.stream().anyMatch(MediaListApiPostgresTest::readsPhotos), "the whole answer reads the photos");
+		assertTrue(whole.stream().anyMatch(sql -> sql.contains(" survey_media ")), "the whole answer reads the photos");
+		assertTrue(whole.stream().anyMatch(sql -> sql.contains(" survey_checklist_media_selections ")),
+				"the whole answer reads the selections");
 		assertEquals(List.of(), poll.stream().filter(MediaListApiPostgresTest::readsPhotos).toList());
 	}
 

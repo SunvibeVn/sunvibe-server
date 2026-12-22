@@ -223,10 +223,10 @@ class MediaReadSlotsHttpStackPostgresTest {
 	/**
 	 * SV-292: how long a client that stops reading keeps its slots. The no-progress timeout (2 s here) ends the store
 	 * stream only; the blocked write ends at Tomcat's write timeout, its {@code connection-timeout} (60 s unless set),
-	 * and the slots come back then, not later.
+	 * and the first slot comes back then, not later.
 	 */
 	@Test
-	void stalledClients_slotsFreedAtTheContainerWriteTimeout() throws Exception {
+	void stalledClients_aSlotIsFreedAtTheContainerWriteTimeout() throws Exception {
 		for (int n = 0; n < 6; n++) {
 			stall(3);
 		}
@@ -240,7 +240,7 @@ class MediaReadSlotsHttpStackPostgresTest {
 		}
 		long freedMillis = Duration.ofNanos(System.nanoTime() - stalledAt).toMillis();
 
-		System.out.println("SV-292: the slots of stalled reads were free after " + freedMillis + " ms");
+		System.out.println("SV-292: the first slot of the stalled reads was free after " + freedMillis + " ms");
 		assertEquals("200", answer.get(":status"), answer.toString());
 		assertTrue(freedMillis >= 50_000 && freedMillis < 75_000, "freed after " + freedMillis + " ms");
 	}
