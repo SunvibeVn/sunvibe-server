@@ -133,6 +133,31 @@ class ChecklistSubmitApiPostgresTest extends MediaApiTestBase {
 		}
 	}
 
+	// ==================== one SUBMITTED revision per cycle (I-1) ====================
+
+	/**
+	 * SV-105, CHK-09: the locks let no second submit of a cycle past the checks, so the other SUBMITTED revision is
+	 * written here directly. The unique index then refuses the submit, and it answers a stale version, not a 500.
+	 */
+	@Test
+	void submit_anotherSubmittedRevisionOfTheCycle_409AndNothingFrozen() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		String other = ulidGenerator.generateId();
+		jdbc.update("insert into survey_checklists (id, lead_id, checklist_no, visit_appointment_id, intent_cycle,"
+				+ " holder_user_id, template_code, template_version, kind, status, created_by, created_at, version,"
+				+ " submitted_at, submitted_by_user_id) select ?, lead_id, checklist_no + 1, visit_appointment_id,"
+				+ " intent_cycle, holder_user_id, template_code, template_version, kind, 'SUBMITTED', created_by,"
+				+ " created_at, 1, created_at, created_by from survey_checklists where id = ?", other,
+				ready.checklistId());
+
+		assertRefused(review.submit(sale, ready.checklistId()), 409, "CONCURRENT_MODIFICATION", "expectedVersion");
+
+		assertEquals("DRAFT", jdbc.queryForObject("select status from survey_checklists where id = ?", String.class,
+				ready.checklistId()));
+		assertEquals(0, jdbc.queryForObject("select count(*) from survey_checklist_submissions where checklist_id = ?",
+				Integer.class, ready.checklistId()));
+	}
+
 	// ==================== what a submit freezes (S-1) ====================
 
 	@Test
