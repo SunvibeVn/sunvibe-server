@@ -231,10 +231,10 @@ public class MediaUploadSteps {
         }
         IdentificationContent g1 = (IdentificationContent) groups.lockForShare(checklist.getId(),
                 ChecklistGroup.IDENTIFICATION).document().content();
-        MediaSet set = sets.lockForUpdate(target.checklistId())
-                .orElseThrow(() -> new IllegalStateException("A photo's checklist has its media set."));
         SurveyMedia photo = media.lockForUpdate(List.of(target.mediaId())).stream().findFirst()
                 .orElseThrow(MediaNotFoundException::new);
+        MediaSet set = sets.lockForUpdate(target.checklistId())
+                .orElseThrow(() -> new IllegalStateException("A photo's checklist has its media set."));
         requireCreatorAndNotRemoved(viewer, photo);
         if (photo.getStatus() != MediaStatus.RECEIVING || !claim.token().equals(photo.getReceiveToken())) {
             throw new MediaUploadStateException(MediaUploadStateException.Kind.UPLOAD_EXPIRED);
