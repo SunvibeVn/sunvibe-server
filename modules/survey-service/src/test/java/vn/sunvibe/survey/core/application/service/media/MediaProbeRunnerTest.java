@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -160,18 +161,20 @@ class MediaProbeRunnerTest {
         assertEquals(4, store.probes.size(), "the pending request runs once the minute is over");
 
         normalizer.slow = new CountDownLatch(1);
-        List<Thread> threads = new ArrayList<>();
-        for (int i = 0; i < 2; i++) {
-            Thread thread = new Thread(runner::runAll);
-            threads.add(thread);
-            thread.start();
-        }
-        Thread.sleep(200);
+        Thread first = new Thread(runner::runAll);
+        first.start();
+        await(() -> normalizer.inFlight.get() == 1, "the first run is inside its processor probe");
+        Thread second = new Thread(runner::runAll);
+        second.start();
+        // held out by the runner, or let in beside the first: either way the second run got there
+        await(() -> second.getState() == Thread.State.WAITING || second.getState() == Thread.State.BLOCKED
+                        || normalizer.inFlight.get() == 2,
+                "the second run waits for the first or probes beside it");
         normalizer.slow.countDown();
-        for (Thread thread : threads) {
-            thread.join(5_000);
-        }
+        first.join(10_000);
+        second.join(10_000);
         assertEquals(1, normalizer.maxInFlight.get(), "one probe at a time");
+        assertEquals(2, normalizer.probes.get(), "both runs probed");
     }
 
     @Test
@@ -309,6 +312,14 @@ class MediaProbeRunnerTest {
         }
     }
 
+    private static void await(BooleanSupplier condition, String what) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+        while (!condition.getAsBoolean()) {
+            assertTrue(System.nanoTime() < deadline, "within 20 s: " + what);
+            Thread.sleep(5);
+        }
+    }
+
     private static final class FakeNormalizer implements ImageNormalizer {
         final AtomicInteger probes = new AtomicInteger();
         final AtomicInteger inFlight = new AtomicInteger();
@@ -334,7 +345,7 @@ class MediaProbeRunnerTest {
             maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
             try {
                 if (slow != null) {
-                    slow.await(Duration.ofSeconds(5).toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+                    slow.await(Duration.ofSeconds(60).toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
                 }
                 whileProbing.run();
             } catch (InterruptedException e) {
