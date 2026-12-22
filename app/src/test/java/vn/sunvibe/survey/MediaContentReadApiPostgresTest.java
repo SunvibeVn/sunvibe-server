@@ -1,5 +1,6 @@
 package vn.sunvibe.survey;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -77,6 +78,7 @@ class MediaContentReadApiPostgresTest extends MediaApiTestBase {
 	private TestUser sale;
 	private TestUser otherSale;
 	private TestUser leader;
+	private TestUser manager;
 	private TestUser admin;
 	private TestUser customer;
 	private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -92,6 +94,7 @@ class MediaContentReadApiPostgresTest extends MediaApiTestBase {
 		sale = survey.user("Read Sale", "SALE");
 		otherSale = survey.user("Read Other Sale", "SALE");
 		leader = survey.user("Read Leader", "SALE_LEADER");
+		manager = survey.user("Read Manager", "SALES_MANAGER");
 		admin = survey.user("Read Admin", "ADMIN");
 		customer = survey.user("Read Customer", "CUSTOMER");
 	}
@@ -297,6 +300,23 @@ class MediaContentReadApiPostgresTest extends MediaApiTestBase {
 		markHeld(id);
 
 		assertError(media.read(sale, id, "thumbnail"), 409, "MEDIA_NOT_AVAILABLE", "status");
+	}
+
+	/** SV-254 item 5: a leader and a manager who are neither the uploader nor the assignee read the photo's bytes. */
+	@Test
+	void leaderAndManager_readTheVariantsOfASalesPhoto_eachReadLoggedUnderTheirOwnId() throws Exception {
+		Draft draft = draft();
+		String id = ready(draft);
+
+		for (TestUser reader : List.of(leader, manager)) {
+			assertArrayEquals(THUMBNAIL, bytes(reader, id, "thumbnail", Map.of()).body(), reader.username());
+			assertArrayEquals(PREVIEW, bytes(reader, id, "preview", Map.of()).body(), reader.username());
+			assertArrayEquals(FULL, bytes(reader, id, "full", Map.of()).body(), reader.username());
+			assertEquals(List.of("MEDIA_FULL", "MEDIA_PREVIEW"), jdbc.queryForList("select resource_type from"
+					+ " survey_access_logs where user_id = ? and resource_id = ? order by 1", String.class,
+					reader.userId(), id), reader.username());
+		}
+		assertEquals(404, media.read(otherSale, id, "preview").status(), "another Sale still finds nothing");
 	}
 
 	@Test
