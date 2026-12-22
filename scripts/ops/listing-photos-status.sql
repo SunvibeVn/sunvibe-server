@@ -21,7 +21,7 @@ SELECT to_regclass('public.listing_photos') IS NOT NULL AND to_regclass('public.
 SELECT 'photo_rows', count(*)::text, 'above 0: no server older than E06-S11' FROM listing_photos
 UNION ALL SELECT 'finished_photos', count(*)::text, 'above 0: no server older than E06-S12' FROM listing_photos
     WHERE status IN ('READY', 'REJECTED', 'FAILED')
-UNION ALL SELECT 'received_not_finished', count(*)::text, 'falls to 0; before a rollback 0, or originals stay in quarantine'
+UNION ALL SELECT 'received_not_finished', count(*)::text, 'falls to 0; a rollback below E06-S12 loses these photos'
     FROM listing_photos WHERE status = 'RECEIVED'
 UNION ALL SELECT 'waiting_over_50_minutes', count(*)::text, '0; the sweep ends them as FAILED' FROM listing_photos
     WHERE status = 'RECEIVED' AND received_at < now() - INTERVAL '50 minutes'
