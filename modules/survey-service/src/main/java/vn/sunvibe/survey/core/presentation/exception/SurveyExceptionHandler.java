@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import org.springframework.web.util.DisconnectedClientHelper;
 import tools.jackson.core.JacksonException;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
@@ -65,12 +64,12 @@ import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistValidationExce
 import vn.sunvibe.survey.core.domain.exception.common.InvalidSurveyValueException;
 import vn.sunvibe.survey.core.domain.exception.appointment.PerformerMismatchException;
 
-import java.io.IOException;
 import java.sql.SQLException;
 import java.util.List;
 
 import static vn.sunvibe.shared.exception.ApiErrorSupport.anyInChain;
 import static vn.sunvibe.shared.exception.ApiErrorSupport.findCause;
+import static vn.sunvibe.shared.exception.ApiErrorSupport.isClientDisconnect;
 import static vn.sunvibe.survey.core.presentation.exception.CommonExceptionHandler.concurrentModification;
 
 /**
@@ -366,8 +365,8 @@ public class SurveyExceptionHandler {
     /**
      * Spring Security exceptions are rethrown so its own 401/403 bodies are kept. An optimistic-lock failure wrapped
      * by the transaction commit is the 409 of {@link #handleOptimisticLock}. Another Spring MVC error keeps its status
-     * with {@code MALFORMED_REQUEST}. An I/O failure that Spring recognizes as the client leaving is logged at DEBUG
-     * without a body (SV-268). Anything else is a 500 whose details stay out of the response.
+     * with {@code MALFORMED_REQUEST}. The client leaving, also while a JSON answer is written, is logged at DEBUG
+     * without a body (SV-268, SV-285). Anything else is a 500 whose details stay out of the response.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleUnexpected(Exception e) throws Exception {
@@ -383,8 +382,7 @@ public class SurveyExceptionHandler {
                     .headers(springError.getHeaders())
                     .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, REQUEST_NOT_PROCESSED_MESSAGE, List.of()));
         }
-        if (e instanceof IOException && DisconnectedClientHelper.isClientDisconnectedException(e)) {
-            // Only an I/O failure can be the client leaving (the helper also matches causes and messages); no body
+        if (isClientDisconnect(e)) {
             log.debug("Client abandoned the request in survey: {} (correlationId={})", e.getClass().getName(),
                     CorrelationId.current());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();

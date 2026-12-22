@@ -144,6 +144,20 @@ class MediaProbeRunnerTest {
         assertTrue(health.calls.stream().noneMatch(call -> call.startsWith("event")));
     }
 
+    /** A fault reported after the store probe of a sweep passed still gets its probe. */
+    @Test
+    void storeProbeRequestedDuringRunAll_isKept() {
+        runner.requestStoreProbe();
+        scanner.onProbe = runner::requestStoreProbe;
+
+        assertTrue(runner.runAll());
+
+        assertTrue(runner.isStoreProbeRequested());
+        scanner.onProbe = () -> { };
+        assertTrue(runner.runAll());
+        assertFalse(runner.isStoreProbeRequested(), "the next run answers it");
+    }
+
     @Test
     void probes_oneAtATimeAtMostOncePerMinute() throws Exception {
         runner.requestStoreProbe();
@@ -299,6 +313,7 @@ class MediaProbeRunnerTest {
     private static final class FakeScanner implements MalwareScanner {
         volatile ProbeResult result = ProbeResult.PASSED;
         final AtomicInteger probes = new AtomicInteger();
+        Runnable onProbe = () -> { };
 
         @Override
         public ScanVerdict scan(InputStream content) {
@@ -308,6 +323,7 @@ class MediaProbeRunnerTest {
         @Override
         public ProbeResult probe(Instant at) {
             probes.incrementAndGet();
+            onProbe.run();
             return result;
         }
     }

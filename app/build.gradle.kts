@@ -72,6 +72,14 @@ tasks.named<Test>("test") {
     useJUnitPlatform {
         excludeTags("openapi-export", "migration-timing", "r2-contract", "real-clamd", "phone-corpus")
     }
+    // CI runs this task in parts, side by side (SV-322): a file of "include|exclude <class file>" lines, written by
+    // scripts/ci/plan-test-part.mjs. Without the property, as on a developer's machine, every class runs.
+    providers.gradleProperty("testPart").orNull?.let { part ->
+        rootProject.file(part).forEachLine { line ->
+            val (verb, classFile) = line.split(" ")
+            if (verb == "include") include(classFile) else exclude(classFile)
+        }
+    }
     // A contract-only edit re-runs the wire check. Not on exportOpenApi, which writes this file
     inputs.file(rootProject.file("api/openapi.json"))
     // MediaTestStoreReset empties the media test store before the run (SV-264). This task only: exportOpenApi and the

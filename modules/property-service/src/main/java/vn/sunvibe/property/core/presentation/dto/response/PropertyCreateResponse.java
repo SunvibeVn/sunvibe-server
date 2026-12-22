@@ -57,25 +57,4 @@ public record PropertyCreateResponse(
         // Message
         String message
 ) {
-    /**
-     * Static factory method with default message.
-     */
-    public static PropertyCreateResponse success(
-            String id, String propertyCode, String title, String description,
-            String street, String ward, String district, String city, String postalCode,
-            String propertyType, Integer bedrooms, Integer bathrooms, Double squareMeters,
-            BigDecimal monthlyPrice, BigDecimal depositPrice, Integer minRentMonths,
-            String status, String ownerId, LocalDateTime createdAt, String createdBy,
-            Integer imageCount, Integer ruleCount, Integer amenityCount) {
-
-        return new PropertyCreateResponse(
-                id, propertyCode, title, description,
-                street, ward, district, city, postalCode,
-                propertyType, bedrooms, bathrooms, squareMeters,
-                monthlyPrice, depositPrice, minRentMonths,
-                status, ownerId, createdAt, createdBy,
-                imageCount, ruleCount, amenityCount,
-                "Property created successfully"
-        );
-    }
 }

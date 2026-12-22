@@ -4,8 +4,8 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 
 /**
- * Infrastructure implementation of DomainClockProvider.
- * Provides the actual time source for the domain layer.
+ * The wall clock main code reads the time from. It is static, so a time rule takes the time as a parameter to be
+ * testable.
  */
 public class AppClock {
 

@@ -2,43 +2,33 @@ package vn.sunvibe.acquisition.core.application.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import vn.sunvibe.acquisition.core.domain.model.consent.ConsentRecordId;
 import vn.sunvibe.acquisition.core.domain.model.idempotency.IdempotencyRecord;
-import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLead;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
-import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
-import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadSource;
-import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
-import vn.sunvibe.acquisition.core.domain.model.lead.PhoneNumber;
-import vn.sunvibe.acquisition.core.domain.model.lead.RequestCode;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryIdempotencyKeyRepository;
-import vn.sunvibe.acquisition.core.testsupport.InMemoryOwnerLeadRepository;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Daily cleanup of the owner intake idempotency keys (acquisition-owner-intake spec 5.1 cleanup; W9-26): a key is
- * kept 24 hours, then deleted. Keys are technical data; the leads they point to are never touched.
+ * kept 24 hours, then deleted. Keys are technical data; that the leads they point to stay is
+ * IdempotencyKeyCleanupPostgresTest's to show, because this service holds no lead repository.
  */
 class IdempotencyKeyCleanupTest {
 
     private static final String HASH = "a".repeat(64);
 
     private InMemoryIdempotencyKeyRepository keys;
-    private InMemoryOwnerLeadRepository leads;
     private IdempotencyKeyCleanupService service;
     private Instant now;
 
     @BeforeEach
     void setUp() {
         keys = new InMemoryIdempotencyKeyRepository();
-        leads = new InMemoryOwnerLeadRepository();
         service = new IdempotencyKeyCleanupService(keys);
         now = AppClock.currentUTC();
     }
@@ -68,30 +58,5 @@ class IdempotencyKeyCleanupTest {
 
         assertEquals(0, deleted);
         assertEquals(2, keys.size());
-    }
-
-    @Test
-    void purgeExpired_leadsAreNeverTouched() {
-        OwnerLead lead = lead(now.minus(Duration.ofDays(3)));
-        leads.save(lead);
-        int savesBefore = leads.saveCount;
-        keys.save(new IdempotencyRecord("old-key-0001", HASH, lead.getId(), now.minus(Duration.ofDays(3))));
-
-        int deleted = service.purgeExpired();
-
-        assertEquals(1, deleted);
-        assertEquals(0, keys.size());
-        assertEquals(1, leads.all().size());
-        assertTrue(leads.findById(lead.getId()).isPresent());
-        assertEquals(savesBefore, leads.saveCount);
-    }
-
-    private static OwnerLead lead(Instant createdAt) {
-        String address = "12 Bạch Đằng";
-        return OwnerLead.load(OwnerLeadId.generate(), RequestCode.of("SV-ABCD-EFGH"), OwnerLeadStatus.NEW,
-                OwnerLeadIntent.LONG_TERM_RENT, OwnerLeadSource.WEB, "Old Owner", PhoneNumber.parse("0909123456"),
-                null, "48", "Đà Nẵng", "20242", "Hải Châu", address, OwnerLead.addressKey(address),
-                Optional.empty(), null, Optional.empty(), null, null, null, ConsentRecordId.generate(), "{}",
-                null, null, null, null, createdAt, createdAt, null, 1);
     }
 }

@@ -1,27 +1,35 @@
 package vn.sunvibe.property.core.presentation.exception;
 
 import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.exc.JacksonIOException;
 import vn.sunvibe.property.core.domain.exception.ProvinceNotFoundException;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 
+import java.io.EOFException;
+import java.io.IOException;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -32,6 +40,7 @@ class AdministrativeAreaExceptionHandlerTest {
 
     private final AdministrativeAreaExceptionHandler handler = new AdministrativeAreaExceptionHandler();
     private final Logger logger = (Logger) LoggerFactory.getLogger(AdministrativeAreaExceptionHandler.class);
+    private Level levelBefore;
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
     @BeforeEach
@@ -39,11 +48,15 @@ class AdministrativeAreaExceptionHandlerTest {
         MDC.put(CorrelationId.MDC_KEY, CORRELATION_ID);
         logs.start();
         logger.addAppender(logs);
+        // A Spring test of the same run may have raised the level
+        levelBefore = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void tearDown() {
         logger.detachAppender(logs);
+        logger.setLevel(levelBefore);
         MDC.remove(CorrelationId.MDC_KEY);
     }
 
@@ -126,5 +139,38 @@ class AdministrativeAreaExceptionHandlerTest {
         assertEquals(List.of(MediaType.APPLICATION_JSON), response.getHeaders().getAccept());
         assertEquals(ErrorCode.MALFORMED_REQUEST, response.getBody().code());
         assertEquals(List.of(), response.getBody().errors());
+    }
+
+    /** SV-285: the client closed the connection while its request was read, or while the JSON answer was written. */
+    static Stream<Exception> givenUpByTheClient() {
+        return Stream.of(
+                new IOException("Broken pipe"),
+                new EOFException(),
+                new HttpMessageNotWritableException("Could not write JSON: Broken pipe",
+                        JacksonIOException.construct(new IOException("Broken pipe"))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("givenUpByTheClient")
+    void handleUnexpected_clientGaveUp_isNotAnErrorAndHasNoBody(Exception abort) throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handler.handleUnexpected(abort);
+
+        assertEquals(500, response.getStatusCode().value());
+        assertNull(response.getBody(), "nobody reads it, and the response may already be committed");
+        assertEquals(1, logs.list.size());
+        ILoggingEvent event = logs.list.get(0);
+        assertEquals(Level.DEBUG, event.getLevel());
+        assertEquals("Client abandoned the request in the administrative area catalog: " + abort.getClass().getName() + " (correlationId="
+                + CORRELATION_ID + ")", event.getFormattedMessage());
+        assertNull(event.getThrowableProxy());
+    }
+
+    @Test
+    void handleUnexpected_otherIoFailure_isStillAnError() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handler.handleUnexpected(new IOException("No space left on device"));
+
+        assertEquals(500, response.getStatusCode().value());
+        assertEquals(ErrorCode.INTERNAL_ERROR, response.getBody().code());
+        assertEquals(Level.ERROR, logs.list.get(0).getLevel());
     }
 }

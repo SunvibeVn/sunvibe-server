@@ -33,6 +33,9 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
         row = new IntakeHealth(0, 1, lastSweep, lastSweep, null, null, null, null, null, null);
     }
 
+    /** Runs once a resume took effect, before its caller goes on. */
+    public Runnable afterResume = () -> { };
+
     @Override
     public synchronized IntakeHealth read() {
         calls.add("read");
@@ -85,6 +88,7 @@ public class InMemoryIntakeHealth implements IntakeHealthRepository {
                 row.lastFailureAt(), row.lastWorkerBeatAt(), row.lastDeletionBeatAt(), row.scanBlockedSince(), null,
                 null);
         calls.add("resumed");
+        afterResume.run();
         return true;
     }
 

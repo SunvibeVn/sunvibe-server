@@ -54,8 +54,6 @@ public class PropertyCreateService implements PropertyCreateUseCase {
             throw new PropertyServiceException("Command is null or missing required fields");
         }
 
-        log.info("Creating property: code={}", command.propertyCode());
-
         try {
             String ownerId = checkedOwner(command.ownerId());
 
