@@ -293,6 +293,27 @@ class SurveyBookingApiPostgresTest {
 		assertEquals(201, survey.book(sale, leadId, body).status());
 	}
 
+	/** SV-087: PostgreSQL refuses U+0000 in text: a 400 on the field, never a 500, and nothing is booked. */
+	@Test
+	void book_nulInAnyText_isRefusedOnThatField() throws Exception {
+		String leadId = survey.lead(leader, sale, "CONTACTED");
+		String nul = "Gặp\u0000 chủ";
+		for (String field : List.of("accessNote", "onSiteContactName", "onSiteContactRole", "resurveyReason")) {
+			assertRefused(leadId, Map.of(field, nul), field);
+		}
+		assertRefused(leadId, Map.of("confirmationNote", nul, "ownerConfirmed", true), "confirmationNote");
+		assertRefused(leadId, Map.of("meetingLocation", place(nul, "48", SurveyApiTestSupport.OTHER_WARD, null, null),
+				"locationReason", "Meet there"), "meetingLocation.addressText");
+		assertRefused(leadId, Map.of("meetingLocation", place("Cafe", "48", SurveyApiTestSupport.OTHER_WARD, null,
+				null), "locationReason", nul), "locationReason");
+		assertRefused(leadId, Map.of("meetingLocation", place("Cafe", "48\u0000", SurveyApiTestSupport.OTHER_WARD, null,
+				null), "locationReason", "Meet there"), "meetingLocation.provinceCode");
+		assertRefused(leadId, Map.of("meetingLocation", place("Cafe", "48", "20257\u0000", null, null),
+				"locationReason", "Meet there"), "meetingLocation.wardCode");
+		assertEquals(0, jdbc.queryForObject("select count(*) from survey_appointments where lead_id = ?",
+				Integer.class, leadId));
+	}
+
 	// ==================== W15-8 ====================
 
 	@Test

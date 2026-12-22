@@ -412,6 +412,12 @@ class SurveyAppointmentCommandsApiPostgresTest {
 				proxy("No signal", arrivalDate, "0905 123 456"))), 400, "VALIDATION_FAILED", "proxy.basis.text");
 		assertError(api.post(leader, path(booked.id(), "visit"), visit(booked, arrived, "Visited", otherSale,
 				proxy("No signal", arrivalDate, "Sale called me"))), 422, "PERFORMER_MISMATCH", "performedByUserId");
+		Map<String, Object> nulPerformer = visit(booked, arrived, "Visited", sale,
+				proxy("No signal", arrivalDate, "Sale called me"));
+		// SV-087: only compared with the appointment's surveyors, never sent to the database
+		nulPerformer.put("performedByUserId", sale.userId().substring(0, 25) + "\u0000");
+		assertError(api.post(leader, path(booked.id(), "visit"), nulPerformer), 422, "PERFORMER_MISMATCH",
+				"performedByUserId");
 
 		Result recorded = api.post(leader, path(booked.id(), "visit"), visit(booked, arrived, "Visited", sale,
 				proxy("No signal", arrivalDate, "Sale called me")));

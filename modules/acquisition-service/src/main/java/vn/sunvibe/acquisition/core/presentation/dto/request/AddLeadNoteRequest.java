@@ -3,6 +3,7 @@ package vn.sunvibe.acquisition.core.presentation.dto.request;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 import java.time.Instant;
 
@@ -17,6 +18,7 @@ public record AddLeadNoteRequest(
         @NotBlank(message = "Note is required.")
         @Size(max = 2000, message = "Note must be at most 2000 characters.")
         @Schema(minLength = 1, maxLength = 2000, requiredMode = Schema.RequiredMode.REQUIRED)
+        @StorableText
         String note,
 
         @StorableInstant(message = "Next action time must be from 1970-01-01T00:00:00Z to the end of year 9999.")

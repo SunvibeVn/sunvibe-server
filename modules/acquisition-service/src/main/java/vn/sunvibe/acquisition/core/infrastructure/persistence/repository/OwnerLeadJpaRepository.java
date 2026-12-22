@@ -35,6 +35,12 @@ public interface OwnerLeadJpaRepository
     @Query("select l from OwnerLeadEntity l where l.id = :id")
     Optional<OwnerLeadEntity> findForShareById(@Param("id") String id);
 
+    /** The same lock on a lead of this assignee: PostgreSQL neither locks nor waits for a row of someone else. */
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("select l from OwnerLeadEntity l where l.id = :id and l.assignedUserId = :assignedUserId")
+    Optional<OwnerLeadEntity> findForShareByIdAndAssignedUserId(@Param("id") String id,
+                                                                @Param("assignedUserId") String assignedUserId);
+
     /**
      * The lead with a PostgreSQL {@code FOR NO KEY UPDATE} row lock (survey-checklist submission spec 5.4): native,
      * because {@code PESSIMISTIC_WRITE} takes {@code FOR UPDATE}, which blocks the key-share locks of activity inserts.

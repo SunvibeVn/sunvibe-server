@@ -200,7 +200,7 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
 
     private static String text(String field, String value, int max, List<Violation> violations) {
         try {
-            return SurveyText.requireStorable(field, value, max);
+            return SurveyText.require(field, value, max);
         } catch (InvalidSurveyValueException e) {
             violations.add(new Violation(field, e.getMessage()));
             return null;

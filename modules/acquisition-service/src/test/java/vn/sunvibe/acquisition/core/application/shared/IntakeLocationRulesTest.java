@@ -7,6 +7,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.GeoPoint;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryAdministrativeAreaPort;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -49,6 +50,29 @@ class IntakeLocationRulesTest {
                 () -> rules.resolveWard("48", "00000")).getFieldName());
         assertEquals("wardCode", assertThrows(IntakeValidationException.class,
                 () -> rules.resolveWard("48", "19999")).getFieldName());
+    }
+
+    /** SV-087: PostgreSQL refuses U+0000 even as a query parameter, so such a code is refused before the lookup. */
+    @Test
+    void resolveWard_codeWithNul_failsOnThatCodeWithoutLookingItUp() {
+        IntakeLocationRules strict = new IntakeLocationRules(new InMemoryAdministrativeAreaPort() {
+            @Override
+            public Optional<AdministrativeWard> findWard(String wardCode) {
+                assertEquals(-1, wardCode.indexOf('\u0000'), "the code reached the database");
+                return super.findWard(wardCode);
+            }
+
+            @Override
+            public Optional<List<AdministrativeWard>> findWards(String provinceCode) {
+                assertEquals(-1, provinceCode.indexOf('\u0000'), "the code reached the database");
+                return super.findWards(provinceCode);
+            }
+        }.with(HAI_CHAU));
+
+        assertEquals("provinceCode", assertThrows(IntakeValidationException.class,
+                () -> strict.resolveWard("48\u0000", "20194")).getFieldName());
+        assertEquals("wardCode", assertThrows(IntakeValidationException.class,
+                () -> strict.resolveWard("48", "20194\u0000")).getFieldName());
     }
 
     @Test

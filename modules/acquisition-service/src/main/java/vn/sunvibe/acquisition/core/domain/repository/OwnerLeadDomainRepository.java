@@ -33,6 +33,13 @@ public interface OwnerLeadDomainRepository {
     Optional<OwnerLead> findByIdForShare(OwnerLeadId id);
 
     /**
+     * The same as {@link #findByIdForShare} for a lead assigned to this person. The assignee is part of the locking
+     * query, so a lead of someone else is neither locked nor waited for; one that a running command takes away from
+     * them is waited for and then not found. Only inside a transaction.
+     */
+    Optional<OwnerLead> findAssignedByIdForShare(OwnerLeadId id, String assigneeUserId);
+
+    /**
      * The lead read with a {@code FOR NO KEY UPDATE} row lock held until the caller's transaction ends
      * (survey-checklist submission spec 5.2, 5.4): a native query, because JPA's write lock takes {@code FOR UPDATE},
      * which blocks the key-share locks of concurrent activity inserts. It must be the first load of the row in its

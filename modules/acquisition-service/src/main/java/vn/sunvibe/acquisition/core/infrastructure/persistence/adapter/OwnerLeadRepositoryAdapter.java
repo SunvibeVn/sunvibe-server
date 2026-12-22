@@ -60,6 +60,11 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
     }
 
     @Override
+    public Optional<OwnerLead> findAssignedByIdForShare(OwnerLeadId id, String assigneeUserId) {
+        return jpaRepository.findForShareByIdAndAssignedUserId(id.getValue(), assigneeUserId).map(mapper::toDomain);
+    }
+
+    @Override
     public Optional<OwnerLead> findByIdForUpdate(OwnerLeadId id) {
         return jpaRepository.findForNoKeyUpdateById(id.getValue()).map(mapper::toDomain);
     }
@@ -133,6 +138,10 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
         if (criteria.requestCode().isPresent()) {
             String requestCode = criteria.requestCode().get();
             filters = filters.and((root, query, cb) -> cb.equal(root.get("requestCode"), requestCode));
+        }
+        // JPA takes the offset as an int: a page past the largest one is a page past the end, not an error
+        if ((long) page * size > Integer.MAX_VALUE) {
+            return new PageResult<>(List.of(), page, size, jpaRepository.count(filters));
         }
         // The id breaks the tie between leads created at the same instant, so the pages never overlap
         Page<OwnerLeadEntity> found = jpaRepository.findAll(filters,

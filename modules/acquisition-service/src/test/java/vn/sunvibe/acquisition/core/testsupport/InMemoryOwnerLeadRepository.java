@@ -33,7 +33,7 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
     private final List<String> lockLog = new ArrayList<>();
     public int saveCount;
 
-    /** The ids of each {@link #findByIdForShare} call, in call order. */
+    /** The ids each share-locking read asked to lock, in call order. */
     public List<OwnerLeadId> shareLocks() {
         return new ArrayList<>(shareLocks);
     }
@@ -44,8 +44,8 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
     }
 
     /**
-     * Every locking read in call order: {@code "share:" + id} for {@link #findByIdForShare}, {@code "update:" + id}
-     * for {@link #findByIdForUpdate}.
+     * Every locking read in call order: {@code "share:" + id} for a {@code FOR SHARE} read, {@code "update:" + id} for
+     * {@link #findByIdForUpdate}.
      */
     public List<String> lockLog() {
         return new ArrayList<>(lockLog);
@@ -56,6 +56,16 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
         shareLocks.add(id);
         lockLog.add("share:" + id.getValue());
         return findById(id);
+    }
+
+    /** As the locking query: a lead of someone else is not locked, so it leaves no entry in the lock lists. */
+    @Override
+    public Optional<OwnerLead> findAssignedByIdForShare(OwnerLeadId id, String assigneeUserId) {
+        return findById(id).filter(lead -> assigneeUserId.equals(lead.getAssignedUserId())).map(lead -> {
+            shareLocks.add(id);
+            lockLog.add("share:" + id.getValue());
+            return lead;
+        });
     }
 
     @Override

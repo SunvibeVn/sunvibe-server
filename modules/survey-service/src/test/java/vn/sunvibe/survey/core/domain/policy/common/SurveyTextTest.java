@@ -24,17 +24,11 @@ class SurveyTextTest {
 
     /** SV-087: PostgreSQL cannot store U+0000; property-create requalification spec A-6. */
     @Test
-    void requireStorable_nul_isRefusedOnTheField() {
-        assertField("reason", () -> SurveyText.requireStorable("reason", "Ly do\u0000", 500));
-        assertField("reason", () -> SurveyText.requireStorable("reason", "\u0000", 500));
-    }
-
-    @Test
-    void requireStorable_otherwiseAsRequire() {
-        assertEquals("Line one", SurveyText.requireStorable("reason", "  Line one  ", 500));
-        assertField("reason", () -> SurveyText.requireStorable("reason", null, 500));
-        assertField("reason", () -> SurveyText.requireStorable("reason", "x".repeat(501), 500));
-        assertField("reason", () -> SurveyText.requireStorable("reason", "Goi 0905123456", 500));
+    void require_andOptional_nul_isRefusedOnTheField() {
+        for (String text : new String[]{"Ly do\u0000", "\u0000", " \u0000 ", "Ly\u0000do"}) {
+            assertField("reason", () -> SurveyText.require("reason", text, 500));
+            assertField("accessNote", () -> SurveyText.optional("accessNote", text, 500));
+        }
     }
 
     @Test
