@@ -6,12 +6,18 @@ paths:
 ---
 # Flyway rules
 - Folder: modules/<module>/src/main/resources/db/migration/ of the owning module (auth-service, property-service,
-  acquisition-service and survey-service have migrations today); the one cross-cutting table `outbox_events` lives in
-  app/src/main/resources/db/migration/ (ADR-003 amendment A003-2, ADR-014 decision 1); a further table owned by `app`
-  needs a new amendment.
+  acquisition-service, survey-service, brokerage-service and listing-service have migrations today); the one
+  cross-cutting table `outbox_events` lives in app/src/main/resources/db/migration/ (ADR-003 amendment A003-2,
+  ADR-014 decision 1); a further table owned by `app` needs a new amendment.
 - File name: V<yyyyMMddHHmm>__<snake_case_desc>.sql, e.g. V202610121100__drop_generated_enum_check_constraints.sql.
-  The timestamp must be later than the latest migration in any module or in app/src/main/resources/db/migration
-  (versions are global).
+  Versions are global: the timestamp must be later than every migration of any module and of
+  app/src/main/resources/db/migration, at the tip of the branch the PR goes into and not only in your checkout. Flyway
+  runs without out-of-order, so an environment that applied a later one refuses to start (SV-107 INF-11).
+- main and staging are synced, and each may hold migrations the other lacks: after git fetch, take a version later than
+  the latest of both origin/main and origin/staging.
+- A green check is not repeated when the base branch moves. If another migration merged meanwhile, update the branch or
+  run the check again before the merge. A new file that is now too early is renamed with git mv, but only while it is
+  on no shared branch (main, staging); once it is, stop and report it.
 - A backfill that needs a policy only Java has is a Java migration: modules/<module>/src/main/java/db/migration/
   V<yyyyMMddHHmm>__Pascal_or_snake_desc.java, a plain no-arg BaseJavaMigration with a constant getChecksum(), using only
   context.getConnection() (never closed or committed), so it stays in Flyway's transaction. The logic goes in a class the
@@ -31,8 +37,9 @@ paths:
   and lets Hibernate validate the mapping. H2 tests with Flyway disabled prove nothing about a migration. That test
   runs on empty tables: it proves neither the run time nor the lock time on populated data (SV-090).
 - CI job migration-history (scripts/ci/check-migration-history.sh) fails a PR that modifies, renames or deletes a
-  versioned SQL or Java migration that exists on its base branch. Locally: bash scripts/ci/check-migration-history.sh origin/main
-  --include-worktree.
+  versioned SQL or Java migration that exists on its base branch, or adds one that is not later than the latest there.
+  Locally: bash scripts/ci/check-migration-history.sh <base> --include-worktree, with <base> the branch the PR goes into
+  (origin/main or origin/staging).
 
 ## Locks and populated tables
 

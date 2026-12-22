@@ -6,14 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 
 /**
  * Layer direction inside acquisition-service (backend-architecture.md, layer-guide.md): the domain depends on no
- * other layer, the application only on the domain, and infrastructure never on presentation (a web filter that needs
- * the controller path or the handler's message belongs to presentation).
+ * other layer and on no framework (pure Java), the application only on the domain, infrastructure never on presentation
+ * (a web filter that needs the controller path or the handler's message belongs to presentation), and only persistence
+ * rebuilds a stored object. {@link PresentationLayerArchTest} keeps presentation off infrastructure, in every module.
  */
 class AcquisitionLayerArchTest {
 
@@ -43,6 +46,24 @@ class AcquisitionLayerArchTest {
 	void domain_dependsOnNoOtherLayer() {
 		noClasses().that().resideInAPackage(DOMAIN)
 				.should().dependOnClassesThat().resideInAnyPackage(APPLICATION, INFRASTRUCTURE, PRESENTATION)
+				.check(classes);
+	}
+
+	@Test
+	void domain_dependsOnNoFramework() {
+		noClasses().that().resideInAPackage(DOMAIN)
+				.should().dependOnClassesThat().resideInAnyPackage("org.springframework..", "jakarta..",
+						"tools.jackson..", "com.fasterxml..", "org.hibernate..")
+				.check(classes);
+	}
+
+	/** Rebuilding a stored lead, consent, territory or History row elsewhere would skip the checks of its factory; {@code X::load} counts. */
+	@Test
+	void load_ofDomainObjects_isCalledOnlyByPersistence() {
+		noClasses().that().resideOutsideOfPackage(ROOT + ".infrastructure.persistence..")
+				.should().accessTargetWhere(DescribedPredicate.describe("the target is load of a domain class",
+						access -> access.getName().equals("load")
+								&& JavaClass.Predicates.resideInAPackage(DOMAIN).test(access.getTargetOwner())))
 				.check(classes);
 	}
 

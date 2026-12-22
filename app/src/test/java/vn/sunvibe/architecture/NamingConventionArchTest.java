@@ -22,6 +22,7 @@ import com.tngtech.archunit.core.domain.AccessTarget.FieldAccessTarget;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.properties.HasName;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchCondition;
@@ -49,7 +50,8 @@ import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
  * The names and packages of {@code .claude/rules/naming-layout.md}, on the compiled main classes of every feature core
  * (clean-up spec section 5). The name rules N-1 to N-8 read top-level classes only, never the {@code *Impl} that
  * MapStruct generates, and fail on a package that holds no class, so an empty package is a finding too. The layout rules
- * N-9 to N-11 read nested classes too, and N-10 and N-11 stay green once a package is gone.
+ * N-9 to N-11 read nested classes too, and N-10 and N-11 stay green once a package is gone. The word rules at the end
+ * follow the word table of the same file.
  */
 class NamingConventionArchTest {
 
@@ -266,6 +268,43 @@ class NamingConventionArchTest {
 	@Test
 	void domainPolicy_hasNoLooseClass() {
 		noClasses().that().areTopLevelClasses().should().resideInAPackage(CORE + ".domain.policy").check(classes);
+	}
+
+	/**
+	 * Naming standard, the word {@code Row} (SV-279): one row as it is stored or read, so a record of the domain or the
+	 * projection interface of a JPA query; never an entity or a DTO.
+	 */
+	@Test
+	void rows_areDomainRecordsOrQueryProjections() {
+		classes().that().resideInAPackage(CORE + "..").and().haveSimpleNameEndingWith("Row").and().areNotInterfaces()
+				.should().beRecords().andShould().resideInAPackage(CORE + ".domain..")
+				.check(classes);
+		classes().that().resideInAPackage(CORE + "..").and().haveSimpleNameEndingWith("Row").and().areInterfaces()
+				.should().resideInAPackage(PERSISTENCE_REPOSITORY)
+				.check(classes);
+	}
+
+	/**
+	 * Naming standard, the words {@code Checks} and {@code Steps} (SV-279): collaborators of a use case implementation, so
+	 * they sit beside it, and neither is the use case.
+	 */
+	@Test
+	void checksAndSteps_areCollaboratorsOfAService() {
+		checksAndSteps().should().resideInAPackage(CORE + ".application.service..")
+				.andShould().notBeAnnotatedWith(Service.class)
+				.andShould().notBeAssignableTo(JavaClass.Predicates.simpleNameEndingWith("UseCase"))
+				.check(classes);
+	}
+
+	/** The same words: they run in the transaction of their caller, so neither annotation nor template opens one. */
+	@Test
+	void checksAndSteps_openNoTransaction() {
+		checksAndSteps().should().onlyDependOnClassesThat().resideOutsideOfPackage("org.springframework.transaction..")
+				.check(classes);
+	}
+
+	private static GivenClassesConjunction checksAndSteps() {
+		return classes().that().resideInAPackage(CORE + "..").and(HasName.Predicates.nameMatching(".*(Checks|Steps)"));
 	}
 
 	private static ArchRule presentationUsesNoRepositoryRulesOrAggregate(DescribedPredicate<JavaClass> origins) {

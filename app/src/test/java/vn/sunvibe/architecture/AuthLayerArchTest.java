@@ -15,7 +15,8 @@ import vn.sunvibe.auth.core.domain.repository.user.LockedUser;
 
 /**
  * Layer direction inside auth-service (auth-email-access S-6, BR-23): the identifier policy lives in plain domain
- * classes, so the domain depends on no framework and on no other layer of the module.
+ * classes, so the domain depends on no framework and on no other layer of the module. The application depends only on the
+ * domain, and infrastructure never on presentation, as in the other modules (SV-107 INF-13).
  */
 class AuthLayerArchTest {
 
@@ -50,6 +51,20 @@ class AuthLayerArchTest {
 		noClasses().that().doNotHaveFullyQualifiedName(
 				ROOT + ".infrastructure.persistence.adapter.user.UserRepositoryAdapter")
 				.should().callConstructor(LockedUser.class, AppUser.class)
+				.check(classes);
+	}
+
+	@Test
+	void application_dependsNeitherOnInfrastructureNorOnPresentation() {
+		noClasses().that().resideInAPackage(ROOT + ".application..")
+				.should().dependOnClassesThat().resideInAnyPackage(ROOT + ".infrastructure..", ROOT + ".presentation..")
+				.check(classes);
+	}
+
+	@Test
+	void infrastructure_doesNotDependOnPresentation() {
+		noClasses().that().resideInAPackage(ROOT + ".infrastructure..")
+				.should().dependOnClassesThat().resideInAPackage(ROOT + ".presentation..")
 				.check(classes);
 	}
 
