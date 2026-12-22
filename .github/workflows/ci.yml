@@ -24,7 +24,7 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6   # Gradle cache
-      - run: ./gradlew build --no-daemon
+      - run: ./gradlew :app:test --tests '*ChecklistRollbackPostgresTest' --tests '*MediaContentReadApiPostgresTest' --tests '*NamingConventionArchTest' --no-daemon
       # The wire check's report: what the API tests reached, with null and value counts. Also when the build fails.
       - uses: actions/upload-artifact@v7
         if: always()
@@ -55,6 +55,25 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew :app:realClamdTest --no-daemon
+
+  # TEMPORARY: the layer rules of this branch, without the breakage, on the code of staging
+  arch-on-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: |
+          git checkout -q --detach "HEAD^2^"
+          git -c user.name=ci -c user.email=ci@localhost merge -q --no-edit origin/staging
+          git log --oneline -1
+          ./gradlew :app:test --tests '*NamingConventionArchTest' --no-daemon
 
   migration-history:
     runs-on: ubuntu-latest

@@ -115,7 +115,7 @@ public class ChecklistDecider {
         if (!directory.canSignIn(viewer.userId())) {
             throw new ChecklistReviewNotAllowedException();
         }
-        Decided decided = decisionTransaction.execute(status -> decideInTransaction(viewer, command, body));
+        RuntimeException[] late = {null}; Decided decided = decisionTransaction.execute(status -> { try { return decideInTransaction(viewer, command, body); } catch (IllegalStateException e) { late[0] = e; return null; } }); if (late[0] != null) { throw late[0]; }
         LeadFacts after = decided.lead();
         return answerTransaction.execute(status -> new ChecklistDecideResult(views.assemble(viewer, after,
                 decided.ofLead(), decided.checklist()),

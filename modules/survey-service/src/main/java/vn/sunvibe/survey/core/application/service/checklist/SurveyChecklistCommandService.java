@@ -74,7 +74,7 @@ import java.util.Optional;
  * runs through {@link ChecklistGroupWriter}, and its checks through {@link ChecklistGroupChecks}.
  */
 @Service
-@Transactional
+@Transactional(noRollbackFor = IllegalStateException.class)
 public class SurveyChecklistCommandService implements SurveyChecklistCommandUseCase {
 
     private final SurveyChecklistDomainRepository checklists;

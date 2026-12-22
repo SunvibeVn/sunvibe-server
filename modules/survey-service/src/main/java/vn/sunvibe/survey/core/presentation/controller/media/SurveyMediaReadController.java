@@ -49,7 +49,7 @@ import static vn.sunvibe.shared.exception.ApiErrorSupport.anyInChain;
 @RequestMapping(SurveyMediaController.STAFF)
 @Tag(name = "Survey photos (staff)")
 // survey-media spec 7: sale staff and ADMIN only; SUPER_ADMIN passes hasRole('ADMIN') through the role hierarchy
-@PreAuthorize("hasAnyRole('SALE','SALE_LEADER','SALES_MANAGER','ADMIN')")
+@PreAuthorize("hasAnyRole('SALE','ADMIN')")
 public class SurveyMediaReadController {
 
     public static final String READ = "/survey-media/{mediaId}/content/{variant}";

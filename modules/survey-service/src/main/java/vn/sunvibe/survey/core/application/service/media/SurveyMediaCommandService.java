@@ -219,7 +219,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new MediaNotFoundException();
         }
         SurveyMediaId id = SurveyMediaId.of(command.mediaId());
-        return inCommand(() -> removals.deselectInTransaction(viewer, command.checklistId(), id, correction));
+        RuntimeException[] late = {null}; boolean done = inCommand(() -> { try { return removals.deselectInTransaction(viewer, command.checklistId(), id, correction); } catch (IllegalStateException e) { late[0] = e; return true; } }); if (late[0] != null) { throw late[0]; } return done;
     }
 
     // ==================== security hold (spec A-23) ====================
