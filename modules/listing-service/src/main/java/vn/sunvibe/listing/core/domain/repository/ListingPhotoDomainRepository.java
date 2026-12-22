@@ -27,6 +27,12 @@ public interface ListingPhotoDomainRepository {
     /** The photo when it is one of the listing's. */
     Optional<ListingPhoto> findInListing(String listingId, String photoId);
 
+    /**
+     * The photo when a revision of the listing holds it now, whatever that revision's status: a membership not removed
+     * (listing-publish BR-5; E06-S13 spec 4.2). A photo taken out of its only Draft is held by none.
+     */
+    Optional<ListingPhoto> findHeld(String listingId, String photoId);
+
     /** The photo's membership of that revision, removed or not. */
     Optional<RevisionPhotoEntry> findMembership(String listingId, int revisionNo, String photoId);
 

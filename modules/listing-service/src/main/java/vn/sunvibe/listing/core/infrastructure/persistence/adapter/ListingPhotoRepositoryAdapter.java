@@ -71,6 +71,11 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
     }
 
     @Override
+    public Optional<ListingPhoto> findHeld(String listingId, String photoId) {
+        return photos.findHeld(listingId, photoId).map(this::detachedPhoto);
+    }
+
+    @Override
     public Optional<RevisionPhotoEntry> findMembership(String listingId, int revisionNo, String photoId) {
         return memberships.findById(mapper.keyOf(listingId, revisionNo, photoId)).map(this::detachedEntry);
     }

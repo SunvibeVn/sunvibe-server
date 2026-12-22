@@ -39,7 +39,11 @@ public final class ListingPhotoRefusedException extends RuntimeException {
         /** listing-publish BR-5: the file is a photo that broke the photo rules; which photo it is is not said. */
         PHOTO_NOT_REUSABLE(409, "This file belongs to a photo that may not be used again."),
         /** listing-publish BR-7: a return names only photos of the revision it decides; which id is not one is not said. */
-        PHOTO_NOT_IN_REVISION(422, "A photo named is not one of this revision.");
+        PHOTO_NOT_IN_REVISION(422, "A photo named is not one of this revision."),
+        /** ADR-011 decision 2: a photo has images to show only once it is READY and while the store holds them. */
+        MEDIA_NOT_AVAILABLE(409, "This photo has no image to show."),
+        /** ADR-011 decision 2: the stop for an incident, {@code app.listing.media.serving-enabled}. */
+        MEDIA_SERVING_DISABLED(503, "Photos are not shown now. Try again later.", 60);
 
         private final int status;
         private final String message;

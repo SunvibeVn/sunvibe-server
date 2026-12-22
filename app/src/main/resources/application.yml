@@ -279,6 +279,9 @@ app:
       # start-up: a local store only in dev, test and lan, and no bucket, access key or local root shared with
       # app.survey.media (ADR-013 decision 2).
       upload-enabled: false
+      # The staff read of the photos' images (listing-publish E06-S13 spec 5.6): off is a stop for an incident, answered
+      # with 503. While the store is none no image can exist.
+      serving-enabled: true
       # none, local or s3
       store: none
       local:

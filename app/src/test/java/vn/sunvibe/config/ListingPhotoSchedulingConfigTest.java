@@ -205,7 +205,7 @@ class ListingPhotoSchedulingConfigTest {
 	private ListingPhotoScheduling scheduling(ListingPhotoProcessingUseCase run, ListingPhotoSweepUseCase sweep) {
 		Duration tick = Duration.ofMillis(10);
 		return new ListingPhotoScheduling(
-				new ListingPhotoSettings(false, StoreKind.LOCAL, root.toString(), null,
+				new ListingPhotoSettings(false, true, StoreKind.LOCAL, root.toString(), null,
 						new ListingPhotoSettings.S3(null, "auto", null, null, null, null), 1),
 				new ListingPhotoProcessingSettings(true, ScannerKind.STUB, null, 3310, Duration.ofSeconds(30),
 						ProcessorKind.ISOLATED, "processor.invalid", 7300, "test-processor:1", tick, tick, tick),

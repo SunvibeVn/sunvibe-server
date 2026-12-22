@@ -64,7 +64,7 @@ class ListingExceptionHandlerPhotoTest {
                         "PHOTO_LIMIT_REACHED", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "MEDIA_CONTENT_ALREADY_RECEIVED",
                         "MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_SAME_AS_SURVEY",
                         "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_LIST_CHANGED", "PHOTO_NOT_REUSABLE", "PHOTO_NOT_IN_REVISION",
-                        "MEDIA_INTAKE_PAUSED"),
+                        "MEDIA_INTAKE_PAUSED", "MEDIA_NOT_AVAILABLE", "MEDIA_SERVING_DISABLED"),
                 Set.copyOf(thrown.stream().map(Enum::name).toList()));
 
         for (Reason reason : thrown) {
@@ -76,18 +76,18 @@ class ListingExceptionHandlerPhotoTest {
         }
     }
 
-    /** 409, but for a photo a return names wrongly and for a pause that ends by itself (E06-S13 spec 4.5, 4.6). */
+    /** 409, but for a photo a return names wrongly and for what ends without the caller (E06-S13 spec 4.2, 4.5, 4.6). */
     private static int statusOf(Reason reason) {
         return switch (reason) {
             case PHOTO_NOT_IN_REVISION -> 422;
-            case MEDIA_INTAKE_PAUSED -> 503;
+            case MEDIA_INTAKE_PAUSED, MEDIA_SERVING_DISABLED -> 503;
             default -> 409;
         };
     }
 
     /** Only where waiting helps. */
     private static String retryAfterOf(Reason reason) {
-        return reason == Reason.MEDIA_INTAKE_PAUSED ? "60" : null;
+        return statusOf(reason) == 503 ? "60" : null;
     }
 
     @Test

@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings.StoreKind;
+import vn.sunvibe.listing.core.application.shared.PhotoReadSlots;
 import vn.sunvibe.listing.core.application.shared.external.media.ListingPhotoStorePort;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoBodySpoolPort;
 import vn.sunvibe.listing.core.infrastructure.media.ListingPhotoSpoolAdapter;
@@ -38,10 +39,12 @@ import java.util.Set;
 public class ListingPhotoConfig {
 
     /**
-     * The upload reads no object back. The holder of the run that checks photos has a store and connections of its own
-     * ({@link ListingPhotoProcessingConfig}); the slice that serves photos sets its own value.
+     * One connection for each image the instance opens at a time (ADR-011 decision 2; E06-S13 spec 5.6): a read that has
+     * its slot never waits for another one's connection.
      */
-    static final int GET_CONNECTIONS = 4;
+    static final int SERVING_CONNECTIONS = PhotoReadSlots.READS_PER_INSTANCE;
+    /** The store of the run and the sweep ({@link ListingPhotoProcessingConfig}) serves nobody. */
+    static final int PROCESSING_CONNECTIONS = 4;
     static final Duration ACQUISITION_TIMEOUT = Duration.ofSeconds(2);
     static final Duration SOCKET_TIMEOUT = Duration.ofSeconds(30);
 
@@ -63,6 +66,7 @@ public class ListingPhotoConfig {
     ListingPhotoSettings listingPhotoSettings(
             Environment environment,
             @Value("${app.listing.media.upload-enabled:false}") boolean uploadEnabled,
+            @Value("${app.listing.media.serving-enabled:true}") boolean servingEnabled,
             @Value("${app.listing.media.store:none}") String store,
             @Value("${app.listing.media.local.root:}") String localRoot,
             @Value("${app.listing.media.spool-dir:}") String spoolDir,
@@ -78,8 +82,8 @@ public class ListingPhotoConfig {
             @Value("${app.survey.media.s3.quarantine-bucket:}") String surveyQuarantineBucket,
             @Value("${app.survey.media.s3.media-bucket:}") String surveyMediaBucket,
             @Value("${app.survey.media.s3.access-key-id:}") String surveyAccessKeyId) {
-        ListingPhotoSettings configured = new ListingPhotoSettings(uploadEnabled, storeOf(store),
-                textOrNull(localRoot), textOrNull(spoolDir),
+        ListingPhotoSettings configured = new ListingPhotoSettings(uploadEnabled, servingEnabled,
+                storeOf(store), textOrNull(localRoot), textOrNull(spoolDir),
                 new ListingPhotoSettings.S3(textOrNull(endpoint), region.strip(), textOrNull(quarantineBucket),
                         textOrNull(mediaBucket), textOrNull(accessKeyId), textOrNull(secretAccessKey)),
                 bodiesPerInstance);
@@ -90,7 +94,7 @@ public class ListingPhotoConfig {
 
     @Bean
     ListingPhotoStorePort listingPhotoStorePort(ListingPhotoSettings settings) {
-        return new ListingPhotoStoreAdapter(storeOf(settings));
+        return new ListingPhotoStoreAdapter(storeOf(settings, SERVING_CONNECTIONS));
     }
 
     @Bean
@@ -122,19 +126,19 @@ public class ListingPhotoConfig {
         return configured;
     }
 
-    /** The connection settings of the listing's own S3 service. */
-    static S3ClientSettings s3Settings(ListingPhotoSettings.S3 s3) {
+    /** The connection settings of the listing's own S3 service, for a store that opens so many objects at a time. */
+    static S3ClientSettings s3Settings(ListingPhotoSettings.S3 s3, int getConnections) {
         return new S3ClientSettings(URI.create(s3.endpointOrNull()), s3.region(), s3.quarantineBucketOrNull(),
-                s3.mediaBucketOrNull(), s3.accessKeyIdOrNull(), s3.secretAccessKeyOrNull(), GET_CONNECTIONS,
+                s3.mediaBucketOrNull(), s3.accessKeyIdOrNull(), s3.secretAccessKeyOrNull(), getConnections,
                 ACQUISITION_TIMEOUT, SOCKET_TIMEOUT);
     }
 
     /** A new store of the listing's own; each caller holds and closes its instance. */
-    static MediaObjectStore storeOf(ListingPhotoSettings settings) {
+    static MediaObjectStore storeOf(ListingPhotoSettings settings, int getConnections) {
         return switch (settings.store()) {
             case NONE -> new UnconfiguredMediaObjectStore();
             case LOCAL -> new LocalMediaObjectStore(Path.of(settings.localRootOrNull()));
-            case S3 -> S3MediaObjectStore.create(s3Settings(settings.s3()));
+            case S3 -> S3MediaObjectStore.create(s3Settings(settings.s3(), getConnections));
         };
     }
 

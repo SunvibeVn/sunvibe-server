@@ -84,7 +84,7 @@ public class ListingPhotoProcessingConfig {
 
     @Bean
     ListingPhotoClients listingPhotoClients(ListingPhotoSettings uploads, ListingPhotoProcessingSettings settings) {
-        MediaObjectStore store = ListingPhotoConfig.storeOf(uploads);
+        MediaObjectStore store = ListingPhotoConfig.storeOf(uploads, ListingPhotoConfig.PROCESSING_CONNECTIONS);
         if (!settings.processingEnabled()) {
             return new ListingPhotoClients(store, null, null);
         }

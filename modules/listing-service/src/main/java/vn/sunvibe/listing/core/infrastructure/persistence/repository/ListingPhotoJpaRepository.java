@@ -73,6 +73,12 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
 
     Optional<ListingPhotoEntity> findByIdAndListingId(String id, String listingId);
 
+    /** The listing's photo when one of its revisions holds it; the memberships on idx_listing_revision_photos_photo. */
+    @Query("select p from ListingPhotoEntity p where p.id = :photoId and p.listingId = :listingId"
+            + " and exists (select 1 from ListingRevisionPhotoEntity m"
+            + " where m.id.photoId = :photoId and m.id.listingId = :listingId and m.removedAt is null)")
+    Optional<ListingPhotoEntity> findHeld(@Param("listingId") String listingId, @Param("photoId") String photoId);
+
     @Query(value = "SELECT count(*)" + LIVE_OF_REVISION, nativeQuery = true)
     int countLive(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo, @Param("now") Instant now);
 

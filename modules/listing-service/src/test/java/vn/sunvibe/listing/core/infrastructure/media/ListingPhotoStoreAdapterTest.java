@@ -2,6 +2,7 @@ package vn.sunvibe.listing.core.infrastructure.media;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import vn.sunvibe.listing.core.application.shared.external.media.OpenedPhotoVariant;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.media.store.LocalMediaObjectStore;
 import vn.sunvibe.media.store.MediaObjectStore;
@@ -11,9 +12,11 @@ import vn.sunvibe.media.store.StoreUnavailableException;
 import vn.sunvibe.media.store.UnconfiguredMediaObjectStore;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -25,11 +28,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The listing's quarantine behind its port (listing-publish E06-S11 spec 5.6): one create-only object per attempt at
  * {@code <photoId>/<claimToken>}, on a real local store; a key that exists already is a defect that overwrites nothing.
+ * And the opening of a processed copy (E06-S13 spec 5.6): its stream, or nothing, or a store that does not answer.
  */
 class ListingPhotoStoreAdapterTest {
 
     private static final String PHOTO = "01PHOTO0000000000000000001";
     private static final String TOKEN = "01TOKEN0000000000000000001";
+    private static final String COPY = PHOTO + "/1/PREVIEW";
     private static final byte[] BYTES = "raw photo bytes".getBytes(StandardCharsets.UTF_8);
     private static final byte[] OTHER = "other".getBytes(StandardCharsets.UTF_8);
 
@@ -79,6 +84,50 @@ class ListingPhotoStoreAdapterTest {
         adapter.delete(key);
 
         assertThrows(StoreObjectNotFoundException.class, () -> store.get(Bucket.QUARANTINE, key));
+    }
+
+    /** E06-S13 spec 5.6: a processed copy lies in the media bucket; the same key in the quarantine is not one. */
+    @Test
+    void openVariant_storedObject_streamAndLength() throws Exception {
+        LocalMediaObjectStore real = new LocalMediaObjectStore(temp);
+        real.putCreateOnly(Bucket.MEDIA, COPY, new ByteArrayInputStream(BYTES), BYTES.length);
+        real.putCreateOnly(Bucket.QUARANTINE, COPY, new ByteArrayInputStream(OTHER), OTHER.length);
+        AtomicInteger aborted = new AtomicInteger();
+        MediaObjectStore store = new LocalMediaObjectStore(temp) {
+            @Override
+            public StoredObject getForServing(String key) {
+                StoredObject object = super.getForServing(key);
+                return new StoredObject(object.content(), object.length(), aborted::incrementAndGet);
+            }
+        };
+
+        OpenedPhotoVariant opened = new ListingPhotoStoreAdapter(store).openVariant(COPY).orElseThrow();
+
+        try (InputStream content = opened.content()) {
+            assertEquals(BYTES.length, opened.length());
+            assertArrayEquals(BYTES, content.readAllBytes());
+        }
+        assertEquals(0, aborted.get());
+        opened.abort().run();
+        assertEquals(1, aborted.get(), "the abort is the store's own");
+    }
+
+    @Test
+    void openVariant_missingObject_empty() {
+        MediaObjectStore store = new LocalMediaObjectStore(temp);
+
+        assertEquals(Optional.empty(), new ListingPhotoStoreAdapter(store).openVariant(COPY));
+    }
+
+    @Test
+    void openVariant_storeSilent_storeUnavailable() {
+        ListingPhotoStoreAdapter adapter = new ListingPhotoStoreAdapter(new UnconfiguredMediaObjectStore());
+
+        PhotoStoreUnavailableException refused = assertThrows(PhotoStoreUnavailableException.class,
+                () -> adapter.openVariant(COPY));
+
+        assertFalse(refused.getMessage().contains(PHOTO), "no key in the message");
+        assertEquals(StoreUnavailableException.class, refused.getCause().getClass());
     }
 
     /** The store is no bean, so the adapter ends its clients at shutdown; a store without any is left alone. */

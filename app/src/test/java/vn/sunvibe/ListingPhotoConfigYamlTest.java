@@ -84,6 +84,7 @@ class ListingPhotoConfigYamlTest {
 	private static Map<String, String> shipped() {
 		Map<String, String> shipped = new LinkedHashMap<>();
 		shipped.put("upload-enabled", "false");
+		shipped.put("serving-enabled", "true");
 		shipped.put("store", "none");
 		shipped.put("local.root", "");
 		shipped.put("spool-dir", "");

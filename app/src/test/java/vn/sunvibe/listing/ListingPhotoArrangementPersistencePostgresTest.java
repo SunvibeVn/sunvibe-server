@@ -38,9 +38,9 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
  * The place and the cover of a revision's photos on a real PostgreSQL (listing-publish E06-S13 spec 5.4): the two
- * statements of an arrangement against the unique index of the cover, the read order, and what a removed membership
- * keeps. The set-up is that of {@link ListingPhotoPersistencePostgresTest}, so this class shares its context. Needs
- * Docker.
+ * statements of an arrangement against the unique index of the cover, the read order, what a removed membership keeps, and
+ * until when a photo counts as held by its listing. The set-up is that of {@link ListingPhotoPersistencePostgresTest}, so
+ * this class shares its context. Needs Docker.
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
@@ -182,6 +182,28 @@ class ListingPhotoArrangementPersistencePostgresTest {
 
 		assertEquals(List.of(first + " null false"), read(listing, 1));
 		assertEquals(List.of(), historyRows(listing));
+	}
+
+	/** Spec 4.2: a photo is held by any revision of its listing that did not take it out, whatever became of the others. */
+	@Test
+	void findHeld_twoRevisions_untilBothRemovedIt() {
+		String listing = insertListing(1, 2);
+		String other = insertListing(1);
+		String photo = insertPhoto(listing, 1, 0);
+		assertEquals(1, jdbc.update("INSERT INTO listing_revision_photos (listing_id, revision_no, photo_id, added_at)"
+				+ " VALUES (?, 2, ?, ?)", listing, photo, Timestamp.from(now)));
+		assertEquals(List.of(photo), held(listing, photo));
+		assertEquals(List.of(), held(other, photo), "a photo of another listing");
+
+		assertTrue(tx(() -> photos.markRemoved(listing, 2, photo, ids.generateId(), now, null)));
+		assertEquals(List.of(photo), held(listing, photo));
+
+		assertTrue(tx(() -> photos.markRemoved(listing, 1, photo, ids.generateId(), now, null)));
+		assertEquals(List.of(), held(listing, photo));
+	}
+
+	private List<String> held(String listing, String photo) {
+		return tx(() -> photos.findHeld(listing, photo)).stream().map(ListingPhoto::id).toList();
 	}
 
 	private void arrange(String listing, PhotoArrangement arrangement, String actor) {

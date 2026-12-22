@@ -46,6 +46,7 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     private final Map<String, String> marks = new LinkedHashMap<>();
     private final List<String> markCalls = new ArrayList<>();
     private final Map<String, Set<String>> notAccepted = new LinkedHashMap<>();
+    private final List<String> heldReads = new ArrayList<>();
     private final List<String> calls;
 
     public InMemoryListingPhotoRepository() {
@@ -102,6 +103,11 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
         return List.copyOf(markCalls);
     }
 
+    /** The photos asked for as held by a listing, in order; a list of its own, as {@link #arrangements()}. */
+    public List<String> heldReads() {
+        return List.copyOf(heldReads);
+    }
+
     /** The unit of a listing; one never named here is for {@link PhotoFixtures#UNIT}. */
     public void unitOf(String listingId, String unitId) {
         unitsOfListings.put(listingId, unitId);
@@ -124,6 +130,14 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     public Optional<ListingPhoto> findInListing(String listingId, String photoId) {
         calls.add("findInListing");
         return stored(photoId).filter(photo -> photo.listingId().equals(listingId));
+    }
+
+    @Override
+    public Optional<ListingPhoto> findHeld(String listingId, String photoId) {
+        heldReads.add(photoId);
+        return stored(photoId).filter(photo -> photo.listingId().equals(listingId))
+                .filter(photo -> entries.stream().anyMatch(entry -> entry.listingId().equals(listingId)
+                        && entry.photoId().equals(photoId) && !entry.removed()));
     }
 
     @Override
