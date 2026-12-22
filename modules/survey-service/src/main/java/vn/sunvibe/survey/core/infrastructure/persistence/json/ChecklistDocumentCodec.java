@@ -58,17 +58,30 @@ import java.util.Set;
  * written by another template version is never half read; money stays a JSON integer and areas keep their decimal.
  * Stored data that cannot be read is a server fault, never a value in a message.
  *
- * <p>A stored document is history and must be readable for good (SV-214). When a stored record changes:
+ * <p>A stored document is history and must stay readable for good (SV-214). When a record that is stored here, or
+ * {@link EvidenceEntry}, changes:
+ * <ol>
+ * <li><b>A new field</b>, never a primitive: list it in {@link #ADDED_FIELDS}. A document without it reads as null and
+ * is written back without it, so its bytes and the hash of a submitted revision stay what they were. Then:
  * <ul>
- * <li>A new field, never a primitive: add it to {@link #ADDED_FIELDS}. A document without it reads as null, "not asked
- * when this was written", which every reader of the field must accept. While it is null it is not written either, so an
- * old document is written back as it was and the hash of a submitted revision can still be recomputed.</li>
- * <li>A field removed, renamed or given another type or meaning, or a removed enum value: a new schema number, and the
- * old layout read into the new records, as schema 1 is.</li>
- * <li>Either way, add a frozen document with the new shape to {@code StoredChecklistDocumentTest} and never change the
- * ones it has.</li>
- * </ul>
- * An unknown key always fails: a server older than the document must not read it, and drop the key at its next save.
+ * <li>Make the readers accept the null. A missing {@code Field} or {@code SourcedField} becomes UNKNOWN in
+ * {@code InputForm.ofStored}, as the shared wet areas do, never here or in the record: that would change the bytes. G1
+ * is also read without it ({@code ReadinessCalculator}, {@code ChecklistViewAssembler}, {@code ChecklistSubmitter}).
+ * Test an old document in the view, the readiness, a save that changes nothing and the submission.</li>
+ * <li>In a plain nullable field null also means "left blank". Use a {@code Field} or {@code SourcedField} when it must
+ * stay visible that the question was not asked yet.</li>
+ * <li>Add it where records are copied by hand: {@code ChecklistUnits}, and for {@link UnitMeta} also {@link Tombstone}
+ * and {@link StoredTombstone}.</li>
+ * </ul></li>
+ * <li><b>A field removed, renamed or given another type or meaning, an enum value removed or renamed:</b> a new schema
+ * number, and the content of every older schema converted before it is read into today's records. The branch of schema
+ * 1 converts the envelope only. The hash of converted content is another one: keep the stored {@code contentSha256}.
+ * Submitted spaces, group versions and corrected units carry no schema, so they only ever get new fields.</li>
+ * <li><b>In every case</b> add a frozen document with the new shape to {@code StoredChecklistDocumentTest} and change
+ * none of those it has. An unknown key or enum value always fails: an older server must not read a newer document and
+ * drop the key at its next save. So old and new instances do not run side by side over such a change, and there is no
+ * rollback after its first write; say so in {@code scripts/ops/README.md}.</li>
+ * </ol>
  */
 @Component
 public class ChecklistDocumentCodec implements SubmissionCanonicalForm {

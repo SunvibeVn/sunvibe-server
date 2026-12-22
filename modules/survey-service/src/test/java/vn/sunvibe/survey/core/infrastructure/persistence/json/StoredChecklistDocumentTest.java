@@ -8,21 +8,37 @@ import tools.jackson.databind.node.ObjectNode;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistGroup;
 import vn.sunvibe.survey.core.domain.model.checklist.EvidenceEntry;
 import vn.sunvibe.survey.core.domain.model.checklist.GroupContent;
+import vn.sunvibe.survey.core.domain.model.checklist.ObservedPlaceNames;
 import vn.sunvibe.survey.core.domain.model.checklist.SourcedField;
+import vn.sunvibe.survey.core.domain.model.checklist.SubmittedSpace;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsCommon;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsContent;
 import vn.sunvibe.survey.core.domain.model.checklist.unit.GroupDocument;
+import vn.sunvibe.survey.core.domain.model.checklist.unit.Tombstone;
+import vn.sunvibe.survey.core.domain.model.checklist.unit.UnitMeta;
 import vn.sunvibe.survey.core.domain.model.media.EvidenceCategory;
+import vn.sunvibe.survey.core.domain.policy.checklist.CorrectedUnit;
 import vn.sunvibe.survey.core.domain.policy.checklist.SubmissionHash;
 import vn.sunvibe.survey.core.infrastructure.persistence.json.ChecklistDocumentCodec.AddedField;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -35,11 +51,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * SV-214: checklist JSON that is already stored stays readable when its records change. The files under {@code
- * checklist/stored} were written by the server of 2026-12-22 (schema 2, every field of every record filled at least
- * once). They stand for production rows: never edit or regenerate one. When a test here fails after a change to a
- * stored record, follow the rule in the Javadoc of {@link ChecklistDocumentCodec}.
+ * checklist/stored} were written by the server of 2026-12-22 (schema 2). They stand for production rows: never edit or
+ * regenerate one, only add. When a test here fails after a change to a stored record, follow the rule in the Javadoc of
+ * {@link ChecklistDocumentCodec}.
  */
 class StoredChecklistDocumentTest {
+
+    /** The frozen group documents by file name. Add one for each new shape. */
+    private static final Map<String, ChecklistGroup> DOCUMENTS = ChecklistGroup.stored().stream()
+            .collect(Collectors.toMap(ChecklistGroup::name, Function.identity()));
 
     private static final ChecklistDocumentCodec CODEC = new ChecklistDocumentCodec();
     /** Stands for a field added today: documents stored before it do not have the key. */
@@ -57,11 +77,8 @@ class StoredChecklistDocumentTest {
 
     @Test
     void everyGroup_isReadAndWrittenBackAsStored() {
-        for (ChecklistGroup group : ChecklistGroup.stored()) {
-            String stored = stored(group.name());
-
-            assertEquals(stored, CODEC.write(CODEC.read(group, stored)), group.name());
-        }
+        DOCUMENTS.forEach((file, group) -> assertEquals(stored(file), CODEC.write(CODEC.read(group, stored(file))),
+                file));
     }
 
     @Test
@@ -76,6 +93,55 @@ class StoredChecklistDocumentTest {
     @Test
     void submittedRevision_hashIsStillReproduced() {
         assertEquals(STORED_HASH, SubmissionHash.of(CODEC.of(contents(CODEC, stored("TERMS")), EVIDENCE)));
+    }
+
+    /**
+     * The frozen documents stand for every record that is stored: each of its fields has a value in one of them. A new
+     * record or field needs a frozen document that holds it, or nothing would notice its later loss.
+     */
+    @Test
+    void everyFieldOfEveryStoredRecord_hasAValueInAFrozenDocument() {
+        Set<String> filled = new TreeSet<>();
+        DOCUMENTS.forEach((file, group) -> {
+            GroupDocument document = CODEC.read(group, stored(file));
+            collectFilled(document.content(), filled);
+            collectFilled(document.placeNamesOrNull(), filled);
+            document.meta().values().forEach(meta -> collectFilled(meta, filled));
+            document.tombstones().values().forEach(tombstone -> collectFilled(tombstone, filled));
+        });
+        collectFilled(CODEC.readSubmittedSpaces(stored("SUBMITTED_SPACES")), filled);
+        collectFilled(CODEC.readCorrectedUnits(stored("CORRECTED_UNITS")), filled);
+        collectFilled(EVIDENCE, filled);
+
+        Set<String> missing = new TreeSet<>();
+        storedTypes().stream().filter(Class::isRecord).forEach(type -> {
+            for (RecordComponent component : type.getRecordComponents()) {
+                missing.add(type.getSimpleName() + "." + component.getName());
+            }
+        });
+        missing.removeAll(filled);
+
+        assertEquals(Set.of(), missing);
+    }
+
+    /**
+     * Stored rows hold these names. A value that is gone or renamed makes them unreadable, so it needs a new schema; a
+     * new value is added to the file.
+     */
+    @Test
+    void everyStoredEnumValue_isStillKnown() {
+        Map<String, Set<String>> known = new TreeMap<>();
+        storedTypes().stream().filter(Class::isEnum).forEach(type -> known.put(type.getSimpleName(),
+                Arrays.stream(type.getEnumConstants()).map(value -> ((Enum<?>) value).name())
+                        .collect(Collectors.toCollection(TreeSet::new))));
+        Map<String, Set<String>> stored = new TreeMap<>();
+        TREE.readTree(stored("ENUM_VALUES")).properties().forEach(entry -> {
+            Set<String> names = new TreeSet<>();
+            entry.getValue().forEach(name -> names.add(name.asString()));
+            stored.put(entry.getKey(), names);
+        });
+
+        assertEquals(stored, known);
     }
 
     // ==================== a field added later ====================
@@ -140,38 +206,38 @@ class StoredChecklistDocumentTest {
     /** A damaged document is never half read: only a listed field may be missing, in every record at every depth. */
     @Test
     void anyOtherMissingKey_failsToRead() {
-        int removed = 0;
-        for (ChecklistGroup group : ChecklistGroup.stored()) {
-            JsonNode root = TREE.readTree(stored(group.name()));
+        int[] removed = {0};
+        everyStoredShape((file, read) -> {
+            JsonNode root = TREE.readTree(stored(file));
             for (String path : recordKeys(root, "")) {
-                if (group == ChecklistGroup.TERMS && path.equals("/content/common/" + ADDED.name())) {
+                if (path.endsWith("/content/common/" + ADDED.name())) {
                     continue;
                 }
                 JsonNode damaged = root.deepCopy();
                 int name = path.lastIndexOf('/');
                 ((ObjectNode) damaged.at(path.substring(0, name))).remove(path.substring(name + 1));
 
-                assertThrows(IllegalStateException.class, () -> AFTER_THE_ADDITION.read(group, damaged.toString()),
-                        group + " without " + path);
-                removed++;
+                assertThrows(IllegalStateException.class, () -> read.accept(damaged.toString()),
+                        file + " without " + path);
+                removed[0]++;
             }
-        }
-        assertTrue(removed > 300, "keys tried: " + removed);
+        });
+        assertTrue(removed[0] > 600, "keys tried: " + removed[0]);
     }
 
     /** The key of a newer server: read by an older one it would be lost at the next save. */
     @Test
     void unknownKeyInAnyRecord_failsToRead() {
-        for (ChecklistGroup group : ChecklistGroup.stored()) {
-            JsonNode root = TREE.readTree(stored(group.name()));
+        everyStoredShape((file, read) -> {
+            JsonNode root = TREE.readTree(stored(file));
             for (String path : recordKeys(root, "")) {
                 JsonNode newer = root.deepCopy();
                 ((ObjectNode) newer.at(path.substring(0, path.lastIndexOf('/')))).put("addedLater", 1);
 
-                assertThrows(IllegalStateException.class, () -> AFTER_THE_ADDITION.read(group, newer.toString()),
-                        group + " with a new key beside " + path);
+                assertThrows(IllegalStateException.class, () -> read.accept(newer.toString()),
+                        file + " with a new key beside " + path);
             }
-        }
+        });
     }
 
     /** A misspelt name would let nothing through and hide the mistake until an old document is read. */
@@ -188,6 +254,53 @@ class StoredChecklistDocumentTest {
     }
 
     // ==================== helpers ====================
+
+    /** Every frozen file with the read of its shape. */
+    private static void everyStoredShape(BiConsumer<String, Consumer<String>> check) {
+        DOCUMENTS.forEach((file, group) -> check.accept(file, json -> AFTER_THE_ADDITION.read(group, json)));
+        check.accept("CHECKPOINT", AFTER_THE_ADDITION::readSnapshot);
+        check.accept("SUBMITTED_SPACES", AFTER_THE_ADDITION::readSubmittedSpaces);
+        check.accept("CORRECTED_UNITS", AFTER_THE_ADDITION::readCorrectedUnits);
+    }
+
+    /** The fields that have a value in this record and below, as Type.field. */
+    private static void collectFilled(Object value, Set<String> filled) {
+        if (value instanceof List<?> list) {
+            list.forEach(item -> collectFilled(item, filled));
+        } else if (value instanceof Record item) {
+            for (RecordComponent component : item.getClass().getRecordComponents()) {
+                try {
+                    Object field = component.getAccessor().invoke(item);
+                    if (field != null) {
+                        filled.add(item.getClass().getSimpleName() + "." + component.getName());
+                        collectFilled(field, filled);
+                    }
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+    }
+
+    /** Every record and enum the stored JSON is read into, found from the fields of the records. */
+    private static Set<Class<?>> storedTypes() {
+        Set<Class<?>> types = new LinkedHashSet<>();
+        Arrays.stream(GroupContent.class.getPermittedSubclasses()).forEach(type -> addTypes(type, types));
+        List.of(UnitMeta.class, Tombstone.class, ObservedPlaceNames.class, SubmittedSpace.class, CorrectedUnit.class,
+                EvidenceEntry.class, ChecklistGroup.class).forEach(type -> addTypes(type, types));
+        return types;
+    }
+
+    private static void addTypes(Type type, Set<Class<?>> types) {
+        if (type instanceof ParameterizedType generic) {
+            addTypes(generic.getRawType(), types);
+            Arrays.stream(generic.getActualTypeArguments()).forEach(argument -> addTypes(argument, types));
+        } else if (type instanceof Class<?> found && (found.isRecord() || found.isEnum()) && types.add(found)
+                && found.isRecord()) {
+            Arrays.stream(found.getRecordComponents()).forEach(component -> addTypes(component.getGenericType(),
+                    types));
+        }
+    }
 
     private static String storedBeforeTheAddition() {
         ObjectNode document = (ObjectNode) TREE.readTree(stored("TERMS"));
@@ -216,14 +329,14 @@ class StoredChecklistDocumentTest {
         return contents;
     }
 
-    /** The JSON pointer of every key that is a record's field; the keys of the two unit maps are data. */
+    /** The JSON pointer of every key that is a record's field; the keys of the unit maps and of the groups are data. */
     private static List<String> recordKeys(JsonNode node, String path) {
         List<String> keys = new ArrayList<>();
         if (node.isObject()) {
-            boolean unitMap = path.equals("/meta") || path.equals("/tombstones");
+            boolean map = path.equals("/groups") || path.matches("(/groups/\\w+/document)?/(meta|tombstones)");
             node.properties().forEach(entry -> {
                 String key = path + "/" + entry.getKey().replace("~", "~0").replace("/", "~1");
-                if (!unitMap) {
+                if (!map) {
                     keys.add(key);
                 }
                 keys.addAll(recordKeys(entry.getValue(), key));
