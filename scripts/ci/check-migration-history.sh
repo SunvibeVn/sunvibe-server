@@ -6,7 +6,8 @@
 # Fails too when a migration the branch adds has a version that is not later than every migration at the tip of <base>,
 # in any module: Flyway runs without out-of-order, so an environment that applied the later one refuses to start (SV-107
 # INF-11). The tip, not the fork point: another branch may have merged meanwhile. A pull request checked before that
-# merge is not checked again by itself; the push run of the base branch then reports it.
+# merge is not checked again by itself. On main the push run then reports it; staging has no push run, so there the
+# branch has to be brought up to date (or its checks run again) before it is merged.
 # Usage: scripts/ci/check-migration-history.sh <base-ref-or-sha> [--include-worktree]
 #   CI pull request: origin/<base branch> (needs actions/checkout with fetch-depth: 0)
 #   CI push: the previous tip (github.event.before); an all-zero sha means a new branch: nothing to compare.

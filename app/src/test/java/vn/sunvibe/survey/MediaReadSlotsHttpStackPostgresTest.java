@@ -135,8 +135,11 @@ class MediaReadSlotsHttpStackPostgresTest {
 			socket.close();
 		}
 		open.clear();
-		awaitEverySlotFree();
-		store.reset();
+		try {
+			awaitEverySlotFree();
+		} finally {
+			store.reset();
+		}
 	}
 
 	@AfterAll
@@ -193,17 +196,12 @@ class MediaReadSlotsHttpStackPostgresTest {
 		assertEquals(6, store.servingReads.get());
 	}
 
+	/** Which of the two bounds ends a read is SurveyMediaReadControllerStreamTest's to show; here it is the real stream. */
 	@Test
-	void stalledStream_closedAfterNoProgress_r2StreamReleased() throws Exception {
+	void stalledStream_endedByTheWatchdog_r2StreamReleased() throws Exception {
 		stall(1);
-		awaitServingReads(1);
 
-		long deadline = System.nanoTime() + Duration.ofSeconds(8).toNanos();
-		while (store.openServingStreams.get() > 0 && System.nanoTime() < deadline) {
-			Thread.sleep(100);
-		}
-
-		assertEquals(0, store.openServingStreams.get(), "the store stream is closed after 2 s without progress");
+		awaitStoreStreamsEnded(1);
 	}
 
 	/**
@@ -216,8 +214,7 @@ class MediaReadSlotsHttpStackPostgresTest {
 		for (int n = 0; n < 6; n++) {
 			stall(4);
 		}
-		awaitServingReads(6);
-		awaitNoServingStream();
+		awaitStoreStreamsEnded(6);
 
 		String seventh = ready(4);
 		Map<String, String> refused = rawGet(readers.get(4), seventh, false);
@@ -425,13 +422,18 @@ class MediaReadSlotsHttpStackPostgresTest {
 		assertEquals(expected, store.servingReads.get());
 	}
 
-	/** The watchdog ends each store stream after 2 s without progress. */
-	private void awaitNoServingStream() throws InterruptedException {
+	/** That many store streams were opened, and the watchdog (no progress, or the deadline) ended every one. */
+	private void awaitStoreStreamsEnded(int expected) throws InterruptedException {
 		long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-		while (store.openServingStreams.get() > 0 && System.nanoTime() < deadline) {
+		while (endedStoreStreams() < expected && System.nanoTime() < deadline) {
 			Thread.sleep(50);
 		}
-		assertEquals(0, store.openServingStreams.get(), "the store streams were ended after 2 s without progress");
+		assertEquals(expected, store.served.size(), "store streams opened");
+		assertEquals(expected, endedStoreStreams(), "store streams ended while their client reads nothing");
+	}
+
+	private long endedStoreStreams() {
+		return store.served.stream().filter(MediaTestStore.ServedStream::closed).count();
 	}
 
 	/** The request threads of the closed readers gave their slots back, so the next test starts with all of them. */

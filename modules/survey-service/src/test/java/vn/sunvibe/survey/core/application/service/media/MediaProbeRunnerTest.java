@@ -167,7 +167,8 @@ class MediaProbeRunnerTest {
         Thread second = new Thread(runner::runAll);
         second.start();
         // held out by the runner, or let in beside the first: either way the second run got there
-        await(() -> second.getState() == Thread.State.WAITING || normalizer.inFlight.get() == 2,
+        await(() -> second.getState() == Thread.State.WAITING || second.getState() == Thread.State.BLOCKED
+                        || normalizer.inFlight.get() == 2,
                 "the second run waits for the first or probes beside it");
         normalizer.slow.countDown();
         first.join(10_000);

@@ -21,7 +21,8 @@ test("the workflows that run on a push are found", () => {
 for (const { name, text } of pushWorkflows) {
   test(`${name}: a push run has a group of its own and is never cancelled by a later push`, () => {
     const block = /^concurrency:\n((?:[ \t]+.*\n|\n)+)/m.exec(text);
-    if (!block) return; // no group: GitHub cancels nothing
+    if (!/^concurrency:/m.test(text)) return; // no group: GitHub cancels nothing
+    assert.ok(block, "concurrency is written as a block with group and cancel-in-progress");
     const setting = (key) => new RegExp(`^ {2}${key}: (.+)$`, "m").exec(block[1])?.[1].trim();
     assert.ok(setting("group")?.endsWith(`\${{ ${PULL_REQUEST} && github.ref || github.run_id }}`), setting("group"));
     assert.equal(setting("cancel-in-progress"), `\${{ ${PULL_REQUEST} }}`);

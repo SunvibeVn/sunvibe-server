@@ -170,7 +170,7 @@ class OwnerIntakeRequestValidationTest {
     }
 
     /**
-     * Security gate F3: a body-sized email made of dots between two {@code @} is refused in linear time (the old
+     * Security gate F3: a very long email made of dots between two {@code @} is refused in linear time (the old
      * pattern backtracked quadratically on it: at this length for far longer than the bound).
      */
     @Test
