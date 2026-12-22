@@ -75,9 +75,6 @@ public class PropertyController {
     public ResponseEntity<PropertyCreateResponse> createProperty(
             @Valid @RequestBody PropertyCreateRequest request) {
 
-        log.info("Received create property request: propertyCode={}, title={}",
-                request.propertyCode(), request.title());
-
         // ==================== Step 1: Map Request -> Command ====================
         PropertyCreateCommand command = requestConverter.toCommand(request, CurrentPrincipal.requireUserId());
         log.debug("Request mapped to command");
@@ -87,7 +84,6 @@ public class PropertyController {
         log.info("Property created with ID: {}", propertyId);
 
         // ==================== Step 3: Fetch and Build Response ====================
-        // Best practice: re-fetch the property from database to get full data
         var property = propertyFindByIdUseCase.execute(propertyId);
 
         PropertyCreateResponse response = responseConverter.toResponse(property);

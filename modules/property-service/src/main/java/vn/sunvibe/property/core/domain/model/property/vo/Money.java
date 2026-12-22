@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.domain.model.property.vo;
 import java.io.Serial;
 import java.io.Serializable;
 import java.math.BigDecimal;
+import java.util.Locale;
 import java.util.Objects;
 import vn.sunvibe.property.core.domain.model.shared.ValueObject;
 
@@ -28,7 +29,7 @@ public class Money extends ValueObject<Money> implements Serializable, Comparabl
         }
 
         this.amount = amount.setScale(0, java.math.RoundingMode.HALF_UP);
-        this.currency = currency.toUpperCase();
+        this.currency = currency.toUpperCase(Locale.ROOT);
     }
 
     public BigDecimal getAmount() {

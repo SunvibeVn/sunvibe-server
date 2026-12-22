@@ -173,6 +173,29 @@ class PropertyPersistencePostgresTest {
 		assertEquals(1, loaded.getDocuments().size());
 	}
 
+	/** SV-103 (CORE-11): rows of another origin, whose two name columns differ, survive the save of a loaded property. */
+	@Test
+	void save_loadedWithRowsWhoseNamesDiffer_keepsBothNames() {
+		Property saved = newProperty("WT-VER-011");
+		saved.applyRule(PropertyRuleApply.createDefault(saved.getId(), ruleCategories.findById(1).orElseThrow()));
+		saved.addDocument(PropertyDocument.create(saved.getId(), documentTypes.findById(1).orElseThrow(),
+				"/docs/deed.pdf", null, LocalDate.of(2026, 1, 5), "Da Nang", CREATED_BY));
+		propertyRepository.save(saved);
+		String id = saved.getId().getValue();
+		jdbc.update("UPDATE property_rules SET rule_name = 'No large dogs' WHERE property_id = ?", id);
+		jdbc.update("UPDATE property_document SET document_name = 'Red book, page 2' WHERE property_id = ?", id);
+		Map<String, Object> ruleBefore = jdbc.queryForMap("SELECT * FROM property_rules WHERE property_id = ?", id);
+		Map<String, Object> documentBefore = jdbc.queryForMap(
+				"SELECT * FROM property_document WHERE property_id = ?", id);
+		Property loaded = load(saved);
+
+		loaded.updateBasicInfo("Changed title", null, null, null, null, UPDATED_BY);
+		propertyRepository.save(loaded);
+
+		assertEquals(ruleBefore, jdbc.queryForMap("SELECT * FROM property_rules WHERE property_id = ?", id));
+		assertEquals(documentBefore, jdbc.queryForMap("SELECT * FROM property_document WHERE property_id = ?", id));
+	}
+
 	@Test
 	void save_staleCopy_isRefusedAndLeavesTheRow() {
 		Property saved = newProperty("WT-VER-003");

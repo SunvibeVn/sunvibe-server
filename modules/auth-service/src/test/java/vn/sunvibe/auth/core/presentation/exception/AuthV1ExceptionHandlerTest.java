@@ -1,6 +1,7 @@
 package vn.sunvibe.auth.core.presentation.exception;
 
 import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
@@ -23,6 +24,7 @@ import org.springframework.http.HttpInputMessage;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.InternalAuthenticationServiceException;
@@ -37,6 +39,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import tools.jackson.core.exc.JacksonIOException;
 import vn.sunvibe.auth.core.application.exception.auth.AccountDisabledException;
 import vn.sunvibe.auth.core.application.exception.auth.AccountTemporarilyLockedException;
 import vn.sunvibe.auth.core.application.exception.auth.AuthenticationFailedException;
@@ -60,6 +63,8 @@ import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 
 import java.io.ByteArrayInputStream;
+import java.io.EOFException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -107,6 +112,7 @@ class AuthV1ExceptionHandlerTest {
     private final ExceptionHandlerMethodResolver resolver =
             new ExceptionHandlerMethodResolver(AuthV1ExceptionHandler.class);
     private final Logger logger = (Logger) LoggerFactory.getLogger(AuthV1ExceptionHandler.class);
+    private Level levelBefore;
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
     @BeforeEach
@@ -114,11 +120,15 @@ class AuthV1ExceptionHandlerTest {
         MDC.put(CorrelationId.MDC_KEY, CORRELATION_ID);
         logs.start();
         logger.addAppender(logs);
+        // A Spring test of the same run may have raised the level
+        levelBefore = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void tearDown() {
         logger.detachAppender(logs);
+        logger.setLevel(levelBefore);
         MDC.remove(CorrelationId.MDC_KEY);
     }
 
@@ -456,6 +466,39 @@ class AuthV1ExceptionHandlerTest {
         assertFalse(response.getBody().message().contains("broken"));
         assertEquals(1, logs.list.size());
         assertFalse(logs.list.get(0).getFormattedMessage().contains(SUBMITTED));
+    }
+
+    /** SV-285: the client closed the connection while its request was read, or while the JSON answer was written. */
+    static Stream<Exception> givenUpByTheClient() {
+        return Stream.of(
+                new IOException("Broken pipe"),
+                new EOFException(),
+                new HttpMessageNotWritableException("Could not write JSON: Broken pipe",
+                        JacksonIOException.construct(new IOException("Broken pipe"))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("givenUpByTheClient")
+    void handle_clientGaveUp_isNotAnErrorAndHasNoBody(Exception abort) throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(abort);
+
+        assertEquals(500, response.getStatusCode().value());
+        assertNull(response.getBody(), "nobody reads it, and the response may already be committed");
+        assertEquals(1, logs.list.size());
+        ILoggingEvent event = logs.list.get(0);
+        assertEquals(Level.DEBUG, event.getLevel());
+        assertEquals("Client abandoned the request in auth: " + abort.getClass().getName() + " (correlationId="
+                + CORRELATION_ID + ")", event.getFormattedMessage());
+        assertNull(event.getThrowableProxy());
+    }
+
+    @Test
+    void handle_otherIoFailure_isStillAnError() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new IOException("No space left on device"));
+
+        assertEquals(500, response.getStatusCode().value());
+        assertEquals(ErrorCode.INTERNAL_ERROR, response.getBody().code());
+        assertEquals(Level.ERROR, logs.list.get(0).getLevel());
     }
 
     // ==================== Helpers ====================

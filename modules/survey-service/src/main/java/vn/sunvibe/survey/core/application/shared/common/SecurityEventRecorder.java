@@ -27,7 +27,7 @@ import java.util.List;
 import java.time.temporal.ChronoUnit;
 
 /**
- * Writes the security events of the checklist boundary (survey-checklist BR-20, E-2, spec 4.10, A-24, PD-6): after the
+ * Writes the security events of the checklist boundary (survey-checklist BR-20, E-2 and spec 4.10, A-24, PD-6): after the
  * refused request's transaction has completed (also a rollback), in a short transaction of their own, so the refusal's
  * rollback cannot remove them. Outside a transaction they are written at once. A failing write is logged with ids only
  * and never changes the answer.
@@ -144,7 +144,7 @@ public class SecurityEventRecorder {
         try {
             ownTransaction.executeWithoutResult(status -> events.save(event));
         } catch (RuntimeException e) {
-            // Ids only: the answer stays the plain 404 or 403 (spec A-24)
+            // Ids only: the answer stays the plain 404 or 403 (survey-checklist spec A-24)
             log.error("Could not write survey security event {} for lead {}", event.id(), event.leadId(), e);
         }
     }
