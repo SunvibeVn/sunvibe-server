@@ -235,6 +235,23 @@ class ChecklistSaveApiPostgresTest {
 		assertEquals(1, checklists.activities(draft.visit().leadId(), "CHECKLIST_SAVED").size());
 	}
 
+	/** SV-087: PostgreSQL refuses U+0000 in text and in the stored document: a 400 on the path, never a 500. */
+	@Test
+	void nulInAnyText_is400OnTheJsonPath_andStoresNothing() throws Exception {
+		Draft draft = draft("WHOLE", 1);
+		Map<String, Long> before = groupVersions(draft.id());
+
+		assertRefused(draft, "identification", c -> c.put("differenceNote", "Số\u0000 nhà"), "content.differenceNote");
+		assertRefused(draft, "identification", c -> set(c, "observedAddress.value.addressText",
+				checklists.tree("12\u0000 Bạch Đằng")), "content.observedAddress.value.addressText");
+		assertRefused(draft, "identification", c -> set(c, "observedAddress.value.provinceCode",
+				checklists.tree("48\u0000")), "content.observedAddress.value.provinceCode");
+		assertRefused(draft, "identification", c -> set(c, "observedAddress.value.wardCode",
+				checklists.tree(SurveyApiTestSupport.WARD + "\u0000")), "content.observedAddress.value.wardCode");
+
+		assertEquals(before, groupVersions(draft.id()));
+	}
+
 	/** survey-checklist spec 7.1 (amounts and counts are JSON integers), A-4: a fraction is refused, never cut. */
 	@Test
 	void fractionalAmountsCountsAndVersions_are400_andStoreNothing() throws Exception {

@@ -1044,6 +1044,54 @@ class OwnerLeadApiPostgresTest {
 		assertEquals(2, activityCount(lead));
 	}
 
+	// ==================== SV-087: text the database cannot store ====================
+
+	/** SV-087: PostgreSQL refuses U+0000 in text, so it is a 400 on the field, never a 500, and changes nothing. */
+	@Test
+	void staffCommands_nulInAnyText_return400OnThatFieldAndChangeNothing() throws Exception {
+		String lead = submit(SON_TRA);
+		String original = submit(AN_HAI);
+		String path = LEADS + "/" + lead;
+		String nul = "Đã\u0000gọi";
+
+		assertValidationError(api.post(sale1, path + "/activities", Map.of("note", nul)), "note");
+		assertValidationError(api.post(sale1, path + "/activities",
+				Map.of("note", nul, "nextActionAt", NEXT_ACTION.toString())), "note");
+		assertValidationError(api.post(saleLeader, path + "/assign",
+				Map.of("assigneeUserId", sale2.userId(), "expectedVersion", 0, "note", nul)), "note");
+		assertValidationError(api.post(saleLeader, path + "/assign",
+				Map.of("assigneeUserId", "A\u0000", "expectedVersion", 0)), "assigneeUserId");
+		assertValidationError(api.post(saleLeader, LEADS + "/assignments", Map.of("assigneeUserId", sale2.userId(),
+				"note", nul, "leads", List.of(Map.of("leadId", lead, "expectedVersion", 0)))), "note");
+		assertValidationError(api.post(saleLeader, LEADS + "/assignments", Map.of("assigneeUserId", "A\u0000",
+				"leads", List.of(Map.of("leadId", lead, "expectedVersion", 0)))), "assigneeUserId");
+		assertValidationError(api.post(sale1, path + "/status-changes",
+				Map.of("toStatus", "REJECTED", "expectedVersion", 0, "reason", nul)), "reason");
+		assertValidationError(api.post(sale1, path + "/status-changes",
+				Map.of("toStatus", "CONTACTED", "expectedVersion", 0, "note", nul)), "note");
+		assertValidationError(api.post(saleLeader, path + "/status-changes", Map.of("toStatus", "DUPLICATE",
+				"expectedVersion", 0, "reason", "Trùng", "duplicateOfLeadId", original + "\u0000")),
+				"duplicateOfLeadId");
+
+		assertEquals("ASSIGNED", status(lead));
+		assertEquals(0L, version(lead));
+		assertEquals(sale1.userId(), assignee(lead));
+		assertEquals(2, activityCount(lead));
+	}
+
+	/** SV-087: the same for the values of a query, a path and a territory. */
+	@Test
+	void staffParameters_nul_neverReachTheDatabase() throws Exception {
+		assertValidationError(api.get(saleLeader, LEADS + "?scope=all&wardCode=%00"), "wardCode");
+		assertValidationError(api.get(saleLeader, LEADS + "?scope=all&assigneeUserId=A%00"), "assigneeUserId");
+		assertValidationError(api.get(saleLeader, LEADS + "?scope=all&requestCode=%00"), "requestCode");
+		assertValidationError(api.get(saleLeader, TERRITORIES + "?provinceCode=48%00"), "provinceCode");
+		assertValidationError(api.put(admin, TERRITORIES + "/" + AN_HAI, Map.of("userId", "A\u0000")), "userId");
+		assertEquals(400, api.put(admin, TERRITORIES + "/%00", Map.of("userId", sale1.userId())).status());
+		assertEquals(400, api.delete(admin, TERRITORIES + "/%00").status());
+		assertEquals(400, api.get(saleLeader, LEADS + "/%00").status());
+	}
+
 	// ==================== W9-18: nothing is public ====================
 
 	/** W9-18: all eight staff paths answer 401 without a token, before any input is looked at. */

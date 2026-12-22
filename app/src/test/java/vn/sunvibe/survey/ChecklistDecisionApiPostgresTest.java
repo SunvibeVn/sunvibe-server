@@ -392,6 +392,32 @@ class ChecklistDecisionApiPostgresTest extends MediaApiTestBase {
 				409, "CONCURRENT_MODIFICATION", "expectedVersion");
 	}
 
+	/** SV-087: PostgreSQL refuses U+0000 in text: a 400 on the field, never a 500, and no decision is stored. */
+	@Test
+	void decide_nulInReviewText_400() throws Exception {
+		Ready ready = submitted();
+		String nul = "Thiếu\u0000 giấy tờ";
+		for (String field : List.of("reason", "notes", "limitations")) {
+			Map<String, Object> body = body(review.version(ready.checklistId()), "NEEDS_CHANGES");
+			body.put("needsChangesKind", "DOCUMENTS_ONLY");
+			body.put("reason", "Bring the title deed");
+			body.put(field, nul);
+
+			assertRefused(decide(leader, ready.checklistId(), body), 400, "VALIDATION_FAILED", field);
+		}
+		Map<String, Object> marked = body(review.version(ready.checklistId()), "NEEDS_CHANGES");
+		marked.put("needsChangesKind", "DOCUMENTS_ONLY");
+		marked.put("reason", "Bring the title deed");
+		marked.put("rejectedEvidence", List.of(Map.of("mediaId", ready.photos().get(1), "reason", nul)));
+		assertRefused(decide(leader, ready.checklistId(), marked), 400, "VALIDATION_FAILED",
+				"rejectedEvidence.0.reason");
+		marked.put("rejectedEvidence", List.of(Map.of("mediaId", "A\u0000", "reason", "Blurred")));
+		assertEquals(400, decide(leader, ready.checklistId(), marked).status());
+
+		assertEquals(0, jdbc.queryForObject("select count(*) from survey_checklist_decisions where checklist_id = ?",
+				Integer.class, ready.checklistId()));
+	}
+
 	@Test
 	void decide_body_400() throws Exception {
 		Ready ready = submitted();

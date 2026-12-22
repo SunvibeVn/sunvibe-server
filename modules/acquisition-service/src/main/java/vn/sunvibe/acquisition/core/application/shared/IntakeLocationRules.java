@@ -27,18 +27,25 @@ public class IntakeLocationRules {
 
     /**
      * The ward from the catalog. An unknown province is reported on the province; an unknown ward, or a ward of
-     * another province, on the ward (acquisition-owner-intake BR-1).
+     * another province, on the ward (acquisition-owner-intake BR-1). A code with a NUL character is in no catalog and
+     * is not looked up: PostgreSQL refuses it even as a query parameter (SV-087).
      *
      * @throws IntakeValidationException field {@code provinceCode} or {@code wardCode}
      */
     public AdministrativeWard resolveWard(String provinceCode, String wardCode) {
-        if (administrativeAreas.findWards(provinceCode).isEmpty()) {
+        if (hasNul(provinceCode) || administrativeAreas.findWards(provinceCode).isEmpty()) {
             throw new IntakeValidationException("provinceCode", "Province is not in the catalog.");
         }
-        return administrativeAreas.findWard(wardCode)
+        return Optional.ofNullable(wardCode)
+                .filter(code -> !hasNul(code))
+                .flatMap(administrativeAreas::findWard)
                 .filter(ward -> ward.provinceCode().equals(provinceCode))
                 .orElseThrow(() -> new IntakeValidationException("wardCode",
                         "Ward is not in the catalog of the chosen province."));
+    }
+
+    private static boolean hasNul(String code) {
+        return code != null && code.indexOf('\u0000') >= 0;
     }
 
     /**
