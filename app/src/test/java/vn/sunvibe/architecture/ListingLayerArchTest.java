@@ -182,6 +182,41 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * listing-publish E06-S13 spec 5.6: the read of a photo's image holds a place, a stream and a deadline, so only the
+	 * endpoint that ends them opens one.
+	 */
+	@Test
+	void photoReadUseCase_dependedOnOnlyByItsControllerAndService() {
+		String useCase = ROOT + ".application.usecase.ListingPhotoReadUseCase";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(useCase)).isTrue();
+
+		noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".presentation.controller.ListingPhotoReadController")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingPhotoReadService")
+				.and().doNotHaveFullyQualifiedName(useCase)
+				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+				.check(all);
+	}
+
+	/**
+	 * listing-publish E06-S13 spec 5.5: whether the intake is open is asked through its gate and changed through its probes;
+	 * nothing else reads or writes the health of listing's photos.
+	 */
+	@Test
+	void photoHealthRepository_dependedOnOnlyByGateProbesAndAdapter() {
+		String repository = ROOT + ".domain.repository.PhotoIntakeHealthDomainRepository";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(repository)).isTrue();
+
+		noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".application.shared.PhotoIntakeGate")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.shared.PhotoHealthProbes")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".infrastructure.persistence.adapter.PhotoIntakeHealthAdapter")
+				.and().doNotHaveFullyQualifiedName(repository)
+				.should().dependOnClassesThat().haveFullyQualifiedName(repository)
+				.check(all);
+	}
+
+	/**
 	 * listing-publish E06-S9 spec E06S9-D8, ST-16: the system archive (no actor) is used only by E05's consumer, the
 	 * listing job's service and its own service, so no controller can reach it over HTTP.
 	 */

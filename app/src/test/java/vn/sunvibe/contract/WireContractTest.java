@@ -233,6 +233,21 @@ class WireContractTest {
 		assertFalse(WireContract.isBinaryRead("GET", "/api/v1/other/m1/content/preview"));
 	}
 
+	/** listing-publish E06-S13 spec 4.2: the image of a listing photo; the upload beside it answers JSON and is checked. */
+	@Test
+	void isBinaryRead_listingImage_onlyGetWithVariant() {
+		String content = "/api/v1/staff/listings/l1/photos/p1/content";
+
+		assertTrue(WireContract.isBinaryRead("GET", content + "/preview"));
+		assertFalse(WireContract.isBinaryRead("GET", content + "/preview/"));
+		assertFalse(WireContract.isBinaryRead("HEAD", content + "/preview"));
+		assertFalse(WireContract.isBinaryRead("GET", content));
+		assertFalse(WireContract.isBinaryRead("PUT", content));
+		assertFalse(WireContract.isBinaryRead("GET", "/api/v1/staff/listings/l1/revisions/1/photos/p1/content/preview"));
+		assertEquals(List.of(new Fault("PUT", content, 202, "", "unknown-path-with-body")),
+				contract.check("PUT", content, 202, JSON, bytes("{}")));
+	}
+
 	@Test
 	void binaryRead_isNotChecked() {
 		assertEquals(List.of(), contract.check("GET", "/api/v1/staff/survey-media/m1/content/preview", 400, JSON,

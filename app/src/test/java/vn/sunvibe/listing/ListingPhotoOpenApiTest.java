@@ -45,6 +45,7 @@ class ListingPhotoOpenApiTest {
 	private static final String PHOTO = PHOTOS + "/{photoId}";
 	private static final String ARRANGEMENT = PHOTOS + "/arrangement";
 	private static final String CONTENT = LISTING + "/photos/{photoId}/content";
+	private static final String IMAGE = CONTENT + "/{variant}";
 	private static final String PHOTOGRAPHERS = LISTING + "/photographers";
 	private static final List<String> LABELS = Arrays.stream(SpaceLabel.values()).map(Enum::name).toList();
 
@@ -72,6 +73,7 @@ class ListingPhotoOpenApiTest {
 		operations.put("delete " + PHOTO, "removeListingPhoto");
 		operations.put("put " + ARRANGEMENT, "arrangeListingPhotos");
 		operations.put("get " + PHOTOS, "getListingRevisionPhotos");
+		operations.put("get " + IMAGE, "readListingPhotoContent");
 		operations.put("get " + PHOTOGRAPHERS, "getListingPhotographers");
 		Map<String, List<String>> answers = Map.of(
 				"createListingPhoto",
@@ -81,6 +83,7 @@ class ListingPhotoOpenApiTest {
 				"removeListingPhoto", List.of("204", "400", "401", "403", "404", "409"),
 				"arrangeListingPhotos", List.of("204", "400", "401", "403", "404", "409"),
 				"getListingRevisionPhotos", List.of("200", "401", "403", "404"),
+				"readListingPhotoContent", List.of("200", "400", "401", "403", "404", "409", "429", "503"),
 				"getListingPhotographers", List.of("200", "401", "403", "404"));
 		Map<String, String> successes = Map.of(
 				"createListingPhoto", "ListingPhotoItem",
@@ -102,6 +105,11 @@ class ListingPhotoOpenApiTest {
 					assertTrue(response.path("content").isMissingNode(), operationId + " " + response);
 					continue;
 				}
+				if (operationId.equals("readListingPhotoContent") && status.equals("200")) {
+					assertEquals(List.of("image/jpeg"), names(response.path("content")));
+					assertEquals("string binary", shape(response.path("content").path("image/jpeg").path("schema")));
+					continue;
+				}
 				String schema = status.startsWith("2") ? successes.get(operationId) : "ErrorResponse";
 				assertEquals("#/components/schemas/" + schema, schemaRef(response), operationId + status);
 				assertEquals(Set.of("429", "503").contains(status), response.path("headers").has("Retry-After"),
@@ -110,7 +118,8 @@ class ListingPhotoOpenApiTest {
 		}
 		assertEquals(Set.of("get", "post"), Set.copyOf(names(contract.path("paths").path(PHOTOS))));
 		assertEquals(List.of("delete"), names(contract.path("paths").path(PHOTO)));
-		assertEquals(List.of("put"), names(contract.path("paths").path(CONTENT)), "the bytes are never served");
+		assertEquals(List.of("put"), names(contract.path("paths").path(CONTENT)), "the source itself is never served");
+		assertEquals(List.of("get"), names(contract.path("paths").path(IMAGE)));
 	}
 
 	@Test
@@ -147,8 +156,13 @@ class ListingPhotoOpenApiTest {
 				"coverListed");
 		assertCodes("put", ARRANGEMENT, "409", state.toArray(String[]::new));
 		assertCodes("put", ARRANGEMENT, "409", "PHOTO_LIST_CHANGED");
+
+		assertCodes("get", IMAGE, "400", "VALIDATION_FAILED", "variant");
+		assertCodes("get", IMAGE, "409", "MEDIA_NOT_AVAILABLE");
+		assertCodes("get", IMAGE, "429", "RATE_LIMITED", "concurrency", "budget");
+		assertCodes("get", IMAGE, "503", "MEDIA_SERVING_DISABLED", "MEDIA_SERVER_BUSY", "MEDIA_STORE_UNAVAILABLE");
 		for (String operation : List.of("post " + PHOTOS, "put " + CONTENT, "delete " + PHOTO, "put " + ARRANGEMENT,
-				"get " + PHOTOS, "get " + PHOTOGRAPHERS)) {
+				"get " + PHOTOS, "get " + IMAGE, "get " + PHOTOGRAPHERS)) {
 			String[] key = operation.split(" ");
 			assertCodes(key[0], key[1], "403", "FORBIDDEN");
 			assertCodes(key[0], key[1], "404", "NOT_FOUND");
@@ -231,7 +245,7 @@ class ListingPhotoOpenApiTest {
 
 		assertSchema("ListingRevisionPhotos", Map.of("revisionNo", "integer int32", "photos",
 				"array of #/components/schemas/ListingPhotoItem", "consent", "#/components/schemas/ListingPhotoConsent",
-				"limit", "integer int32", "mayUpload", "boolean", "intakePaused", "boolean"));
+				"limit", "integer int32", "mayUpload", "boolean", "intakePaused", "boolean", "servingEnabled", "boolean"));
 		assertSchema("ListingPhotoConsent",
 				Map.of("interior", "boolean", "exterior", "boolean", "advertisingAllowed", "boolean"));
 		assertSchema("ListingPhotographers", Map.of("items", "array of #/components/schemas/ListingPhotographer"));

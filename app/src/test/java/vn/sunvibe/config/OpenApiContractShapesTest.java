@@ -123,6 +123,16 @@ class OpenApiContractShapesTest {
 		assertEquals(List.of("get"), fieldNames(content));
 	}
 
+	/** The same for the image of a listing photo; its 405 is held by ListingPhotoReadContentApiPostgresTest. */
+	@Test
+	void listingImage_head_notInTheContract() {
+		JsonNode image = contract.path("paths")
+				.path("/api/v1/staff/listings/{listingId}/photos/{photoId}/content/{variant}");
+
+		assertFalse(image.path("get").isMissingNode(), image.toString());
+		assertEquals(List.of("get"), fieldNames(image));
+	}
+
 	/**
 	 * Every JSON answer names its shape (SV-177): an object schema with no properties, reference, additional properties or
 	 * composition takes any object, so the wire check passes whatever the server sends behind it.

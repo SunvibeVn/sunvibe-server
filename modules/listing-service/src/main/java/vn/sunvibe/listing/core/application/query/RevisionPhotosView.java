@@ -14,9 +14,11 @@ import java.util.List;
  * @param limit              the most photos a revision takes
  * @param mayUpload          whether the caller may add a photo now; the command decides again
  * @param intakePaused       whether uploads are on and listing takes no photo now, for anybody; never with mayUpload
+ * @param servingEnabled     whether the images of the photos are served now, for anybody
  */
 public record RevisionPhotosView(int revisionNo, List<ListingPhotoView> photos, boolean interior, boolean exterior,
-                                 boolean advertisingAllowed, int limit, boolean mayUpload, boolean intakePaused) {
+                                 boolean advertisingAllowed, int limit, boolean mayUpload, boolean intakePaused,
+                                 boolean servingEnabled) {
 
     public RevisionPhotosView {
         photos = List.copyOf(photos);

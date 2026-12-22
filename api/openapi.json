@@ -6002,6 +6002,138 @@
         "tags" : [ "Listing" ]
       }
     },
+    "/api/v1/staff/listings/{listingId}/photos/{photoId}/content/{variant}" : {
+      "get" : {
+        "description" : "The whole JPEG; Range is ignored. A read counts in the caller's hourly budget of that image unless it is refused before the store is asked. After concurrency, MEDIA_SERVER_BUSY or MEDIA_STORE_UNAVAILABLE the same request may be sent again after Retry-After; after budget not before the next hour.",
+        "operationId" : "readListingPhotoContent",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "photoId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "variant",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "thumbnail", "preview", "full" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            },
+            "description" : "The image"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: field variant (not thumbnail, preview or full)"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: an id is malformed, the listing does not exist, the caller may not read it, or no revision of it holds the photo now: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MEDIA_NOT_AVAILABLE: the photo is not READY, or its image is missing"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: field concurrency (6 reads of the caller at once) or budget (the caller's reads of this image in the hour are used up)",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MEDIA_SERVING_DISABLED (no image is served for now), MEDIA_SERVER_BUSY or MEDIA_STORE_UNAVAILABLE",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "summary" : "Read one image of a listing photo (whoever may read the listing)",
+        "tags" : [ "Listing" ]
+      }
+    },
     "/api/v1/staff/listings/{listingId}/publication" : {
       "get" : {
         "operationId" : "getListingPublication",
@@ -6889,7 +7021,7 @@
                 }
               }
             },
-            "description" : "The photos without their bytes, which are not served"
+            "description" : "The photos in the Sale's order, without their images, which readListingPhotoContent serves"
           },
           "401" : {
             "content" : {
@@ -24212,9 +24344,13 @@
           "revisionNo" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "servingEnabled" : {
+            "type" : "boolean",
+            "description" : "Whether the images of the photos are served now (readListingPhotoContent); while false ask for none"
           }
         },
-        "required" : [ "consent", "intakePaused", "limit", "mayUpload", "photos", "revisionNo" ]
+        "required" : [ "consent", "intakePaused", "limit", "mayUpload", "photos", "revisionNo", "servingEnabled" ]
       },
       "ListingRevisionProblem" : {
         "type" : "object",

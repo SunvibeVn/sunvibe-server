@@ -29,5 +29,9 @@ public record ListingRevisionPhotosResponse(
         boolean mayUpload,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                 description = "Uploads are switched on and paused for everybody now; then mayUpload is false")
-        boolean intakePaused) {
+        boolean intakePaused,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                description = "Whether the images of the photos are served now (readListingPhotoContent); while false ask"
+                        + " for none")
+        boolean servingEnabled) {
 }

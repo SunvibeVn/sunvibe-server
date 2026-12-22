@@ -1,5 +1,6 @@
 package vn.sunvibe.property;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,8 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -132,6 +135,37 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 
 	static String contentPath(String listingId, String photoId) {
 		return LISTINGS + "/" + listingId + "/photos/" + photoId + "/content";
+	}
+
+	static String imagePath(String listingId, String photoId, String variant) {
+		return contentPath(listingId, photoId) + "/" + variant;
+	}
+
+	/** The answer to the read of an image, its bytes as they came; with these headers beside the token. */
+	HttpResponse<byte[]> image(TestUser caller, String imagePath, String... headers) throws Exception {
+		HttpRequest.Builder request = api.request(caller, imagePath).GET();
+		if (headers.length > 0) {
+			request.headers(headers);
+		}
+		return api.http().send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+	}
+
+	/** The caller reads the image of a {@link #readyPhoto}: 200 and exactly its bytes; the answer. */
+	HttpResponse<byte[]> assertImage(TestUser caller, String listingId, String photoId, VariantKind kind)
+			throws Exception {
+		HttpResponse<byte[]> answer = image(caller, imagePath(listingId, photoId, kind.name().toLowerCase(Locale.ROOT)));
+		assertEquals(200, answer.statusCode(), caller + " " + kind);
+		assertArrayEquals(variantBytes(photoId, kind), answer.body(), caller + " " + kind);
+		return answer;
+	}
+
+	/** A refused read of an image on a connection of its own, which shows whether the server closes it. */
+	RawAnswer refusedImage(TestUser caller, String imagePath) throws IOException {
+		String token = caller == null ? "" : "Authorization: Bearer " + caller.secret() + "\r\n";
+		try (RawPhotoUpload read = new RawPhotoUpload(new Socket("localhost", port()))) {
+			return read.send(("GET " + imagePath + " HTTP/1.1\r\nHost: localhost\r\n" + token + "\r\n")
+					.getBytes(StandardCharsets.US_ASCII)).answer(30_000);
+		}
 	}
 
 	Result createPhoto(TestUser caller, String listingId, String revisionNo, Object body) throws Exception {

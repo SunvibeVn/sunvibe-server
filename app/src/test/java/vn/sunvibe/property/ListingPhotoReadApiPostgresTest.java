@@ -48,6 +48,7 @@ class ListingPhotoReadApiPostgresTest extends ListingPhotoApiTestBase {
 		assertEquals(api.json().valueToTree(Map.of("interior", true, "exterior", false, "advertisingAllowed", true)),
 				body.path("consent"));
 		assertTrue(body.path("intakePaused").isBoolean() && !body.path("intakePaused").asBoolean(), body.toString());
+		assertTrue(body.path("servingEnabled").asBoolean(), body.toString());
 
 		insertPhotos(listingId, 1, sale.userId(), "AWAITING_CONTENT", 13);
 		assertTrue(read(listingId).path("mayUpload").asBoolean(), "19 photos");

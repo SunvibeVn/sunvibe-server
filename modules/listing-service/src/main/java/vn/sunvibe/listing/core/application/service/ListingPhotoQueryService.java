@@ -94,7 +94,7 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                         .toList(),
                 interior, review.map(AdvertisingReviewFacts::exteriorPhotos).orElse(false),
                 review.map(AdvertisingReviewFacts::allowed).orElse(false), ListingPhotoRules.MAX_PHOTOS, mayUpload,
-                intakePaused);
+                intakePaused, settings.servingEnabled());
     }
 
     @Override

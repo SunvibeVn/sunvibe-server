@@ -40,10 +40,10 @@ import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 /**
  * The photos of a listing's revisions in the staff workspace (listing-publish US-3, BR-5; E06-S11 spec 4.2, 4.4 to
  * 4.6, E06-S13 spec 4.1, 4.4): the record of a photo before its bytes, its removal, the order and the cover, the list, and the
- * staff a photo may name. The bytes come through {@link ListingPhotoContentController} and are never served. Each
- * operation carries its own role gate, which answers 403 for every id; the assignee and the scope are checked in the use
- * cases, with one 404 for anything the caller may not see (listing BR-5, BR-16). The ids and the revision number are read
- * as text, so a malformed one is that 404 too.
+ * staff a photo may name. The bytes come through {@link ListingPhotoContentController}, and the images made of them are
+ * read through {@link ListingPhotoReadController}. Each operation carries its own role gate, which answers 403 for every
+ * id; the assignee and the scope are checked in the use cases, with one 404 for anything the caller may not see (listing
+ * BR-5, BR-16). The ids and the revision number are read as text, so a malformed one is that 404 too.
  */
 @RestController
 @RequiredArgsConstructor
@@ -200,7 +200,8 @@ public class ListingPhotoController {
     @Operation(operationId = "getListingRevisionPhotos",
             summary = "A revision's photos, what the photo permission allows and whether the caller may add one now")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "The photos without their bytes, which are not served"),
+            @ApiResponse(responseCode = "200", description = "The photos in the Sale's order, without their images, which"
+                    + " readListingPhotoContent serves"),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller holds none of SALE, SALE_LEADER,"

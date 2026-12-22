@@ -188,20 +188,20 @@ class ListingPhotoQueryServiceTest {
     @Test
     void revisionPhotos_consentLimitMayUpload() {
         RevisionPhotosView open = service.revisionPhotos(LISTING, 1, SALE_VIEWER);
-        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, true, false), open);
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, true, false, true), open);
         assertTrue(rights.calls().stream().noneMatch(call -> call.startsWith("answerUnderShareLock")));
 
         ListingViewer leaderNotDrafter = new ListingViewer("01LEADER", Set.of("ROLE_SALE_LEADER"));
-        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, false, false),
+        assertEquals(new RevisionPhotosView(1, List.of(), true, false, true, 20, false, false, true),
                 service.revisionPhotos(LISTING, 1, leaderNotDrafter));
         assertFalse(serviceWith(settings(false)).revisionPhotos(LISTING, 1, SALE_VIEWER).mayUpload());
 
         rights.review(review(false, false));
-        assertEquals(new RevisionPhotosView(1, List.of(), false, false, true, 20, false, false),
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, true, 20, false, false, true),
                 service.revisionPhotos(LISTING, 1, SALE_VIEWER));
         StubAdvertisingRightPort silent = new StubAdvertisingRightPort();
         silent.standing(standing(false, SALE));
-        assertEquals(new RevisionPhotosView(1, List.of(), false, false, false, 20, false, false),
+        assertEquals(new RevisionPhotosView(1, List.of(), false, false, false, 20, false, false, true),
                 new ListingPhotoQueryService(listings, photos, silent, photographers, staff, settings(true), gate)
                         .revisionPhotos(LISTING, 1, SALE_VIEWER));
 
