@@ -20,6 +20,7 @@ import vn.sunvibe.auth.core.testsupport.RecordingAuditLog;
 import vn.sunvibe.auth.core.testsupport.RecordingEmailService;
 import vn.sunvibe.auth.core.testsupport.RecordingSmsSender;
 import vn.sunvibe.auth.core.testsupport.TestOtpHasher;
+import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -314,9 +315,12 @@ class PasswordForgotServiceTest {
     }
 
     @Test
-    void execute_repeatWithinCooldownGetsAFreshExpiryLikeAnUnknownAddress() throws InterruptedException {
+    void execute_repeatWithinCooldownGetsAFreshExpiryLikeAnUnknownAddress() {
         PasswordForgotResult first = forgot(EMAIL);
-        Thread.sleep(5);
+        Instant afterFirst = AppClock.currentUTC();
+        while (!AppClock.currentUTC().isAfter(afterFirst)) {
+            Thread.onSpinWait(); // the second request reads a later time than the first
+        }
         PasswordForgotResult repeated = forgot(EMAIL);
 
         assertTrue(repeated.expiresAt().isAfter(first.expiresAt()),
