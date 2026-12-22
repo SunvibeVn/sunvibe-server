@@ -54,7 +54,7 @@ public class SurveySecurityEventEntity {
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
 
-    /** survey-media spec A-19: the server request id; null on the checklist rows written before SV-052. */
+    /** survey-media spec A-19: the server request id; null on worker rows (SCAN) and old checklist rows. */
     @Column(name = "request_id", length = 26)
     private String requestId;
 }

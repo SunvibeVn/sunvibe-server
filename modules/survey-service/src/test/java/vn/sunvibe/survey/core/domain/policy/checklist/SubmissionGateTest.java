@@ -120,6 +120,15 @@ class SubmissionGateTest {
                 List.of(MediaFixture.processing()))));
     }
 
+    /** S4 leaves this item to S5, so S5 refuses it whatever the photo list says. */
+    @Test
+    void gate_processingItemWithoutItsPhoto_stillFailsS5() {
+        MissingItem processing = new MissingItem(ChecklistGroup.EVIDENCE, null, "EXTERIOR_ACCESS",
+                MissingProblem.EVIDENCE_PROCESSING);
+
+        assertEquals(List.of("media.pending"), fields(open(List.of(processing), List.of())));
+    }
+
     @Test
     void gate_removedOrFinishedPhotos_doNotCount() {
         SurveyMedia removed = MediaFixture.ready();

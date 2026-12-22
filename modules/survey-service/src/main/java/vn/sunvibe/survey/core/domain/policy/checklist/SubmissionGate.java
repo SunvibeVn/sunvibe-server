@@ -43,7 +43,9 @@ public final class SubmissionGate {
             failures.add(new GateFailure(MISSING));
         }
         List<SurveyMedia> selected = facts.photos().stream().filter(SurveyMedia::isSelected).toList();
-        if (selected.stream().anyMatch(SurveyMedia::isPending)) {
+        // the readiness item too: S4 leaves it to this gate, so it must never pass when the lists disagree
+        if (selected.stream().anyMatch(SurveyMedia::isPending)
+                || facts.missing().stream().anyMatch(item -> item.problem() == MissingProblem.EVIDENCE_PROCESSING)) {
             failures.add(new GateFailure(PENDING));
         }
         if (selected.size() > MediaLimits.MAX_SELECTED) {
