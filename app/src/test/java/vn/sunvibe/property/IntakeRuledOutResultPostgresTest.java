@@ -19,8 +19,8 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * SV-302: a manager ruled that the lead's earlier result is another asset, so no legal target is left and the gate asks
- * for reconciliation (property-create BR-20, D5-12: nothing lifts it). The gate reads the ruling from the cases of the
- * current row alone; the first tests ask whether it survives the row, the pins hold what must not stop. Needs Docker.
+ * for reconciliation (property-create BR-20, D5-12: nothing lifts it). The ruling counts from any intake made after the
+ * result; the first tests hold that, the pins hold what must not stop the gate. Needs Docker.
  */
 class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 
@@ -50,6 +50,17 @@ class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 
 		assertNeedsReconciliation(ruledOut.leadId());
 		assertTrue(reasons(blockOk(leader, ruledOut.leadId())).contains("NOT_QUALIFIED"));
+	}
+
+	/** The state of the ruled row does not matter: an exit from it lifts nothing. */
+	@Test
+	void ruledOutResult_onAnAbandonedRow_stillNeedsReconciliation() throws Exception {
+		Passed ruledOut = ruledOutLead();
+
+		assertEquals(1, jdbc.update("update inventory_intakes set status = 'ABANDONED' where id ="
+				+ " (select intake_id from inventory_duplicate_cases where id = ?)", latestCase(ruledOut.leadId())));
+
+		assertNeedsReconciliation(ruledOut.leadId());
 	}
 
 	// ==================== Pins: what does not stop the gate ====================
@@ -93,6 +104,35 @@ class IntakeRuledOutResultPostgresTest extends IntakeApiTestBase {
 		surveyedAgain(first, unique("Two Houses Again"));
 
 		assertReady(first.leadId());
+	}
+
+	/** A ruling on a later row counts only when it names the property of the result. */
+	@Test
+	void rulingOnALaterRow_againstAnotherProperty_doesNotStop() throws Exception {
+		Passed ruledOut = ruledOutLead();
+		String another = seeded(unique("Another Property"), owner().userId());
+
+		assertEquals(1, jdbc.update("update inventory_duplicate_cases set candidate_property_id = ? where id = ?", another,
+				latestCase(ruledOut.leadId())));
+
+		assertNoReconciliation(ruledOut.leadId());
+	}
+
+	/**
+	 * S-11 gives the stop to a pair that names a property. A pair between two intakes does not stop the gate, also when its
+	 * other side completed on that property. No API call makes a pair inside one lead: the row only has the shape.
+	 */
+	@Test
+	void rulingBetweenTwoIntakes_doesNotStop() throws Exception {
+		Passed ruledOut = ruledOutLead();
+		String completedRow = jdbc.queryForObject("select id from inventory_intakes where lead_id = ? and status = 'COMPLETED'",
+				String.class, ruledOut.leadId());
+
+		assertEquals(1, jdbc.update("update inventory_duplicate_cases set candidate_property_id = null,"
+				+ " candidate_intake_id = ?, candidate_scope_hash = scope_hash, signal = 'INTAKE', pair_key = 'I:test:' || id"
+				+ " where id = ?", completedRow, latestCase(ruledOut.leadId())));
+
+		assertNoReconciliation(ruledOut.leadId());
 	}
 
 	/** A LINK_PLACE case on the earlier result that ends in SAME_ASSET is no ruling against it. */
