@@ -10,7 +10,8 @@
 //
 // Two things only make the division a good one, and a wrong guess in them costs time, never a test:
 // - seconds: scripts/ci/test-seconds.tsv, measured by CI; a class without a row counts as a usual one of its kind.
-//   Refresh it from a green run when the parts drift apart: gh run download <run id> -n test-seconds -D scripts/ci
+//   When the parts drift apart, take the file from the artifact test-seconds of a green run of main: download it to an
+//   empty folder and copy the one file.
 // - context: classes with the same Spring configuration share one started context inside a part, so they stay together
 //   unless they are too many for one part.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -45,7 +46,7 @@ export function readSources() {
 /** `texts` and `measured` by path; a context is told by the annotations of the class and of its base classes. */
 export function describe(texts, measured) {
   const byClass = new Map();
-  for (const path of texts.keys()) byClass.set(path.split("/").pop(), path);
+  for (const path of [...texts.keys()].sort(byName)) byClass.set(path.split("/").pop(), path);
   const heads = new Map();
   const headOf = (path) => {
     if (!heads.has(path)) heads.set(path, head(path, texts.get(path), (name) => (byClass.has(name) && byClass.get(name) !== path ? headOf(byClass.get(name)) : null)));
@@ -107,5 +108,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const lists = split(readSources(), parts);
   console.error(`part ${part} of ${parts}: ${lists[part - 1].length} of ${lists.flat().length} sources, about ${Math.round(sum(lists[part - 1]))} of ${Math.round(sum(lists.flat()))} seconds`);
-  console.log(patternsOf(lists, part).join("\n"));
+  process.stdout.write(patternsOf(lists, part).map((line) => `${line}\n`).join(""));
 }

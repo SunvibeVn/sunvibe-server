@@ -43,8 +43,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       - run: |
           mkdir -p build
-          node scripts/ci/plan-test-part.mjs "$PART" > build/part.txt
-          ./gradlew :app:test -PtestPart=build/part.txt --no-daemon 2>&1 | tee gradle.log
+          {
+            node scripts/ci/plan-test-part.mjs "$PART" > build/part.txt &&
+              ./gradlew :app:test -PtestPart=build/part.txt --no-daemon
+          } 2>&1 | tee gradle.log
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
       # What `build` reads: the test reports, the output, and the wire check's report of this part
@@ -60,7 +62,8 @@ jobs:
           overwrite: true   # a part that is run again replaces its first result
 
   # Everything of `./gradlew build` except :app:test: the tests of the modules, the module boundaries, the packaging and
-  # whatever else is hooked to `build` or `check` later.
+  # whatever else is hooked to `build` or `check` later. Not covered: a task that reads the results of :app:test (a
+  # coverage rule, say), which belongs after the parts, in `build`.
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20

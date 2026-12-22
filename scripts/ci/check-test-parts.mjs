@@ -20,6 +20,8 @@ const APP_PART = "part-app-";
 const SAYS_WHY = /^(?:e: |FAILURE:|\* What went wrong:|> Task \S+ FAILED|::error)|: error: |OutOfMemoryError|^##\[error\]/;
 const LINES_AFTER = 6;
 const LINES_SHOWN = 120;
+/** The lines shown of a part that ended without saying why, for example at its time limit. */
+const LINES_AT_THE_END = 30;
 
 const [partsDir, outDir] = process.argv.slice(2);
 if (!partsDir || !outDir) {
@@ -39,9 +41,9 @@ checkResults(JSON.parse(process.env.NEEDS || "{}"));
 if (problems.length === 0) {
   checkClasses();
 }
-mergeReports();
 writeSummary();
-for (const problem of problems) console.log(`::error::${problem}`);
+for (const problem of problems) console.log(`::error::${plain(problem)}`);
+mergeReports();
 process.exit(problems.length ? 1 : 0);
 
 /** Anything but `success` is red: GitHub counts a skipped required job as passed, so nothing may pass by not running. */
@@ -51,26 +53,37 @@ function checkResults(needs) {
     say(`- ${job}: ${result || "no result"}`);
     if (result === "success") continue;
     problems.push(result === "cancelled"
-      ? `${job} was cancelled, or ended at its time limit: that is no result of the code; run the failed jobs again`
-      : `${job} ended with: ${result || "no result"}`);
+      ? `${job} was cancelled or ended at its time limit: the runner, or a test that hangs. No test is known to have failed; run the failed jobs again`
+      : `${job} ended with: ${result || "no result"}. Its output says why above, else open the log of that job`);
   }
   if (problems.length) parts.forEach(explain);
 }
 
+/** Prints what failed in a part, or the end of its output when nothing in it says so and it did not end well. */
 function explain({ name, suites, log }) {
   const failed = suites.flatMap((suite) => suite.failed);
-  if (failed.length === 0 && !log.split("\n").some((line) => SAYS_WHY.test(line))) return;
+  if (failed.length === 0 && !log.split("\n").some((line) => SAYS_WHY.test(line))) {
+    const end = log.trimEnd().split(/\r?\n/).slice(-LINES_AT_THE_END);
+    if (end.some((line) => line.startsWith("BUILD SUCCESSFUL"))) return;
+    console.log(`\nThe end of the output of ${name}:\n${end.map(plain).join("\n")}`);
+    return;
+  }
   console.log(`\nWhat failed in ${name}:`);
   for (const { test, message, at } of failed) {
-    console.log(`${test} FAILED`);
-    for (const line of [...message.split("\n").slice(0, 12), ...(at ? [at] : [])]) console.log(`    ${line}`);
+    console.log(`${plain(test)} FAILED`);
+    for (const line of [...message.split("\n").slice(0, 12), ...(at ? [at] : [])]) console.log(`    ${plain(line)}`);
   }
   const lines = log.split(/\r?\n/);
   const shown = new Set();
   lines.forEach((line, i) => {
     if (SAYS_WHY.test(line)) for (let j = i; j <= Math.min(i + LINES_AFTER, lines.length - 1); j += 1) shown.add(j);
   });
-  for (const i of [...shown].slice(0, LINES_SHOWN)) console.log(lines[i]);
+  for (const i of [...shown].slice(0, LINES_SHOWN)) console.log(plain(lines[i]));
+}
+
+/** Text of a part as text: a line of it must not reach the runner as a workflow command. */
+function plain(line) {
+  return line.replace(/[\r\n]+/g, " ").replace(/^\s*::([\w-]+)[^:]*::/, "$1: ").replace(/^(\s*)::/, "$1: :").replaceAll("##[", "# #[");
 }
 
 /** What ran in all parts against what the undivided build holds, class by class. */
@@ -84,11 +97,16 @@ function checkClasses() {
     const reports = ran.get(name) ?? [];
     const where = reports.map(({ part }) => part).join(", ");
     if (reports.length < listed.length) problems.push(`${name} ran in ${where ? `only ${where}` : "no part"}`);
-    else if (reports.length > listed.length) problems.push(`${name} ran in ${where}: one part may run it`);
+    else if (reports.length > listed.length) problems.push(`${name} ran in ${where}: one part may run it (a @Nested class of a shared base class is reported by each subclass)`);
     // More is right: the list counts a parameterized test once, the run counts each of its cases
     else if (total(reports, "tests") < total(listed, "tests")) problems.push(`${name} ran ${total(reports, "tests")} tests and holds ${total(listed, "tests")}`);
   }
   for (const [name, reports] of ran) if (!expected.has(name)) problems.push(`${name} ran in ${reports.map(({ part }) => part).join(", ")} and is not in the list of the undivided build`);
+  // Also when the job of the part says success: after a re-run of one part, another may still hold its first result
+  for (const { name, suites } of parts) {
+    for (const suite of suites) if (suite.failures > 0) problems.push(`${suite.name} holds ${suite.failures} failed test${suite.failures > 1 ? "s" : ""} in ${name}`);
+    if (suites.some((suite) => suite.failures > 0)) explain({ name, suites, log: "" });
+  }
   for (const { name, wire } of parts) if (name.startsWith(APP_PART) && wire.length === 0) problems.push(`${name} left no wire-contract report`);
 
   const row = (name, suites) => `| ${name} | ${suites.length} | ${total(suites, "tests")} | ${total(suites, "skipped")} | ${Math.round(total(suites, "seconds"))} |`;
@@ -134,17 +152,24 @@ function read(name) {
   const log = files.find((file) => basename(file) === "gradle.log");
   return {
     name,
-    suites: files.filter((file) => /^TEST-.*\.xml$/.test(basename(file))).map((file) => suiteOf(textOf(file))),
+    suites: files.filter((file) => /^TEST-.*\.xml$/.test(basename(file))).flatMap((file) => {
+      const suite = suiteOf(textOf(file));
+      if (suite) return [suite];
+      problems.push(`${basename(file)} is not a complete test report (${name})`);
+      return [];
+    }),
     wire: wire ? textOf(wire).split(/\r?\n/).filter(Boolean) : [],
     log: log ? textOf(log) : "",
   };
 }
 
-/** One Gradle test report. The output a test printed is dropped first: it may hold anything, XML too. */
+/** One Gradle test report, or null when it is cut off. The output a test printed is dropped first: it may hold anything, XML too. */
 function suiteOf(xml) {
   const body = xml.replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, "");
   const attributes = (tag) => Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, key, value]) => [key, unescape(value)]));
   const suite = attributes(/<testsuite\s[^>]*>/.exec(body)?.[0] ?? "");
+  const [tests, skipped, failures, errors, seconds] = ["tests", "skipped", "failures", "errors", "time"].map((key) => Number.parseFloat(suite[key]));
+  if (!suite.name || !body.includes("</testsuite>") || ![tests, skipped, failures, errors, seconds].every(Number.isFinite)) return null;
   const failed = [...body.matchAll(/<testcase\s([^>]*[^/>])>([\s\S]*?)<\/testcase>/g)].flatMap(([, head, content]) => {
     const failure = /<failure\s([^>]*)>([\s\S]*?)<\/failure>/.exec(content);
     if (!failure) return [];
@@ -152,7 +177,7 @@ function suiteOf(xml) {
     const at = unescape(failure[2]).split("\n").map((line) => line.trim()).find((line) => line.startsWith("at ") && line.includes(`${classname.split("$")[0].split(".").pop()}.java`));
     return [{ test: `${classname.split(".").pop()} > ${name}`, message: attributes(failure[1]).message ?? "", at }];
   });
-  return { name: suite.name, tests: Number(suite.tests), skipped: Number(suite.skipped), seconds: Number(suite.time), failed };
+  return { name: suite.name, tests, skipped, seconds, failures: failures + errors, failed };
 }
 
 function unescape(text) {

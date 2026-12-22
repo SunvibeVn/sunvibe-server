@@ -36,8 +36,14 @@ test("noPart_canPassOverAFailure", () => {
 
 test("theParts_togetherRunTheWholeBuild", () => {
   assert.match(jobs.get("checks"), /run: \.\/gradlew build -x :app:test --no-daemon /);
-  assert.match(jobs.get("app-tests"), /\.\/gradlew :app:test -PtestPart=build\/part\.txt --no-daemon /);
+  assert.match(jobs.get("app-tests"), /plan-test-part\.mjs "\$PART" > build\/part\.txt &&\n +\.\/gradlew :app:test -PtestPart=build\/part\.txt --no-daemon\n +\} 2>&1 \| tee gradle\.log\n/);
   assert.match(jobs.get("checks"), /run: \.\/gradlew test --test-dry-run --no-daemon\n/);
+});
+
+// The parts upload their output, and the runner masks a secret in a log but not in a file
+test("theWorkflow_hasNoSecretAndNoTokenThatWrites", () => {
+  assert.doesNotMatch(text, /secrets\.|pull_request_target|workflow_run/);
+  assert.deepEqual([...text.matchAll(/^ *permissions:.*\n(?: +.*\n)+?(?=\n)/gm)].map(([block]) => block), ["permissions:\n  contents: read\n"]);
 });
 
 test("everyAction_isPinnedToACommit", () => {

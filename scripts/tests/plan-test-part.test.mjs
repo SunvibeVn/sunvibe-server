@@ -42,6 +42,15 @@ test("patternsOf_partOne_leavesOutTheOthersAndSoTakesAClassNobodyListed", () => 
   assert.deepEqual(patternsOf(parts, 2), ["include p/B.class", "include p/B$*.class"]);
 });
 
+test("patternsOf_theOnlyPart_leavesNothingOut", () => {
+  assert.deepEqual(patternsOf([[source("p/A")]], 1), []);
+});
+
+test("describe_twoClassesOfOneName_doNotDependOnTheOrderOfTheFiles", () => {
+  const texts = [["a/Base", "@SpringBootTest\nclass Base {}"], ["b/Base", "class Base {}"], ["p/One", "class One extends Base {}"]];
+  assert.deepEqual(describe(new Map(texts), new Map()), describe(new Map([...texts].reverse()), new Map()));
+});
+
 test("describe_aClassOfASharedBase_hasTheContextOfItsBase", () => {
   const texts = new Map([
     ["p/Base", "package p;\n@SpringBootTest(properties = {\"a=1\",\n\t\t\"b=2\"})\n@Import(X.class)\nabstract class Base {\n}\n"],
@@ -77,5 +86,6 @@ test("theCommand_printsThePatternsOfAPartAndRefusesAWrongOne", () => {
   assert.equal(second.status, 0, second.stderr);
   assert.match(second.stdout, /^include vn\/sunvibe\/\S+\.class$/m);
   assert.doesNotMatch(second.stdout, /^exclude/m);
+  assert.equal(run("1/1").stdout, "", "one part leaves nothing out, not even an empty line");
   for (const wrong of [[], ["6/5"], ["0/5"], ["x"]]) assert.notEqual(run(...wrong).status, 0, `accepted ${wrong}`);
 });

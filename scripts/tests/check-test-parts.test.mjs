@@ -106,6 +106,39 @@ test("aBuildThatFailedBeforeItsTests_showsTheLinesThatSayWhy", () => {
   assert.match(output, /\* What went wrong:\nExecution failed for task ':app:compileJava'/);
 });
 
+test("aFailedTestInAPartThatCallsItselfGreen_fails", () => {
+  const failure = `<failure message="boom" type="java.lang.AssertionError">boom</failure>`;
+  const { status, output } = check({ "part-app-1": { ...partOne, ...xml("p.A", { tests: 3, failure }) }, "part-app-2": partTwo }, { list: ["p.A", "p.B"] });
+  assert.notEqual(status, 0);
+  assert.match(output, /p\.A holds 1 failed test/);
+  assert.match(output, /^A > works\(\) FAILED\n {4}boom$/m);
+});
+
+test("aReportWithoutItsCounts_fails", () => {
+  for (const report of ["", "<testsuite name=\"p.A\">", suite("p.A").replace(' tests="1"', "")]) {
+    const { status, output } = check({ "part-app-1": { ...partOne, "app/build/test-results/test/TEST-p.A.xml": report }, "part-app-2": partTwo }, { list: ["p.A", "p.B"] });
+    assert.notEqual(status, 0, report);
+    assert.match(output, /TEST-p\.A\.xml is not a complete test report/);
+  }
+});
+
+test("theTextOfAPart_givesTheRunnerNoCommand", () => {
+  const log = ["::error file=api/openapi.json::api/openapi.json is stale", "::stop-commands::x", "* What went wrong:", "a ##[group]b", "::add-mask::e", "::warning title=a:b::c"].join("\n");
+  const failure = `<failure message="::add-mask::a" type="E">x</failure>`;
+  const { output } = check({ "part-checks": { "gradle.log": log, ...xml("m.C", { failure }) } }, { needs: { ...GREEN, checks: { result: "failure" } } });
+  assert.match(output, /^error: api\/openapi\.json is stale$/m);
+  assert.deepEqual(output.split("\n").filter((line) => /^\s*::|##\[/.test(line)), ["::error::checks ended with: failure. Its output says why above, else open the log of that job"]);
+});
+
+test("aPartWithoutAWordOnWhy_showsTheEndOfItsOutput", () => {
+  const log = [...Array.from({ length: 100 }, (_, i) => `line ${i}`), "OwnerLeadApiPostgresTest > hangs() STARTED"].join("\n");
+  const { status, output } = check({ "part-app-1": { "gradle.log": log }, "part-app-2": { ...partTwo, "gradle.log": "BUILD SUCCESSFUL in 7m\n" } }, { needs: { ...GREEN, "app-tests": { result: "cancelled" } } });
+  assert.notEqual(status, 0);
+  assert.match(output, /The end of the output of part-app-1:\nline 7\d\n[\s\S]*hangs\(\) STARTED/);
+  assert.doesNotMatch(output, /line 60$|output of part-app-2/m);
+  assert.match(output, /app-tests was cancelled .*a test that hangs/);
+});
+
 test("anAppPartWithoutAWireReport_fails", () => {
   const { status, output } = check({ "part-app-1": partOne, "part-app-2": xml("p.B") }, { list: ["p.A", "p.B"] });
   assert.notEqual(status, 0);
