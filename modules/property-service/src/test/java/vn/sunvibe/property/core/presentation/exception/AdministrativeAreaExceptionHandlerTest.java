@@ -40,6 +40,7 @@ class AdministrativeAreaExceptionHandlerTest {
 
     private final AdministrativeAreaExceptionHandler handler = new AdministrativeAreaExceptionHandler();
     private final Logger logger = (Logger) LoggerFactory.getLogger(AdministrativeAreaExceptionHandler.class);
+    private Level levelBefore;
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
     @BeforeEach
@@ -47,11 +48,15 @@ class AdministrativeAreaExceptionHandlerTest {
         MDC.put(CorrelationId.MDC_KEY, CORRELATION_ID);
         logs.start();
         logger.addAppender(logs);
+        // A Spring test of the same run may have raised the level
+        levelBefore = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void tearDown() {
         logger.detachAppender(logs);
+        logger.setLevel(levelBefore);
         MDC.remove(CorrelationId.MDC_KEY);
     }
 

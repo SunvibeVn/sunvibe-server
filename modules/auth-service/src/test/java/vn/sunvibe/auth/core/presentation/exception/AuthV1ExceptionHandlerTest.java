@@ -112,6 +112,7 @@ class AuthV1ExceptionHandlerTest {
     private final ExceptionHandlerMethodResolver resolver =
             new ExceptionHandlerMethodResolver(AuthV1ExceptionHandler.class);
     private final Logger logger = (Logger) LoggerFactory.getLogger(AuthV1ExceptionHandler.class);
+    private Level levelBefore;
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
     @BeforeEach
@@ -119,11 +120,15 @@ class AuthV1ExceptionHandlerTest {
         MDC.put(CorrelationId.MDC_KEY, CORRELATION_ID);
         logs.start();
         logger.addAppender(logs);
+        // A Spring test of the same run may have raised the level
+        levelBefore = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void tearDown() {
         logger.detachAppender(logs);
+        logger.setLevel(levelBefore);
         MDC.remove(CorrelationId.MDC_KEY);
     }
 

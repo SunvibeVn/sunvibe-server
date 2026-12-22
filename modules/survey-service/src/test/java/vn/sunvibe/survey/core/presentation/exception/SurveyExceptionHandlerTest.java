@@ -475,7 +475,7 @@ class SurveyExceptionHandlerTest {
     }
 
     /**
-     * Pin (SV-268 U-17, D-9): a write failure without Jackson's own I/O exception between it and the abort is not the
+     * Pin (SV-268 U-17, D-9): a write failure without a Jackson exception between it and the abort is not the
      * shape of a cut answer (SV-285), so it stays with the catch-all as an ERROR.
      */
     @Test
