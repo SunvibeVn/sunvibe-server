@@ -266,7 +266,7 @@ class MediaCarriedPostgresTest extends MediaApiTestBase {
 				+ " and action = 'DESELECT' and outcome = 'NOT_VISIBLE'", Integer.class, carried.visit().leadId()));
 	}
 
-	/** SV-052: over HTTP the request's filter writes the event, once for a repeat, with the server's request id. */
+	/** SV-052: a repeat over HTTP leaves one row, with the server's request id. */
 	@Test
 	void deselect_refusedOverHttp_writesOneEventWithTheRequestId() throws Exception {
 		Carried carried = carried(sale, 58);

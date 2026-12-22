@@ -151,6 +151,25 @@ class SecurityEventRecorderTest {
         assertEquals(1, events.all().size());
     }
 
+    /** SV-052: a request writes what still waits and then closes the thread, so a later caller waits for no request. */
+    @Test
+    void endRequest_writesWhatWaitsAndClosesTheThread() {
+        TransactionSynchronizationManager.initSynchronization();
+        recorder.beginRequest();
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.CHECKLIST, CHECKLIST, SecurityAction.READ,
+                SecurityOutcome.NOT_VISIBLE);
+        completeRolledBack();
+        assertEquals(0, events.all().size(), "it waits for the end of the request");
+        recorder.endRequest();
+        assertEquals(1, events.all().size());
+
+        TransactionSynchronizationManager.initSynchronization();
+        recorder.refusedThrottled(USER, LEAD, SecurityResourceType.CHECKLIST, OTHER_CHECKLIST, SecurityAction.READ,
+                SecurityOutcome.NOT_VISIBLE);
+        completeRolledBack();
+        assertEquals(2, events.all().size(), "written without a request");
+    }
+
     /** SV-052: the resource type is part of the key, so opening a hidden checklist's page leaves both events. */
     @Test
     void refusedThrottled_checklistAndItsPhotos_areTwoKeys() {
