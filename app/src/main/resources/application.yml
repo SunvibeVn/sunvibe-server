@@ -317,8 +317,9 @@ app:
         # How long one instance waits between two looks for a photo to check
         poll: 5s
       sweep:
-        # The sweep of photos that never finished and of objects nothing names; it runs wherever a store is configured
-        start-delay: 2m
+        # The sweep of photos that never finished and of objects nothing names; it runs wherever a store is configured.
+        # Only a clean sweep opens the photo intake, so the first one comes soon after the start.
+        start-delay: 10s
         interval: 5m
   survey:
     checklist:

@@ -68,7 +68,7 @@ public class ListingPhotoProcessingConfig {
             @Value("${app.listing.media.processor.port:7300}") int processorPort,
             @Value("${app.listing.media.processor.version:}") String processorVersion,
             @Value("${app.listing.media.worker.poll:5s}") Duration workerPoll,
-            @Value("${app.listing.media.sweep.start-delay:2m}") Duration sweepStartDelay,
+            @Value("${app.listing.media.sweep.start-delay:10s}") Duration sweepStartDelay,
             @Value("${app.listing.media.sweep.interval:5m}") Duration sweepInterval,
             @Value("${app.survey.media.processor.kind:}") String surveyKind,
             @Value("${app.survey.media.processor.host:}") String surveyHost,

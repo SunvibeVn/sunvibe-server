@@ -45,6 +45,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.listing.core.application.service.ListingPhotoProcessingService;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.shared.PhotoProcessingReadiness;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
@@ -52,6 +53,8 @@ import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoReadCountDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.PhotoIntakeHealthDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.media.processor.IsolatedProcessorClient;
@@ -88,6 +91,12 @@ class ListingPhotoProcessorImageTest {
 
 	@Autowired
 	private ListingPhotoJobDomainRepository jobs;
+
+	@Autowired
+	private PhotoIntakeHealthDomainRepository health;
+
+	@Autowired
+	private ListingPhotoReadCountDomainRepository readCounts;
 
 	@Autowired
 	private TransactionTemplate transactions;
@@ -184,7 +193,9 @@ class ListingPhotoProcessorImageTest {
 		ListingPhotoClients clients = new ListingPhotoClients(store, new StubMalwareScanner(AppClock::currentUTC),
 				new IsolatedProcessorClient(processor.getHost(), processor.getMappedPort(ProcessorImage.PORT),
 						"dev-8.16.1", Duration.ofSeconds(30), Duration.ofSeconds(130)));
-		return new ListingPhotoProcessingService(photos, jobs, clients, new PhotoProcessingReadiness(clients), ids,
+		PhotoHealthProbes probes = new PhotoHealthProbes(clients, new PhotoProcessingReadiness(clients), health, readCounts,
+				jobs, transactions);
+		return new ListingPhotoProcessingService(photos, jobs, clients, new PhotoProcessingReadiness(clients), probes, ids,
 				transactions, Instant::now);
 	}
 

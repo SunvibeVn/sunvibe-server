@@ -76,7 +76,7 @@ class ListingPhotoConfigYamlTest {
 		shipped.put("processor.port", "7300");
 		shipped.put("processor.version", "");
 		shipped.put("worker.poll", "5s");
-		shipped.put("sweep.start-delay", "2m");
+		shipped.put("sweep.start-delay", "10s");
 		shipped.put("sweep.interval", "5m");
 		return shipped;
 	}

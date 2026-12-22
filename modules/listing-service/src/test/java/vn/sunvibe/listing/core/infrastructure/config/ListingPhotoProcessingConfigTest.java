@@ -59,7 +59,7 @@ class ListingPhotoProcessingConfigTest {
     @Test
     void settings_nothingConfigured_offWithTheTableValues() {
         assertEquals(new ListingPhotoProcessingSettings(false, ScannerKind.NONE, null, 3310, Duration.ofSeconds(30),
-                ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5), Duration.ofMinutes(2),
+                ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5), Duration.ofSeconds(10),
                 Duration.ofMinutes(5)), settings(Map.of(), "prod"));
     }
 

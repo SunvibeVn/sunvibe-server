@@ -12,7 +12,8 @@ import java.util.function.Supplier;
 /**
  * The gate before a photo job is claimed (listing-publish E06-S12 spec 5.6): it is open while the scanner and the
  * processor both passed their probe within the last 5 minutes. A probe that fails closes it for 15 seconds, so an outage
- * uses up no attempt of a photo. Kept in memory, per instance: no row, no metric, and the intake is not paused.
+ * uses up no attempt of a photo. Kept in memory, per instance: it writes no row and pauses no intake. That is
+ * {@link PhotoHealthProbes}, which drops the pass here when a probe of its own does not pass.
  *
  * <p>One thread calls it. Its methods are synchronized all the same, so that its state does not depend on which thread
  * that is.
