@@ -243,10 +243,11 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
     /**
      * The form counts the characters as typed, but the normalized text is what is stored, and Unicode NFC (or, for the
      * address key, lower case) makes a few letters longer: a text that no longer fits its column is refused on its
-     * field, with the message of the form's own length rule.
+     * field, with the message of the form's own length rule. Counted in characters, as the columns and the name rule
+     * do.
      */
     private static String fitting(String field, String normalized, int max, String message) {
-        if (normalized != null && normalized.length() > max) {
+        if (normalized != null && normalized.codePointCount(0, normalized.length()) > max) {
             throw new IntakeValidationException(field, message);
         }
         return normalized;

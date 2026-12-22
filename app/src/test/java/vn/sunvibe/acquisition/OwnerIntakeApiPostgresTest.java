@@ -214,6 +214,8 @@ class OwnerIntakeApiPostgresTest {
 				invalid("contactName longer once normalized", b -> b.put("contactName", "\u0958".repeat(100)),
 						"contactName"),
 				invalid("notes longer once normalized", b -> b.put("notes", "\u0958".repeat(1000)), "notes"),
+				invalid("preferredCallbackTime longer once normalized",
+						b -> b.put("preferredCallbackTime", "\u0958".repeat(100)), "preferredCallbackTime"),
 				invalid("availableFrom past the stored range", b -> b.put("availableFrom", "+9999999-01-01"),
 						"availableFrom"),
 				invalid("availableFrom before the stored range", b -> b.put("availableFrom", "-9999-01-01"),
