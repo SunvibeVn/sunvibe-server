@@ -5,6 +5,7 @@ import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
@@ -30,12 +31,17 @@ import java.util.stream.Stream;
  */
 public class InMemoryListingPhotoRepository implements ListingPhotoDomainRepository {
 
+    private static final Comparator<RevisionPhotoEntry> READ_ORDER = Comparator
+            .comparing(RevisionPhotoEntry::positionOrNull, Comparator.nullsLast(Comparator.<Integer>naturalOrder()))
+            .thenComparing(RevisionPhotoEntry::addedAt).thenComparing(RevisionPhotoEntry::photoId);
+
     private final Map<String, ListingPhoto> photos = new LinkedHashMap<>();
     private final List<RevisionPhotoEntry> entries = new ArrayList<>();
     private final List<ListingHistoryEntry> writtenHistory = new ArrayList<>();
     private final Map<String, List<ListingPhotoVariant>> variants = new LinkedHashMap<>();
     private final Map<String, String> unitsOfListings = new LinkedHashMap<>();
     private final List<String> contentCalls = new ArrayList<>();
+    private final List<PhotoArrangement> arrangements = new ArrayList<>();
     private final List<String> calls;
 
     public InMemoryListingPhotoRepository() {
@@ -77,6 +83,11 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     /** The calls of the content's lock and lookups, the outcomes and the sweep's reads, in order. */
     public List<String> contentCalls() {
         return List.copyOf(contentCalls);
+    }
+
+    /** The arrangements written, in order; a list of its own, so the calls the older tests compare stay as they are. */
+    public List<PhotoArrangement> arrangements() {
+        return List.copyOf(arrangements);
     }
 
     /** The unit of a listing; one never named here is for {@link PhotoFixtures#UNIT}. */
@@ -121,9 +132,21 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     public List<Member> findMembers(String listingId, int revisionNo) {
         calls.add("findMembers");
         return entries.stream().filter(entry -> isOf(entry, listingId, revisionNo) && !entry.removed())
-                .sorted(Comparator.comparing(RevisionPhotoEntry::addedAt).thenComparing(RevisionPhotoEntry::photoId))
+                .sorted(READ_ORDER)
                 .map(entry -> new Member(entry, copy(photos.get(entry.photoId()))))
                 .toList();
+    }
+
+    @Override
+    public void arrange(String listingId, int revisionNo, PhotoArrangement arrangement, ListingHistoryEntry entry) {
+        arrangements.add(arrangement);
+        for (String photoId : arrangement.photoIds()) {
+            entries.replaceAll(member -> isOf(member, listingId, revisionNo) && member.photoId().equals(photoId)
+                    && !member.removed() ? new RevisionPhotoEntry(listingId, revisionNo, photoId, member.addedAt(), null,
+                    null, arrangement.photoIds().indexOf(photoId) + 1, photoId.equals(arrangement.coverPhotoIdOrNull()))
+                    : member);
+        }
+        writtenHistory.add(entry);
     }
 
     @Override
@@ -216,7 +239,7 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
             RevisionPhotoEntry entry = entries.get(index);
             if (isOf(entry, listingId, revisionNo) && entry.photoId().equals(photoId) && !entry.removed()) {
                 entries.set(index, new RevisionPhotoEntry(listingId, revisionNo, photoId, entry.addedAt(), removedAt,
-                        removedBy));
+                        removedBy, entry.positionOrNull(), entry.cover()));
                 if (entryOrNull != null) {
                     writtenHistory.add(entryOrNull);
                 }

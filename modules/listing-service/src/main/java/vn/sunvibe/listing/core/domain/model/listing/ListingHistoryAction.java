@@ -63,5 +63,7 @@ public enum ListingHistoryAction {
     /** listing-publish US-3 AC-2 (E06-S11 spec 5.8): a photo's file received into a Draft; the uploader, an author. */
     PHOTO_ADDED,
     /** listing-publish US-3 (E06-S11 spec 3.3): a received photo taken out of a Draft; who removed it, an author. */
-    PHOTO_REMOVED
+    PHOTO_REMOVED,
+    /** listing-publish US-3 AC-4 (E06-S13 spec 3.2): order or cover of a Draft's photos set; who set it, an author. */
+    PHOTOS_ARRANGED
 }

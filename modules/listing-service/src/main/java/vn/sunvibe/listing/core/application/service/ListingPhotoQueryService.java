@@ -23,6 +23,7 @@ import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.policy.photo.ListingPhotoRules;
 import vn.sunvibe.listing.core.domain.policy.photo.PhotoPermissionPolicy;
+import vn.sunvibe.listing.core.domain.policy.photo.RevisionPhotoPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
@@ -71,10 +72,8 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                 .orElseThrow(ListingNotFoundException::new);
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         boolean draft = revision.status() == RevisionStatus.DRAFT;
-        // a Draft's photo whose bytes never came leaves the list when its time is over; from the submission on only the
-        // photos whose bytes arrived belong to the revision (E06-S11 spec 4.5, E06-S12 spec 3.6)
         List<ListingPhotoDomainRepository.Member> shown = photos.findMembers(listingId, revision.revisionNo()).stream()
-                .filter(member -> draft ? member.photo().isLive(now) : member.photo().hasContent())
+                .filter(member -> RevisionPhotoPolicy.belongs(revision.status(), member.photo(), now))
                 .toList();
         Map<String, String> names = staff.displayNames(
                 shown.stream().map(member -> member.photo().photographerId()).distinct().toList());

@@ -72,13 +72,15 @@ public class ListingPhotoEntityMapper {
                 .addedAt(entry.addedAt())
                 .removedAt(entry.removedAtOrNull())
                 .removedBy(entry.removedByOrNull())
+                .position(entry.positionOrNull())
+                .cover(entry.cover())
                 .build();
     }
 
     public RevisionPhotoEntry toEntry(ListingRevisionPhotoEntity entity) {
         ListingRevisionPhotoKey key = entity.getId();
         return new RevisionPhotoEntry(key.getListingId(), key.getRevisionNo(), key.getPhotoId(), entity.getAddedAt(),
-                entity.getRemovedAt(), entity.getRemovedBy());
+                entity.getRemovedAt(), entity.getRemovedBy(), entity.getPosition(), entity.isCover());
     }
 
     public ListingRevisionPhotoKey keyOf(String listingId, int revisionNo, String photoId) {

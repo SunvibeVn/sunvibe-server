@@ -4,6 +4,7 @@ import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.media.common.VariantKind;
 
@@ -35,8 +36,18 @@ public interface ListingPhotoDomainRepository {
      */
     Optional<RevisionPhotoEntry> findFirstMembership(String listingId, String photoId);
 
-    /** The revision's memberships not removed, each with its photo, in (added time, photo id) order. */
+    /**
+     * The revision's memberships not removed, each with its photo, in the Sale's order; those without a place come last,
+     * by (added time, photo id).
+     */
     List<Member> findMembers(String listingId, int revisionNo);
+
+    /**
+     * Writes the places 1 to n and the cover of the revision's photos with their history row (listing-publish US-3 AC-4;
+     * E06-S13 spec 5.4). Behind the listing's row lock: the caller compared the photos with the revision's under it, so
+     * a photo the revision does not hold now is a defect and throws {@link IllegalStateException}.
+     */
+    void arrange(String listingId, int revisionNo, PhotoArrangement arrangement, ListingHistoryEntry entry);
 
     /**
      * How many of the revision's memberships not removed hold a live photo, the rule of {@link ListingPhoto#isLive} and

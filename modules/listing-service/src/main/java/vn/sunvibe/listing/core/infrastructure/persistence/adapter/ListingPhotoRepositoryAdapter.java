@@ -4,6 +4,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
@@ -11,6 +13,7 @@ import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
@@ -25,17 +28,20 @@ import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhot
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoVariantJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionPhotoJpaRepository;
 
+import java.sql.Types;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.stream.Collectors;
 
 /**
- * Repository Implementation - the photos of listings (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4). Every change
- * after the insert is one guarded update whose row count is the answer, with its history row or its processed copies
- * written only when it changed a row; no entity stays managed, so a read after a lock or an update sees the stored row.
+ * Repository Implementation - the photos of listings (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4, E06-S13 spec
+ * 5.4). Every change after the insert is one guarded update whose row count is the answer, with its history row or its
+ * processed copies written only when it changed a row; an arrangement alone needs two. No entity stays managed, so a
+ * read after a lock or an update sees the stored row.
  */
 @Service
 @RequiredArgsConstructor
@@ -49,6 +55,7 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
     private final ListingPhotoVariantJpaRepository variants;
     private final ListingHistoryJpaRepository history;
     private final ListingPhotoEntityMapper mapper;
+    private final NamedParameterJdbcTemplate jdbc;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -80,6 +87,34 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
                 .map(row -> new Member(detachedEntry((ListingRevisionPhotoEntity) row[0]),
                         detachedPhoto((ListingPhotoEntity) row[1])))
                 .toList();
+    }
+
+    /**
+     * The old cover first, then every place and the cover in one statement over at most as many bound pairs as a
+     * revision has photos; it runs beside the persistence context, so what is pending there is flushed before.
+     */
+    @Override
+    public void arrange(String listingId, int revisionNo, PhotoArrangement arrangement, ListingHistoryEntry entry) {
+        entityManager.flush();
+        memberships.clearOtherCover(listingId, revisionNo, arrangement.coverPhotoIdOrNull());
+        List<String> photoIds = arrangement.photoIds();
+        MapSqlParameterSource parameters = new MapSqlParameterSource("listingId", listingId)
+                .addValue("revisionNo", revisionNo)
+                .addValue("coverPhotoId", arrangement.coverPhotoIdOrNull(), Types.VARCHAR);
+        StringJoiner places = new StringJoiner(", ");
+        for (int index = 0; index < photoIds.size(); index++) {
+            places.add("(:photo" + index + ", :place" + index + ")");
+            parameters.addValue("photo" + index, photoIds.get(index)).addValue("place" + index, index + 1);
+        }
+        int placed = jdbc.update("UPDATE listing_revision_photos m"
+                + " SET position = arranged.place, is_cover = (m.photo_id IS NOT DISTINCT FROM :coverPhotoId)"
+                + " FROM (VALUES " + places + ") AS arranged (photo_id, place)"
+                + " WHERE m.listing_id = :listingId AND m.revision_no = :revisionNo AND m.removed_at IS NULL"
+                + " AND m.photo_id = arranged.photo_id", parameters);
+        if (placed != photoIds.size()) {
+            throw new IllegalStateException("The arrangement names a photo the revision does not hold.");
+        }
+        writeHistory(listingId, entry);
     }
 
     @Override
