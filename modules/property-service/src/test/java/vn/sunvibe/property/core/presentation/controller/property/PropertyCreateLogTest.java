@@ -35,7 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -104,14 +103,16 @@ class PropertyCreateLogTest {
 
     @ParameterizedTest
     @MethodSource("errorsThatQuoteTheRow")
-    void service_unexpectedErrorThatQuotesTheRow_logsItsClassOnly(RuntimeException failure) {
+    void service_unexpectedErrorThatQuotesTheRow_logsClassNamesOnly(RuntimeException failure) {
         PropertyServiceException thrown = assertThrows(PropertyServiceException.class,
                 () -> failingWith(failure).execute(validCommand()));
 
-        assertSame(failure, thrown.getCause());
+        assertNull(thrown.getCause(), "Spring logs the thrown error with its causes when the rollback fails too");
         assertNothingTyped();
         assertEquals(1, errors().size());
-        assertTrue(errors().get(0).getFormattedMessage().contains(failure.getClass().getName()));
+        String line = errors().get(0).getFormattedMessage();
+        assertTrue(line.contains(failure.getClass().getName()), line);
+        assertTrue(failure.getCause() == null || line.contains("causes=" + SQLException.class.getName()), line);
     }
 
     @Test

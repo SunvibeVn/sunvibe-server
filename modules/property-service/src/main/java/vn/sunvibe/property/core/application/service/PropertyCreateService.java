@@ -39,6 +39,9 @@ import vn.sunvibe.property.core.domain.repository.UnitDomainRepository;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @Transactional
@@ -121,14 +124,15 @@ public class PropertyCreateService implements PropertyCreateUseCase {
             log.warn("Validation error: {}", e.getClass().getSimpleName());
             throw e;
         } catch (Exception e) {
-            // The use case boundary: anything unexpected becomes one error, the cause kept for the log only
+            // The use case boundary: anything unexpected becomes one error. One that may quote the request goes no
+            // further: when the rollback fails too, Spring logs the thrown error with all its causes
             if (ApiErrorSupport.anyInChain(e, PropertyCreateService::quotesRequestData)) {
-                log.error("Unexpected error creating property: {} (correlationId={})", e.getClass().getName(),
-                        CorrelationId.current());
-            } else {
-                log.error("Unexpected error creating property: {} (correlationId={})", e.getClass().getName(),
-                        CorrelationId.current(), e);
+                log.error("Unexpected error creating property: {} (causes={}, correlationId={})",
+                        e.getClass().getName(), causeClasses(e), CorrelationId.current());
+                throw new PropertyServiceException("Failed to create property");
             }
+            log.error("Unexpected error creating property: {} (correlationId={})", e.getClass().getName(),
+                    CorrelationId.current(), e);
             throw new PropertyServiceException("Failed to create property", e);
         }
     }
@@ -178,10 +182,16 @@ public class PropertyCreateService implements PropertyCreateUseCase {
 
     /**
      * Database, JSON and validation errors may quote request data in their message, such as the whole row of a refused
-     * constraint, and a stack trace prints the messages of the whole chain. Same list as the exception handlers.
+     * constraint, and a stack trace prints the messages of the whole chain. Same list as GlobalServerExceptionHandler.
      */
     private static boolean quotesRequestData(Throwable e) {
         return e instanceof DataAccessException || e instanceof SQLException || e instanceof JacksonException
                 || e instanceof jakarta.validation.ValidationException;
+    }
+
+    /** The class names of the cause chain, outermost first, without any message. */
+    private static String causeClasses(Throwable e) {
+        return Stream.iterate(e.getCause(), Objects::nonNull, Throwable::getCause).limit(20)
+                .map(cause -> cause.getClass().getName()).collect(Collectors.joining(" <- "));
     }
 }
