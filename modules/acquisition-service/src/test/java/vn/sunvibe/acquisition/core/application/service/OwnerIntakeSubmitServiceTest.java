@@ -37,12 +37,15 @@ import vn.sunvibe.acquisition.core.testsupport.RecordingIntakeLock;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -189,6 +192,24 @@ class OwnerIntakeSubmitServiceTest {
         assertEquals(64, record.requestHash().length());
         assertTrue(record.requestHash().matches("[0-9a-f]{64}"));
         assertFalse(result.replayed());
+    }
+
+    /**
+     * The stored hash is the SHA-256 of exactly this text. It must not change: a form sent before a deploy and sent
+     * again after it would be refused as another request (acquisition-owner-intake BR-10).
+     */
+    @Test
+    void execute_withKey_storesTheSameHashAsBefore() throws Exception {
+        String notice = ConsentRecord.CURRENT_NOTICE_VERSION;
+        String canonical = "14:Nguyễn Thị Lan|12:+84909123456|15:lan@example.com|14:LONG_TERM_RENT|2:48|5:" + HAI_CHAU.code()
+                + "|12:12 Bạch Đằng|7:16.0678|8:108.2208|9:APARTMENT|8:15000000|3:VND|5:MONTH|10:2026-11-01|-|8:Buổi tối"
+                + "|4:true|" + notice.length() + ":" + notice + "|";
+        String expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(canonical.getBytes(StandardCharsets.UTF_8)));
+
+        service.execute(cmd().key(KEY).notes("  ").build());
+
+        assertEquals(expected, idempotencyKeys.findByKey(KEY).orElseThrow().requestHash());
     }
 
     // ==================== W9-10 lock order ====================
