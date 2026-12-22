@@ -30,8 +30,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 /**
  * A caller cannot fill the log with a long value of one request (SV-098): anybody gets a 401 on any path, without a
  * rate limit, and each writes a line. Real HTTP and the real output, so a line of a library counts too. The
- * {@code Authorization} header is left out: JWTProvider still logs parts of a token's header. The annotations of
- * {@link SecurityErrorBodyApiTest}, so its context is reused.
+ * {@code Authorization} header is not part of this test. The annotations of {@link SecurityErrorBodyApiTest}, so its
+ * context is reused.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
