@@ -463,9 +463,13 @@ the proof is the outside port check of step 7.
 
    ```bash
    cd /opt/sunvibe/server
-   sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml up -d --build
+   sudo scripts/ops/build-api-image.sh sunvibe-api:test-env &&
+     sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml up -d --no-build
    sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml ps
    ```
+
+   The first line builds the image from the commit, not from the files of the folder, and gives it the name the compose
+   file uses only when it passes its check (section 12).
 
 7. The smoke checks. From another machine, then within one minute from the VM itself as the second client:
 
@@ -486,8 +490,10 @@ with `sudo git -C /opt/sunvibe/server log -p ORIG_HEAD..HEAD -- scripts/ops/env/
 root's, so git needs `sudo`) that the pull added that key; only then run
 `sudo /opt/sunvibe/server/scripts/ops/test-env/gen-secrets.sh --new <KEY> /opt/sunvibe/test.env`. A key the pull did not
 add is a lost line: the owner puts back its old value (never the example's `<generated>` line, which the script would fill
-anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the `up -d --build`
-command of step 6. Flyway migrates at start. `sudo docker image prune -f` frees the old images.
+anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the build and the `up`
+command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the new one
+runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
+(to go back, build the old commit again).
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
@@ -499,8 +505,18 @@ logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five f
 30 19 * * * root /opt/sunvibe/server/scripts/ops/test-env/backup-db.sh -f /opt/sunvibe/server/docker/test-env/compose.yaml --env-file /opt/sunvibe/test.env >> /var/log/sunvibe-test-backup.log 2>&1
 ```
 
-`backup-db.sh` writes `/var/backups/sunvibe-test/sunvibe-test-<UTC time>.dump` (mode 600) through a temporary name, keeps
-the 7 newest, and exits 1 without touching the earlier dumps when the dump fails.
+`backup-db.sh` writes `/var/backups/sunvibe-test/sunvibe-test-<UTC time>.dump` (mode 600) through a temporary name, with
+its SHA-256 in `<dump>.sha256`, and exits 1 without touching the earlier dumps when the dump fails. It keeps the 7 newest
+dumps (`--keep <n>`) and, with `--keep-weekly <n>`, the newest dump of each of the n most recent weeks as well; the rest
+goes. A dump holds every personal datum of the database, so these two numbers also decide how long data deleted from the
+application lives on in backups. `--prefix <name>` separates the dumps of two environments in one folder.
+
+A job that stopped running reports nothing. `check-backups.sh --dir /var/backups/sunvibe-test --max-age-hours 26` exits 1
+with the reason when the newest dump is missing, older than that, not a dump, not what its checksum file says, or less
+than half the size of the largest dump kept: an emptied database still dumps without an error, and the last good dump is
+rotated out after `--keep` nights. A database that lost its rows but not its schema can pass while there is little data.
+Run it after every backup, from whatever tells a person (none is set up on this VM; SV-221). It does not replace a
+restore.
 
 **Restore into a scratch database** (a check, or before copying data back by hand), with `restore-db.sh`:
 
@@ -509,13 +525,61 @@ sudo /opt/sunvibe/server/scripts/ops/test-env/restore-db.sh -f /opt/sunvibe/serv
   --env-file /opt/sunvibe/test.env --dump /var/backups/sunvibe-test/<dump>
 ```
 
-It restores the dump (`pg_restore --no-owner --no-privileges --exit-on-error`) into a new database `restore_check` (`--db
-<name>` picks another name) of the postgres service, prints the exact row count of every table as `<schema>.<table> <rows>`
-and `tables: <n>`, and drops the scratch database again; `--keep` leaves it for a look by hand. It refuses the live
-database and any database that already exists, so it never overwrites data, and a failed restore drops the half-restored
-scratch database and exits 1 (2 for a bad command line). To compare with the source, run the same count on the source
-database; the reconciliation after a restore is the one of section 4. The script does not restore into the live database:
-a recovery is a decision of the owner, made with the dump kept by `--keep`.
+It refuses a dump that does not match its checksum file, restores it (`pg_restore --no-owner --no-privileges
+--exit-on-error`) into a new database `restore_check` (`--db <name>` picks another name) of the postgres service, prints
+the exact row count of every table as `<schema>.<table> <rows>` and `tables: <n>`, and drops the scratch database again.
+It refuses the live database and any database that already exists, so it never overwrites data, and a failed restore drops
+the half-restored scratch database and exits 1 (2 for a bad command line). The restore runs the dump's SQL as the
+superuser of the server: use only dumps this environment made. `--keep` leaves the scratch database for a look by hand: a
+second full copy of the personal data that no retention job cleans, so drop it the same day with the command the script
+prints.
+
+To compare with the source, take its fingerprint (rows and a checksum per table, sequences, counts of indexes and
+constraints; never a value) while nothing writes to it, make the dump, and pass the file:
+
+```bash
+cd /opt/sunvibe/server && T=scripts/ops/test-env && F="-f docker/test-env/compose.yaml --env-file /opt/sunvibe/test.env"
+sudo install -d -m 700 /var/backups/sunvibe-test
+sudo docker compose $F stop api
+sudo $T/db-fingerprint.sh $F | sudo tee /var/backups/sunvibe-test/source.txt > /dev/null
+sudo $T/backup-db.sh $F
+sudo docker compose $F start api
+sudo $T/restore-db.sh $F --dump /var/backups/sunvibe-test/<dump> --compare /var/backups/sunvibe-test/source.txt
+```
+
+**Recover after the database is lost.** A decision of the owner: everything written after the dump is gone. The lost
+database is not touched while it can still be read. Use the same env file: the ID card numbers and hashes in the dump are
+read with its keys, and without them they are lost, so the env file needs its own copy outside the VM, apart from the
+dumps. `$F` and `$T` are those of the comparison above.
+
+1. An empty database, without the API (its Flyway would fill it first, and the restore then refuses it):
+   - on a new VM: put the saved env file at `/opt/sunvibe/test.env` first (without it, step 4 makes new keys), then steps
+     1 to 5 of the first start, the dump and its `.sha256` copied there, the image built, and
+     `sudo docker compose $F up -d --wait postgres`;
+   - on the same VM: `sudo $T/set-aside-db.sh $F && sudo docker compose $F up -d --wait postgres`. The script stops the
+     containers, copies the lost volume to `<volume>_lost_<UTC time>`, compares the two file by file and removes the
+     original only when they are the same. When the copy fails, start nothing: PostgreSQL would write to the only copy. It
+     needs free disk space of the size of the volume. The copy holds personal data: remove it (`sudo docker volume rm`)
+     when the owner says it is not needed any more.
+2. `sudo $T/restore-db.sh $F --dump <dump> --into-empty-live`. It works only on the service's own database, while that is
+   empty and nobody is connected, in one transaction: a failure leaves it empty, so it can be run again. Copy
+   `<dump>.sha256` with the dump: without it the dump is not checked, and the script only says so.
+3. End every session, reset link and one-time code the dump brought back. Some of them were ended after the dump, and the
+   record of that is lost with the database, so a revoked token would work again. Everyone signs in again:
+
+   ```bash
+   sudo docker compose $F exec -T postgres sh -c 'psql -X -q -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' \
+     < $T/end-sessions.sql
+   ```
+
+4. Start the API, of the commit that made the dump or a later one (Flyway migrates forward, never back), with the command
+   of step 6 of the first start. With survey photos on, first set the reconciliation of section 4 for this one start.
+5. The smoke checks of step 7, a sign-in, and the newest rows of the business: the last lead and the last registration.
+6. What changed after the dump is back as it was. A password changed since then is the old one again: an account that
+   changed it because it was stolen needs a reset. An account locked, a role revoked or data deleted since then: repeat
+   those acts from what people and the logs still know. A confirmation request to an owner that was used, declined or
+   voided since then is open again until its 7 days end: whoever sent it checks it. An outbox row may be delivered a second
+   time (its consumers allow that, section 11).
 
 **The first staff account (owner decision OD-3; test environment only).** After the owner signs up on
 `https://test.sunvibe.vn`:
@@ -529,8 +593,8 @@ sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.
 
 It grants `SUPER_ADMIN` to the one active account with that email and prints the account's roles; a second run changes
 nothing. It refuses, grants nothing and exits 3 when no single active account matches. The grant writes no audit event.
-The owner signs in again; then `SUPER_ADMIN` grants `ADMIN` through the API. Never run it on a production database: SV-142's
-production runbook is hardening F9.
+The owner signs in again; then `SUPER_ADMIN` grants `ADMIN` through the API. Never run it on a production database: section
+13 is the runbook there.
 
 **Teardown.** The key `sunvibe_test_ed25519` (plan D-9) serves this VM only, so it goes with it.
 
@@ -562,3 +626,81 @@ logs `OUTBOX_DEAD` once per row, and `OUTBOX_DEAD_ROWS dead=<n>` in every status
 Consumers are idempotent and read the current state (ADR-014 decision 6), so a requeued row delivered twice does no harm.
 `OUTBOX_REMOVAL_FAILED` is no dead row: a removal consumer retries every 5 minutes without limit, and the line asks for the
 cause to be fixed while it retries.
+
+## 12. The API image (SV-218)
+
+`docker/api/Dockerfile` builds the image on the machine that runs it. There is no registry yet: that choice goes with the
+hosting. From a clean checkout of the commit to deploy:
+
+```bash
+scripts/ops/build-api-image.sh                     # sunvibe-api:<first 12 digits of the commit>
+scripts/ops/check-api-image.sh <image> [<commit>]  # the same check on any image, for example before a deploy
+```
+
+The build takes the files of the commit (`git archive`), not those of the folder, and refuses a checkout with an
+uncommitted or untracked file; `build-api-image.sh <name>` gives the image that name too, once it passed the check. The
+check fails (exit 1) unless the image names the full commit in its label `org.opencontainers.image.revision`, runs as a
+user that is not root, has no value under a name like a secret and no URL with a password in its environment, labels or
+build history, and holds only `app.jar`, which its process cannot change. Neither script reads an env file: every secret
+reaches the container when it starts. Neither looks into the jar, or for known vulnerabilities in the packages of the
+image. Rebuild when a base image is updated (both are pinned by digest), not only when the code changes.
+
+Which commit runs: `docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' <image>`, on the
+image. `docker inspect` on the container prints its secrets.
+
+## 13. The first administrator of an environment (SV-142; auth-email-access hardening spec HO-7)
+
+On an empty database nobody can enter the staff area: the API grants no `SUPER_ADMIN`, and only a `SUPER_ADMIN` grants
+`ADMIN`. **Who:** the operator with access to the database runs it; the holder of the account is the owner (hardening note,
+decision 7). **When:** once per environment, in the step the production order gives it (HO-9). No password is typed, set or
+read by the operator.
+
+1. The holder signs up on the web like anyone else and proves the email with the code sent to it. While public sign-up is
+   closed, this is the short window HO-9 describes. A strong password of its own: this account can grant every staff role.
+2. The operator looks the account up. The script shows its id, the time it was made and its roles, and changes nothing.
+   From the folder of the checkout, with the compose file and env file of the environment; `read` takes the address, so it
+   stands in no command line, shell history or `sudo` log. First the address alone, then the rest:
+
+   ```bash
+   read -r -p 'address: ' ADDRESS
+   ```
+
+   ```bash
+   Q="'"; [[ "$ADDRESS" != *\\* ]] || unset ADDRESS   # a backslash is a command to psql
+   grant() { { printf "\\set email '%s'\n" "${ADDRESS//$Q/$Q$Q}"; cat scripts/ops/grant-first-super-admin.sql; } \
+     | sudo docker compose -f <compose-file> --env-file <env-file> exec -T postgres \
+       sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"' psql "$@" -f -; }
+   grant
+   ```
+
+   On a managed database the last part of the pipe is `psql service=<name> -X "$@" -f -`, with the connection in
+   `~/.pg_service.conf` and the password in `~/.pgpass` (mode 600), never in a URL on the command line. Check with the
+   holder, by voice, that the time is when they signed up.
+3. `grant -v confirm='<user id>'`. It grants `SUPER_ADMIN` and writes the audit event `ROLE_GRANTED`
+   (`by=grant-first-super-admin.sql`) in one transaction. Then `unset ADDRESS`.
+4. It refuses and exits 3, granting nothing, when a live account already holds `SUPER_ADMIN`, when no single active account
+   has proven that email, or when the id is another account's. A refusal because of an existing `SUPER_ADMIN` nobody
+   expected is an incident: stop and tell the owner.
+5. The holder signs out and in again, so that the token carries the new role, and opens the staff area. Then they grant
+   `ADMIN` to the people who need it through the staff API, and use the `SUPER_ADMIN` account for that alone.
+6. Verify, read only: `SELECT u.id, u.created_date FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON
+   r.id = ur.role_id WHERE r.name = 'SUPER_ADMIN' AND u.deleted_at IS NULL;` answers that one id. Record the date, the
+   environment, the operator and the user id; never the email.
+
+The account is the only one of its kind: when its holder loses the password, the recovery by email is the way back, so its
+mailbox needs two-factor sign-in. When mailbox and password are both lost, the script refuses because the old account still
+holds the role: that is the owner's decision, not a step of this runbook.
+
+## 14. Rehearse the loss of the database (SV-219)
+
+```bash
+scripts/ops/test-env/rehearse-restore.sh --image <api image> [--audit-rows <n>]
+```
+
+It runs on any machine with Docker, on containers of its own and with made-up data: migrate, seed, fingerprint, back up,
+restore into a scratch database, remove the database with its volume, recover into a new one, compare, end the sessions,
+start the API, sign in, grant the first administrator (section 13). It also proves that the live database, a name in use
+and a dump cut short are refused, each for its own reason, and that setting a lost database aside twice keeps the first
+copy. One line per step with its seconds; everything it made is removed at the end. Run it after a change of
+these scripts, of the PostgreSQL version or of the image. It proves the procedure and the files, not the backups of an
+environment: for those, restore a real dump on the real host (section 10) at the interval the owner sets, and record it.
