@@ -472,6 +472,7 @@ public class MediaProcessingWorker {
             try {
                 store.delete(Bucket.QUARANTINE, key);
             } catch (RuntimeException e) {
+                probeAfter(e);
                 // the sweep deletes it later (survey-media spec 4.4 step 4)
                 log.warn("Could not delete the source of survey photo {}", mediaId);
                 return;
@@ -492,11 +493,19 @@ public class MediaProcessingWorker {
             }
         }
 
+        /** survey-media spec A-18: a fault of the store asks for a store probe. */
+        private void probeAfter(RuntimeException e) {
+            if (e instanceof StoreUnavailableException) {
+                probes.requestStoreProbe();
+            }
+        }
+
         private void deleteWritten() {
             for (String key : written) {
                 try {
                     store.delete(Bucket.MEDIA, key);
                 } catch (RuntimeException e) {
+                    probeAfter(e);
                     // the orphan sweep deletes it later (survey-media spec A-17)
                     log.warn("Could not delete a variant of survey photo {}", mediaId);
                 }

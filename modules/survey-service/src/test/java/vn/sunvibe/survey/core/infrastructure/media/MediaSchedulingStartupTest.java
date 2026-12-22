@@ -256,8 +256,10 @@ class MediaSchedulingStartupTest {
     void probeCompletesWithinLimit_whileEveryWorkerSlotAndScannerConnectionBusy() throws Exception {
         scheduling = new MediaScheduling(new MediaRuntimeMode(true, false, true, true, true), 2);
         CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch running = new CountDownLatch(2);
         for (int i = 0; i < 2; i++) {
             scheduling.workerExecutor().execute(() -> {
+                running.countDown();
                 try {
                     release.await(10, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
@@ -265,6 +267,8 @@ class MediaSchedulingStartupTest {
                 }
             });
         }
+        // a starting pool thread counts as free for a moment, just before it takes its task
+        assertTrue(running.await(10, TimeUnit.SECONDS), "both tasks run");
         assertEquals(0, scheduling.freeWorkerThreads(), "every worker slot is busy");
         MediaProbeRunner runner = new MediaProbeRunner(h.store, scanner, normalizer, h.health, h.clock);
 
@@ -335,7 +339,7 @@ class MediaSchedulingStartupTest {
                 h.base.checklists, h.store, scanner, normalizer, h.health, probes,
                 new MediaWorkCounters(h.counters, h.transactions, h.clock), h.recorder, h.clock,
                 () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString(), h.transactions);
-        MediaIncidentRecorder incidents = new MediaIncidentRecorder(new InMemoryMediaIncidents(), h.transactions);
+        MediaIncidentRecorder incidents = new MediaIncidentRecorder(new InMemoryMediaIncidents(h.health), h.transactions);
         MediaOrphanGuard orphanGuard = new MediaOrphanGuard(h.store, h.variants, false);
         MediaSweeper sweeper = new MediaSweeper(h.media, h.sets, h.jobs, orphanGuard, h.store, h.counters, h.slots,
                 h.health, incidents, h.switches, probes, new NoListingRuns(), h.clock, h.transactions);
@@ -344,7 +348,7 @@ class MediaSchedulingStartupTest {
         MediaRestoreReconciliation reconciliation = new MediaRestoreReconciliation(h.media, h.setLocks, h.variants,
                 h.store, h.clock, h.transactions, false, false);
         MediaContentDeletionJob deletion = new MediaContentDeletionJob(h.jobs, h.media, h.setLocks, h.references, h.store, h.health,
-                h.clock, () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString(), h.transactions);
+                h.clock, () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString(), h.transactions, probes);
 
         registration = new MediaWorkerRegistration(scheduling, worker, normalizer, probes, registrationHealth, h.clock,
                 RETRY_ATTEMPTS, Duration.ofMillis(20), LATE_START_CHECK);

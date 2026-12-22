@@ -20,6 +20,7 @@ import vn.sunvibe.survey.core.domain.model.appointment.Basis;
 import vn.sunvibe.survey.core.domain.model.appointment.SurveyAppointment;
 import vn.sunvibe.survey.core.domain.model.appointment.VisitRecord;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistGroup;
+import vn.sunvibe.survey.core.domain.model.checklist.ChecklistTakeoverRow;
 import vn.sunvibe.survey.core.domain.model.checklist.Money;
 import vn.sunvibe.survey.core.domain.model.checklist.RentMoney;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklist;
@@ -259,7 +260,7 @@ public class ChecklistResponseConverter {
     }
 
     private static ChecklistTakeover takeover(
-            vn.sunvibe.survey.core.domain.model.checklist.ChecklistTakeoverRow takeover,
+            ChecklistTakeoverRow takeover,
             Function<String, String> names) {
         return new ChecklistTakeover(takeover.takeoverNo(), takeover.kind(), takeover.fromUserId(),
                 names.apply(takeover.fromUserId()), takeover.toUserId(), names.apply(takeover.toUserId()),

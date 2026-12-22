@@ -62,7 +62,7 @@ class MediaOrphanStopTest {
     };
     private final InMemoryMediaStore store = new InMemoryMediaStore(journal);
     private final InMemoryIntakeHealth health = new InMemoryIntakeHealth().open(NOW);
-    private final InMemoryMediaIncidents incidents = new InMemoryMediaIncidents();
+    private final InMemoryMediaIncidents incidents = new InMemoryMediaIncidents(health);
     private final InMemoryListingRuns runs = new InMemoryListingRuns();
     private final RecordingProbeRequests probeRequests = new RecordingProbeRequests();
     private final TestTransactions transactions = new TestTransactions();

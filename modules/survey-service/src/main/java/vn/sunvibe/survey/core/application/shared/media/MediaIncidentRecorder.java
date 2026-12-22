@@ -44,9 +44,9 @@ public class MediaIncidentRecorder {
                 ids.subList(0, Math.min(LOGGED_IDS, ids.size())));
     }
 
-    /** A resuming sweep closes every open incident. */
-    public void resolveAll(Instant appNow) {
-        Integer resolved = own.execute(status -> incidents.resolveOpen(appNow));
+    /** A clean sweep closes every open incident, unless a failure came after the sequence it read first. */
+    public void resolveAll(long seqAtStart, Instant appNow) {
+        Integer resolved = own.execute(status -> incidents.resolveOpen(seqAtStart, appNow));
         if (resolved != null && resolved > 0) {
             log.info("Survey media incidents resolved: {}", resolved);
         }

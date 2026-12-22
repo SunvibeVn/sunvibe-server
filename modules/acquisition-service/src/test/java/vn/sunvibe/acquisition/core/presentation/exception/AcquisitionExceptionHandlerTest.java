@@ -1,6 +1,7 @@
 package vn.sunvibe.acquisition.core.presentation.exception;
 
 import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import jakarta.validation.ConstraintViolationException;
@@ -24,6 +25,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.validation.BeanPropertyBindingResult;
@@ -40,6 +42,7 @@ import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.acquisition.core.application.exception.IdempotencyKeyReusedException;
 import vn.sunvibe.acquisition.core.application.exception.IntakeValidationException;
@@ -51,6 +54,8 @@ import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 
 import java.io.ByteArrayInputStream;
+import java.io.EOFException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -95,6 +100,7 @@ class AcquisitionExceptionHandlerTest {
     private final ExceptionHandlerMethodResolver resolver =
             new ExceptionHandlerMethodResolver(AcquisitionExceptionHandler.class);
     private final Logger logger = (Logger) LoggerFactory.getLogger(AcquisitionExceptionHandler.class);
+    private Level levelBefore;
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
 
     @BeforeEach
@@ -102,11 +108,15 @@ class AcquisitionExceptionHandlerTest {
         MDC.put(CorrelationId.MDC_KEY, CORRELATION_ID);
         logs.start();
         logger.addAppender(logs);
+        // A Spring test of the same run may have raised the level
+        levelBefore = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
     }
 
     @AfterEach
     void tearDown() {
         logger.detachAppender(logs);
+        logger.setLevel(levelBefore);
         MDC.remove(CorrelationId.MDC_KEY);
     }
 
@@ -336,6 +346,39 @@ class AcquisitionExceptionHandlerTest {
         assertEquals(415, response.getStatusCode().value());
         assertEquals(ErrorCode.MALFORMED_REQUEST, response.getBody().code());
         assertEquals(List.of(MediaType.APPLICATION_JSON), response.getHeaders().getAccept());
+    }
+
+    /** SV-285: the client closed the connection while its request was read, or while the JSON answer was written. */
+    static Stream<Exception> givenUpByTheClient() {
+        return Stream.of(
+                new IOException("Broken pipe"),
+                new EOFException(),
+                new HttpMessageNotWritableException("Could not write JSON: Broken pipe",
+                        JacksonIOException.construct(new IOException("Broken pipe"))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("givenUpByTheClient")
+    void handle_clientGaveUp_isNotAnErrorAndHasNoBody(Exception abort) throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(abort);
+
+        assertEquals(500, response.getStatusCode().value());
+        assertNull(response.getBody(), "nobody reads it, and the response may already be committed");
+        assertEquals(1, logs.list.size());
+        ILoggingEvent event = logs.list.get(0);
+        assertEquals(Level.DEBUG, event.getLevel());
+        assertEquals("Client abandoned the request in acquisition: " + abort.getClass().getName() + " (correlationId="
+                + CORRELATION_ID + ")", event.getFormattedMessage());
+        assertNull(event.getThrowableProxy());
+    }
+
+    @Test
+    void handle_otherIoFailure_isStillAnError() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new IOException("No space left on device"));
+
+        assertEquals(500, response.getStatusCode().value());
+        assertEquals(ErrorCode.INTERNAL_ERROR, response.getBody().code());
+        assertEquals(Level.ERROR, logs.list.get(0).getLevel());
     }
 
     private void assertOneLogLineWithClassOnly(String className) {

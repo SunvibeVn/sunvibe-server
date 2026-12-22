@@ -24,7 +24,7 @@ public class PropertyCode extends ValueObject<PropertyCode> implements Serializa
                     "PropertyCode must follow the format: DA-APT-001"
             );
         }
-        this.value = value.toUpperCase();
+        this.value = value;
     }
 
     public String getValue() {

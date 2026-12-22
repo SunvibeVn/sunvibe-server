@@ -29,8 +29,9 @@ public class SurveyMediaIncidentJdbcAdapter implements SurveyMediaIncidentDomain
     }
 
     @Override
-    public int resolveOpen(Instant appNow) {
-        return jdbc.update(MediaSql.RESOLVE_INCIDENTS, new MapSqlParameterSource("now", time(appNow)));
+    public int resolveOpen(long seqAtStart, Instant appNow) {
+        return jdbc.update(MediaSql.RESOLVE_INCIDENTS, new MapSqlParameterSource("now", time(appNow))
+                .addValue("seqAtStart", seqAtStart));
     }
 
     private static OffsetDateTime time(Instant instant) {

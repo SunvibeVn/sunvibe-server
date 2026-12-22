@@ -16,6 +16,8 @@ public interface MediaBodySpool {
      *
      * @throws vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException when the body ends early, a read
      *         fails or the deadline passes; nothing is left behind
+     * @throws vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException when the file cannot be created
+     *         or written (a full or broken disk); nothing is left behind and the rest of the body is not read
      */
     SpooledBody receive(InputStream body, long length, Instant deadline);
 
@@ -27,8 +29,16 @@ public interface MediaBodySpool {
 
         long length();
 
-        /** The bytes, for the one create-only write to the store. */
+        /**
+         * The bytes, for the one create-only write to the store.
+         *
+         * @throws vn.sunvibe.survey.core.application.exception.media.MediaSpoolUnavailableException when the file cannot be
+         *         read any more
+         */
         InputStream open();
+
+        /** Whether reading the opened bytes failed: this server's disk, not whoever was reading them. */
+        boolean readFailed();
 
         @Override
         void close();
