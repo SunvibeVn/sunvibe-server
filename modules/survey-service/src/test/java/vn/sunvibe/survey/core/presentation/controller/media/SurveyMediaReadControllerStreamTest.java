@@ -356,6 +356,42 @@ class SurveyMediaReadControllerStreamTest {
 		assertEquals(200 * 1024, client.size());
 	}
 
+	/**
+	 * SV-106, survey-media spec A-25: a read that ends on this thread (its deadline passed, or the viewer left) drops the
+	 * store stream before the read is closed, so closing does not wait for the rest of the photo.
+	 */
+	@Test
+	void stream_endsOnTheRequestThread_storeStreamAbortedBeforeItIsClosed() throws Exception {
+		for (boolean viewerLeft : new boolean[] {false, true}) {
+			List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+			InputStream content = new ByteArrayInputStream(new byte[256 * 1024]) {
+				@Override
+				public void close() {
+					events.add("close");
+				}
+			};
+			MediaRead read = new MediaRead("01JDEADL1NE000000000000000", content, 256 * 1024, false, NO_PROGRESS,
+					viewerLeft ? Instant.now().plusSeconds(60) : Instant.now().minusSeconds(1), () -> { },
+					() -> events.add("abort"));
+			OutputStream out = viewerLeft ? new OutputStream() {
+				@Override
+				public void write(int b) throws IOException {
+					throw new IOException("Broken pipe");
+				}
+
+				@Override
+				public void write(byte[] buffer, int offset, int length) throws IOException {
+					throw new IOException("Broken pipe");
+				}
+			} : OutputStream.nullOutputStream();
+
+			assertThrows(IOException.class, () -> controller.stream(read, out));
+			read.close();
+
+			assertEquals(List.of("abort", "close"), events, viewerLeft ? "the viewer left" : "the deadline passed");
+		}
+	}
+
 	/** SV-106 (MED-13): the watchdog thread belongs to the controller and ends with it. */
 	@Test
 	void stop_endsTheWatchdogThread() throws Exception {

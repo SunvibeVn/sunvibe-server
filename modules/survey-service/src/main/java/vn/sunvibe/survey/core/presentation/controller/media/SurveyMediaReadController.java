@@ -200,6 +200,9 @@ public class SurveyMediaReadController {
                 throw e;
             }
         } catch (IOException e) {
+            // survey-media spec A-25: drop the store stream before the read is closed, which would read the rest of the
+            // photo first; reached too when the store failed, where it changes nothing
+            read.abortContent();
             if (e == clientWriteFailure && !watchdogFired.get()
                     && DisconnectedClientHelper.isClientDisconnectedException(e)
                     && !anyInChain(e, SocketTimeoutException.class::isInstance)) {
