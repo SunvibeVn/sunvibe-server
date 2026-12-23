@@ -208,15 +208,21 @@ class OwnerIntakeRequestValidationTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("longEmails")
-    void validate_longEmail_reportsEmail(String shape, String email) {
-        assertEquals(Set.of("email"), fields(valid().with(x -> x.email = email).build()), shape);
+    void validate_longEmail_reportsEmail(String shape, String email, String message) {
+        Set<ConstraintViolation<OwnerIntakeRequest>> violations =
+                VALIDATOR.validate(valid().with(x -> x.email = email).build());
+
+        assertEquals(Set.of("email"), pathsOf(violations), shape);
+        assertEquals(Set.of(message), messagesOn("email", violations), shape);
     }
 
     static Stream<Arguments> longEmails() {
+        String tooLong = "Email must be at most 254 characters.";
         return Stream.of(
-                Arguments.of("many labels", "a@a" + ".a".repeat(500_000)),
-                Arguments.of("one long label", "a@" + "\u00E9".repeat(2_000) + ".vn"),
-                Arguments.of("one label of wide characters", "a@" + "\u3307".repeat(240) + ".vn"));
+                Arguments.of("many labels", "a@a" + ".a".repeat(500_000), tooLong),
+                Arguments.of("one long label", "a@" + "\u00E9".repeat(2_000) + ".vn", tooLong),
+                Arguments.of("one label of wide characters", "a@" + "\u3307".repeat(240) + ".vn",
+                        "Email is not a valid email address."));
     }
 
     @ParameterizedTest

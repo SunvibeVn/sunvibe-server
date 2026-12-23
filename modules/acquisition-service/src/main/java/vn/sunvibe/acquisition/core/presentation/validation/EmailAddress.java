@@ -14,7 +14,8 @@ import java.lang.annotation.Target;
 /**
  * A well-formed email address by the rule of {@code @Email} (acquisition-owner-intake spec 6.3). A text of more than
  * {@link #MAX_LENGTH} characters is left to the size rule beside it, and an address that cannot be converted to its
- * ASCII form is refused. Null and an empty text pass.
+ * ASCII form is refused. Null and an empty text pass. The class behind {@code @Email} is internal to Hibernate
+ * Validator: look at it again when that version changes.
  */
 @Target(ElementType.FIELD)
 @Retention(RetentionPolicy.RUNTIME)
@@ -43,7 +44,7 @@ public @interface EmailAddress {
             try {
                 return format.isValid(value, context);
             } catch (RuntimeException e) {
-                // java.net.IDN declares no exception type of its own for a label it does not convert
+                // an address that cannot be converted is malformed
                 return false;
             }
         }
