@@ -24,14 +24,18 @@ public interface ListingPublicQueryUseCase {
     ListingPublicView publicListing(String code);
 
     /**
-     * One page of the public list of shown listings, evaluated now (listing-search E07-S13 spec E07S13-D7 to D10): 20
-     * cards a page, newest confirmation first, the count of shown listings up to 1,000 and whether a next page exists.
+     * One page of the public list of shown listings, evaluated now (listing-search E07-S13 spec E07S13-D7 to D10; E07-S8
+     * spec 5.2, E07S8-D8): 20 cards a page, only the listings published in the query's province and in one of its wards
+     * when either is set, in the query's order (the latest confirmation first, or the monthly rent ascending or
+     * descending, then as the latest confirmation), the count of those shown listings up to 1,000 and whether a next
+     * page exists.
      *
-     * @param page 1 to 50; the edge refuses any other value before this call
+     * @param query the page, 1 to 50, the province or null, up to ten wards, and the order; the edge refuses any other
+     *              value before this call
      * @throws IllegalArgumentException a page outside 1 to 50
      * @throws IllegalStateException    an entry listing cannot read, a publication of the page that cannot be read
      *                                  again, a ward the catalog does not hold, or holds in another province, or any
      *                                  failure of a read: never caught, so the whole answer fails closed
      */
-    ListingPublicListView publicListings(int page);
+    ListingPublicListView publicListings(ListingPublicListQuery query);
 }

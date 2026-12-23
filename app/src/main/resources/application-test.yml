@@ -55,6 +55,10 @@ app:
       # The API test contexts run no listing job; the tests call the use case themselves (listing-publish E06-S7c spec
       # E06S7c-D2, D12)
       enabled: false
+    media:
+      sweep:
+        # No test meets a photo sweep it did not start (listing-publish E06-S12 spec 5.9)
+        start-delay: 24h
   jwt:
     # Test-only key (public, committed); never use for real data.
     secret: 07zN1TVoUqmFylsMFQ4pwPMcHxwqc/2EZhI44H9DjEkoXA5YSbHzostN8CNOIUi6

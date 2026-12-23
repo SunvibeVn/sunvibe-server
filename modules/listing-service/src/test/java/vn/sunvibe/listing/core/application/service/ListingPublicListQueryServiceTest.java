@@ -4,8 +4,10 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.listing.core.application.query.ListingPublicCardView;
 import vn.sunvibe.listing.core.application.query.ListingPublicListView;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
+import vn.sunvibe.listing.core.application.usecase.ListingPublicListQuery;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
@@ -13,7 +15,9 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.ListingUrlWords;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
@@ -77,7 +81,7 @@ class ListingPublicListQueryServiceTest {
         String twoDays = shown(today.minusDays(2), NOW);
         String oneDayTie = shown(today.minusDays(1), NOW);
 
-        ListingPublicListView view = service().publicListings(1);
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(1));
 
         ListingPublication publication = listings.findPublication(oneDayLate).orElseThrow();
         ListingPublicCardView card = view.cards().getFirst();
@@ -106,7 +110,7 @@ class ListingPublicListQueryServiceTest {
         units.availability(new UnitAvailabilityFacts(unitOf(occupied), "P101", "OCCUPIED", false));
         String last = shown(today.minusDays(4), NOW);
 
-        ListingPublicListView view = service().publicListings(1);
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(1));
 
         assertAll(
                 () -> assertEquals(List.of(first, last), codes(view)),
@@ -119,7 +123,7 @@ class ListingPublicListQueryServiceTest {
     void publicListings_chunkBoundary_walksPastTwoHundredFifty() {
         List<String> inOrder = shownInOrder(260);
 
-        ListingPublicListView view = service().publicListings(13);
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(13));
 
         assertAll(
                 () -> assertEquals(260, view.count()),
@@ -134,7 +138,7 @@ class ListingPublicListQueryServiceTest {
     void publicListings_thousandVisible_notCapped() {
         List<String> inOrder = shownInOrder(1_000);
 
-        ListingPublicListView view = service().publicListings(50);
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(50));
 
         assertAll(
                 () -> assertEquals(1_000, view.count()),
@@ -151,9 +155,9 @@ class ListingPublicListQueryServiceTest {
     void publicListings_thousandOneVisible_cappedAndWalkStops() {
         List<String> inOrder = shownInOrder(1_300);
 
-        ListingPublicListView last = service().publicListings(50);
+        ListingPublicListView last = service().publicListings(ListingPublicListQuery.unfiltered(50));
         int reads = listings.publicListCandidateReads();
-        ListingPublicListView beforeLast = service().publicListings(49);
+        ListingPublicListView beforeLast = service().publicListings(ListingPublicListQuery.unfiltered(49));
 
         assertAll(
                 () -> assertEquals(1_000, last.count()),
@@ -170,7 +174,7 @@ class ListingPublicListQueryServiceTest {
     void publicListings_pastTheEnd_noCardsCountKept() {
         shownInOrder(25);
 
-        ListingPublicListView view = service().publicListings(3);
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(3));
 
         assertAll(
                 () -> assertEquals(List.of(), view.cards()),
@@ -180,7 +184,7 @@ class ListingPublicListQueryServiceTest {
 
     @Test
     void publicListings_noVisible_emptyCountZero() {
-        ListingPublicListView view = service().publicListings(1);
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(1));
 
         assertAll(
                 () -> assertEquals(List.of(), view.cards()),
@@ -199,7 +203,8 @@ class ListingPublicListQueryServiceTest {
         String lastOne = inOrder.getLast();
         rights.review(review(unitOf(lastOne), agreementOf(lastOne), false, List.of("SOMETHING_NEW")));
 
-        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> service().publicListings(1));
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> service().publicListings(ListingPublicListQuery.unfiltered(1)));
 
         assertFalse(failure.getMessage().contains(lastOne));
     }
@@ -212,10 +217,12 @@ class ListingPublicListQueryServiceTest {
                 new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort(),
                 new VisitDateAssembler(new StubVisitDatePort()));
 
-        assertThrows(IllegalStateException.class, () -> emptyCatalog.publicListings(1));
+        assertThrows(IllegalStateException.class,
+                () -> emptyCatalog.publicListings(ListingPublicListQuery.unfiltered(1)));
 
         wards.ward(new WardFacts("20194", "Hải Vân", "WARD", "79", "Hồ Chí Minh"));
-        assertThrows(IllegalStateException.class, () -> service().publicListings(1));
+        assertThrows(IllegalStateException.class,
+                () -> service().publicListings(ListingPublicListQuery.unfiltered(1)));
     }
 
     /** E07S13-D10: 20 cards over three wards read the catalog once per ward. */
@@ -227,7 +234,7 @@ class ListingPublicListQueryServiceTest {
                     ward.wardCode(), ward.wardName(), 2, 1, 32.5));
         }
 
-        ListingPublicListView view = service().publicListings(1);
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(1));
 
         assertAll(
                 () -> assertEquals(20, view.cards().size()),
@@ -249,7 +256,7 @@ class ListingPublicListQueryServiceTest {
         ListingPublicQueryService service = new ListingPublicQueryService(listings,
                 new DisplayConditionsAssembler(rights, units, listings), wards, new VisitDateAssembler(visitDates));
 
-        ListingPublicListView view = service.publicListings(1);
+        ListingPublicListView view = service.publicListings(ListingPublicListQuery.unfiltered(1));
 
         assertAll(
                 () -> assertEquals(inOrder, codes(view)),
@@ -259,8 +266,90 @@ class ListingPublicListQueryServiceTest {
     /** E07S13-D5: the use case takes pages 1 to 50 only; the edge answers 400 before it is called. */
     @Test
     void publicListings_pageOutsideOneToFifty_refused() {
-        assertThrows(IllegalArgumentException.class, () -> service().publicListings(0));
-        assertThrows(IllegalArgumentException.class, () -> service().publicListings(51));
+        assertThrows(IllegalArgumentException.class,
+                () -> service().publicListings(ListingPublicListQuery.unfiltered(0)));
+        assertThrows(IllegalArgumentException.class,
+                () -> service().publicListings(ListingPublicListQuery.unfiltered(51)));
+    }
+
+    // ==================== listing-search E07-S8: place filters and the three orders (spec 5.2) ====================
+
+    /**
+     * listing-search E07-S8 spec 5.2 (E07S8-D8, D9; listing-search BR-3): only the listings published in the province
+     * and in one of the wards asked are shown, and the count counts only them.
+     */
+    @Test
+    void publicListings_provinceAndWards_onlyThosePlaces() {
+        WardFacts phucXa = new WardFacts("00004", "Phúc Xá", "WARD", "01", "Hà Nội");
+        wards.ward(phucXa);
+        String haiVan = shown(today.minusDays(1), NOW, snapshotIn(HAI_VAN));
+        String haiChau = shown(today.minusDays(2), NOW, snapshotIn(HAI_CHAU));
+        shown(today.minusDays(3), NOW, snapshotIn(HOA_VANG));
+        shown(today.minusDays(4), NOW, snapshotIn(phucXa));
+
+        ListingPublicListView view = service().publicListings(new ListingPublicListQuery(1, "48",
+                List.of("20194", "20195"), PublicListOrder.LATEST_CONFIRMED));
+
+        assertAll(
+                () -> assertEquals(List.of(haiVan, haiChau), codes(view)),
+                () -> assertEquals(2, view.count()),
+                () -> assertFalse(view.countCapped()),
+                () -> assertFalse(view.hasNext()));
+    }
+
+    /**
+     * E07S8-D9 (listing-search BR-4, orders 2 and 3): the monthly rent ascending or descending first, then among equal
+     * rents the latest confirmation, the latest put live, the code; every listing is in both answers.
+     */
+    @Test
+    void publicListings_rentOrders_rentThenDefault() {
+        UnitSnapshot haiVan = snapshotIn(HAI_VAN);
+        String low = shown(today.minusDays(2), NOW, haiVan, 6_000_000L);
+        String high = shown(today.minusDays(3), NOW, haiVan, 7_000_000L);
+        String tieOldest = shown(today.minusDays(4), NOW.plusSeconds(60), haiVan, 6_500_000L);
+        String tieEarlyLive = shown(today.minusDays(1), NOW, haiVan, 6_500_000L);
+        String tieLateLive = shown(today.minusDays(1), NOW.plusSeconds(60), haiVan, 6_500_000L);
+
+        ListingPublicListView ascending = service().publicListings(new ListingPublicListQuery(1, null, List.of(),
+                PublicListOrder.RENT_ASC));
+        ListingPublicListView descending = service().publicListings(new ListingPublicListQuery(1, null, List.of(),
+                PublicListOrder.RENT_DESC));
+
+        assertAll(
+                () -> assertEquals(List.of(low, tieLateLive, tieEarlyLive, tieOldest, high), codes(ascending)),
+                () -> assertEquals(List.of(6_000_000L, 6_500_000L, 6_500_000L, 6_500_000L, 7_000_000L),
+                        rents(ascending)),
+                () -> assertEquals(List.of(high, tieLateLive, tieEarlyLive, tieOldest, low), codes(descending)),
+                () -> assertEquals(List.of(7_000_000L, 6_500_000L, 6_500_000L, 6_500_000L, 6_000_000L),
+                        rents(descending)),
+                () -> assertEquals(List.of(5, 5), List.of(ascending.count(), descending.count())));
+    }
+
+    /**
+     * E07S8-D8 (E07S13-D7): the count of a filtered list stops at 1,000 and is capped as the unfiltered one; a province
+     * with five shown listings counts five, not capped.
+     */
+    @Test
+    void publicListings_filteredCount_cappedAtThousand() {
+        WardFacts phucXa = new WardFacts("00004", "Phúc Xá", "WARD", "01", "Hà Nội");
+        wards.ward(phucXa);
+        shownInOrder(1_001);
+        List<String> inHanoi = new ArrayList<>();
+        for (int index = 0; index < 5; index++) {
+            inHanoi.add(shown(today.minusDays(2), NOW.minusSeconds(index), snapshotIn(phucXa)));
+        }
+
+        ListingPublicListView daNang = service().publicListings(new ListingPublicListQuery(1, "48", List.of(),
+                PublicListOrder.LATEST_CONFIRMED));
+        ListingPublicListView hanoi = service().publicListings(new ListingPublicListQuery(1, "01", List.of(),
+                PublicListOrder.LATEST_CONFIRMED));
+
+        assertAll(
+                () -> assertEquals(1_000, daNang.count()),
+                () -> assertTrue(daNang.countCapped()),
+                () -> assertEquals(5, hanoi.count()),
+                () -> assertFalse(hanoi.countCapped()),
+                () -> assertEquals(inHanoi, codes(hanoi)));
     }
 
     /** {@code count} shown listings confirmed yesterday, each put live one second before the previous: the list's order. */
@@ -298,6 +387,47 @@ class ListingPublicListQueryServiceTest {
         return code.value();
     }
 
+    /**
+     * One shown listing as {@link #shown(LocalDate, Instant, UnitSnapshot)} makes it, at that monthly rent on both sides
+     * (E07S8-P17): the revision's terms are {@code RevisionFixtures.inEffectTerms()} and E05's terms
+     * {@code DisplayConditionsAssemblerTest.snapshotTerms()}, each with only the rent changed, so the published terms
+     * still equal E05's and the listing stays shown.
+     */
+    private String shown(LocalDate confirmedOn, Instant liveAt, UnitSnapshot snapshot, long monthlyRent) {
+        RevisionTerms revisionTerms = RevisionFixtures.inEffectTerms();
+        RevisionTerms terms = new RevisionTerms(revisionTerms.source(), revisionTerms.pendingStartDateOrNull(),
+                revisionTerms.capturedAt(), monthlyRent, revisionTerms.deposit(), revisionTerms.minimumTermMonths(),
+                revisionTerms.paymentPeriodMonths(), revisionTerms.fees());
+        AgreementTermsFacts.Terms e05Terms = DisplayConditionsAssemblerTest.snapshotTerms();
+        AgreementTermsFacts.Terms inEffect = new AgreementTermsFacts.Terms(monthlyRent,
+                e05Terms.depositBasisOrNull(), e05Terms.depositMonthsOrNull(), e05Terms.depositAmountOrNull(),
+                e05Terms.minimumTermMonthsOrNull(), e05Terms.paymentPeriodMonthsOrNull(), e05Terms.fees());
+        int number = stored++;
+        String listingId = "L%05d".formatted(number);
+        ListingCode code = ListingCode.of(codeOf(number));
+        ListingRevision live = ListingRevision.load("R" + number, 1, RevisionStatus.LIVE, "S1", CREATED, CREATED,
+                RevisionFixtures.completeContent(), terms, snapshot, CREATED, "S1", null, liveAt, null, true);
+        Listing listing = Listing.load(listingId, code, unitOf(code.value()), TransactionType.LONG_TERM_RENT,
+                agreementOf(code.value()), ListingState.PUBLISHED, "S1", CREATED, CREATED, 7L, List.of(live));
+        listings.put(listing);
+        listings.putPublication(ListingPublication.of(listing, live).orElseThrow());
+        rights.review(review(unitOf(code.value()), agreementOf(code.value()), true, List.of(), inEffect));
+        units.availability(new UnitAvailabilityFacts(unitOf(code.value()), "P101", "AVAILABLE", false));
+        listings.putFreshness(listingId, new FreshnessSummary(confirmedOn, true), null);
+        return code.value();
+    }
+
+    /** {@code RevisionFixtures.unitSnapshot()} with only its province and ward taken from that catalog ward. */
+    private static UnitSnapshot snapshotIn(WardFacts ward) {
+        UnitSnapshot snapshot = RevisionFixtures.unitSnapshot();
+        return new UnitSnapshot(snapshot.assetTypeOrNull(), ward.provinceCode(), ward.provinceName(), ward.wardCode(),
+                ward.wardName(), snapshot.bedrooms(), snapshot.bathrooms(), snapshot.areaSqm());
+    }
+
+    private static List<Long> rents(ListingPublicListView view) {
+        return view.cards().stream().map(card -> card.terms().monthlyRent()).toList();
+    }
+
     /** A well-formed code from the number, rising with it: {@code TD-2222-2222}, {@code TD-2222-2223}, ... */
     private static String codeOf(int number) {
         StringBuilder digits = new StringBuilder();
@@ -325,5 +455,12 @@ class ListingPublicListQueryServiceTest {
                                                  List<String> groups) {
         return new AdvertisingReviewFacts(unitId, agreementId, false, allowed, groups, null, true, true,
                 DisplayConditionsAssemblerTest.snapshotTerms(), null, null);
+    }
+
+    /** As {@link #review(String, String, boolean, List)}, with those terms in effect at E05. */
+    private static AdvertisingReviewFacts review(String unitId, String agreementId, boolean allowed,
+                                                 List<String> groups, AgreementTermsFacts.Terms inEffect) {
+        return new AdvertisingReviewFacts(unitId, agreementId, false, allowed, groups, null, true, true, inEffect,
+                null, null);
     }
 }

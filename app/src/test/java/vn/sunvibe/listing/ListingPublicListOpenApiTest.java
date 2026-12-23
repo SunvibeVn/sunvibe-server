@@ -76,7 +76,9 @@ class ListingPublicListOpenApiTest {
 					+ schema.path("default").asString("-"));
 		});
 		assertEquals(List.of("X-Sunvibe-Service-Key header required false string - - -",
-				"X-Sunvibe-Visitor-Ip header required false string - - -", "page query required false integer 1 50 1"),
+				"X-Sunvibe-Visitor-Ip header required false string - - -", "page query required false integer 1 50 1",
+				"province query required false string - - -", "sort query required false string - - LATEST_CONFIRMED",
+				"ward query required false array - - -"),
 				parameters.stream().sorted().toList());
 		JsonNode responses = operation.path("responses");
 		assertEquals(List.of("200", "400", "404", "429", "500"), names(responses).stream().sorted().toList());
@@ -97,6 +99,40 @@ class ListingPublicListOpenApiTest {
 		assertEquals(List.of("VALIDATION_FAILED", "NOT_FOUND", "RATE_LIMITED", "INTERNAL_ERROR"), List.of(
 				firstWord(responses.path("400")), firstWord(responses.path("404")), firstWord(responses.path("429")),
 				firstWord(responses.path("500"))));
+	}
+
+	/**
+	 * listing-search E07-S8 spec 4.1, 4.4 (S8-AC-7; E07S8-D7): {@code province} a string of the code's pattern;
+	 * {@code ward} an array of such strings, at most 10, sent as {@code ward=a&ward=b}; {@code sort} the three orders in
+	 * that order, the default {@code LATEST_CONFIRMED}; none required; the five answers as before; the summary of 4.4.
+	 */
+	@Test
+	void openApi_listPublicListings_filterParameters() {
+		JsonNode operation = contract.path("paths").path(LIST_PATH).path("get");
+		JsonNode province = parameter(operation, "province");
+		JsonNode ward = parameter(operation, "ward");
+		JsonNode sort = parameter(operation, "sort");
+
+		assertEquals(List.of("query false string ^[0-9A-Za-z]{1,10}$",
+						"query false array 10 string ^[0-9A-Za-z]{1,10}$ form true",
+						"query false string [\"LATEST_CONFIRMED\",\"RENT_ASC\",\"RENT_DESC\"] LATEST_CONFIRMED"),
+				List.of(province.path("in").asString() + " " + province.path("required").asBoolean(false) + " "
+								+ province.path("schema").path("type").asString() + " "
+								+ province.path("schema").path("pattern").asString(),
+						ward.path("in").asString() + " " + ward.path("required").asBoolean(false) + " "
+								+ ward.path("schema").path("type").asString() + " "
+								+ ward.path("schema").path("maxItems").asString() + " "
+								+ ward.path("schema").path("items").path("type").asString() + " "
+								+ ward.path("schema").path("items").path("pattern").asString() + " "
+								+ ward.path("style").asString("form") + " " + ward.path("explode").asBoolean(true),
+						sort.path("in").asString() + " " + sort.path("required").asBoolean(false) + " "
+								+ sort.path("schema").path("type").asString() + " "
+								+ sort.path("schema").path("enum").toString() + " "
+								+ sort.path("schema").path("default").asString()));
+		assertEquals(List.of("200", "400", "404", "429", "500"),
+				names(operation.path("responses")).stream().sorted().toList());
+		assertEquals("One page of the shown listings, filtered by place, in one of three orders",
+				operation.path("summary").asString());
 	}
 
 	/**
@@ -140,6 +176,17 @@ class ListingPublicListOpenApiTest {
 						listProperties.path("count").path("maximum").asString(),
 						listProperties.path("countCapped").path("type").asString(),
 						listProperties.path("hasNext").path("type").asString()));
+	}
+
+	/** The operation's one parameter of that name, or a missing node. */
+	private static JsonNode parameter(JsonNode operation, String name) {
+		JsonNode[] found = {operation.path("parameters").path(Integer.MAX_VALUE)};
+		operation.path("parameters").forEach(parameter -> {
+			if (name.equals(parameter.path("name").asString())) {
+				found[0] = parameter;
+			}
+		});
+		return found[0];
 	}
 
 	private static String firstWord(JsonNode answer) {

@@ -124,9 +124,11 @@ public class ListingQueryService implements ListingQueryUseCase {
         }
         ListingRevision revision = listings.findRevision(listingId, revisionNoOrNull)
                 .orElseThrow(ListingNotFoundException::new);
-        // listing-publish US-2 AC-3, AC-4: the problems are the submission's own rules, so the UI holds no copy of them
+        // listing-publish US-2 AC-3, AC-4: the problems are the submission's own rules, so the UI holds no copy of them;
+        // its photos count as they stand at this read (E06-S11 spec 3.4)
         List<RevisionViolation> problems = revision.status() == RevisionStatus.DRAFT
-                ? RevisionSubmitRules.violations(revision.content(), revision.termsOrNull())
+                ? RevisionSubmitRules.violations(revision.content(), revision.termsOrNull(),
+                listings.findDraftPhotos(listingId, revision.revisionNo(), now()))
                 : List.of();
         return new ListingRevisionView(row.listingId(), revision.revisionNo(), revision.status(), revision.createdAt(),
                 revision.updatedAt(), revision.content(), revision.termsOrNull(), revision.unitSnapshotOrNull(),

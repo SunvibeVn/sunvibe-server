@@ -39,6 +39,7 @@ class ListingOpenApiTest {
 	private static final String ITEM = "/api/v1/staff/listings/{listingId}";
 	private static final String BY_AGREEMENT = "/api/v1/staff/listings/by-agreement/{agreementId}";
 	private static final String RECONFIRMATIONS = "/api/v1/staff/listings/reconfirmations";
+	private static final String CODE_LOOKUP = "/api/v1/staff/listings/code-lookup";
 	private static final String REVIEW_QUEUE = "/api/v1/staff/listings/review-queue";
 	private static final String STATES = "[\"UNPUBLISHED\",\"PUBLISHED\",\"PAUSED\",\"URGENTLY_UNPUBLISHED\",\"ARCHIVED\"]";
 
@@ -75,7 +76,8 @@ class ListingOpenApiTest {
 		for (Map.Entry<String, String> expected : operations.entrySet()) {
 			String[] key = expected.getKey().split(" ");
 			JsonNode path = contract.path("paths").path(key[1]);
-			assertEquals(List.of(key[0]), names(path), key[1]);
+			// listing-publish E06-S16a spec 8.3: the collection also has the internal list's GET, first in the export
+			assertEquals(COLLECTION.equals(key[1]) ? List.of("get", "post") : List.of(key[0]), names(path), key[1]);
 			JsonNode operation = path.path(key[0]);
 			String operationId = expected.getValue();
 			assertEquals(operationId, operation.path("operationId").asString());
@@ -101,14 +103,14 @@ class ListingOpenApiTest {
 			assertTrue(create.path("responses").path("400").path("description").asString().contains(code), code);
 		}
 
-		// the export orders the paths by key: the five paths follow this one, before /api/v1/staff/owner-leads (spec 4;
+		// the export orders the paths by key: the six paths follow this one, before /api/v1/staff/owner-leads (spec 4;
 		// listing-publish E06-S3 spec section 4 adds /api/v1/staff/listings/reconfirmations, E06-S4 spec section 4
-		// adds /api/v1/staff/listings/review-queue)
+		// adds /api/v1/staff/listings/review-queue, listing-detail E07-S15b spec 3.1 /api/v1/staff/listings/code-lookup)
 		List<String> paths = names(contract.path("paths")).stream().sorted().toList();
 		int before = paths.indexOf("/api/v1/staff/inventory-cases/{caseId}/decision");
-		assertEquals(List.of(COLLECTION, ITEM, BY_AGREEMENT, RECONFIRMATIONS, REVIEW_QUEUE).stream().sorted().toList(),
-				paths.subList(before + 1, before + 6));
-		assertTrue(before + 6 <= paths.indexOf("/api/v1/staff/owner-leads"), paths.toString());
+		assertEquals(List.of(COLLECTION, ITEM, BY_AGREEMENT, CODE_LOOKUP, RECONFIRMATIONS, REVIEW_QUEUE).stream().sorted()
+				.toList(), paths.subList(before + 1, before + 7));
+		assertTrue(before + 7 <= paths.indexOf("/api/v1/staff/owner-leads"), paths.toString());
 	}
 
 	@Test

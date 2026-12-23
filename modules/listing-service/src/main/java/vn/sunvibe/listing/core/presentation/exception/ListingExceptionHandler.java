@@ -5,6 +5,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
@@ -19,25 +20,39 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.util.DisconnectedClientHelper;
+import vn.sunvibe.listing.core.application.exception.ListingCursorException;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
+import vn.sunvibe.listing.core.application.exception.ListingPhotoRefusedException;
 import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
+import vn.sunvibe.listing.core.application.exception.PhotoContentTooLargeException;
+import vn.sunvibe.listing.core.application.exception.PhotoRateLimitedException;
+import vn.sunvibe.listing.core.application.exception.PhotoRequestMalformedException;
+import vn.sunvibe.listing.core.application.exception.PhotoServerBusyException;
+import vn.sunvibe.listing.core.application.exception.PhotoVariantUnknownException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
+import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.ListingCodeTakenException;
 import vn.sunvibe.listing.core.domain.exception.ListingReportValueException;
 import vn.sunvibe.listing.core.domain.exception.ListingStateException;
+import vn.sunvibe.listing.core.domain.exception.PhotoDetailsException;
+import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.exception.RevisionNotSubmittableException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionPart;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionViolation;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRule;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoViolation;
 import vn.sunvibe.listing.core.presentation.controller.ListingController;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -69,6 +84,8 @@ public class ListingExceptionHandler {
     static final String REASON_MESSAGE = "This reason stops the decision.";
     static final String DISPLAY_REASON_MESSAGE = "This reason stops the put live.";
     private static final HttpStatusCode UNPROCESSABLE = HttpStatusCode.valueOf(422);
+    /** listing-publish E06-S11 spec 4.3 row 18. */
+    private static final long STORE_RETRY_AFTER_SECONDS = 10;
 
     /**
      * A refused listing command: the reason's status, code and message, and one entry per reason group in order; a
@@ -104,6 +121,15 @@ public class ListingExceptionHandler {
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotFound(ListingNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ErrorResponse.of(ErrorCode.NOT_FOUND, NOT_FOUND_MESSAGE, List.of()));
+    }
+
+    /**
+     * listing-publish E06S16a-D4: a limited caller's cursor that names no listing they may read answers as a cursor
+     * that breaks its pattern does, byte for byte, so the answer tells nothing of the listing it names.
+     */
+    @ExceptionHandler(ListingCursorException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleCursor(ListingCursorException e) {
+        return invalidParameters(List.of("cursor"));
     }
 
     /** listing-detail BR-15: a concurrent insert of the same code (one in 10^12) is a conflict the caller may retry. */
@@ -142,7 +168,9 @@ public class ListingExceptionHandler {
     /**
      * listing-publish US-2 AC-4, E-4 (E06-S2 spec E06S2-D7, plan E06S2-P8): 422 with one entry per violation, in order,
      * its field {@code <part>.<rule>} and a fixed message per rule; never the text that broke a rule. A fee name's entry
-     * is {@code feeName.<position>.<rule>} (E06-S7 spec 4.3, E06S7-D10, E-20).
+     * is {@code feeName.<position>.<rule>} (E06-S7 spec 4.3, E06S7-D10, E-20); the photos' entries are
+     * {@code photoCover.REQUIRED}, {@code photoFile.NOT_READY} (E06-S13 spec 3.3) and {@code photoCaption.<rule>}, naming
+     * no photo (E06-S11 spec 3.4).
      */
     @ExceptionHandler(RevisionNotSubmittableException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotSubmittable(RevisionNotSubmittableException e) {
@@ -164,6 +192,80 @@ public class ListingExceptionHandler {
                 .toList();
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(ErrorResponse.of(NOT_INDEPENDENT,
                 "The caller may not decide this revision.", entries));
+    }
+
+    /**
+     * listing-publish US-3 (E06-S11 spec 4.7): a photo command refused by a rule or the photo's state; the reason's name
+     * is the code, its message fixed, no entry; with the seconds to wait when the reason has them (E06-S13 spec 4.5).
+     */
+    @ExceptionHandler(ListingPhotoRefusedException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoRefused(ListingPhotoRefusedException e) {
+        return photoRefused(e.reason(), List.of());
+    }
+
+    /**
+     * listing-publish US-3 AC-2, E-7 (E06-S11 spec 4.2 check 14): 422 with one entry per broken rule, in order, its
+     * field {@code <property>.<rule>} and a fixed message; never the date, the account or the caption.
+     */
+    @ExceptionHandler(PhotoDetailsException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoDetails(PhotoDetailsException e) {
+        return photoRefused(ListingPhotoRefusedException.Reason.PHOTO_DETAILS_REFUSED, e.violations().stream()
+                .map(violation -> ValidationError.of(violation.field() + "." + violation.rule(),
+                        photoRuleMessage(violation)))
+                .toList());
+    }
+
+    /** listing-publish E06-S11 spec 4.2 row 10b: the upload key was used on another listing at the same time. */
+    @ExceptionHandler(PhotoUploadKeyTakenException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoUploadKeyTaken(PhotoUploadKeyTakenException e) {
+        return photoRefused(ListingPhotoRefusedException.Reason.IDEMPOTENCY_KEY_REUSED, List.of());
+    }
+
+    /** listing-publish E06-S11 spec 4.3 rows 2 to 17: 415 on Content-Type, else 400; one entry naming the field. */
+    @ExceptionHandler(PhotoRequestMalformedException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoRequestMalformed(
+            PhotoRequestMalformedException e) {
+        return ResponseEntity
+                .status(e.isUnsupportedMediaType() ? HttpStatus.UNSUPPORTED_MEDIA_TYPE : HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, e.getMessage(),
+                        List.of(ValidationError.of(e.getField(), e.getMessage()))));
+    }
+
+    /** listing-publish E06-S11 spec 4.3 row 4: a photo announced with more than 20 MiB. */
+    @ExceptionHandler(PhotoContentTooLargeException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoContentTooLarge(PhotoContentTooLargeException e) {
+        return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                .body(ErrorResponse.of(ErrorCode.PAYLOAD_TOO_LARGE, e.getMessage(), List.of()));
+    }
+
+    /** listing-publish E06-S11 spec 4.2 row 2: the JSON body of a photo create passed 16 KiB while it was read. */
+    @ExceptionHandler(PhotoBodyTooLargeException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoBodyTooLarge(PhotoBodyTooLargeException e) {
+        return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE)
+                .body(ErrorResponse.of(ErrorCode.PAYLOAD_TOO_LARGE, e.getMessage(), List.of()));
+    }
+
+    /** listing-publish E06-S11 spec 4.2 row 15, 4.3 row 15: the uploader's own limit, with the seconds to wait. */
+    @ExceptionHandler(PhotoRateLimitedException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoRateLimited(PhotoRateLimitedException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(ErrorCode.RATE_LIMITED, e.getMessage(),
+                        List.of(ValidationError.of(e.getField(), e.getMessage()))));
+    }
+
+    /** listing-publish E06-S11 spec 4.3 row 7: this instance receives as many photos as it takes. */
+    @ExceptionHandler(PhotoServerBusyException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoServerBusy(PhotoServerBusyException e) {
+        return retryLater(ErrorCode.MEDIA_SERVER_BUSY, e.getMessage(), PhotoServerBusyException.RETRY_AFTER_SECONDS);
+    }
+
+    /** listing-publish E06-S11 spec 4.3 row 18: the photo waits for its bytes again; the store's error stays out. */
+    @ExceptionHandler(PhotoStoreUnavailableException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoStoreUnavailable(
+            PhotoStoreUnavailableException e) {
+        return retryLater(ErrorCode.MEDIA_STORE_UNAVAILABLE, "Photo storage is unavailable. Try again later.",
+                STORE_RETRY_AFTER_SECONDS);
     }
 
     /** listing BR-3 (E06-S2 spec E06S2-D19): another command changed the listing since it was read; read again. */
@@ -216,6 +318,12 @@ public class ListingExceptionHandler {
         return invalidParameters(names);
     }
 
+    /** listing-publish E06-S13 spec 4.2 row 4: an image that a photo does not have; one entry, never the word itself. */
+    @ExceptionHandler(PhotoVariantUnknownException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoVariantUnknown(PhotoVariantUnknownException e) {
+        return invalidParameters(List.of(PhotoVariantUnknownException.FIELD));
+    }
+
     /**
      * listing-detail E07-S2 spec 4.1, 5.4: a report value refused by a domain rule (the description, the contact, the
      * consent or its version) answers as a bean rule does, one entry naming the field, never the value.
@@ -235,8 +343,9 @@ public class ListingExceptionHandler {
 
     /**
      * Spring Security exceptions are rethrown so the 401 and 403 keep their own bodies; a Spring MVC error with a client
-     * status keeps its status and headers. Anything else, an unknown reason code of E05 included, is a server error
-     * whose details stay out of the response; its log line has the exception class and the correlation id only.
+     * status keeps its status and headers. A client that went away while an image was sent to it reads no answer and is no
+     * error (E06-S13 spec 5.6). Anything else, an unknown reason code of E05 included, is a server error whose details
+     * stay out of the response; its log line has the exception class and the correlation id only.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleUnexpected(Exception e) throws Exception {
@@ -248,6 +357,12 @@ public class ListingExceptionHandler {
             return ResponseEntity.status(springError.getStatusCode())
                     .headers(springError.getHeaders())
                     .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, "The request cannot be processed.", List.of()));
+        }
+        if (e instanceof IOException && DisconnectedClientHelper.isClientDisconnectedException(e)) {
+            // Only an I/O failure can be the client leaving: the helper also matches causes and messages
+            log.debug("The client left a listing request: {} (correlationId={})", e.getClass().getName(),
+                    CorrelationId.current());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
         log.error("Unexpected error in listing: {} (correlationId={})", e.getClass().getName(), CorrelationId.current());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -278,7 +393,16 @@ public class ListingExceptionHandler {
         if (violation.part() == RevisionPart.FEE_NAME) {
             return "feeName." + violation.feePositionOrNull() + "." + violation.rule().name();
         }
-        return violation.part().name().toLowerCase(Locale.ROOT) + "." + violation.rule().name();
+        return lowerCamel(violation.part()) + "." + violation.rule().name();
+    }
+
+    /** {@code photoCover} for PHOTO_COVER (listing-publish E06-S11 spec 5.9); a part of one word in lower case. */
+    private static String lowerCamel(RevisionPart part) {
+        StringBuilder name = new StringBuilder();
+        for (String word : part.name().toLowerCase(Locale.ROOT).split("_")) {
+            name.append(name.isEmpty() ? word : word.substring(0, 1).toUpperCase(Locale.ROOT) + word.substring(1));
+        }
+        return name.toString();
     }
 
     /** One fixed message per submission rule (plan E06S2-P8). */
@@ -292,7 +416,37 @@ public class ListingExceptionHandler {
             case LINK -> "Holds a link.";
             case SOCIAL_HANDLE -> "Holds a social or chat account.";
             case FORBIDDEN_WORD -> "Holds a word a listing may not use.";
+            case NOT_READY -> "Every photo must be ready.";
         };
+    }
+
+    /** One fixed message per rule of a photo's details; a caption's rules read as a submission's do. */
+    private static String photoRuleMessage(PhotoViolation violation) {
+        if (violation.field().equals("caption")) {
+            return ruleMessage(RevisionRule.valueOf(violation.rule()));
+        }
+        return switch (PhotoRule.valueOf(violation.rule())) {
+            case IN_FUTURE -> "After today.";
+            case TOO_EARLY -> "More than 60 days before today.";
+            case NOT_ACTIVE_STAFF -> "Not an active staff account.";
+        };
+    }
+
+    private static ResponseEntity<ErrorResponse<ValidationError>> photoRefused(
+            ListingPhotoRefusedException.Reason reason, List<ValidationError> entries) {
+        ResponseEntity.BodyBuilder answer = ResponseEntity.status(reason.status());
+        if (reason.retryAfterSecondsOrNull() != null) {
+            answer.header(HttpHeaders.RETRY_AFTER, reason.retryAfterSecondsOrNull().toString());
+        }
+        return answer.body(ErrorResponse.of(reason.name(), reason.message(), entries));
+    }
+
+    /** 503 with the seconds after which the same request may be sent again. */
+    private static ResponseEntity<ErrorResponse<ValidationError>> retryLater(String code, String message,
+                                                                             long retryAfterSeconds) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(retryAfterSeconds))
+                .body(ErrorResponse.of(code, message, List.of()));
     }
 
     private static ResponseEntity<ErrorResponse<ValidationError>> conflict() {

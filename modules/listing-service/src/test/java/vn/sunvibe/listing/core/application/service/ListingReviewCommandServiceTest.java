@@ -33,6 +33,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingAccessLogRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
@@ -48,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -83,6 +85,7 @@ class ListingReviewCommandServiceTest {
     private static final String NOTE = "  Mô tả thiếu diện tích phòng.\r\n";
 
     private InMemoryListingRepository listings = new InMemoryListingRepository();
+    private final InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository();
     private final InMemoryListingAccessLogRepository accessLogs = new InMemoryListingAccessLogRepository();
     private StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
@@ -90,7 +93,7 @@ class ListingReviewCommandServiceTest {
     private final AtomicInteger nextId = new AtomicInteger();
 
     private ListingReviewCommandService service() {
-        return new ListingReviewCommandService(listings, accessLogs, rights, units,
+        return new ListingReviewCommandService(listings, photos, accessLogs, rights, units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> LOG_ID,
                 new DisplayConditionsAssembler(rights, units, listings), events);
     }
@@ -200,7 +203,7 @@ class ListingReviewCommandServiceTest {
                 () -> assertEquals("R1", decision.revisionId()),
                 () -> assertEquals(ReviewOutcome.APPROVED, decision.outcome()),
                 () -> assertEquals(REVIEWER, decision.decidedBy()),
-                () -> assertEquals(1, decision.checklistVersionOrNull()));
+                () -> assertEquals(2, decision.checklistVersionOrNull()));
         assertEquals(VERSION + 1, listings.stored(LISTING).orElseThrow().rowVersion());
     }
 
@@ -237,6 +240,57 @@ class ListingReviewCommandServiceTest {
         assertTrue(listings.decisions().isEmpty());
         assertEquals(RevisionStatus.PENDING_REVIEW,
                 listings.stored(LISTING).orElseThrow().revision(1).orElseThrow().status());
+    }
+
+    /** SV-394, listing-publish BR-7: the lead goes to the reviewer while their decision waits for the listing's row. */
+    @Test
+    void decide_standing_askedOnceAfterTheRowLock() {
+        for (RevisionDecisionCommand command : List.of(approve(LISTING, 1, VERSION),
+                new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.NEEDS_CHANGES, List.of(),
+                        List.of(ChangeReason.OTHER), null, NOTE))) {
+            rights = new StubAdvertisingRightPort();
+            world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+            AtomicLong atTheLock = new AtomicLong(-1);
+            atTheLock(false, () -> {
+                atTheLock.set(standingsAsked());
+                rights.standing(standing(false, REVIEWER));
+            });
+
+            ReviewerNotIndependentException refused = assertThrows(ReviewerNotIndependentException.class,
+                    () -> service().decide(command, REVIEWER_VIEWER));
+
+            assertAll(command.outcome().name(),
+                    () -> assertEquals(List.of(ReviewIneligibility.ASSIGNED_SALE), refused.reasons()),
+                    () -> assertEquals(0, atTheLock.get()),
+                    () -> assertEquals(1, standingsAsked()),
+                    this::assertNothingDecided);
+        }
+    }
+
+    /** SV-394: without a row the agreement of the first read still says whether the listing is archived. */
+    @Test
+    void decide_rowGoneAtTheLock_archiveThenConcurrent() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+
+        atTheLock(true, () -> rights.standing(standing(true, SALE)));
+        assertArchived();
+        assertNothingDecided();
+
+        atTheLock(true, () -> rights.standing(standing(false, SALE)));
+        assertThrows(ListingChangedException.class,
+                () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER));
+        assertNothingDecided();
+    }
+
+    /** SV-394, listing-publish US-9 AC-3: a row that moved while the decision waited is read again. */
+    @Test
+    void decide_archivedWhileWaiting_archivedNotConcurrent() {
+        world(RevisionFixtures.pending(1), false, SALE, Set.of(SALE), true);
+        atTheLock(false, () -> listings.update(Listing.load(LISTING, CODE, UNIT, TransactionType.LONG_TERM_RENT, AGREEMENT,
+                ListingState.ARCHIVED, SALE, CREATED, CREATED, VERSION, List.of(RevisionFixtures.pending(1)))));
+
+        assertArchived();
+        assertTrue(listings.decisions().isEmpty());
     }
 
     @Test
@@ -399,7 +453,8 @@ class ListingReviewCommandServiceTest {
                 throw thrown;
             }
         };
-        ListingReviewCommandService service = new ListingReviewCommandService(listings, failingLogs, rights, units,
+        ListingReviewCommandService service = new ListingReviewCommandService(listings, photos, failingLogs, rights,
+                units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> LOG_ID,
                 new DisplayConditionsAssembler(rights, units, listings), events);
 
@@ -604,7 +659,7 @@ class ListingReviewCommandServiceTest {
     }
 
     private static RevisionDecisionCommand approveHandling(String handlingNote) {
-        return new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.APPROVED, ReviewCheck.VERSION_1, List.of(),
+        return new RevisionDecisionCommand(LISTING, 1, VERSION, ReviewOutcome.APPROVED, ReviewCheck.VERSION_2, List.of(),
                 null, null, handlingNote);
     }
 
@@ -628,6 +683,40 @@ class ListingReviewCommandServiceTest {
                 null));
     }
 
+    /** The listing of the world, whose row lock waits while others commit; the row is gone behind it, or read as stored. */
+    private void atTheLock(boolean rowGone, Runnable whileWaiting) {
+        Listing stored = listings.stored(LISTING).orElseThrow();
+        listings = new InMemoryListingRepository() {
+            @Override
+            protected Optional<Long> lockedVersion(String listingId) {
+                whileWaiting.run();
+                return rowGone ? Optional.empty() : super.lockedVersion(listingId);
+            }
+        };
+        listings.put(stored);
+        listings.putAuthors("R1", Set.of(SALE));
+    }
+
+    private static AgreementStandingFacts standing(boolean ended, String assignee) {
+        return new AgreementStandingFacts(AGREEMENT, UNIT, "LONG_TERM_RENT", ended, assignee);
+    }
+
+    private long standingsAsked() {
+        return rights.calls().stream().filter(call -> call.startsWith("standings")).count();
+    }
+
+    private void assertArchived() {
+        assertEquals(ListingRefusedException.Reason.LISTING_ARCHIVED, assertThrows(ListingRefusedException.class,
+                () -> service().decide(approve(LISTING, 1, VERSION), REVIEWER_VIEWER)).reason());
+    }
+
+    private void assertNothingDecided() {
+        assertTrue(listings.decisions().isEmpty());
+        assertFalse(listings.calls().stream().anyMatch(call -> call.startsWith("update")), listings.calls().toString());
+        assertEquals(RevisionStatus.PENDING_REVIEW,
+                listings.stored(LISTING).orElseThrow().revision(1).orElseThrow().status());
+    }
+
     private static Listing listing(ListingRevision revision) {
         List<ListingRevision> revisions = new ArrayList<>();
         for (int number = 1; number < revision.revisionNo(); number++) {
@@ -640,7 +729,7 @@ class ListingReviewCommandServiceTest {
 
     private static RevisionDecisionCommand approve(String listingId, Integer revisionNo, long dataVersion) {
         return new RevisionDecisionCommand(listingId, revisionNo, dataVersion, ReviewOutcome.APPROVED,
-                ReviewCheck.VERSION_1, List.of(), null, null);
+                ReviewCheck.VERSION_2, List.of(), null, null);
     }
 
     /** E05's terms equal to RevisionFixtures.inEffectTerms(), as E05 sends them. */

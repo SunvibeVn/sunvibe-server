@@ -20,8 +20,9 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
  */
 abstract class ListingReviewApiTestBase extends ListingRevisionApiTestBase {
 
-	static final List<String> FIVE_CHECKS = List.of("CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES",
-			"TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT");
+	static final List<String> SEVEN_CHECKS = List.of("CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES",
+			"TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT",
+			"EARLIER_LISTINGS_CHECKED");
 	static final String NOTE = "Mô tả thiếu diện tích phòng tắm.";
 
 	/** The access log rows of every listing of an agreement this test created; runs before the listings go. */
@@ -90,7 +91,7 @@ abstract class ListingReviewApiTestBase extends ListingRevisionApiTestBase {
 	// ==================== the decision bodies ====================
 
 	static Map<String, Object> approval(Object dataVersion) {
-		return decisionBody(dataVersion, "APPROVED", FIVE_CHECKS, null, null, null);
+		return decisionBody(dataVersion, "APPROVED", SEVEN_CHECKS, null, null, null);
 	}
 
 	static Map<String, Object> returnBody(Object dataVersion, List<String> reasons, Object note) {

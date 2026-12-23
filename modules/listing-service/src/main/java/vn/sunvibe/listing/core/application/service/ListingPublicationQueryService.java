@@ -11,6 +11,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicationQueryUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
+import vn.sunvibe.listing.core.domain.model.listing.ComparedPart;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayConditions;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
@@ -20,15 +21,21 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
+import vn.sunvibe.listing.core.domain.policy.photo.RevisionPhotoPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
+import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -47,12 +54,14 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
     private static final Pattern ID = Pattern.compile("^[0-9A-Z]{26}$");
 
     private final ListingDomainRepository listings;
+    private final ListingPhotoDomainRepository photos;
     private final AdvertisingRightPort rights;
     private final DisplayConditionsAssembler assembler;
 
-    public ListingPublicationQueryService(ListingDomainRepository listings, AdvertisingRightPort rights,
-                                          DisplayConditionsAssembler assembler) {
+    public ListingPublicationQueryService(ListingDomainRepository listings, ListingPhotoDomainRepository photos,
+                                          AdvertisingRightPort rights, DisplayConditionsAssembler assembler) {
         this.listings = listings;
+        this.photos = photos;
         this.rights = rights;
         this.assembler = assembler;
     }
@@ -106,7 +115,7 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
     /**
      * E06S6-D12: the roles of the review read (a viewer outside them gets the one "not found" before any read), the
      * listing and the revision, then the asked revision against the live one: compared, no live revision, or the live
-     * revision itself.
+     * revision itself. The photos of both are read only to compare them (E06-S13 spec 4.8, 5.3).
      */
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -124,20 +133,29 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
         ListingRevision asked = listing.revision(revisionNo).orElseThrow(ListingNotFoundException::new);
         Optional<ListingRevision> live = revisionWith(listing, RevisionStatus.LIVE);
         if (live.isEmpty()) {
-            return new LiveDifferenceView(revisionNo, LiveDifferenceView.Comparison.NO_LIVE_REVISION, null, List.of());
+            return new LiveDifferenceView(revisionNo, LiveDifferenceView.Comparison.NO_LIVE_REVISION, null, List.of(),
+                    null);
         }
         if (live.get().revisionNo() == revisionNo) {
-            return new LiveDifferenceView(revisionNo, LiveDifferenceView.Comparison.IS_LIVE_REVISION, null, List.of());
+            return new LiveDifferenceView(revisionNo, LiveDifferenceView.Comparison.IS_LIVE_REVISION, null, List.of(),
+                    null);
         }
         ListingRevision liveRevision = live.get();
         // a live revision was approved and put live only with terms equal to a version of the agreement
         if (liveRevision.termsOrNull() == null) {
             throw new IllegalStateException("the live revision has no terms snapshot");
         }
+        Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
+        PhotoDifference photoDifference = PhotoDifference.between(photosOf(row.listingId(), liveRevision, now),
+                photosOf(row.listingId(), asked, now));
+        List<ComparedPart> changedParts = new ArrayList<>(asked.changedPartsFrom(liveRevision));
+        if (!photoDifference.isEmpty()) {
+            changedParts.add(ComparedPart.PHOTOS);
+        }
         return new LiveDifferenceView(revisionNo, LiveDifferenceView.Comparison.COMPARED,
                 new LiveDifferenceView.LiveRevision(liveRevision.revisionNo(), wentLiveAt(liveRevision),
                         liveRevision.content(), liveRevision.termsOrNull()),
-                asked.changedPartsFrom(liveRevision));
+                changedParts, photoDifference);
     }
 
     /**
@@ -181,6 +199,20 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
             throw new ListingNotFoundException();
         }
         return listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
+    }
+
+    /**
+     * The photos the revision's photo list shows, in its order, and their cover (E06-S13 spec 4.8): a record whose bytes
+     * never came in time is none of them, whatever place or cover it holds.
+     */
+    private PhotoArrangement photosOf(String listingId, ListingRevision revision, Instant now) {
+        List<RevisionPhotoEntry> shown = photos.findMembers(listingId, revision.revisionNo()).stream()
+                .filter(member -> RevisionPhotoPolicy.belongs(revision.status(), member.photo(), now))
+                .map(ListingPhotoDomainRepository.Member::entry)
+                .toList();
+        return new PhotoArrangement(shown.stream().map(RevisionPhotoEntry::photoId).toList(),
+                shown.stream().filter(RevisionPhotoEntry::cover).map(RevisionPhotoEntry::photoId).findFirst()
+                        .orElse(null));
     }
 
     private static Optional<ListingRevision> revisionWith(Listing listing, RevisionStatus status) {

@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -105,7 +106,8 @@ public class DisplayConditionsAssembler {
         Unit unit = unitFacts.map(DisplayConditionsAssembler::unitOf).orElse(Unit.UNKNOWN);
         FreshnessSummary freshness = listings.findFreshnessSummary(row.listingId());
         return new ListingConditions(row.listingId(), conditions(state, advertising, unit, freshness),
-                unitFacts.map(UnitAvailabilityFacts::usableSourceIds).orElse(List.of()));
+                unitFacts.map(UnitAvailabilityFacts::usableSourceIds).orElse(List.of()),
+                review.map(AdvertisingReviewFacts::endDateOrNull).orElse(null));
     }
 
     /**
@@ -152,17 +154,21 @@ public class DisplayConditionsAssembler {
         return List.copyOf(entries);
     }
 
-    /** One row's entry; a fact listing does not know leaves it without facts (fail closed, E06S1-D9). */
+    /**
+     * One row's entry; a fact listing does not know leaves it without facts (fail closed, E06S1-D9). E05's end date is
+     * read as it is, so it stays in an entry without facts too (listing-publish E06-S16a spec E06S16a-D3).
+     */
     private static ListingConditions entryOf(ListingRow row, AdvertisingReviewFacts reviewOrNull,
                                              UnitAvailabilityFacts unitOrNull, FreshnessSummary freshness,
                                              Instant now) {
+        LocalDate endDateOrNull = reviewOrNull == null ? null : reviewOrNull.endDateOrNull();
         try {
             Advertising advertising = reviewOrNull == null ? Advertising.NONE : reviewed(reviewOrNull, now);
             Unit unit = unitOrNull == null ? Unit.UNKNOWN : unitOf(unitOrNull);
             return new ListingConditions(row.listingId(), conditions(row.storedState(), advertising, unit, freshness),
-                    unitOrNull == null ? List.of() : unitOrNull.usableSourceIds());
+                    unitOrNull == null ? List.of() : unitOrNull.usableSourceIds(), endDateOrNull);
         } catch (IllegalStateException e) {
-            return new ListingConditions(row.listingId(), null);
+            return new ListingConditions(row.listingId(), null, List.of(), endDateOrNull);
         }
     }
 

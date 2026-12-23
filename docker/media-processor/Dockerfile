@@ -2,7 +2,8 @@
 # It holds no secret and gets no egress: the API sends source bytes over a private channel and gets variants back.
 # A supervisor starts one child per run with OS limits; the decoders (libvips with libheif and the libde265 HEVC
 # plugin, libjpeg-turbo, libspng/libpng, libwebp) run only in those children, each run slot as its own non-root uid
-# (10101 and up) without capabilities in its own 0700 directory of a tmpfs work area (security review M-1, SV-069).
+# (10101 and up for survey's instance, 10201 and up for the listing's, PROTOCOL.md) without capabilities in its own
+# 0700 directory of a tmpfs work area (security review M-1, SV-069).
 # The supervisor starts as root so it can give each slot its uid; compose.yaml leaves it SETUID, SETGID, CHOWN and KILL.
 # Base and packages are pinned; a Debian security update moves the date and the pins (rebuild, new processor.version).
 FROM debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4

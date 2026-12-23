@@ -84,9 +84,9 @@ class ListingRevisionDecisionApiPostgresTest extends ListingReviewApiTestBase {
 		assertEquals("REVISION_REJECTED 1 " + reviewer.userId(), history(listingId).getLast());
 	}
 
-	/** RV-8: an approval with the five checks: APPROVED, checklist version 1; the listing stays UNPUBLISHED; no event. */
+	/** RV-8: an approval with the seven checks: APPROVED, checklist version 2; the listing stays UNPUBLISHED; no event. */
 	@Test
-	void decide_approveFiveChecks_approvedNothingPublic() throws Exception {
+	void decide_approveSevenChecks_approvedNothingPublic() throws Exception {
 		String listingId = pending();
 		int outbox = outboxCount();
 
@@ -94,13 +94,79 @@ class ListingRevisionDecisionApiPostgresTest extends ListingReviewApiTestBase {
 
 		assertEquals(200, answer.status(), answer.rawBody());
 		assertEquals("APPROVED", answer.body().path("status").asString());
-		assertEquals(1, jdbc.queryForObject("select checklist_version from listing_revision_reviews where listing_id = ?",
+		assertEquals(2, jdbc.queryForObject("select checklist_version from listing_revision_reviews where listing_id = ?",
 				Integer.class, listingId));
 		assertEquals("UNPUBLISHED", jdbc.queryForObject("select state from listings where id = ?", String.class,
 				listingId));
 		assertEquals("UNPUBLISHED", getListing(manager, listingId).body().path("state").asString());
 		assertEquals(outbox, outboxCount());
 		assertEquals("REVISION_APPROVED 1 " + reviewer.userId(), history(listingId).getLast());
+	}
+
+	/** S13-AC-11: the seven checks, in any order, are stored as version 2 and read back as such; no check is kept. */
+	@Test
+	void decide_approvalWithSeven_storedAsVersionTwo() throws Exception {
+		String listingId = pending();
+
+		decided(reviewer, listingId, "1", decisionBody(dataVersion(listingId), "APPROVED", SEVEN_CHECKS.reversed(), null,
+				null, null));
+
+		Map<String, Object> row = jdbc.queryForMap("select * from listing_revision_reviews where listing_id = ?",
+				listingId);
+		assertEquals("APPROVED 2", row.get("outcome") + " " + row.get("checklist_version"));
+		Result read = decisionRead(sale, listingId, "1");
+		assertEquals(200, read.status(), read.rawBody());
+		assertEquals(2, read.body().path("checklistVersion").asInt());
+	}
+
+	/** S13-AC-11: the checklist of version 1, alone or with one of the two new items, approves nothing. */
+	@Test
+	void decide_approvalWithFiveOrSix_400() throws Exception {
+		String listingId = pending();
+		Written before = written();
+		List<String> five = SEVEN_CHECKS.stream()
+				.filter(check -> !List.of("PHOTOS_FOLLOW_RULES", "EARLIER_LISTINGS_CHECKED").contains(check)).toList();
+		List<String> six = Stream.concat(five.stream(), Stream.of("PHOTOS_FOLLOW_RULES")).toList();
+
+		for (List<String> checks : List.of(five, six)) {
+			Result answer = decide(reviewer, listingId, "1", decisionBody(dataVersion(listingId), "APPROVED", checks, null,
+					null, null));
+			assertEquals("400 VALIDATION_FAILED [decisionMatchesOutcome]", codeAndFields(answer), checks.toString());
+		}
+
+		assertEquals(before, written());
+	}
+
+	/** S13-AC-12, listing-publish BR-7: a photo outside the consent is itself fine: none is named and none is marked. */
+	@Test
+	void decide_outsideConsent_noPhotoNamedOrMarked() throws Exception {
+		String listingId = pending();
+		String photoId = photoOf(listingId);
+
+		decided(reviewer, listingId, "1", returnBody(dataVersion(listingId), List.of("PHOTO_OUTSIDE_CONSENT"), NOTE));
+
+		assertEquals("PHOTO_OUTSIDE_CONSENT", jdbc.queryForObject("select change_reasons from listing_revision_reviews"
+				+ " where listing_id = ?", String.class, listingId));
+		assertEquals("[]", decisionRead(sale, listingId, "1").body().path("notAcceptedPhotoIds").toString());
+		assertEquals(1, count("select count(*) from listing_revision_photos where photo_id = ? and not not_accepted",
+				photoId));
+		assertEquals(1, count("select count(*) from listing_photos where id = ? and barred_at is null and barred_by is null",
+				photoId));
+	}
+
+	/** A processed photo of revision 1, written by SQL; it goes with its listing. */
+	private String photoOf(String listingId) {
+		String photoId = ids.generateId();
+		Timestamp at = Timestamp.from(Instant.now().truncatedTo(ChronoUnit.MICROS));
+		jdbc.update("insert into listing_photos (id, listing_id, uploaded_by, upload_key, photographer_id, captured_on,"
+				+ " space_label, taken_at_unit, unit_unoccupied, taken_while_permitted, size_bytes, content_sha256, status,"
+				+ " created_at, upload_deadline, received_at, finished_at, quarantine_key) values (?, ?, ?, ?, ?, ?,"
+				+ " 'BEDROOM', true, true, true, 1000, ?, 'READY', ?, ?, ?, ?, ?)", photoId, listingId, sale.userId(),
+				ids.generateId(), sale.userId(), java.sql.Date.valueOf(today()), "0".repeat(64), at, at, at, at,
+				photoId + "/" + ids.generateId());
+		jdbc.update("insert into listing_revision_photos (listing_id, revision_no, photo_id, added_at) values (?, 1, ?, ?)",
+				listingId, photoId, at);
+		return photoId;
 	}
 
 	/** RV-8: revision 1 approved and waiting; revision 2 approved: 1 CANCELLED, 2 APPROVED, both rows by the decider. */
@@ -123,32 +189,34 @@ class ListingRevisionDecisionApiPostgresTest extends ListingReviewApiTestBase {
 	}
 
 	static Stream<Arguments> brokenShapes() {
-		String sixUnknown = "[\"A\",\"B\",\"C\",\"D\",\"E\",\"F\"]";
-		String sixReasons = "[\"CONTENT_MISMATCH\",\"TEXT_RULE_VIOLATION\",\"MISSING_INFORMATION\",\"TERMS_MISMATCH\","
-				+ "\"OTHER\",\"OTHER\"]";
-		String five = "[\"CONTENT_MATCHES_UNIT\",\"TEXT_FOLLOWS_RULES\",\"TERMS_MATCH_AGREEMENT\",\"NO_FRAUD_SIGNS\","
-				+ "\"AGREEMENT_END_AND_RIGHT\"]";
+		String eightUnknown = "[\"A\",\"B\",\"C\",\"D\",\"E\",\"F\",\"G\",\"H\"]";
+		String eightReasons = "[\"CONTENT_MISMATCH\",\"PHOTO_NOT_ACCEPTED\",\"PHOTO_OUTSIDE_CONSENT\","
+				+ "\"TEXT_RULE_VIOLATION\",\"MISSING_INFORMATION\",\"TERMS_MISMATCH\",\"OTHER\",\"OTHER\"]";
+		String seven = "[\"CONTENT_MATCHES_UNIT\",\"PHOTOS_FOLLOW_RULES\",\"TEXT_FOLLOWS_RULES\","
+				+ "\"TERMS_MATCH_AGREEMENT\",\"NO_FRAUD_SIGNS\",\"AGREEMENT_END_AND_RIGHT\",\"EARLIER_LISTINGS_CHECKED\"]";
 		String note = "\"Thiếu ảnh.\"";
 		return Stream.of(
-				Arguments.of("dataVersion missing", "{\"outcome\":\"APPROVED\",\"checks\":" + five + "}",
+				Arguments.of("dataVersion missing", "{\"outcome\":\"APPROVED\",\"checks\":" + seven + "}",
 						"400 VALIDATION_FAILED [dataVersion]"),
-				Arguments.of("outcome missing", "{\"dataVersion\":3,\"checks\":" + five + "}",
+				Arguments.of("outcome missing", "{\"dataVersion\":3,\"checks\":" + seven + "}",
 						"400 VALIDATION_FAILED [outcome]"),
-				Arguments.of("outcome PUBLISHED", "{\"dataVersion\":3,\"outcome\":\"PUBLISHED\",\"checks\":" + five + "}",
+				Arguments.of("outcome PUBLISHED", "{\"dataVersion\":3,\"outcome\":\"PUBLISHED\",\"checks\":" + seven + "}",
 						"400 VALIDATION_FAILED [outcome]"),
 				Arguments.of("approved four checks", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":"
 						+ "[\"CONTENT_MATCHES_UNIT\",\"TEXT_FOLLOWS_RULES\",\"TERMS_MATCH_AGREEMENT\",\"NO_FRAUD_SIGNS\"]}",
 						"400 VALIDATION_FAILED [decisionMatchesOutcome]"),
 				Arguments.of("approved a check twice", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":"
-						+ "[\"CONTENT_MATCHES_UNIT\",\"TEXT_FOLLOWS_RULES\",\"TERMS_MATCH_AGREEMENT\",\"NO_FRAUD_SIGNS\","
-						+ "\"NO_FRAUD_SIGNS\"]}", "400 VALIDATION_FAILED [decisionMatchesOutcome]"),
-				Arguments.of("approved with a note", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":" + five
+						+ "[\"CONTENT_MATCHES_UNIT\",\"PHOTOS_FOLLOW_RULES\",\"TEXT_FOLLOWS_RULES\","
+						+ "\"TERMS_MATCH_AGREEMENT\",\"NO_FRAUD_SIGNS\",\"AGREEMENT_END_AND_RIGHT\",\"NO_FRAUD_SIGNS\"]}",
+						"400 VALIDATION_FAILED [decisionMatchesOutcome]"),
+				Arguments.of("approved with a note", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":" + seven
 						+ ",\"note\":" + note + "}", "400 VALIDATION_FAILED [decisionMatchesOutcome]"),
-				Arguments.of("approved with reasons", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":" + five
+				Arguments.of("approved with reasons", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":" + seven
 						+ ",\"changeReasons\":[\"OTHER\"]}", "400 VALIDATION_FAILED [decisionMatchesOutcome]"),
 				Arguments.of("approved an unknown third check", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":"
-						+ "[\"CONTENT_MATCHES_UNIT\",\"TEXT_FOLLOWS_RULES\",\"PHOTOS_OK\",\"NO_FRAUD_SIGNS\","
-						+ "\"AGREEMENT_END_AND_RIGHT\"]}", "400 VALIDATION_FAILED [checks[2]]"),
+						+ "[\"CONTENT_MATCHES_UNIT\",\"PHOTOS_FOLLOW_RULES\",\"PHOTOS_OK\",\"TERMS_MATCH_AGREEMENT\","
+						+ "\"NO_FRAUD_SIGNS\",\"AGREEMENT_END_AND_RIGHT\",\"EARLIER_LISTINGS_CHECKED\"]}",
+						"400 VALIDATION_FAILED [checks[2]]"),
 				Arguments.of("returned without reasons", "{\"dataVersion\":3,\"outcome\":\"NEEDS_CHANGES\",\"note\":"
 						+ note + "}", "400 VALIDATION_FAILED [decisionMatchesOutcome]"),
 				Arguments.of("returned with no reason", "{\"dataVersion\":3,\"outcome\":\"NEEDS_CHANGES\","
@@ -163,11 +231,11 @@ class ListingRevisionDecisionApiPostgresTest extends ListingReviewApiTestBase {
 						"400 VALIDATION_FAILED [decisionMatchesOutcome]"),
 				Arguments.of("returned a photo reason", "{\"dataVersion\":3,\"outcome\":\"NEEDS_CHANGES\","
 						+ "\"changeReasons\":[\"PHOTO_NOT_ACCEPTED\"],\"note\":" + note + "}",
-						"400 VALIDATION_FAILED [changeReasons[0]]"),
+						"400 VALIDATION_FAILED [decisionMatchesOutcome]"),
 				Arguments.of("rejected without a group", "{\"dataVersion\":3,\"outcome\":\"REJECTED\",\"note\":" + note
 						+ "}", "400 VALIDATION_FAILED [decisionMatchesOutcome]"),
 				Arguments.of("rejected with checks", "{\"dataVersion\":3,\"outcome\":\"REJECTED\",\"rejectionGroup\":"
-						+ "\"WRONG_UNIT\",\"checks\":" + five + ",\"note\":" + note + "}",
+						+ "\"WRONG_UNIT\",\"checks\":" + seven + ",\"note\":" + note + "}",
 						"400 VALIDATION_FAILED [decisionMatchesOutcome]"),
 				Arguments.of("rejected SPAM", "{\"dataVersion\":3,\"outcome\":\"REJECTED\",\"rejectionGroup\":\"SPAM\","
 						+ "\"note\":" + note + "}", "400 VALIDATION_FAILED [rejectionGroup]"),
@@ -179,15 +247,16 @@ class ListingRevisionDecisionApiPostgresTest extends ListingReviewApiTestBase {
 						"400 VALIDATION_FAILED [note]"),
 				Arguments.of("note with U+0007", "{\"dataVersion\":3,\"outcome\":\"NEEDS_CHANGES\","
 						+ "\"changeReasons\":[\"OTHER\"],\"note\":\"Thiếu\\u0007ảnh\"}", "400 VALIDATION_FAILED [note]"),
-				Arguments.of("approved six checks", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":"
-						+ "[\"CONTENT_MATCHES_UNIT\",\"TEXT_FOLLOWS_RULES\",\"TERMS_MATCH_AGREEMENT\",\"NO_FRAUD_SIGNS\","
-						+ "\"AGREEMENT_END_AND_RIGHT\",\"NO_FRAUD_SIGNS\"]}", "400 VALIDATION_FAILED [checks]"),
-				Arguments.of("approved six unknown, no dataVersion", "{\"outcome\":\"APPROVED\",\"checks\":" + sixUnknown
+				Arguments.of("approved eight checks", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":"
+						+ "[\"CONTENT_MATCHES_UNIT\",\"PHOTOS_FOLLOW_RULES\",\"TEXT_FOLLOWS_RULES\","
+						+ "\"TERMS_MATCH_AGREEMENT\",\"NO_FRAUD_SIGNS\",\"AGREEMENT_END_AND_RIGHT\","
+						+ "\"EARLIER_LISTINGS_CHECKED\",\"NO_FRAUD_SIGNS\"]}", "400 VALIDATION_FAILED [checks]"),
+				Arguments.of("approved eight unknown, no dataVersion", "{\"outcome\":\"APPROVED\",\"checks\":" + eightUnknown
 						+ "}", "400 VALIDATION_FAILED [checks]"),
-				Arguments.of("returned six reasons", "{\"dataVersion\":3,\"outcome\":\"NEEDS_CHANGES\",\"changeReasons\":"
-						+ sixReasons + ",\"note\":" + note + "}", "400 VALIDATION_FAILED [changeReasons]"),
-				Arguments.of("both lists six", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":" + sixUnknown
-						+ ",\"changeReasons\":" + sixReasons + "}", "400 VALIDATION_FAILED [changeReasons, checks]"),
+				Arguments.of("returned eight reasons", "{\"dataVersion\":3,\"outcome\":\"NEEDS_CHANGES\",\"changeReasons\":"
+						+ eightReasons + ",\"note\":" + note + "}", "400 VALIDATION_FAILED [changeReasons]"),
+				Arguments.of("both lists eight", "{\"dataVersion\":3,\"outcome\":\"APPROVED\",\"checks\":" + eightUnknown
+						+ ",\"changeReasons\":" + eightReasons + "}", "400 VALIDATION_FAILED [changeReasons, checks]"),
 				Arguments.of("not JSON", "decision", "400 MALFORMED_REQUEST []"),
 				Arguments.of("outcome an object", "{\"dataVersion\":3,\"outcome\":{\"value\":\"APPROVED\"}}",
 						"400 MALFORMED_REQUEST []"));

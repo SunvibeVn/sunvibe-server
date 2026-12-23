@@ -56,9 +56,11 @@ class ListingLiveDifferenceApiPostgresTest extends ListingPublicationApiTestBase
 
 		assertAll(
 				() -> assertEquals("{\"revisionNo\":1,\"comparison\":\"NO_LIVE_REVISION\",\"live\":null,"
-						+ "\"changedParts\":[]}", before.status() == 200 ? before.body().toString() : before.rawBody()),
+						+ "\"changedParts\":[],\"photos\":null}", before.status() == 200 ? before.body().toString()
+								: before.rawBody()),
 				() -> assertEquals("{\"revisionNo\":1,\"comparison\":\"IS_LIVE_REVISION\",\"live\":null,"
-						+ "\"changedParts\":[]}", after.status() == 200 ? after.body().toString() : after.rawBody()));
+						+ "\"changedParts\":[],\"photos\":null}", after.status() == 200 ? after.body().toString()
+								: after.rawBody()));
 	}
 
 	/** PL-12: an unknown and a malformed revision number of a listing with a live revision, an unknown listing: 404. */

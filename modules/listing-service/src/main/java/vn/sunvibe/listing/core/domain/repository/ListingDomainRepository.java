@@ -13,6 +13,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -81,7 +82,9 @@ public interface ListingDomainRepository {
 
     /**
      * The listing row locked {@code FOR UPDATE} until the transaction ends (listing-publish E06-S6 spec E06S6-D5 step
-     * (8)): its row version as locked; empty for an unknown listing. One statement.
+     * (8)): its row version as locked; empty for an unknown listing. One statement. A command whose answer depends on the
+     * lead's assignee asks E05 for the standing only after it (E06-S13 spec 5.7): a submission, a decision and every photo
+     * command. The agreement's row is always locked after this one.
      */
     Optional<Long> lockRow(String listingId);
 
@@ -156,8 +159,9 @@ public interface ListingDomainRepository {
     /**
      * The authors of each revision (listing-publish E06-S4 spec E06S4-D3, plan E06S4-P4): its creator, the actors of its
      * authoring history rows ({@code CREATED}, {@code REVISION_STARTED}, {@code REVISION_SAVED}, {@code TERMS_CAPTURED},
-     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}), and the authors of any revision it was copied from, followed
-     * back through every copy. One statement for the set; none for an empty set. A revision unknown here is left out.
+     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}, {@code PHOTO_ADDED}, {@code PHOTO_REMOVED},
+     * {@code PHOTOS_ARRANGED}), and the authors of any revision it was copied from, followed back through every copy. One
+     * statement for the set; none for an empty set. A revision unknown here is left out.
      */
     Map<String, Set<String>> findAuthors(Collection<String> revisionIds);
 
@@ -200,13 +204,15 @@ public interface ListingDomainRepository {
     List<PublicationCandidate> findPublicationCandidates(Collection<String> listingIds);
 
     /**
-     * The public list's chunk (listing-search E07-S13 spec E07S13-D8): at most {@code limit} listings with a publication
-     * row, stored Published, whose latest record is a valid confirmation on or after the date, by confirmation date
-     * descending, put-live time descending, code ascending, after the cursor when one is given. Two statements (the rows,
+     * The public list's chunk (listing-search E07-S13 spec E07S13-D8; E07-S8 spec 5.3, E07S8-D9): at most {@code limit}
+     * listings with a publication row, stored Published, whose latest record is a valid confirmation on or after the
+     * date, in the criteria's province and wards when set (a publication without a place matches no place filter), in
+     * the criteria's order: confirmation date descending, put-live time descending, code ascending, after the monthly
+     * rent ascending or descending for the two rent orders; after the cursor when one is given. Two statements (the rows,
      * then the fee rows of all of them in fee number order). Its one caller is {@code ListingPublicQueryService}.
      */
-    List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
-                                                       int limit);
+    List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
+                                                       PublicListCursor afterOrNull, int limit);
 
     /**
      * The publication rows of those codes with their fee rows in fee number order, in any order (E07S13-D10); a code no
@@ -290,4 +296,34 @@ public interface ListingDomainRepository {
      * cursor when one is given (E06S9-D12: the property's other units). One statement on {@code uq_listing_takedowns_open}.
      */
     List<ListingRow> findOpenTakedownListings(String beforeListingIdOrNull, int limit);
+
+    /**
+     * At most {@code limit} listings in listing id descending order, before the id when one is given, that meet every
+     * condition of the criteria (listing-publish E06S16a-D4, D5), each with its freshness summary, its live revision's
+     * terms (fees in fee number order) and whether a publication row exists. Two statements: the rows with their live
+     * revision and publication flag, then the fee rows of those live revisions; bound parameters only.
+     */
+    List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull, int limit);
+
+    /**
+     * The list candidate of the one listing whose code equals {@code code}, as {@link #findListCandidates} answers it, or
+     * empty (listing-detail E07-S15b spec E07S15b-D7): the list's statement with one equality on the unique code index,
+     * then the fee rows only when it has live terms; no lock, bound parameters only.
+     */
+    Optional<ListingListCandidate> findListCandidateByCode(String code);
+
+    /**
+     * At most {@code limit} history rows of the listing by (occurred time, id) descending, after that row of the listing
+     * when an id is given (listing-publish E06S16a-D6); an id that is no row of the listing gives no row. One statement
+     * on {@code idx_listing_history_listing}.
+     */
+    List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit);
+
+    /**
+     * What a submission and a Draft's read need of the revision's photos at {@code now} (listing-publish E06-S11 spec
+     * 5.4, E06-S13 spec 5.1): how many are live and not taken out, by the rule of {@code ListingPhoto.isLive}, how many of
+     * those are not READY, whether one of them is the cover, and the captions of those whose bytes arrived in (added
+     * time, photo id) order; {@link DraftPhotos#NONE} without any. One statement.
+     */
+    DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now);
 }

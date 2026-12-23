@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.domain.model.listing.FreshnessRecord;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryAction;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
@@ -26,6 +27,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.PauseReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.PauseRecord;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChange;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionChangeKind;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
@@ -39,13 +41,18 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
+import vn.sunvibe.listing.core.domain.repository.ListingListCriteria;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
 import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCriteria;
 import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
@@ -63,6 +70,7 @@ import vn.sunvibe.listing.core.infrastructure.persistence.mapper.manual.ListingE
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingFreshnessRecordJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingHistoryJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingJpaRepository;
+import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPhotoJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPublicationFeeJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingPublicationJpaRepository;
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionFeeJpaRepository;
@@ -152,15 +160,33 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + " p.minimum_term_months, p.payment_period_months, p.went_live_at"
             + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
             + " WHERE l.state = 'PUBLISHED' AND l.freshness_latest_valid AND l.freshness_confirmed_on >= :bound";
-    /** E07S13-D8: the list's order, total by the unique code. */
-    private static final String PUBLIC_LIST_ORDER =
-            " ORDER BY l.freshness_confirmed_on DESC, p.went_live_at DESC, l.code ASC LIMIT :limit";
-    /** E07S13-D8: the first chunk. */
-    private static final String PUBLIC_LIST_FIRST = PUBLIC_LIST_SELECT + PUBLIC_LIST_ORDER;
-    /** E07S13-D8: the chunk after the cursor, by the full sort tuple and its directions. */
-    private static final String PUBLIC_LIST_NEXT = PUBLIC_LIST_SELECT
-            + " AND (l.freshness_confirmed_on < :c OR (l.freshness_confirmed_on = :c AND p.went_live_at < :w)"
-            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at = :w AND l.code > :code))" + PUBLIC_LIST_ORDER;
+    /** listing-search E07-S8 spec 5.3 (E07S8-D9): only the publications of the province bound. */
+    private static final String PUBLIC_LIST_PROVINCE = " AND p.province_code = :province";
+    /** E07S8-D9: only the publications in one of the wards bound; a publication without a place matches none. */
+    private static final String PUBLIC_LIST_WARDS = " AND p.ward_code IN (:wards)";
+    /** E07S13-D8: after the cursor in the default order, by the full sort tuple and its directions (spec 5.3's T). */
+    private static final String PUBLIC_LIST_AFTER_TUPLE = "(l.freshness_confirmed_on < :c"
+            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at < :w)"
+            + " OR (l.freshness_confirmed_on = :c AND p.went_live_at = :w AND l.code > :code))";
+    /** E07S13-D8: the chunk after the cursor of the default order. */
+    private static final String PUBLIC_LIST_AFTER = " AND " + PUBLIC_LIST_AFTER_TUPLE;
+    /** E07S8-D9: after the cursor of the rent ascending order: a higher rent, or the same rent and the tuple after. */
+    private static final String PUBLIC_LIST_AFTER_RENT_ASC = " AND (p.monthly_rent > :r OR (p.monthly_rent = :r AND "
+            + PUBLIC_LIST_AFTER_TUPLE + "))";
+    /** E07S8-D9: after the cursor of the rent descending order: a lower rent, or the same rent and the tuple after. */
+    private static final String PUBLIC_LIST_AFTER_RENT_DESC = " AND (p.monthly_rent < :r OR (p.monthly_rent = :r AND "
+            + PUBLIC_LIST_AFTER_TUPLE + "))";
+    /** E07S13-D8: the default order, total by the unique code, then the limit. */
+    private static final String PUBLIC_LIST_DEFAULT_ORDER =
+            "l.freshness_confirmed_on DESC, p.went_live_at DESC, l.code ASC LIMIT :limit";
+    /** E07S13-D8: the list's default order (listing-search BR-4 order 1). */
+    private static final String PUBLIC_LIST_ORDER = " ORDER BY " + PUBLIC_LIST_DEFAULT_ORDER;
+    /** E07S8-D9: the monthly rent ascending, then the default order (listing-search BR-4 order 2). */
+    private static final String PUBLIC_LIST_ORDER_RENT_ASC = " ORDER BY p.monthly_rent ASC, "
+            + PUBLIC_LIST_DEFAULT_ORDER;
+    /** E07S8-D9: the monthly rent descending, then the default order (listing-search BR-4 order 3). */
+    private static final String PUBLIC_LIST_ORDER_RENT_DESC = " ORDER BY p.monthly_rent DESC, "
+            + PUBLIC_LIST_DEFAULT_ORDER;
     /**
      * E06S7c-D4: a stored fingerprint was read; written only while the row still holds the values read, the KT-1 date
      * among them (E07S3-D10; a null date compared as a value).
@@ -254,12 +280,65 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + " WHERE l.id = :listingId"
             + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
             + " ORDER BY t.taken_down_at, t.id";
-    /** E06S9-D12: which of the listings given hold an open mark, by the predicate of {@link #OPEN_MARKS}. */
-    private static final String MARKED_IDS = "SELECT l.id FROM listings l WHERE l.id IN (:ids) AND EXISTS ("
-            + "SELECT 1 FROM listings o JOIN listing_takedowns t ON t.listing_id = o.id AND t.reinstated_at IS NULL"
+    /**
+     * E06S9-D12: the open-mark subquery of the listing aliased {@code l}, the predicate of {@link #OPEN_MARKS}; one
+     * constant for {@link #MARKED_IDS} and the internal list's condition (listing-publish E06S16a-D5), so they cannot
+     * drift.
+     */
+    private static final String OPEN_MARK_OF_L = "(SELECT 1 FROM listings o JOIN listing_takedowns t"
+            + " ON t.listing_id = o.id AND t.reinstated_at IS NULL"
             + " WHERE o.unit_id = l.unit_id AND o.transaction_type = l.transaction_type"
             + " AND (o.created_at, o.id) < (l.created_at, l.id)"
             + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id))";
+    /** E06S9-D12: which of the listings given hold an open mark, by the predicate of {@link #OPEN_MARKS}. */
+    private static final String MARKED_IDS = "SELECT l.id FROM listings l WHERE l.id IN (:ids) AND EXISTS "
+            + OPEN_MARK_OF_L;
+    /**
+     * listing-publish E06S16a-D4, D5: the internal list's candidates, the columns of {@link #ROW_COLUMNS}, the freshness
+     * columns, the publication flag and the live revision's terms columns (at most one live revision by
+     * uq_listing_revisions_live); the conditions of the criteria follow as fixed fragments.
+     */
+    private static final String LIST_CANDIDATES = "SELECT " + ROW_COLUMNS + ", l.freshness_confirmed_on,"
+            + " l.freshness_latest_valid, EXISTS (SELECT 1 FROM listing_publications p WHERE p.listing_id = l.id),"
+            + " r.id, r.terms_source, r.terms_pending_start_date, r.terms_captured_at, r.terms_monthly_rent,"
+            + " r.terms_deposit_basis, r.terms_deposit_months, r.terms_deposit_amount, r.terms_minimum_term_months,"
+            + " r.terms_payment_period_months"
+            + " FROM listings l LEFT JOIN listing_revisions r ON r.listing_id = l.id AND r.status = 'LIVE'";
+    /** E06S16a-D5: only listings stored in the state bound. */
+    private static final String LIST_STATE = "l.state = :state";
+    /** E06S16a-D5: only listings not stored as archived. */
+    private static final String LIST_NOT_ARCHIVED = "l.state <> 'ARCHIVED'";
+    /** E06S16a-D5: only listings with a publication row. */
+    private static final String LIST_PUBLISHED =
+            "EXISTS (SELECT 1 FROM listing_publications p WHERE p.listing_id = l.id)";
+    /** E06S16a-D5: only listings with a live revision. */
+    private static final String LIST_LIVE = "r.id IS NOT NULL";
+    /** E06S16a-D5: only listings whose freshness does not hold: the negation of FreshnessPolicy.holds on its columns. */
+    private static final String LIST_NOT_FRESH =
+            "(l.freshness_latest_valid AND l.freshness_confirmed_on >= :notFreshBound) IS NOT TRUE";
+    /** E06S16a-D5: only listings confirmed on or before the reconfirmation bound. */
+    private static final String LIST_CONFIRMED_ON_OR_BEFORE = "l.freshness_confirmed_on <= :confirmedOnOrBefore";
+    /** E06S16a-D5: only listings with an open mark, by the predicate {@link #MARKED_IDS} reads. */
+    private static final String LIST_MARKED = "EXISTS " + OPEN_MARK_OF_L;
+    /** E06S16a-D5: only listings without an open mark. */
+    private static final String LIST_NOT_MARKED = "NOT EXISTS " + OPEN_MARK_OF_L;
+    /** E06S16a-D4: the chunk below the cursor. */
+    private static final String LIST_BEFORE = "l.id < :before";
+    /** listing-detail E07S15b-D7: the code lookup's one candidate, on uq_listings_code. */
+    private static final String LIST_BY_CODE = " WHERE l.code = :code";
+    /** E06S16a-D4: the list's order and chunk size, total on the primary key. */
+    private static final String LIST_ORDER = " ORDER BY l.id DESC LIMIT :limit";
+    /** E06S16a-D5: the fee rows of the candidates' live revisions, in (revision, fee number) order. */
+    private static final String LIVE_FEES = "SELECT revision_id, fee_no, name, basis, amount, charge_unit"
+            + " FROM listing_revision_fees WHERE revision_id IN (:ids) ORDER BY revision_id, fee_no";
+    /** listing-publish E06S16a-D6: a listing's history, newest first, on idx_listing_history_listing. */
+    private static final String HISTORY_SELECT = "SELECT h.id, h.action, h.revision_no, h.actor_user_id,"
+            + " h.occurred_at FROM listing_history h WHERE h.listing_id = :listingId";
+    /** E06S16a-D6: the page after the cursor's row of that listing; an id that is no such row makes it null. */
+    private static final String HISTORY_AFTER = " AND (h.occurred_at, h.id) < (SELECT a.occurred_at, a.id"
+            + " FROM listing_history a WHERE a.id = :after AND a.listing_id = :listingId)";
+    /** E06S16a-D6: the history's order, total by the unique id. */
+    private static final String HISTORY_ORDER = " ORDER BY h.occurred_at DESC, h.id DESC LIMIT :limit";
     /** E06S9-D12: the unit and mode's listings created before, newest first, each with its archive record. */
     private static final String EARLIER_LISTINGS = "SELECT o.id, o.code, o.unit_id, o.transaction_type,"
             + " o.agreement_id, o.state, o.created_by, o.created_at, o.row_version, a.reason_group, a.note,"
@@ -286,6 +365,19 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + " AND NOT EXISTS (SELECT 1 FROM listing_takedown_handlings h WHERE h.takedown_id = t.id)"
             + " ORDER BY t.listing_id DESC LIMIT :limit";
 
+    /**
+     * listing-publish US-2 AC-6, BR-5 (E06-S13 spec 3.4, 5.4): the source's photos that are still in it, processed and
+     * free of the mark join the copy, in the source's read order without gaps, the cover with its photo. The rows name the
+     * same photos; no photo and no object is written.
+     */
+    private static final String COPY_PHOTOS = "INSERT INTO listing_revision_photos"
+            + " (listing_id, revision_no, photo_id, added_at, position, is_cover)"
+            + " SELECT m.listing_id, :copyNo, m.photo_id, :addedAt,"
+            + " ROW_NUMBER() OVER (ORDER BY m.position NULLS LAST, m.added_at, m.photo_id), m.is_cover"
+            + " FROM listing_revision_photos m JOIN listing_photos p ON p.id = m.photo_id"
+            + " WHERE m.listing_id = :listingId AND m.revision_no = :sourceNo AND m.removed_at IS NULL"
+            + " AND p.status = 'READY' AND p.barred_at IS NULL";
+
     private final ListingJpaRepository listings;
     private final ListingRevisionJpaRepository revisions;
     private final ListingRevisionFeeJpaRepository fees;
@@ -294,6 +386,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     private final ListingRevisionReviewJpaRepository reviews;
     private final ListingPublicationJpaRepository publications;
     private final ListingPublicationFeeJpaRepository publicationFees;
+    private final ListingPhotoJpaRepository photos;
     private final ListingEntityMapper mapper;
 
     @PersistenceContext
@@ -597,7 +690,10 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         pendingHistory.forEach(entityManager::detach);
     }
 
-    /** Each changed revision written as a whole in the aggregate's order, its fee rows as {@link #update} writes them. */
+    /**
+     * Each changed revision written as a whole in the aggregate's order, its fee rows as {@link #update} writes them; a
+     * copy then takes over the source's photos (listing-publish US-2 AC-6, BR-5; E06-S13 spec 5.4).
+     */
     private void writeRevisionChanges(Listing listing) {
         for (RevisionChange change : listing.pendingRevisionChanges()) {
             ListingRevision revision = change.revision();
@@ -608,6 +704,12 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             }
             if (change.kind() == RevisionChangeKind.COPIED) {
                 fees.saveAllAndFlush(mapper.toFeeEntities(revision)).forEach(entityManager::detach);
+                entityManager.createNativeQuery(COPY_PHOTOS)
+                        .setParameter("copyNo", revision.revisionNo())
+                        .setParameter("addedAt", revision.createdAt())
+                        .setParameter("listingId", listing.id())
+                        .setParameter("sourceNo", revision.copiedFromRevisionNoOrNull())
+                        .executeUpdate();
             }
         }
     }
@@ -829,19 +931,30 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     }
 
     /**
-     * listing-search E07-S13 spec E07S13-D8: the first chunk or the chunk after the cursor, by the full sort tuple; then,
-     * when any row came, the fee rows of all of them in (listing, fee number) order. Native SQL with bound parameters
-     * only; each row is mapped by the column readers, which fail closed on a type they do not know.
+     * listing-search E07-S13 spec E07S13-D8, E07-S8 spec 5.3 (E07S8-D9): the first chunk or the chunk after the cursor,
+     * in the province and wards of the criteria when set, by the full sort tuple of the criteria's order; then, when any
+     * row came, the fee rows of all of them in (listing, fee number) order. Native SQL composed of fixed fragments only,
+     * every value bound; each row is mapped by the column readers, which fail closed on a type they do not know.
      */
     @Override
-    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
-                                                              int limit) {
-        jakarta.persistence.Query query = afterOrNull == null
-                ? entityManager.createNativeQuery(PUBLIC_LIST_FIRST)
-                : entityManager.createNativeQuery(PUBLIC_LIST_NEXT)
-                        .setParameter("c", afterOrNull.confirmedOn())
-                        .setParameter("w", afterOrNull.wentLiveAt())
-                        .setParameter("code", afterOrNull.code());
+    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
+                                                              PublicListCursor afterOrNull, int limit) {
+        jakarta.persistence.Query query = entityManager.createNativeQuery(publicListStatement(criteria,
+                afterOrNull != null));
+        if (criteria.provinceCodeOrNull() != null) {
+            query.setParameter("province", criteria.provinceCodeOrNull());
+        }
+        if (!criteria.wardCodes().isEmpty()) {
+            query.setParameter("wards", criteria.wardCodes());
+        }
+        if (afterOrNull != null) {
+            query.setParameter("c", afterOrNull.confirmedOn())
+                    .setParameter("w", afterOrNull.wentLiveAt())
+                    .setParameter("code", afterOrNull.code());
+            if (criteria.order() != PublicListOrder.LATEST_CONFIRMED) {
+                query.setParameter("r", afterOrNull.monthlyRent());
+            }
+        }
         List<Object[]> rows = resultRows(query.setParameter("bound", confirmedOnOrAfter)
                 .setParameter("limit", limit)
                 .getResultList());
@@ -853,6 +966,32 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         return rows.stream()
                 .map(row -> publicListCandidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
                 .toList();
+    }
+
+    /**
+     * listing-search E07-S8 spec 5.3: the list statement of the criteria, composed of the fixed fragments above only;
+     * no text of the criteria enters it, the province, the wards and the cursor are bound by name.
+     */
+    private static String publicListStatement(PublicListCriteria criteria, boolean afterCursor) {
+        StringBuilder statement = new StringBuilder(PUBLIC_LIST_SELECT);
+        if (criteria.provinceCodeOrNull() != null) {
+            statement.append(PUBLIC_LIST_PROVINCE);
+        }
+        if (!criteria.wardCodes().isEmpty()) {
+            statement.append(PUBLIC_LIST_WARDS);
+        }
+        if (afterCursor) {
+            statement.append(switch (criteria.order()) {
+                case LATEST_CONFIRMED -> PUBLIC_LIST_AFTER;
+                case RENT_ASC -> PUBLIC_LIST_AFTER_RENT_ASC;
+                case RENT_DESC -> PUBLIC_LIST_AFTER_RENT_DESC;
+            });
+        }
+        return statement.append(switch (criteria.order()) {
+            case LATEST_CONFIRMED -> PUBLIC_LIST_ORDER;
+            case RENT_ASC -> PUBLIC_LIST_ORDER_RENT_ASC;
+            case RENT_DESC -> PUBLIC_LIST_ORDER_RENT_DESC;
+        }).toString();
     }
 
     /**
@@ -1144,6 +1283,131 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         return rowsOf(query.setParameter("limit", limit));
     }
 
+    /**
+     * listing-publish E06S16a-D4, D5: two statements, native SQL with bound parameters only. The candidates with each
+     * condition of the criteria as its fixed fragment, combined with AND, below the cursor, in id descending order; then,
+     * when any candidate has live terms, the fee rows of those live revisions. Each row is mapped by the column readers,
+     * which fail closed on a type they do not know; no entity is loaded.
+     */
+    @Override
+    public List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull,
+                                                         int limit) {
+        List<String> conditions = new ArrayList<>();
+        if (criteria.storedStateOrNull() != null) {
+            conditions.add(LIST_STATE);
+        }
+        if (criteria.storedNotArchived()) {
+            conditions.add(LIST_NOT_ARCHIVED);
+        }
+        if (criteria.withPublication()) {
+            conditions.add(LIST_PUBLISHED);
+        }
+        if (criteria.withLiveRevision()) {
+            conditions.add(LIST_LIVE);
+        }
+        if (criteria.notFreshBoundOrNull() != null) {
+            conditions.add(LIST_NOT_FRESH);
+        }
+        if (criteria.confirmedOnOrBeforeOrNull() != null) {
+            conditions.add(LIST_CONFIRMED_ON_OR_BEFORE);
+        }
+        if (criteria.takedownMarkedOrNull() != null) {
+            conditions.add(criteria.takedownMarkedOrNull() ? LIST_MARKED : LIST_NOT_MARKED);
+        }
+        if (beforeListingIdOrNull != null) {
+            conditions.add(LIST_BEFORE);
+        }
+        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+        jakarta.persistence.Query query = entityManager.createNativeQuery(LIST_CANDIDATES + where + LIST_ORDER);
+        if (criteria.storedStateOrNull() != null) {
+            query.setParameter("state", criteria.storedStateOrNull().name());
+        }
+        if (criteria.notFreshBoundOrNull() != null) {
+            query.setParameter("notFreshBound", criteria.notFreshBoundOrNull());
+        }
+        if (criteria.confirmedOnOrBeforeOrNull() != null) {
+            query.setParameter("confirmedOnOrBefore", criteria.confirmedOnOrBeforeOrNull());
+        }
+        if (beforeListingIdOrNull != null) {
+            query.setParameter("before", beforeListingIdOrNull);
+        }
+        return candidatesOf(resultRows(query.setParameter("limit", limit).getResultList()));
+    }
+
+    /**
+     * listing-detail E07-S15b spec E07S15b-D7: the list's statement with one equality on the code
+     * ({@code uq_listings_code}), bound; the same mapping as {@link #findListCandidates}.
+     */
+    @Override
+    public Optional<ListingListCandidate> findListCandidateByCode(String code) {
+        jakarta.persistence.Query query = entityManager.createNativeQuery(LIST_CANDIDATES + LIST_BY_CODE)
+                .setParameter("code", code);
+        return candidatesOf(resultRows(query.getResultList())).stream().findFirst();
+    }
+
+    /**
+     * The candidates of the list statement's rows: when any has live terms, the fee rows of those live revisions in one
+     * statement, then each row mapped by the column readers.
+     */
+    private List<ListingListCandidate> candidatesOf(List<Object[]> rows) {
+        List<String> liveRevisionIds = rows.stream().filter(row -> row[12] != null && row[13] != null)
+                .map(row -> (String) row[12]).toList();
+        Map<String, List<RevisionTerms.Fee>> feesByRevision = liveRevisionIds.isEmpty() ? Map.of()
+                : liveFeesOf(liveRevisionIds);
+        return rows.stream()
+                .map(row -> new ListingListCandidate(rowOf(row), new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]),
+                        liveTermsOf(row, feesByRevision), (Boolean) row[11]))
+                .toList();
+    }
+
+    /** The fee rows of those live revisions, as a revision's terms' fees in fee number order; one statement. */
+    private Map<String, List<RevisionTerms.Fee>> liveFeesOf(Collection<String> revisionIds) {
+        List<Object[]> feeRows = resultRows(entityManager.createNativeQuery(LIVE_FEES)
+                .setParameter("ids", revisionIds).getResultList());
+        Map<String, List<RevisionTerms.Fee>> feesByRevision = new HashMap<>();
+        for (Object[] fee : feeRows) {
+            feesByRevision.computeIfAbsent((String) fee[0], id -> new ArrayList<>()).add(new RevisionTerms.Fee(
+                    (String) fee[2], FeeBasis.valueOf((String) fee[3]), longOf(fee[4]),
+                    fee[5] == null ? null : ChargeUnit.valueOf((String) fee[5])));
+        }
+        return feesByRevision;
+    }
+
+    /**
+     * The live revision's terms from columns 13 to 21 of a list candidate, built as {@code ListingEntityMapper} builds a
+     * revision's terms for {@link #findForPutLive}: none without a live revision or without a terms source; amounts in
+     * whole VND; the revision's fees read, in fee number order. The fees are looked up only once the revision is known,
+     * so a candidate without one never asks the map for a null key.
+     */
+    private static RevisionTerms liveTermsOf(Object[] row, Map<String, List<RevisionTerms.Fee>> feesByRevision) {
+        if (row[12] == null || row[13] == null) {
+            return null;
+        }
+        return new RevisionTerms(TermsSource.valueOf((String) row[13]), dateOf(row[14]), instantOf(row[15]),
+                longOf(row[16]), new RevisionTerms.Deposit(row[17] == null ? null : DepositBasis.valueOf((String) row[17]),
+                intOrNull(row[18]), longOf(row[19])), intOrNull(row[20]), intOrNull(row[21]),
+                feesByRevision.getOrDefault((String) row[12], List.of()));
+    }
+
+    /**
+     * listing-publish E06S16a-D6: one statement on idx_listing_history_listing, the first page or the page after the
+     * cursor's row of that listing; an id that is no row of the listing gives no row.
+     */
+    @Override
+    public List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit) {
+        jakarta.persistence.Query query = afterEntryIdOrNull == null
+                ? entityManager.createNativeQuery(HISTORY_SELECT + HISTORY_ORDER)
+                : entityManager.createNativeQuery(HISTORY_SELECT + HISTORY_AFTER + HISTORY_ORDER)
+                        .setParameter("after", afterEntryIdOrNull);
+        List<Object[]> rows = resultRows(query.setParameter("listingId", listingId)
+                .setParameter("limit", limit)
+                .getResultList());
+        return rows.stream()
+                .map(row -> new ListingHistoryEntry((String) row[0], ListingHistoryAction.valueOf((String) row[1]),
+                        intOrNull(row[2]), (String) row[3], instantOf(row[4])))
+                .toList();
+    }
+
     private List<ListingRow> rowsOf(jakarta.persistence.Query query) {
         List<Object[]> rows = resultRows(query.getResultList());
         return rows.stream().map(ListingRepositoryAdapter::rowOf).toList();
@@ -1165,7 +1429,30 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 ListingState.valueOf((String) row[offset + 4]));
     }
 
-    private static boolean violates(RuntimeException e, String constraintName) {
+    /**
+     * listing-publish E06-S11 spec 5.4, E06-S13 spec 5.1: one statement over the revision's memberships not removed; a
+     * row per live photo answers the counts, the cover and the captions of those whose bytes arrived, in the order they
+     * were added.
+     */
+    @Override
+    public DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now) {
+        List<ListingPhotoJpaRepository.DraftPhotoRow> live = photos.findDraftPhotos(listingId, revisionNo, now);
+        if (live.isEmpty()) {
+            return DraftPhotos.NONE;
+        }
+        int notReady = (int) live.stream()
+                .filter(row -> PhotoStatus.valueOf(row.getStatus()) != PhotoStatus.READY)
+                .count();
+        boolean cover = live.stream().anyMatch(ListingPhotoJpaRepository.DraftPhotoRow::getCover);
+        return new DraftPhotos(live.size(), notReady, cover, live.stream()
+                .filter(row -> PhotoStatus.valueOf(row.getStatus()) != PhotoStatus.AWAITING_CONTENT
+                        && row.getCaption() != null)
+                .map(ListingPhotoJpaRepository.DraftPhotoRow::getCaption)
+                .toList());
+    }
+
+    /** Whether the constraint of that name refused the write; the photo adapter asks it too. */
+    static boolean violates(RuntimeException e, String constraintName) {
         Throwable current = e;
         for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
             if (current instanceof org.hibernate.exception.ConstraintViolationException violation

@@ -62,17 +62,25 @@ class ListingReviewConverterTest {
     void toDecisionCommand_codesToEnums() {
         RevisionDecisionCommand approved = requests.toDecisionCommand(LISTING, 2, new ListingRevisionDecisionRequest(5L,
                 "APPROVED", List.of("NO_FRAUD_SIGNS", "CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES",
-                "TERMS_MATCH_AGREEMENT", "AGREEMENT_END_AND_RIGHT"), null, null, null, null));
+                "TERMS_MATCH_AGREEMENT", "AGREEMENT_END_AND_RIGHT", "EARLIER_LISTINGS_CHECKED", "PHOTOS_FOLLOW_RULES"),
+                null, null, null, null, null));
         RevisionDecisionCommand returned = requests.toDecisionCommand(LISTING, null, new ListingRevisionDecisionRequest(
-                5L, "NEEDS_CHANGES", null, List.of("TERMS_MISMATCH", "OTHER"), null, " Ghi chú ", null));
+                5L, "NEEDS_CHANGES", null, List.of("TERMS_MISMATCH", "OTHER"), null, " Ghi chú ", null, null));
+        RevisionDecisionCommand photosNamed = requests.toDecisionCommand(LISTING, 2, new ListingRevisionDecisionRequest(
+                5L, "NEEDS_CHANGES", null, List.of("PHOTO_NOT_ACCEPTED", "PHOTO_OUTSIDE_CONSENT"), null, "Ghi chú", null,
+                List.of("P2", "P1")));
         RevisionDecisionCommand rejected = requests.toDecisionCommand(LISTING, 2, new ListingRevisionDecisionRequest(5L,
-                "REJECTED", null, null, "SERIOUS_VIOLATION", "Ghi chú", null));
+                "REJECTED", null, null, "SERIOUS_VIOLATION", "Ghi chú", null, null));
 
         assertEquals(new RevisionDecisionCommand(LISTING, 2, 5L, ReviewOutcome.APPROVED, List.of(
                 ReviewCheck.NO_FRAUD_SIGNS, ReviewCheck.CONTENT_MATCHES_UNIT, ReviewCheck.TEXT_FOLLOWS_RULES,
-                ReviewCheck.TERMS_MATCH_AGREEMENT, ReviewCheck.AGREEMENT_END_AND_RIGHT), List.of(), null, null), approved);
+                ReviewCheck.TERMS_MATCH_AGREEMENT, ReviewCheck.AGREEMENT_END_AND_RIGHT,
+                ReviewCheck.EARLIER_LISTINGS_CHECKED, ReviewCheck.PHOTOS_FOLLOW_RULES), List.of(), null, null), approved);
         assertEquals(new RevisionDecisionCommand(LISTING, null, 5L, ReviewOutcome.NEEDS_CHANGES, List.of(),
                 List.of(ChangeReason.TERMS_MISMATCH, ChangeReason.OTHER), null, " Ghi chú "), returned);
+        assertEquals(new RevisionDecisionCommand(LISTING, 2, 5L, ReviewOutcome.NEEDS_CHANGES, List.of(),
+                List.of(ChangeReason.PHOTO_NOT_ACCEPTED, ChangeReason.PHOTO_OUTSIDE_CONSENT), null, "Ghi chú", null,
+                List.of("P2", "P1")), photosNamed);
         assertEquals(new RevisionDecisionCommand(LISTING, 2, 5L, ReviewOutcome.REJECTED, List.of(), List.of(),
                 RejectionGroup.SERIOUS_VIOLATION, "Ghi chú"), rejected);
         assertEquals(new UnitLocationOpenCommand(LISTING, 2), requests.toLocationCommand(LISTING, 2));
@@ -127,8 +135,9 @@ class ListingReviewConverterTest {
                 () -> assertEquals(new ListingReviewUnitResponse("P101", "MAINTENANCE", true), response.unit()),
                 () -> assertEquals(new ListingReviewFreshnessResponse(CONFIRMED_ON, LocalDate.parse("2026-12-01"), false,
                         true), response.freshness()),
-                () -> assertEquals(List.of("CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT",
-                        "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT"), response.checklist()));
+                () -> assertEquals(List.of("CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES", "TEXT_FOLLOWS_RULES",
+                        "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT", "EARLIER_LISTINGS_CHECKED"),
+                        response.checklist()));
 
         ListingRevisionReviewResponse noAnswer = responses.toRevisionReview(review(null,
                 new RevisionReviewView.Unit(null, null, false), new RevisionReviewView.Freshness(null, null, false, null)));
@@ -150,15 +159,22 @@ class ListingReviewConverterTest {
         Instant decidedAt = Instant.parse("2026-11-21T04:30:00.000001Z");
 
         assertEquals(new ListingRevisionDecisionResponse("NEEDS_CHANGES", decidedAt, null,
-                List.of("MISSING_INFORMATION", "TERMS_MISMATCH"), null, "Thiếu ảnh."),
+                List.of("MISSING_INFORMATION", "TERMS_MISMATCH"), null, "Thiếu ảnh.", List.of()),
                 responses.toRevisionDecision(new RevisionDecisionView(ReviewOutcome.NEEDS_CHANGES, decidedAt, null,
-                        List.of(ChangeReason.MISSING_INFORMATION, ChangeReason.TERMS_MISMATCH), null, "Thiếu ảnh.")));
-        assertEquals(new ListingRevisionDecisionResponse("APPROVED", decidedAt, 1, List.of(), null, null),
-                responses.toRevisionDecision(new RevisionDecisionView(ReviewOutcome.APPROVED, decidedAt, 1, List.of(),
-                        null, null)));
-        assertEquals(new ListingRevisionDecisionResponse("REJECTED", decidedAt, null, List.of(), "WRONG_UNIT", "Sai."),
+                        List.of(ChangeReason.MISSING_INFORMATION, ChangeReason.TERMS_MISMATCH), null, "Thiếu ảnh.",
+                        List.of())));
+        assertEquals(new ListingRevisionDecisionResponse("NEEDS_CHANGES", decidedAt, null,
+                List.of("PHOTO_NOT_ACCEPTED", "PHOTO_OUTSIDE_CONSENT"), null, "Ảnh mờ.", List.of("P2", "P1")),
+                responses.toRevisionDecision(new RevisionDecisionView(ReviewOutcome.NEEDS_CHANGES, decidedAt, null,
+                        List.of(ChangeReason.PHOTO_NOT_ACCEPTED, ChangeReason.PHOTO_OUTSIDE_CONSENT), null, "Ảnh mờ.",
+                        List.of("P2", "P1"))));
+        assertEquals(new ListingRevisionDecisionResponse("APPROVED", decidedAt, 2, List.of(), null, null, List.of()),
+                responses.toRevisionDecision(new RevisionDecisionView(ReviewOutcome.APPROVED, decidedAt, 2, List.of(),
+                        null, null, List.of())));
+        assertEquals(new ListingRevisionDecisionResponse("REJECTED", decidedAt, null, List.of(), "WRONG_UNIT", "Sai.",
+                List.of()),
                 responses.toRevisionDecision(new RevisionDecisionView(ReviewOutcome.REJECTED, decidedAt, null,
-                        List.of(), RejectionGroup.WRONG_UNIT, "Sai.")));
+                        List.of(), RejectionGroup.WRONG_UNIT, "Sai.", List.of())));
     }
 
     @Test
@@ -176,7 +192,7 @@ class ListingReviewConverterTest {
                                              RevisionReviewView.Freshness freshness) {
         return new RevisionReviewView(LISTING, "TD-7K3M-Q9TX", 3, RevisionStatus.PENDING_REVIEW, 11L, false,
                 List.of(ReviewIneligibility.NOT_A_REVIEWER, ReviewIneligibility.LISTING_ARCHIVED), advertising,
-                advertising == null ? TermsMatch.NONE : TermsMatch.PENDING_START, unit, freshness, ReviewCheck.VERSION_1);
+                advertising == null ? TermsMatch.NONE : TermsMatch.PENDING_START, unit, freshness, ReviewCheck.VERSION_2);
     }
 
     private static ListingUnitSnapshotResponse unitSnapshot() {

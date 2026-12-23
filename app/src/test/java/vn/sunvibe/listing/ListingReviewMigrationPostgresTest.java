@@ -131,7 +131,7 @@ class ListingReviewMigrationPostgresTest {
 				refused("ck_listing_revision_reviews_reasons",
 						() -> insertReview(revision(listing), "NEEDS_CHANGES", null, null, null, "Ghi chú")),
 				refused("ck_listing_revision_reviews_reasons",
-						() -> insertReview(revision(listing), "NEEDS_CHANGES", null, "PHOTO_NOT_ACCEPTED", null,
+						() -> insertReview(revision(listing), "NEEDS_CHANGES", null, "PHOTO_TOO_DARK", null,
 								"Ghi chú")),
 				refused("ck_listing_revision_reviews_reasons",
 						() -> insertReview(revision(listing), "NEEDS_CHANGES", null, "OTHER,", null, "Ghi chú")),

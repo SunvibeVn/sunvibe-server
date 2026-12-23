@@ -48,10 +48,11 @@ class ListingReviewOpenApiTest {
 			"ListingRevisionDecisionRequest", "ListingRevisionDecision", "ListingUnitLocation");
 	private static final List<String> REVIEW_REASONS = List.of("NOT_A_REVIEWER", "AUTHOR", "ASSIGNED_SALE",
 			"NOT_PENDING", "LISTING_ARCHIVED");
-	private static final List<String> CHECKS = List.of("CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES",
-			"TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT");
-	private static final List<String> CHANGE_REASONS = List.of("CONTENT_MISMATCH", "TEXT_RULE_VIOLATION",
-			"MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER");
+	private static final List<String> CHECKS = List.of("CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES",
+			"TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT",
+			"EARLIER_LISTINGS_CHECKED");
+	private static final List<String> CHANGE_REASONS = List.of("CONTENT_MISMATCH", "PHOTO_NOT_ACCEPTED",
+			"PHOTO_OUTSIDE_CONSENT", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER");
 	private static final List<String> REJECTION_GROUPS = List.of("SUSPECTED_FRAUD", "WRONG_UNIT", "SERIOUS_VIOLATION",
 			"OTHER");
 
@@ -108,7 +109,7 @@ class ListingReviewOpenApiTest {
 		assertEquals(Map.of(
 				"getListingReviewQueue", List.of("200", "401", "403", "500"),
 				"getListingRevisionReview", List.of("200", "401", "403", "404", "500"),
-				"decideListingRevision", List.of("200", "400", "401", "403", "404", "409", "500"),
+				"decideListingRevision", List.of("200", "400", "401", "403", "404", "409", "422", "500"),
 				"getListingRevisionDecision", List.of("200", "401", "403", "404"),
 				"openListingUnitLocation", List.of("200", "401", "403", "404", "409", "500"),
 				"copyListingRevision", List.of("201", "400", "401", "403", "404", "409", "500")), statuses);
@@ -129,13 +130,14 @@ class ListingReviewOpenApiTest {
 		codes.put("getListingRevisionReview 403", List.of("SALE_LEADER", "SALES_MANAGER", "ADMIN", "LISTING_REVIEWER"));
 		codes.put("getListingRevisionReview 404", List.of("NOT_FOUND"));
 		codes.put("decideListingRevision 400", List.of("VALIDATION_FAILED", "MALFORMED_REQUEST",
-				"decisionMatchesOutcome"));
+				"decisionMatchesOutcome", "notAcceptedPhotoIds"));
 		codes.put("decideListingRevision 403", List.of("LISTING_REVIEWER", "ADMIN", "REVIEWER_NOT_INDEPENDENT",
 				"reasons.AUTHOR", "reasons.ASSIGNED_SALE"));
 		codes.put("decideListingRevision 404", List.of("NOT_FOUND"));
 		codes.put("decideListingRevision 409", List.of("LISTING_ARCHIVED", "CONCURRENT_MODIFICATION",
 				"REVISION_NOT_PENDING", "REVISION_TERMS_MISMATCH", "TAKEDOWN_HANDLING_MISMATCH", "handlingNote.REQUIRED",
 				"handlingNote.NOT_EXPECTED"));
+		codes.put("decideListingRevision 422", List.of("PHOTO_NOT_IN_REVISION"));
 		codes.put("getListingRevisionDecision 403", List.of("SALE", "SALE_LEADER", "SALES_MANAGER", "ADMIN",
 				"LISTING_REVIEWER"));
 		codes.put("getListingRevisionDecision 404", List.of("NOT_FOUND"));
@@ -189,9 +191,9 @@ class ListingReviewOpenApiTest {
 		expectedProperties.put("ListingReviewFreshness", List.of("confirmedOn", "deadlinePassed", "latestValid",
 				"validThrough"));
 		expectedProperties.put("ListingRevisionDecisionRequest", List.of("changeReasons", "checks", "dataVersion",
-				"handlingNote", "note", "outcome", "rejectionGroup"));
+				"handlingNote", "notAcceptedPhotoIds", "note", "outcome", "rejectionGroup"));
 		expectedProperties.put("ListingRevisionDecision", List.of("changeReasons", "checklistVersion", "decidedAt",
-				"note", "outcome", "rejectionGroup"));
+				"notAcceptedPhotoIds", "note", "outcome", "rejectionGroup"));
 		expectedProperties.put("ListingUnitLocation", List.of("locationLabel", "street", "unitCode", "wardName"));
 		assertEquals(expectedProperties, properties);
 		Map<String, List<String>> expectedRequired = new LinkedHashMap<>(expectedProperties);
@@ -204,8 +206,8 @@ class ListingReviewOpenApiTest {
 		expectedNullable.put("ListingReviewAdvertising", List.of("endDate", "pending", "termsInEffect"));
 		expectedNullable.put("ListingReviewUnit", List.of("availability", "unitCode"));
 		expectedNullable.put("ListingReviewFreshness", List.of("confirmedOn", "latestValid", "validThrough"));
-		expectedNullable.put("ListingRevisionDecisionRequest", List.of("changeReasons", "checks", "handlingNote", "note",
-				"rejectionGroup"));
+		expectedNullable.put("ListingRevisionDecisionRequest", List.of("changeReasons", "checks", "handlingNote",
+				"notAcceptedPhotoIds", "note", "rejectionGroup"));
 		expectedNullable.put("ListingRevisionDecision", List.of("checklistVersion", "note", "rejectionGroup"));
 		expectedNullable.put("ListingUnitLocation", List.of("locationLabel", "street", "unitCode", "wardName"));
 		assertEquals(expectedNullable, nullable);
@@ -261,9 +263,11 @@ class ListingReviewOpenApiTest {
 
 		// the list bounds and the note's edge bound
 		JsonNode request = schemas.path("ListingRevisionDecisionRequest").path("properties");
-		assertEquals(5, request.path("checks").path("maxItems").asInt(-1), request.path("checks").toString());
-		assertEquals(5, request.path("changeReasons").path("maxItems").asInt(-1),
+		assertEquals(7, request.path("checks").path("maxItems").asInt(-1), request.path("checks").toString());
+		assertEquals(7, request.path("changeReasons").path("maxItems").asInt(-1),
 				request.path("changeReasons").toString());
+		assertEquals(20, request.path("notAcceptedPhotoIds").path("maxItems").asInt(-1),
+				request.path("notAcceptedPhotoIds").toString());
 		assertEquals(4000, request.path("note").path("maxLength").asInt(-1));
 		assertEquals(4000, request.path("handlingNote").path("maxLength").asInt(-1));
 		assertEquals("int64", request.path("dataVersion").path("format").asString());

@@ -28,7 +28,7 @@ class ListingDecideTest {
     @Test
     void decide_approvalWithWaitingApproval_cancelsFirstThenApproves() {
         Listing listing = forCommand(3, approved(2), pending(3));
-        RevisionDecision decision = RevisionDecision.approved("R3", 3, ReviewCheck.VERSION_1, "V1", NOW);
+        RevisionDecision decision = RevisionDecision.approved("R3", 3, ReviewCheck.VERSION_2, "V1", NOW);
 
         ListingRevision decided = listing.decide(3, decision, "H1", "H0", NOW);
 
@@ -52,7 +52,7 @@ class ListingDecideTest {
     @Test
     void decide_approvalAlone_oneEntryOneChange() {
         Listing listing = forCommand(1, pending(1));
-        RevisionDecision decision = RevisionDecision.approved("R1", 1, ReviewCheck.VERSION_1, "V1", NOW);
+        RevisionDecision decision = RevisionDecision.approved("R1", 1, ReviewCheck.VERSION_2, "V1", NOW);
 
         ListingRevision decided = listing.decide(1, decision, "H1", "H0", NOW);
 
@@ -91,7 +91,7 @@ class ListingDecideTest {
         for (RevisionStatus status : List.of(RevisionStatus.DRAFT, RevisionStatus.CANCELLED, RevisionStatus.APPROVED,
                 RevisionStatus.LIVE, RevisionStatus.REPLACED)) {
             Listing listing = forCommand(2, withStatus(2, status));
-            RevisionDecision decision = RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_1, "V1", NOW);
+            RevisionDecision decision = RevisionDecision.approved("R2", 2, ReviewCheck.VERSION_2, "V1", NOW);
 
             RevisionStateException refused = assertThrows(RevisionStateException.class,
                     () -> listing.decide(2, decision, "H1", "H0", NOW), status.name());

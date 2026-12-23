@@ -298,6 +298,57 @@ app:
       # owner's): trimmed, at most 40 characters without control characters, else the start-up stops. Empty (the
       # default) means none, and the answer carries null.
       value: ${LISTING_COMPANY_CHANNEL:}
+    media:
+      # Listing photos (listing-publish E06-S11 spec 5.6): uploads stay off in every committed profile; opening them in
+      # an environment is the owner's act and needs a store and a spool folder. ListingPhotoConfig checks these at
+      # start-up: a local store only in dev, test and lan, and no bucket, access key or local root shared with
+      # app.survey.media (ADR-013 decision 2).
+      upload-enabled: false
+      # The staff read of the photos' images (listing-publish E06-S13 spec 5.6): off is a stop for an incident, answered
+      # with 503. While the store is none no image can exist.
+      serving-enabled: true
+      # none, local or s3
+      store: none
+      local:
+        root: ""
+      # The private folder a photo body passes through before it is stored
+      spool-dir: ""
+      s3:
+        endpoint: ""
+        quarantine-bucket: ""
+        media-bucket: ""
+        region: auto
+        # ADR-002: the listing's own R2 token only from env vars; empty while the store is none
+        access-key-id: ${LISTING_MEDIA_S3_ACCESS_KEY_ID:}
+        secret-access-key: ${LISTING_MEDIA_S3_SECRET_ACCESS_KEY:}
+      # How many photo bodies one instance takes at a time; an uploader holds at most 3 of them
+      bodies-per-instance: 16
+      # The scan and the processing of listing photos (listing-publish E06-S12 spec 5.6) stay off in every committed
+      # profile. Turning them on in an environment is the owner's act, before uploads are opened there: it needs the
+      # store above, a scanner and a processor instance of the listing's own. ListingPhotoProcessingConfig checks these at
+      # start-up: outside dev, test and lan no stub scanner, no uploads without processing and not survey's processor.
+      processing-enabled: false
+      # none, stub (dev, test and lan only) or clamav
+      scanner: none
+      clamav:
+        host: ""
+        port: 3310
+        timeout: 30s
+      processor:
+        # none or isolated
+        kind: none
+        host: ""
+        port: 7300
+        # The processing image digest, or dev-<libvips version>; stored on every variant
+        version: ""
+      worker:
+        # How long one instance waits between two looks for a photo to check
+        poll: 5s
+      sweep:
+        # The sweep of photos that never finished and of objects nothing names; it runs wherever a store is configured.
+        # Only a clean sweep opens the photo intake, so the first one comes soon after the start.
+        start-delay: 10s
+        interval: 5m
   survey:
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
