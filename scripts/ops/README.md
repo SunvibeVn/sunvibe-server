@@ -73,6 +73,8 @@ Each line has to be true, with its evidence in the record:
    | `BROKERAGE_OWNER_SENDING_ENABLED` | `false` | `false` | the owner, after the legal evidence gap SV-180; no section yet |
 
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
+8. The owner has read the eighteen migrations of the landlord record (C3 names them) and the record holds the date: that
+   read is due before the first real data (SV-353).
 
 ### A2. The day
 
@@ -253,9 +255,13 @@ Only for a database that already holds rows; on an empty one these files meet no
 `create_landlord_parties` to `index_inventory_access_logs_landlord_user`, and their heads say what each one locks. Tests
 ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production host.
 
-1. **Before.** `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000` that is reached, or a
-   line `STOP unless 0` that is not 0, goes to the owner. From 100,000 rows on, the `index_` files of that table have to
-   be built `CONCURRENTLY`. That is decided **before this release is built**: a committed file cannot be replaced.
+1. **Before.** Where the database holds real data, the owner has read the eighteen files and the record holds the date;
+   otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000`
+   that is reached, or a line `STOP unless 0` that is not 0, goes to the owner. From 100,000 rows on, the `index_` files
+   of that table have to be built `CONCURRENTLY`. That is decided **before this release is built**: a committed file
+   cannot be replaced.
+   On a database whose history ends before `V202611061013` the script stops with "does not exist". Count `properties` and
+   `property_ownerships` by hand there; the other two tables are created empty by the same start.
 2. **When.** Not while the nightly backup runs (section 10): a dump holds every table, and the files
    `add_party_to_inventory_owner_proofs`, `add_party_to_property_ownerships`, `allow_null_properties_owner_id` and
    `add_party_to_inventory_access_logs` need theirs alone for a moment. An older server can write on the schema after
@@ -266,7 +272,8 @@ ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production
    - `owner_rows_disagree` is the baseline of SV-261. It also counts a property with two valid `OWNER` rows of one user,
      which the API reads as one owner.
    - `staff_without_phone` has to be 0 before the paper path is turned on (SV-398). It also counts an account whose
-     phone stands in `username` only, which the staff phone rule does find: the count errs on the safe side.
+     phone stands in `username` only, which the staff phone rule does find. **0 is not enough:** the script counts
+     missing phones, not whether an ADMIN entered a phone or its holder verified it, which the spec asks for as well.
 
 **Go back.** The build of the release before starts on this schema: Flyway ignores later versions that already ran. No
 `NOT NULL` is put back, and a wrong file is mended by a new one, never edited or undone by hand.
