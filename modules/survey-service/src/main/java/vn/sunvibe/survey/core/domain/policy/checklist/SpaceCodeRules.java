@@ -49,7 +49,7 @@ final class SpaceCodeRules {
             return null;
         }
         if (holdsPhoneNumber(code)) {
-            check.add(path, path + " looks like it holds a phone number: write a shorter code.");
+            check.add(path, path + " looks like it holds a phone number, which must not be stored: write another code.");
             return null;
         }
         return code;
@@ -72,8 +72,8 @@ final class SpaceCodeRules {
     }
 
     /**
-     * In a code every separator stands between digits as a space does, so a room number beside a phone number does not
-     * hide it. This finds every number the code as typed holds. Free text keeps the detector's own rule.
+     * In a code every separator stands between digits as a space does, which finds every number the code as typed holds.
+     * Free text has its own rule.
      */
     private static boolean holdsPhoneNumber(String code) {
         return PhoneNumberDetector.containsVietnamesePhoneNumber(SEPARATORS.matcher(code).replaceAll(" "));

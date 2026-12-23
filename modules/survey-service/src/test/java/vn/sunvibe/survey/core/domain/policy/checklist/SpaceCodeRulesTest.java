@@ -35,7 +35,7 @@ class SpaceCodeRulesTest {
 
     private static final JsonNode TABLE = table();
     private static final Map<String, String> MESSAGES = Map.of(
-            "phone", " looks like it holds a phone number: write a shorter code.",
+            "phone", " looks like it holds a phone number, which must not be stored: write another code.",
             "noLetterOrDigit", " must hold at least one letter or digit.");
     /** The vowels a tone mark can stand on, and the five tone marks. */
     private static final String VOWELS = "aăâeêioôơuưy";
