@@ -14,9 +14,11 @@ const TESTS = join(REPO_DIR, "app", "src", "test", "java");
 const sources = readdirSync(TESTS, { recursive: true }).filter((name) => name.endsWith(".java"))
   .map((name) => read(join(TESTS, name)));
 
-// The two ways the tests leave the app folder: Path.of("..", "docker", ...) and, from user.dir, resolveSibling("docker")
+// How the tests leave the app folder: Path.of("..", "docker", ...), "../api/openapi.json", and from user.dir
+// resolveSibling("docker")
 const paths = new Set(sources.flatMap((source) => [
   ...[...source.matchAll(/Path\.of\(\s*"\.\."((?:\s*,\s*"[^"]*")+)/g)].map(([, rest]) => literals(rest).join("/")),
+  ...[...source.matchAll(/"\.\.\/([^"]+)"/g)].map(([, path]) => path),
   ...[...source.matchAll(/getProperty\("user\.dir"\)\)\s*\.resolveSibling\(("[^"]*")\)((?:\s*\.resolve\("[^"]*"\))*)/g)]
     .map(([, first, rest]) => literals(first + rest).join("/")),
 ]));
@@ -28,6 +30,7 @@ const declared = [...(task ?? "").matchAll(/^ +(?:inputs\.files?\()?rootProject\
 test("the paths and the declared inputs are found", () => {
   assert.ok(paths.has("docker/clamav/compose.yaml"), [...paths].join(", "));
   assert.ok(paths.has("docker/media-processor"), [...paths].join(", "));
+  assert.ok(paths.has("api/openapi.json"), [...paths].join(", "));
   assert.ok(declared.includes("api/openapi.json"), declared.join(", "));
 });
 
