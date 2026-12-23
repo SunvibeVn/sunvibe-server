@@ -96,7 +96,8 @@ public final class ListingTextRules {
 
     /**
      * NFKC, without U+200B to U+200D, U+2060 and U+FEFF, every run of white space as one space, U+3002 as a dot. The
-     * characters of {@link #isUnseen} go first, so that a letter and the accent behind one of them are composed.
+     * characters of {@link #isUnseen} go first and the ones of {@link #looksLikeASpace} become a space first, so that a
+     * letter and the accent behind an unseen character are composed.
      */
     private static String copyOf(String text) {
         String compatible = Normalizer.normalize(withoutUnseen(text), Normalizer.Form.NFKC);
@@ -123,33 +124,36 @@ public final class ListingTextRules {
 
     /**
      * The text without the characters of {@link #isUnseen} and with a space for the ones of {@link #looksLikeASpace}. A
-     * character directly behind an emoji that becomes a letter in NFKC stays: it keeps that letter apart from the next
-     * word.
+     * character directly behind a sign that becomes a letter or a digit in NFKC stays: it keeps that letter apart from
+     * the next word.
      */
     private static String withoutUnseen(String text) {
         StringBuilder seen = new StringBuilder(text.length());
-        boolean behindLetterEmoji = false;
+        boolean behindLetterSign = false;
         for (int index = 0; index < text.length(); ) {
             int codePoint = text.codePointAt(index);
             index += Character.charCount(codePoint);
             if (looksLikeASpace(codePoint)) {
                 seen.append(' ');
-            } else if (behindLetterEmoji || !isUnseen(codePoint)) {
+            } else if (behindLetterSign || !isUnseen(codePoint)) {
                 seen.appendCodePoint(codePoint);
             }
-            behindLetterEmoji = becomesALetter(codePoint);
+            behindLetterSign = becomesALetter(codePoint);
         }
         return seen.toString();
     }
 
-    /** An emoji such as U+2139 or U+2122, which NFKC writes with letters. */
+    /**
+     * A sign such as U+2122 or U+2460, which NFKC writes with letters or digits. A letter in another form, accented or
+     * of full width, is no sign; the emoji U+2139 is one, though its category is a letter.
+     */
     private static boolean becomesALetter(int codePoint) {
-        if (codePoint < 0x80 || !Character.isEmoji(codePoint)) {
+        if (codePoint < 0x80 || (Character.isLetterOrDigit(codePoint) && !Character.isEmoji(codePoint))) {
             return false;
         }
-        String emoji = Character.toString(codePoint);
-        String compatible = Normalizer.normalize(emoji, Normalizer.Form.NFKC);
-        return !compatible.equals(emoji) && compatible.codePoints().anyMatch(Character::isLetterOrDigit);
+        String sign = Character.toString(codePoint);
+        String compatible = Normalizer.normalize(sign, Normalizer.Form.NFKC);
+        return !compatible.equals(sign) && compatible.codePoints().anyMatch(Character::isLetterOrDigit);
     }
 
     /**
@@ -182,13 +186,12 @@ public final class ListingTextRules {
     }
 
     /**
-     * Characters that show nothing of their own: the combining grapheme joiner, the Hangul fillers of a syllable, two
-     * Khmer vowels, the Mongolian selectors, the variation selectors, two Gondi signs and the code points that Unicode
-     * reserves for such characters (U+2065, U+FFF0 to U+FFF8, U+E0000 to U+E0FFF).
+     * Characters that show nothing of their own: the combining grapheme joiner, two Khmer vowels, the Mongolian
+     * selectors and vowel separator, the variation selectors, two Gondi signs and the code points that Unicode reserves
+     * for such characters (U+2065, U+FFF0 to U+FFF8, U+E0000 to U+E0FFF).
      */
     private static boolean isUnseen(int codePoint) {
         return codePoint == 0x034F
-                || codePoint == 0x115F || codePoint == 0x1160
                 || codePoint == 0x17B4 || codePoint == 0x17B5
                 || (codePoint >= 0x180B && codePoint <= 0x180F)
                 || codePoint == 0x2065
@@ -198,9 +201,10 @@ public final class ListingTextRules {
                 || (codePoint >= 0xE0000 && codePoint <= 0xE0FFF);
     }
 
-    /** The braille blank and the Hangul fillers of a full and a half width: no white space, but drawn as a blank. */
+    /** The braille blank and the Hangul fillers: no white space, but drawn as a blank. */
     private static boolean looksLikeASpace(int codePoint) {
-        return codePoint == 0x2800 || codePoint == 0x3164 || codePoint == 0xFFA0;
+        return codePoint == 0x2800 || codePoint == 0x115F || codePoint == 0x1160 || codePoint == 0x3164
+                || codePoint == 0xFFA0;
     }
 
     /** The words or phrases, each literally, as a whole between characters that are neither letters nor digits. */

@@ -9,6 +9,7 @@ import java.text.Normalizer;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -353,12 +354,26 @@ class ListingTextRulesTest {
         }
     }
 
-    /** The braille blank and the Hangul fillers of a full and of a half width read as the space they look like. */
+    /** An accented or a full width letter is a letter already: what shows nothing goes out behind it as well. */
+    @Test
+    void broken_markBehindAnyLetterOfAPhrase_forbiddenWord() {
+        List<String> phrases = Stream.concat(forbiddenPhrases(), Stream.of("ｕｙ ｔíｎ", "ＣＨÍＮＨ ＣＨỦ")).toList();
+        for (String phrase : phrases) {
+            for (Normalizer.Form form : List.of(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
+                String marked = Normalizer.normalize(phrase, form).codePoints()
+                        .mapToObj(codePoint -> Character.toString(codePoint) + "\uFE0F")
+                        .collect(Collectors.joining());
+                assertEquals(EnumSet.of(RevisionRule.FORBIDDEN_WORD), ListingTextRules.broken(marked), phrase + form);
+            }
+        }
+    }
+
+    /** The braille blank and the Hangul fillers read as the space they look like. */
     @Test
     void broken_characterThatLooksLikeASpace_verdictOfTheTextWithASpace() {
         for (String text : List.of("nhatro@gmail.com", "nha-tro.vn", "xin zalo", "chính chủ", "100%", "0905123456",
                 "Phòng trọ mới, gần chợ.")) {
-            for (String blank : List.of("\u2800", "\u3164", "\uFFA0")) {
+            for (String blank : List.of("\u2800", "\u3164", "\uFFA0", "\u115F", "\u1160")) {
                 for (int index = 0; index <= text.length(); index++) {
                     assertEquals(ListingTextRules.broken(new StringBuilder(text).insert(index, ' ').toString()),
                             ListingTextRules.broken(new StringBuilder(text).insert(index, blank).toString()),
@@ -366,7 +381,7 @@ class ListingTextRulesTest {
                 }
             }
         }
-        for (String blank : List.of("\u2800", "\u3164", "\uFFA0")) {
+        for (String blank : List.of("\u2800", "\u3164", "\uFFA0", "\u115F", "\u1160")) {
             assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("xin" + blank + "zalo"));
             assertEquals(EnumSet.of(RevisionRule.PHONE_NUMBER), ListingTextRules.broken("0905" + blank + "123456"));
             assertEquals(ListingTextRules.broken("za lo"), ListingTextRules.broken("za" + blank + "lo"));
@@ -389,7 +404,7 @@ class ListingTextRulesTest {
         for (String text : List.of("nhatro@gmail.com", "nha-tro.vn", "www.abc", "https://x", "@nhatro.abc", "zalo",
                 "chính chủ", Normalizer.normalize("chính chủ", Normalizer.Form.NFD), "100%", "0905 123 456",
                 "Phòng trọ mới, gần chợ.")) {
-            for (int mark : new int[]{0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180E, 0x180F,
+            for (int mark : new int[]{0x034F, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180E, 0x180F,
                     0x2065, 0xFE00, 0xFE0F, 0xFFF0, 0xFFF8, 0x11D45, 0x11D97, 0xE0000, 0xE0100, 0xE01EF, 0xE0FFF}) {
                 for (int index = 0; index <= text.length(); index++) {
                     String marked = new StringBuilder(text).insert(index, Character.toString(mark)).toString();
