@@ -373,6 +373,9 @@ class ChecklistSaveApiPostgresTest {
 				checklists.space(a, "P101"), checklists.space(b, "P102"))), "content.spaces");
 		assertRefused(draft, "identification", c -> c.setAll(checklists.identification("PARTS",
 				checklists.space(a, "P101"), checklists.space(b, "p101"))), "content.spaces.1.code");
+		assertRefused(draft, "identification", c -> c.setAll(checklists.identification("PARTS",
+				checklists.space(a, "Phòng 101"), checklists.space(b, Normalizer.normalize("PHÒNG 101",
+						Normalizer.Form.NFD)))), "content.spaces.1.code");
 		checklists.saved(sale, draft.id(), "identification", c -> c.setAll(checklists.identification("PARTS",
 				checklists.space(a, "P101"))));
 		assertRefused(draft, "dimensions", c -> set(c, "spaces.0.spaceId", checklists.tree(b)),

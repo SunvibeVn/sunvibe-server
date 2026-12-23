@@ -19,6 +19,13 @@ class AgreementStatementTest {
         assertEquals("Version 2 of the brokerage agreement for unit P101" + REST, AgreementStatement.text(2, "P101"));
     }
 
+    /** SV-248: the code of a surveyed space may hold Vietnamese letters; the owner reads it as it was typed. */
+    @Test
+    void text_vietnameseCode_asTyped() {
+        assertEquals("Version 2 of the brokerage agreement for unit Tầng trệt" + REST,
+                AgreementStatement.text(2, "Tầng trệt"));
+    }
+
     @Test
     void text_noCode_forThisUnit() {
         assertEquals("Version 1 of the brokerage agreement for this unit" + REST, AgreementStatement.text(1, null));
