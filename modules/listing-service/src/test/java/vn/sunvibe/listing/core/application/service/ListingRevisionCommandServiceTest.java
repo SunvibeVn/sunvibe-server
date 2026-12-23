@@ -75,7 +75,7 @@ class ListingRevisionCommandServiceTest {
     private static final long VERSION = 3L;
     private static final ListingViewer SALE_VIEWER = new ListingViewer(SALE, Set.of("ROLE_SALE"));
     private static final RevisionFeaturesInput NO_FEATURES = new RevisionFeaturesInput(null, false, false, false, null,
-            null, false, false, false, false, false, null, false);
+            null, false, false, false, false, false, null, false, false);
     private static final AgreementTermsFacts.Terms E05_IN_EFFECT = new AgreementTermsFacts.Terms(8_000_000L, "MONTHS",
             2, null, 6, 1, List.of(new AgreementTermsFacts.Fee("Điện", "AMOUNT", 3_500L, "PER_KWH"),
             new AgreementTermsFacts.Fee("Internet", "INCLUDED", null, null)));
@@ -243,14 +243,14 @@ class ListingRevisionCommandServiceTest {
         stored(draft(1));
         standing(false, SALE);
         RevisionFeaturesInput every = new RevisionFeaturesInput("BASIC", true, false, true, "SHARED", "PRIVATE", true,
-                false, true, false, true, "NOT_ALLOWED", true);
+                false, true, false, true, "NOT_ALLOWED", true, true);
 
         service.saveContent(new RevisionSaveCommand(LISTING, 1, VERSION, RevisionFixtures.TITLE, null, every),
                 SALE_VIEWER);
 
         assertEquals(new RevisionContent(RevisionFixtures.TITLE, null, new RevisionFeatures(Furnishing.BASIC, true,
                         false, true, ShareMode.SHARED, ShareMode.PRIVATE, true, false, true, false, true,
-                        Pets.NOT_ALLOWED, true)),
+                        Pets.NOT_ALLOWED, true, true)),
                 listings.stored(LISTING).orElseThrow().revisions().getFirst().content());
     }
 

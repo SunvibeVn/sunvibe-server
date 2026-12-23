@@ -107,6 +107,9 @@ public class ListingRevisionEntity {
     @Column(name = "feature_no_shared_landlord", nullable = false)
     private boolean featureNoSharedLandlord;
 
+    @Column(name = "feature_flexible_hours", nullable = false)
+    private boolean featureFlexibleHours;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "terms_source", length = 13)
     private TermsSource termsSource;

@@ -515,7 +515,7 @@ public class ListingCommandService implements ListingCommandUseCase {
                 input.kitchenOrNull() == null ? null : ShareMode.valueOf(input.kitchenOrNull()),
                 input.balcony(), input.elevator(), input.motorbikeParking(), input.carParking(), input.internet(),
                 input.petsOrNull() == null ? null : Pets.valueOf(input.petsOrNull()),
-                input.noSharedLandlord());
+                input.noSharedLandlord(), Boolean.TRUE.equals(input.flexibleHoursOrNull()));
     }
 
     /** Writes the command and answers its revision with the listing's new data version (listing BR-3). */

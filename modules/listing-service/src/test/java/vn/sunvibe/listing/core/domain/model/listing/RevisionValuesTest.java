@@ -37,7 +37,8 @@ class RevisionValuesTest {
                 () -> assertFalse(none.carParking()),
                 () -> assertFalse(none.internet()),
                 () -> assertNull(none.petsOrNull()),
-                () -> assertFalse(none.noSharedLandlord()));
+                () -> assertFalse(none.noSharedLandlord()),
+                () -> assertFalse(none.flexibleHours()));
     }
 
     @Test
@@ -87,7 +88,7 @@ class RevisionValuesTest {
     @Test
     void toString_contentFeaturesTermsUnit_hidden() {
         RevisionFeatures features = new RevisionFeatures(Furnishing.FULL, true, true, true, ShareMode.PRIVATE,
-                ShareMode.SHARED, true, true, true, true, true, Pets.ALLOWED, true);
+                ShareMode.SHARED, true, true, true, true, true, Pets.ALLOWED, true, true);
         RevisionContent content = new RevisionContent("Phòng trọ secret-title", "Mô tả secret-description", features);
         RevisionTerms.Deposit deposit = new RevisionTerms.Deposit(DepositBasis.AMOUNT, null, 7_654_321L);
         RevisionTerms.Fee fee = new RevisionTerms.Fee("secret-fee-name", FeeBasis.AMOUNT, 123_456L, ChargeUnit.PER_KWH);

@@ -84,6 +84,7 @@ abstract class ListingRevisionApiTestBase extends ListingApiTestBase {
 		features.put("internet", true);
 		features.put("pets", "NOT_ALLOWED");
 		features.put("noSharedLandlord", true);
+		features.put("flexibleHours", true);
 		return features;
 	}
 
@@ -94,7 +95,7 @@ abstract class ListingRevisionApiTestBase extends ListingApiTestBase {
 			features.put(name, null);
 		}
 		for (String name : List.of("airConditioner", "waterHeater", "fridge", "balcony", "elevator", "motorbikeParking",
-				"carParking", "internet", "noSharedLandlord")) {
+				"carParking", "internet", "noSharedLandlord", "flexibleHours")) {
 			features.put(name, false);
 		}
 		return features;

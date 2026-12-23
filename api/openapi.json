@@ -24179,6 +24179,10 @@
           "elevator" : {
             "type" : "boolean"
           },
+          "flexibleHours" : {
+            "type" : "boolean",
+            "description" : "Free hours: no curfew, and nobody watches comings and goings; false says nothing about the hours"
+          },
           "fridge" : {
             "type" : "boolean"
           },
@@ -24216,7 +24220,7 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "airConditioner", "balcony", "carParking", "elevator", "fridge", "furnishing", "internet", "kitchen", "motorbikeParking", "noSharedLandlord", "pets", "washingMachine", "waterHeater" ]
+        "required" : [ "airConditioner", "balcony", "carParking", "elevator", "flexibleHours", "fridge", "furnishing", "internet", "kitchen", "motorbikeParking", "noSharedLandlord", "pets", "washingMachine", "waterHeater" ]
       },
       "ListingFeaturesInput" : {
         "type" : "object",
@@ -24232,6 +24236,10 @@
           },
           "elevator" : {
             "type" : "boolean"
+          },
+          "flexibleHours" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Free hours: no curfew, and nobody watches comings and goings; absent or null keeps the draft's stored value"
           },
           "fridge" : {
             "type" : "boolean"
