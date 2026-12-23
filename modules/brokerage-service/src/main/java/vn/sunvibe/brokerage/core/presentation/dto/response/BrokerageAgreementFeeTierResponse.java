@@ -9,4 +9,10 @@ public record BrokerageAgreementFeeTierResponse(
         int fromMonths,
         @Schema(description = "Percent of one month's rent of the signed lease")
         int percent) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementFeeTierResponse[hidden]";
+    }
 }

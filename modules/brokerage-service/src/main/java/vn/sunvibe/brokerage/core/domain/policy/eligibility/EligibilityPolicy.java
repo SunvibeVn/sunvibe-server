@@ -57,10 +57,22 @@ public final class EligibilityPolicy {
         public Owner {
             holdings = List.copyOf(holdings);
         }
+
+        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        @Override
+        public String toString() {
+            return "Owner[holdings=" + holdings.size() + ", accountEligible=" + accountEligible + "]";
+        }
     }
 
     /** One ownership row valid today, its values as stored. */
     public record Holding(String userId, String relation, String verification) {
+
+        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        @Override
+        public String toString() {
+            return "Holding[hidden]";
+        }
     }
 
     /** The reason groups of the unit, each at most once, in the order of {@link ReasonGroup}; empty when eligible. */

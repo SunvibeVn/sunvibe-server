@@ -17,4 +17,10 @@ public record AgreementCreateCommand(String leadId, String unitId, String transa
         Objects.requireNonNull(startDate, "startDate");
         Objects.requireNonNull(endDate, "endDate");
     }
+
+    /** The type stays out: any text until the command refuses an unknown one (SV-366). */
+    @Override
+    public String toString() {
+        return "AgreementCreateCommand[" + leadId + ", " + unitId + "]";
+    }
 }

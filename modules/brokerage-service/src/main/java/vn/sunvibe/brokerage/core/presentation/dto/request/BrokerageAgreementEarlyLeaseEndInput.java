@@ -21,4 +21,10 @@ public record BrokerageAgreementEarlyLeaseEndInput(
         @Min(1) @Max(12)
         @Schema(nullable = true, minimum = "1", maximum = "12", description = "For PARTIAL_REFUND")
         Integer withinMonths) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementEarlyLeaseEndInput[hidden]";
+    }
 }

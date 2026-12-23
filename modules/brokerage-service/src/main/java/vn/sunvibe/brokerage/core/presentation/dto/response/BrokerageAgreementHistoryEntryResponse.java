@@ -25,4 +25,10 @@ public record BrokerageAgreementHistoryEntryResponse(
                 + " for an account the server does not know")
         String actorName,
         Instant occurredAt) {
+
+    /** The staff member's name stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementHistoryEntryResponse[" + type + ", " + versionNo + ", " + actorType + "]";
+    }
 }

@@ -14,4 +14,10 @@ import java.time.Instant;
  */
 public record AgreementHistoryEntryView(String type, Integer versionNoOrNull, AgreementActorType actorType,
                                         String actorNameOrNull, Instant occurredAt) {
+
+    /** The staff member's name stays out of every log line. */
+    @Override
+    public String toString() {
+        return "AgreementHistoryEntryView[" + type + ", " + versionNoOrNull + ", " + actorType + "]";
+    }
 }

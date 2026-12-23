@@ -11,4 +11,10 @@ public record BrokerageAgreementEarlyLeaseEndResponse(
         Integer refundPercent,
         @Schema(nullable = true, description = "Set for PARTIAL_REFUND: when the lease ends within this many months")
         Integer withinMonths) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementEarlyLeaseEndResponse[hidden]";
+    }
 }
