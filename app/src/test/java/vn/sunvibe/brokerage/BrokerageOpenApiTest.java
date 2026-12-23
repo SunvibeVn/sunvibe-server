@@ -551,7 +551,7 @@ class BrokerageOpenApiTest {
 		JsonNode post = contract.path("paths").path(draftPath).path("post");
 		assertEquals("openBrokerageAgreementDraft", post.path("operationId").asString());
 		assertEquals("[\"Brokerage agreement\"]", post.path("tags").toString());
-		assertTrue(post.path("security").isMissingNode(), post.toString());
+		assertEquals("[{\"bearerAuth\":[]}]", post.path("security").toString(), post.toString());
 		List<String> withTheId = new ArrayList<>();
 		contract.path("paths").properties().forEach(entry -> entry.getValue().properties().forEach(operation -> {
 			if ("openBrokerageAgreementDraft".equals(operation.getValue().path("operationId").asString())) {
@@ -594,7 +594,7 @@ class BrokerageOpenApiTest {
 			JsonNode post = path.path("post");
 			assertEquals(operation.getValue(), post.path("operationId").asString());
 			assertEquals("[\"Brokerage agreement\"]", post.path("tags").toString());
-			assertTrue(post.path("security").isMissingNode(), post.toString());
+			assertEquals("[{\"bearerAuth\":[]}]", post.path("security").toString(), post.toString());
 			List<String> withTheId = new ArrayList<>();
 			contract.path("paths").properties().forEach(entry -> entry.getValue().properties().forEach(each -> {
 				if (operation.getValue().equals(each.getValue().path("operationId").asString())) {
@@ -723,7 +723,7 @@ class BrokerageOpenApiTest {
 		JsonNode get = contract.path("paths").path(collectionPath).path("get");
 		assertEquals("listBrokerageAgreements", get.path("operationId").asString());
 		assertEquals("[\"Brokerage agreement\"]", get.path("tags").toString());
-		assertTrue(get.path("security").isMissingNode(), get.toString());
+		assertEquals("[{\"bearerAuth\":[]}]", get.path("security").toString(), get.toString());
 		assertEquals(List.of("get " + collectionPath), operationsWithId("listBrokerageAgreements"));
 
 		Map<String, JsonNode> parameters = parameters(get);
@@ -809,7 +809,7 @@ class BrokerageOpenApiTest {
 		JsonNode get = path.path("get");
 		assertEquals("getBrokerageAgreementHistory", get.path("operationId").asString());
 		assertEquals("[\"Brokerage agreement\"]", get.path("tags").toString());
-		assertTrue(get.path("security").isMissingNode(), get.toString());
+		assertEquals("[{\"bearerAuth\":[]}]", get.path("security").toString(), get.toString());
 		assertEquals(List.of("get " + historyPath), operationsWithId("getBrokerageAgreementHistory"));
 
 		Map<String, JsonNode> parameters = parameters(get);
@@ -893,7 +893,7 @@ class BrokerageOpenApiTest {
 			assertEquals(operation.getValue().get(0), post.path("operationId").asString(), path);
 			assertEquals(List.of("post " + path), operationsWithId(operation.getValue().get(0)));
 			assertEquals("[\"Brokerage agreement\"]", post.path("tags").toString());
-			assertTrue(post.path("security").isMissingNode(), post.toString());
+			assertEquals("[{\"bearerAuth\":[]}]", post.path("security").toString(), post.toString());
 			assertEquals("#/components/schemas/" + operation.getValue().get(1),
 					post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 			JsonNode responses = post.path("responses");
@@ -1157,7 +1157,7 @@ class BrokerageOpenApiTest {
 		assertEquals(operationId, post.path("operationId").asString());
 		assertEquals(List.of("post " + path), operationsWithId(operationId));
 		assertEquals("[\"Brokerage agreement\"]", post.path("tags").toString());
-		assertTrue(post.path("security").isMissingNode(), post.toString());
+		assertEquals("[{\"bearerAuth\":[]}]", post.path("security").toString(), post.toString());
 		assertEquals("#/components/schemas/" + requestSchema,
 				post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 		JsonNode responses = post.path("responses");

@@ -88,7 +88,7 @@ class ListingStopOpenApiTest {
 			if (!"[\"Listing\"]".equals(operation.path("tags").toString())) {
 				wrong.add(operationId + " tags " + operation.path("tags"));
 			}
-			if (operation.has("security")) {
+			if (!"[{\"bearerAuth\":[]}]".equals(operation.path("security").toString())) {
 				wrong.add(operationId + " security " + operation.path("security"));
 			}
 			JsonNode responses = operation.path("responses");
