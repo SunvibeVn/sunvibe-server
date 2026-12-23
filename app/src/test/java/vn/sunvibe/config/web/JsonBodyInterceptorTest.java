@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -50,12 +51,15 @@ class JsonBodyInterceptorTest {
         assertEquals(List.of(MediaType.APPLICATION_JSON), refusal.getHeaders().getAccept());
     }
 
-    /** Through the module's own handler, whatever the field names. Its contract names no 415, so not over HTTP. */
+    /** Behind the firewall and through the module's own handler. Its contract names no 415, so not over HTTP. */
     @ParameterizedTest
     @ValueSource(strings = { "field=1", "field%0AName=1" })
     void form_publicIntake_isAnswered415(String form) throws Exception {
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new OwnerIntakeController(null, null, null))
-                .setControllerAdvice(new AcquisitionExceptionHandler()).addInterceptors(interceptor).build();
+                .setControllerAdvice(new AcquisitionExceptionHandler()).addInterceptors(interceptor)
+                .addFilters((request, response, chain) -> chain.doFilter(
+                        new StrictHttpFirewall().getFirewalledRequest((HttpServletRequest) request), response))
+                .build();
 
         mvc.perform(post("/api/v1/public/owner-intake-requests").contentType(FORM).content(form))
                 .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
