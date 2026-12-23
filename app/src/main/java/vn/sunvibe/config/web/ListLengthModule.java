@@ -26,7 +26,7 @@ import tools.jackson.databind.type.CollectionType;
  * needs to refuse the list, so a list within its limit is read whole and a longer one is refused with 400.
  * <p>
  * Boot adds the module to the application's JSON mapper, so it holds for the strict converters built from that mapper too,
- * and {@link JsonBodiesConfig} lets no other converter read a body.
+ * and {@link JsonBodyConfig} lets no other converter read a body.
  * The annotation must be one something checks: {@code @Valid} on the body, or the rules of the domain as for the survey
  * checklist. {@code RequestListLengthTest} holds that for every body.
  */

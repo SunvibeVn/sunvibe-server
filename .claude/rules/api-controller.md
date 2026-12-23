@@ -45,7 +45,7 @@ Use `review-policy.md` for evidence/severity; access control is in `security.md`
   framework's own 4xx statuses and headers (405 `Allow`, 415 `Accept`). See `../docs/known-issues.md`, 2026-10-15 and
   2026-10-21.
 - **Mandatory:** a request body is JSON and is read by a converter built from the application's JSON mapper.
-  `JsonBodiesConfig` (app) leaves out the converter a library adds for another format, which then answers 415.
+  `JsonBodyConfig` (app) leaves out the converter a library adds for another format and refuses a form: both answer 415.
 - **Mandatory:** the length of a list is checked before its elements. Every list in a request body, nested ones too, states
   its maximum as `@Size(max = n)` on the record component, with the number the brief, the spec or the domain gives. None
   given is a question for whoever decides the brief; a decided technical ceiling says so in a comment
