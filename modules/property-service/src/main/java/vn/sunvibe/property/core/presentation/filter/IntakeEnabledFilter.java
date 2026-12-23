@@ -28,11 +28,11 @@ import java.util.List;
  * The switches of the inventory intake (property-create intake A-11, D5-17), both off unless an environment turns one
  * on. While the intake is off every path of it answers 404, and while direct create is off so does POST
  * /api/v1/properties. It runs after Spring Security, as OwnerIntakeEnabledFilter does, so a call with no token still gets
- * its 401 and any token gets the 404, and the answer carries the correlation id and the CORS headers. Paths match as MVC
- * and Security match them.
+ * its 401 and any token gets the 404, and the answer carries the correlation id and the CORS headers. It runs before the
+ * filter that bounds the body, so a closed route reads nothing. Paths match as MVC and Security match them.
  */
 @Component
-@Order(-1)
+@Order(-2)
 public class IntakeEnabledFilter extends OncePerRequestFilter {
 
     private static final String NOT_FOUND_MESSAGE = "The resource was not found.";

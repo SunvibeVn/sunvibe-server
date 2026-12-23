@@ -164,8 +164,8 @@ class OwnerIntakeBodyLimitFilterTest {
 	}
 
 	/**
-	 * A name that is not even a valid charset name. Set after the filter: the mock would hand it to the path matching
-	 * too, which Tomcat does not (OwnerIntakeApiPostgresTest covers it end to end).
+	 * A name that is not even a valid charset name, set after the filter (OwnerIntakeApiPostgresTest covers it end to
+	 * end).
 	 */
 	@Test
 	void getReader_invalidCharsetName_throwsUnsupportedEncodingException() throws Exception {
@@ -189,6 +189,26 @@ class OwnerIntakeBodyLimitFilterTest {
 		filter.doFilter(request, new MockHttpServletResponse(), chain);
 
 		assertEquals("{\"a\":1}", chain.getRequest().getReader().readLine());
+	}
+
+	/**
+	 * Matched as Spring MVC matches it (SV-019): UTF-8 segments and no matrix parameters, whatever charset the request
+	 * names.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "/api/v1/public/owner-intake-%72equests", "/api/v1/public;x=1/owner-intake-requests" })
+	void doFilter_pathWrittenAnotherWay_hasTheSameLimit(String uri) throws Exception {
+		MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
+		request.setContentType("application/json");
+		request.setCharacterEncoding("UTF-16");
+		request.setContent(new byte[16 * 1024 + 1]);
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		filter.doFilter(request, response, chain);
+
+		assertNull(chain.getRequest());
+		assertEquals(413, response.getStatus());
 	}
 
 	private static MockHttpServletRequest intakeRequest(String contentType, String body) {

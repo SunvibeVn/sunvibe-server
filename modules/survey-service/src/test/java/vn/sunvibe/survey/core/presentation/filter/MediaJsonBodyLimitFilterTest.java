@@ -103,6 +103,19 @@ class MediaJsonBodyLimitFilterTest {
         }
     }
 
+    /** Matched as Spring MVC matches it (SV-019): UTF-8 segments, no matrix parameters, whatever charset is named. */
+    @Test
+    void pathWrittenAnotherWay_isFiltered() {
+        for (String path : List.of("/api/v1/staff/survey-checklists/01JCHECK000000000000000001/%6dedia",
+                "/api/v1/staff/survey-media/01JMED1A000000000000000001/remov%61l",
+                "/api/v1/staff;x=1/survey-media/01JMED1A000000000000000001/hold")) {
+            MockHttpServletRequest request = post(path, "application/json", new byte[0]);
+            request.setCharacterEncoding("UTF-16");
+
+            assertFalse(filter.shouldNotFilter(request), path);
+        }
+    }
+
     /** A body sent without a length (chunked): the container reports -1. */
     private static MockHttpServletRequest chunked(String path, String contentType, byte[] body) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", path) {

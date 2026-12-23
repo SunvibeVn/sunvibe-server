@@ -14,9 +14,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.RequestPath;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.util.UrlPathHelper;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import tools.jackson.databind.ObjectMapper;
 import vn.sunvibe.acquisition.core.presentation.controller.OwnerIntakeController;
 import vn.sunvibe.acquisition.core.presentation.exception.AcquisitionExceptionHandler;
@@ -46,6 +48,7 @@ import java.util.List;
 @Order(0)
 public class OwnerIntakeBodyLimitFilter extends OncePerRequestFilter {
 
+    private static final PathPattern INTAKE_PATH = PathPatternParser.defaultInstance.parse(OwnerIntakeController.PATH);
     /** The body types the intake endpoint reads (those of the JSON message converter). */
     private static final List<MediaType> ACCEPTED_TYPES =
             List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));
@@ -56,10 +59,14 @@ public class OwnerIntakeBodyLimitFilter extends OncePerRequestFilter {
         this.objectMapper = objectMapper;
     }
 
-    /** Decoded, normalised path, the way Spring MVC routes it (like the rate limiter). */
+    /**
+     * Matched the way Spring MVC and Spring Security match it (security.md, SV-019): path segments decoded as UTF-8 and
+     * matrix parameters dropped; the client's character encoding is not used.
+     */
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
-        return !OwnerIntakeController.PATH.equals(UrlPathHelper.defaultInstance.getPathWithinApplication(request));
+        return !INTAKE_PATH.matches(
+                RequestPath.parse(request.getRequestURI(), request.getContextPath()).pathWithinApplication());
     }
 
     @Override
