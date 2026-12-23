@@ -45,6 +45,7 @@ import vn.sunvibe.survey.core.domain.policy.checklist.DecisionPolicy;
 import vn.sunvibe.survey.core.domain.policy.checklist.ReviewerExclusion;
 import vn.sunvibe.survey.core.domain.policy.common.CurrentVisitPolicy;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyText;
+import vn.sunvibe.survey.core.domain.policy.media.MediaLimits;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDecisionDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistEvidenceDomainRepository;
@@ -210,6 +211,9 @@ public class ChecklistDecider {
         List<EvidenceRejection> rejections = new ArrayList<>();
         if (command.rejectedEvidence() == null) {
             violations.add(new Violation("rejectedEvidence", "rejectedEvidence is required."));
+        } else if (command.rejectedEvidence().size() > MediaLimits.MAX_SELECTED) {
+            violations.add(new Violation("rejectedEvidence", "rejectedEvidence must hold at most "
+                    + MediaLimits.MAX_SELECTED + " photos."));
         } else {
             for (int i = 0; i < command.rejectedEvidence().size(); i++) {
                 DecideChecklistCommand.RejectedEvidence mark = command.rejectedEvidence().get(i);

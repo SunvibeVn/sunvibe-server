@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -502,7 +503,7 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 		Written before = written(chain);
 		long dataVersion = rowVersion(chain.agreementId());
 		String today = today().toString();
-		List<String> bad = List.of("", "   ", "A\u0000B", "A‮B");
+		List<String> bad = List.of("", "   ", "A\u0000B", "A\u202EB");
 		for (String value : bad) {
 			assertBadField(activate(manager, chain.agreementId(), dataVersion, 1, ActivationStatement.VERSION, value, today,
 					NAME, TITLE), "documentNumber", value);
@@ -643,8 +644,8 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 				+ "\"allowedValues\":[\"DOCUMENT_DIFFERS\",\"SIGNER_NOT_OWNER\",\"RECORD_WRONG\",\"OWNER_DENIED\"]}]");
 		assertBadField(refuse(manager, chain.agreementId(), dataVersion, 1, "DOCUMENT_DIFFERS", "n".repeat(501)), "note",
 				"n".repeat(501));
-		assertBadField(refuse(manager, chain.agreementId(), dataVersion, 1, "DOCUMENT_DIFFERS", "Rent‮differs"),
-				"note", "Rent‮differs");
+		assertBadField(refuse(manager, chain.agreementId(), dataVersion, 1, "DOCUMENT_DIFFERS", "Rent\u202Ediffers"),
+				"note", "Rent\u202Ediffers");
 		assertEquals(before, written(chain));
 	}
 
@@ -673,7 +674,10 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 
 	// ==================== NT-1, OW-1, RT-1, EV-1 ====================
 
-	/** NT-1 (US-3 AC-5; BR-17; S6-D13): one neutral notice for the owner; none without a verified address; none on refusal. */
+	/**
+	 * NT-1 (US-3 AC-5; BR-17; E05-S11 spec S11-D10): no activation or refusal leaves an email notice, whether the owner's
+	 * address is verified or not.
+	 */
 	@Test
 	void activate_anyOwner_noNoticeRow() throws Exception {
 		Chain chain = confirmed();
@@ -967,6 +971,24 @@ class AgreementActivationApiPostgresTest extends IntakeApiTestBase {
 			assertTrue(activation.path(field).isNull(), field);
 		}
 		assertTrue(read.path("advertising").path("allowed").asBoolean(), read.path("advertising").toString());
+	}
+
+	/** AV-1, SV-363 (m-2): a call time sent with Vietnam's offset is the same instant as its UTC form. */
+	@Test
+	void activate_callTimeWithVietnamOffset_storedAsTheSameInstant() throws Exception {
+		Chain chain = recorded();
+		Instant calledAt = recordedMinute(chain.agreementId());
+		String sent = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssxxx").format(calledAt.atZone(VIETNAM));
+		assertTrue(sent.endsWith("+07:00"), sent);
+		Map<String, Object> body = paperBody(rowVersion(chain.agreementId()), 1, PaperActivationStatement.VERSION, null);
+		body.put("ownerCalledAt", sent);
+
+		Result answer = activation(manager, chain.agreementId(), body);
+
+		assertEquals(204, answer.status(), answer.rawBody());
+		assertEquals(calledAt, instant(versionRow(chain.agreementId(), 1).get("owner_called_at")));
+		assertEquals(calledAt, Instant.parse(detail(manager, chain.agreementId()).path("versions").path(0)
+				.path("activation").path("ownerCalledAt").asString()));
 	}
 
 	/**
