@@ -27,12 +27,13 @@ public @interface StorableListingTitle {
 
     Class<? extends Payload>[] payload() default {};
 
-    /** Checks the title in the form the revision would store it. */
+    /** Bounds the text first, so a long text is never normalized, then checks it in the form the revision stores. */
     class Validator implements ConstraintValidator<StorableListingTitle, String> {
 
         @Override
         public boolean isValid(String value, ConstraintValidatorContext context) {
-            return value == null || RevisionContent.titleStorable(RevisionContent.normalized(value));
+            return value == null || (value.length() <= RevisionContent.TITLE_EDGE_UNITS
+                    && RevisionContent.titleStorable(RevisionContent.normalized(value)));
         }
     }
 }
