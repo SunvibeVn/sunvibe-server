@@ -15,6 +15,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
+import vn.sunvibe.EmptyTablePlan;
 import vn.sunvibe.survey.core.infrastructure.persistence.support.MediaSql;
 
 /**

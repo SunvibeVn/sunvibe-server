@@ -2,14 +2,12 @@ package vn.sunvibe.listing.core.application.service;
 
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 
-import java.util.Locale;
-
 /**
  * Reads the text staff type or paste into the code lookup as one listing code, or none (listing-detail BR-16, US-12
  * AC-1, E-25; E07-S15b spec section 4.1, E07S15b-D2, D25). A text holding {@code /} is a link, read by the code at the
  * end of its last segment; any other text loses its white space and dashes and is a code of the alphabet, with or
- * without {@code TD}, or an owner request code ({@code SV}). Exact match only: no character is mapped to another, so a
- * misread code finds nothing or another listing. Pure and stateless; it logs nothing.
+ * without {@code TD}, or an owner request code ({@code SV}). Exact match only: but for the case of a to z, no character
+ * is mapped to another, so a misread code finds nothing or another listing. Pure and stateless; it logs nothing.
  */
 final class ListingCodeNormalizer {
 
@@ -36,8 +34,18 @@ final class ListingCodeNormalizer {
         if (text == null) {
             return MALFORMED;
         }
-        String upper = text.strip().toUpperCase(Locale.ROOT);
+        String upper = upperAscii(text.strip());
         return upper.indexOf('/') >= 0 ? listingCode(codeOfLink(upper)) : ofText(upper);
+    }
+
+    /** Only a to z become capitals: a letter such as the long s, whose capital is an ASCII one, stays and is refused. */
+    private static String upperAscii(String text) {
+        StringBuilder upper = new StringBuilder(text.length());
+        for (int index = 0; index < text.length(); index++) {
+            char c = text.charAt(index);
+            upper.append(c >= 'a' && c <= 'z' ? (char) (c - 'a' + 'A') : c);
+        }
+        return upper.toString();
     }
 
     /**

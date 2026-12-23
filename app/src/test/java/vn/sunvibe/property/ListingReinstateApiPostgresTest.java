@@ -235,9 +235,9 @@ class ListingReinstateApiPostgresTest extends ListingStopApiTestBase {
 		String listingId = takenDownFrom("PUBLISHED").listingId();
 		StopRows before = stopRows(listingId);
 
-		assertValidation(reinstate(reviewer, listingId, reinstatementBody(versionOf(listingId), " ")), "note",
+		assertValidation(reinstate(reviewer, listingId, reinstatementBody(versionOf(listingId), "\u00A0")), "note",
 				null);
-		assertValidation(reinstate(reviewer, listingId, reinstatementBody(versionOf(listingId), "　 ")), "note",
+		assertValidation(reinstate(reviewer, listingId, reinstatementBody(versionOf(listingId), "\u3000 ")), "note",
 				null);
 		assertNothingWritten(before, listingId);
 	}
