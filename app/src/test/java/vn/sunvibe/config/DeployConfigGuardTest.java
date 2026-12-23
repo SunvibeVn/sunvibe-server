@@ -261,6 +261,22 @@ class DeployConfigGuardTest {
 				.hasMessageContaining("ID_CARD_CRYPTO_RETIRED_KEYS (");
 	}
 
+	/** The lists are read like that by the application too: a blank between commas counts for nothing. */
+	@Test
+	void retiredListsWithBlankEntries_pass() throws IOException {
+		check(with(with(generated(), "ID_CARD_CRYPTO_RETIRED_KEYS", " , " + randomKey(32) + ", "),
+				"ID_CARD_CRYPTO_RETIRED_INDEX_KEYS", "," + randomKey(32) + ",," + randomKey(32) + " , "), "prod");
+	}
+
+	/** White space around a text does not make it another secret. */
+	@Test
+	void oneTextWithWhiteSpaceAround_refused() throws IOException {
+		String shared = randomKey(32);
+
+		assertThatThrownBy(() -> check(with(with(generated(), "JWT_SECRET", shared), "MAIL_PASSWORD", shared + " \n"),
+				"prod")).hasMessageContaining("JWT_SECRET (").hasMessageContaining("MAIL_PASSWORD (");
+	}
+
 	/** Each its own: the values of a rotation, the current and the next service key among them. */
 	@Test
 	void ownOptionalValues_pass() throws IOException {

@@ -896,14 +896,16 @@ names every variable at fault, never a value:
 
 Of two variables with one value, change the one that comes first here:
 
-1. `JWT_SECRET` or `AUTH_OTP_HASH_KEY`: nothing stored needs the old value. The same holds for a `LISTING_REPORT_HASH_KEY`
-   of its own; a service key is changed in the web app too, and `MAIL_PASSWORD` at the mail provider. When
+1. `JWT_SECRET` or `AUTH_OTP_HASH_KEY`: nothing stored needs the old value. The same holds for a service key,
+   which is changed in the web app too, and for `MAIL_PASSWORD`, which is changed at the mail provider first. When
    `LISTING_READ_SERVICE_KEY` takes the value of `LISTING_READ_SERVICE_KEY_NEXT`, empty the latter.
 2. The database password: in the database first (`\password <user>` in `psql`, so that it is in no command line), then in
    `DB_PASSWORD` and `POSTGRES_PASSWORD`. The container reads the latter only for an empty volume.
-3. `ACQUISITION_HASH_KEY`, together with a `LISTING_REPORT_HASH_KEY` that holds the same value. Keep the old key in the
-   secret store: the hashes already in the consent records need it.
-4. An ID card key, a retired one included, only by section 15, or the stored numbers can no longer be read.
+3. `LISTING_REPORT_HASH_KEY` alone, or `ACQUISITION_HASH_KEY` together with a report key that holds the same value. Keep the
+   old key in the secret store: the hashes already in the listing reports and the consent records need it.
+4. An ID card key, a retired one included, only by section 15, or the stored numbers can no longer be read. When both
+   variables hold ID card keys, the count of section 15 step 1 shows which purpose has rows of that key: take it out of
+   a variable only when its purpose has none.
 
 Give the API its database password in `DB_PASSWORD` only, the one these checks read: not in
 `SPRING_DATASOURCE_HIKARI_PASSWORD` and not inside `DB_URL`. `POSTGRES_PASSWORD` of the test environment is the same

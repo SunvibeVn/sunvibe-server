@@ -30,8 +30,8 @@ import org.springframework.core.env.Profiles;
  * {@code test}, whose files hold those values.
  * <p>
  * Listed in {@code META-INF/spring.factories}: it runs as soon as the configuration is read, before any bean and before
- * Flyway. A message names the variable and the property, never a value. A retired ID card key may be any earlier key: it
- * only reads what it wrote, and a rotation needs it.
+ * Flyway. A message names the variable and the property, never a value. A retired ID card key may be a value of this
+ * repository: it only reads what it wrote, and a rotation needs it.
  */
 public class DeployConfigGuard implements ApplicationListener<ApplicationEnvironmentPreparedEvent> {
 
@@ -53,7 +53,7 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 
 	private static final String NOT_SET = " is not set, or holds a placeholder";
 
-	/** Property to variable, in the order a message lists them. Each holds a base64 key. */
+	/** Property to variable, in the order a message lists the faults of one variable. Each holds a base64 key. */
 	static final Map<String, String> KEYS = keys();
 
 	/**
@@ -122,15 +122,18 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 		RETIRED_KEYS.forEach((property, variable) -> {
 			String keys = value(binder, property);
 			for (String key : keys == null ? new String[0] : keys.split(",")) {
-				hold(holders, keyFingerprint(key.strip()), named(variable, property));
+				// A blank entry is none, as in the application
+				if (!key.isBlank()) {
+					hold(holders, keyFingerprint(key.strip()), named(variable, property));
+				}
 			}
 		});
 		TEXTS.forEach((property, variable) -> {
 			String text = value(binder, property);
 			if (text != null) {
 				// The text of a key, or the text a key was made of
-				hold(holders, keyFingerprint(text), named(variable, property));
-				hold(holders, sha256(text.getBytes(StandardCharsets.UTF_8)), named(variable, property));
+				hold(holders, keyFingerprint(text.strip()), named(variable, property));
+				hold(holders, sha256(text.strip().getBytes(StandardCharsets.UTF_8)), named(variable, property));
 			}
 		});
 		// Two texts that are equal and a key share both fingerprints: one line, the longest
