@@ -97,7 +97,7 @@ public class OwnerLeadController {
             @ApiResponse(responseCode = "200", description = "One page of leads",
                     content = @Content(schema = @Schema(implementation = LeadPageResponse.class))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on scope, status, wardCode, page or "
-                    + "size",
+                    + "size; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -355,7 +355,8 @@ public class OwnerLeadController {
             @ApiResponse(responseCode = "200", description = "One page of the history; empty when the cursor is no "
                     + "entry of this lead",
                     content = @Content(schema = @Schema(implementation = LeadActivityPageResponse.class))),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on cursor, checked before the lead",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on cursor, checked before the lead"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -53,7 +53,7 @@ paths:
   goes through OtpHasher (keyed HMAC, AUTH_OTP_HASH_KEY): a plain hash of six digits falls to a reader of the table.
   Randomness comes from SecureRandom or UUID.randomUUID, never Random.
 - Keep rate-limit rules (app.security.rate-limit.rules) in sync when adding public endpoints. The limiter is in memory,
-  per instance, and keys on getRemoteAddr(): never read X-Forwarded-For yourself, any client can spoof it.
+  per instance (so is the limit of the checklist saves per user, ChecklistSaveLimiter), and keys on getRemoteAddr(): never read X-Forwarded-For yourself, any client can spoof it.
   server.forward-headers-strategy is not set in any profile: behind a proxy, getRemoteAddr() is the proxy (SV-016, SV-017).
   The one-VM test environment sets it in its env file (scripts/ops/env/test-env.env.example): `native`, with
   server.tomcat.remoteip.internal-proxies matching only Caddy's fixed address, and Caddy replacing or dropping the

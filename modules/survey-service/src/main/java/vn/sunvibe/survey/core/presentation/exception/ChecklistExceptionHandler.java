@@ -1,5 +1,6 @@
 package vn.sunvibe.survey.core.presentation.exception;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import vn.sunvibe.shared.constant.error.ErrorCode;
@@ -9,6 +10,7 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionN
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotReadyException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReadOnlyException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistSubmissionNotAvailableException;
@@ -62,6 +64,13 @@ final class ChecklistExceptionHandler {
     static ResponseEntity<ErrorResponse<ValidationError>> handleChecklistAlreadyStarted(
             ChecklistAlreadyStartedException e) {
         return conflict(ErrorCode.CHECKLIST_ALREADY_STARTED, e.getMessage());
+    }
+
+    /** SV-444: the caller has no group save left; no entry, for the whole request is refused. */
+    static ResponseEntity<ErrorResponse<ValidationError>> handleChecklistRateLimited(ChecklistRateLimitedException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(ErrorCode.RATE_LIMITED, e.getMessage(), List.of()));
     }
 
     /** survey-checklist spec 4.4: the reason is on the next read ({@code readOnlyReason}). */

@@ -49,6 +49,7 @@ import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReadOnlyException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
@@ -575,6 +576,14 @@ class SurveyExceptionHandlerTest {
             assertCode(response, 429, "RATE_LIMITED", field);
             assertEquals("600", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), field);
         }
+    }
+
+    @Test
+    void checklistRateLimited_is429WithRetryAfterAndNoField() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new ChecklistRateLimitedException(7));
+
+        assertCode(response, 429, "RATE_LIMITED", null);
+        assertEquals("7", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
     }
 
     @Test

@@ -89,7 +89,7 @@ public class SurveyAppointmentController {
             @ApiResponse(responseCode = "200", description = "One page of appointments",
                     content = @Content(schema = @Schema(implementation = SurveyPageResponse.class))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on scope, surveyorUserId (only with "
-                    + "scope all), page or size",
+                    + "scope all), page or size; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -11,10 +11,11 @@ public record ChecklistObservedSpaceInput(
         String spaceId,
         @JsonProperty(required = true)
         @Schema(description = "1..20 characters counted in Unicode NFC: letters A-Z with Vietnamese marks or without, digits,"
-                + " space and . _ / -; unique ignoring case")
+                + " space and . _ / -; unique in the checklist, where case, several spaces for one and the place of a"
+                + " tone mark in its vowels make no other code")
         String code,
         @JsonProperty(required = true)
-        @Schema(description = "1..100 characters")
+        @Schema(description = "1..200 characters")
         String location,
         @JsonProperty(required = true)
         @Schema(nullable = true, description = "1..500 characters")

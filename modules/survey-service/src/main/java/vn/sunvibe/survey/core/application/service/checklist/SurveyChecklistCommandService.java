@@ -23,6 +23,7 @@ import vn.sunvibe.survey.core.application.service.checklist.ChecklistGroupWriter
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
@@ -86,6 +87,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistMediaCascade mediaCascade;
     private final ChecklistGroupWriter writer;
     private final ChecklistReviewSteps steps;
+    private final ChecklistSaveLimiter saveLimiter;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
     private final TransactionTemplate saveTransaction;
@@ -97,6 +99,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
+                                         ChecklistSaveLimiter saveLimiter,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
                                          @Qualifier("Snowflake") IdGenerator<Long> snowflakes,
                                          PlatformTransactionManager transactionManager) {
@@ -110,6 +113,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.mediaCascade = mediaCascade;
         this.writer = writer;
         this.steps = steps;
+        this.saveLimiter = saveLimiter;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
         this.saveTransaction = new TransactionTemplate(transactionManager);
@@ -237,12 +241,13 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     }
 
     /**
-     * Saves one group: the body is checked first, which needs no connection; then one transaction for the save and its
-     * answer.
+     * Saves one group: one of the caller's saves is taken (SV-444), whatever becomes of it; then the body is checked,
+     * which needs no connection; then one transaction for the save and its answer.
      */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistView save(SurveyViewer viewer, SaveChecklistGroupCommand command) {
+        saveLimiter.take(viewer.userId());
         Instant now = now();
         CheckedBody checked = ChecklistGroupWriter.checkBody(command, now);
         return saveTransaction.execute(status -> saveInTransaction(viewer, command, checked, now));

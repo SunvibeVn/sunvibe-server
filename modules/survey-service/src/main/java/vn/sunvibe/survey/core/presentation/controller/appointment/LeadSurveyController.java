@@ -136,7 +136,7 @@ public class LeadSurveyController {
             @ApiResponse(responseCode = "200", description = "The overlapping appointments",
                     content = @Content(schema = @Schema(implementation = SurveyOverlapsResponse.class))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on startAt, durationMinutes or "
-                    + "excludeAppointmentId",
+                    + "excludeAppointmentId; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -44,7 +44,7 @@ public class ListingHistoryController {
             @ApiResponse(responseCode = "200", description = "At most 50 rows, newest first, and the position to load"
                     + " more from; a cursor that names no row of this listing gives an empty page"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: one entry, cursor, when it is not"
-                    + " 26 characters of 0-9 and A-Z; never the value",
+                    + " 26 characters of 0-9 and A-Z; never the value; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

@@ -8,6 +8,7 @@ import vn.sunvibe.survey.core.application.command.common.CorrectionInput;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
 import vn.sunvibe.survey.core.application.command.checklist.TakeOverChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReadOnlyException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
@@ -131,6 +132,31 @@ class SurveyChecklistCommandServiceSaveTest {
         assertPaths(() -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
 
         assertEquals(List.of(), h.journal);
+    }
+
+    /**
+     * SV-444: the saves of every group share the sixty of the user, also a refused one and one that changes nothing.
+     * The next is refused before its body is read and before a transaction begins; another user still saves.
+     */
+    @Test
+    void save_pastTheLimitOfTheUser_isRefusedBeforeItsBodyIsRead() {
+        start(SALE_A);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
+        List<ChecklistGroup> groups = ChecklistGroup.stored();
+        for (int i = 2; i < 60; i++) {
+            ChecklistGroup group = groups.get(i % groups.size());
+            assertPaths(() -> save(SALE_A, group, 0L, null, null), "content");
+        }
+        h.journalTransactions = true;
+        h.journal.clear();
+
+        for (ChecklistGroup group : groups) {
+            assertThrows(ChecklistRateLimitedException.class, () -> save(SALE_A, group, 0L, null, null));
+        }
+
+        assertEquals(List.of(), h.journal);
+        assertPaths(() -> save(SALE_B, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
     }
 
     /** The entries of a body are read for the check before the transaction begins, and stored within it. */
