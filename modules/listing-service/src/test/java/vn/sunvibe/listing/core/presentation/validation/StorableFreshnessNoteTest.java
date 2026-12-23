@@ -30,7 +30,7 @@ class StorableFreshnessNoteTest {
 
     @Test
     void isValid_controlFormatOrTooLong_false() {
-        assertEquals(List.of(false, false, false), Stream.of("a\u0000b", "a​b", "a".repeat(501))
+        assertEquals(List.of(false, false, false), Stream.of("a\u0000b", "a\u200Bb", "a".repeat(501))
                 .map(value -> validator.isValid(value, null))
                 .toList());
     }

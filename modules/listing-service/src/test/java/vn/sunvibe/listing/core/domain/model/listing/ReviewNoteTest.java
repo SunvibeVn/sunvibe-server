@@ -28,7 +28,7 @@ class ReviewNoteTest {
     void ofOrNull_blank_null() {
         assertNull(ReviewNote.ofOrNull(null));
         assertNull(ReviewNote.ofOrNull(""));
-        assertNull(ReviewNote.ofOrNull(" \r\n\t  "));
+        assertNull(ReviewNote.ofOrNull(" \r\n\t\u00A0 "));
     }
 
     @Test
@@ -49,7 +49,7 @@ class ReviewNoteTest {
     @Test
     void storable_controlOrFormatCharacter_false() {
         assertFalse(ReviewNote.storable("Ghi chú \u0007 sai"));
-        assertFalse(ReviewNote.storable("Ghi​chú"));
+        assertFalse(ReviewNote.storable("Ghi\u200Bchú"));
         assertTrue(ReviewNote.storable("Dòng một\nDòng hai"));
         assertThrows(IllegalArgumentException.class, () -> ReviewNote.ofOrNull("Ghi chú \u0007 sai"));
         assertThrows(IllegalArgumentException.class, () -> new ReviewNote(" untrimmed"));

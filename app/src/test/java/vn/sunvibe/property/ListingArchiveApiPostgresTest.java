@@ -216,7 +216,7 @@ class ListingArchiveApiPostgresTest extends ListingArchiveApiTestBase {
 	void archive_blankNote_storedWithoutNote() throws Exception {
 		String listingId = liveListing().listingId();
 
-		ok(archive(sale, listingId, archiveBody(versionOf(listingId), "OTHER", "    \t ")));
+		ok(archive(sale, listingId, archiveBody(versionOf(listingId), "OTHER", "  \u00A0 \t ")));
 
 		assertAll(
 				() -> assertNull(archiveRow(listingId).get("note")),

@@ -21,11 +21,11 @@ class StopNoteTest {
         assertThrows(IllegalArgumentException.class, () -> StopNote.of(null));
         assertThrows(IllegalArgumentException.class, () -> StopNote.of(""));
         assertThrows(IllegalArgumentException.class, () -> StopNote.of(" \r\n\t "));
-        assertThrows(IllegalArgumentException.class, () -> StopNote.of(" 　"));
+        assertThrows(IllegalArgumentException.class, () -> StopNote.of("\u00A0\u3000"));
         assertEquals(SMILE.repeat(1000), StopNote.of(SMILE.repeat(1000)).text());
         assertThrows(IllegalArgumentException.class, () -> StopNote.of(SMILE.repeat(1001)));
         assertThrows(IllegalArgumentException.class, () -> StopNote.of("Ghi chú \u0007 sai"));
-        assertThrows(IllegalArgumentException.class, () -> StopNote.of("Ghi​chú"));
+        assertThrows(IllegalArgumentException.class, () -> StopNote.of("Ghi\u200Bchú"));
         assertThrows(IllegalArgumentException.class, () -> new StopNote(" untrimmed"));
         assertThrows(IllegalArgumentException.class, () -> new StopNote(null));
     }

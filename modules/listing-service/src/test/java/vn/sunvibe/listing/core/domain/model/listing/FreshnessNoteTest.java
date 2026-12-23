@@ -37,7 +37,7 @@ class FreshnessNoteTest {
     @Test
     void storable_controlOrFormatCharacter_false() {
         assertEquals(List.of(false, false, false, false),
-                Stream.of("\u0000", "\u0007", "​", "﻿")
+                Stream.of("\u0000", "\u0007", "\u200B", "\uFEFF")
                         .map(character -> FreshnessNote.storable("a" + character + "b"))
                         .toList());
         assertTrue(FreshnessNote.storable("a\nb"));

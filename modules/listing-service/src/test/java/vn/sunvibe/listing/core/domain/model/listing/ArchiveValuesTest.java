@@ -104,7 +104,7 @@ class ArchiveValuesTest {
                 () -> assertNull(StopNote.ofOrNull(null)),
                 () -> assertNull(StopNote.ofOrNull("")),
                 () -> assertNull(StopNote.ofOrNull(" \n ")),
-                () -> assertNull(StopNote.ofOrNull("  　")),
+                () -> assertNull(StopNote.ofOrNull(" \u00A0\u3000")),
                 () -> assertEquals(new StopNote("Ghi chú"), StopNote.ofOrNull(" Ghi chú ")),
                 () -> assertThrows(IllegalArgumentException.class, () -> StopNote.ofOrNull("a".repeat(1001))));
     }
