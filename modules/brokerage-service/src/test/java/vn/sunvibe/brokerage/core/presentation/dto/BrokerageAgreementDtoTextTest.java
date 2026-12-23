@@ -2,10 +2,12 @@ package vn.sunvibe.brokerage.core.presentation.dto;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import vn.sunvibe.brokerage.core.application.command.AgreementCreateCommand;
 import vn.sunvibe.brokerage.core.application.query.AgreementHistoryEntryView;
 import vn.sunvibe.brokerage.core.application.query.AgreementHistoryView;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementActorType;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementActivationRefusalRequest;
+import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementCreateRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementDepositInput;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementDraftRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementEarlyLeaseEndInput;
@@ -38,6 +40,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
@@ -130,7 +133,14 @@ class BrokerageAgreementDtoTextTest {
         assertHides(new BrokerageAgreementActivationRefusalRequest(1L, 1, TEXT, null), TEXT);
         assertHides(new BrokerageAgreementSuspensionRequest(TEXT, null), TEXT);
         assertHides(new BrokerageAgreementTerminationRequest(TEXT, null, null, null, null), TEXT);
+        assertHides(new BrokerageAgreementCreateRequest("01JLEAD", "01JUNIT", TEXT, DAY, DAY), TEXT);
+        assertHides(new AgreementCreateCommand("01JLEAD", "01JUNIT", TEXT, DAY, DAY), TEXT);
         assertHides(new BrokerageAgreementDraftRequest(1L, TEXT, DAY, DAY, null, null, null, null), TEXT);
+    }
+
+    @Test
+    void draftRequest_toString_dataVersionOnly() {
+        assertEquals("BrokerageAgreementDraftRequest[dataVersion=1]", draft(null, null).toString());
     }
 
     private static BrokerageAgreementDraftRequest draft(BrokerageAgreementTermsInput terms,

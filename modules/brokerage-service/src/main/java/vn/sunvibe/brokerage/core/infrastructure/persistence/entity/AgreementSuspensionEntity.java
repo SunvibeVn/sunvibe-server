@@ -62,4 +62,13 @@ public class AgreementSuspensionEntity {
     public String toString() {
         return "AgreementSuspensionEntity[" + id + "]";
     }
+
+    /** Lombok fills in this builder; its own text replaces the generated one (as {@link AgreementVersionEntity}'s). */
+    public static class AgreementSuspensionEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "AgreementSuspensionEntityBuilder[hidden]";
+        }
+    }
 }

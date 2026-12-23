@@ -43,4 +43,13 @@ public class AgreementVersionFeeTierEntity {
     public String toString() {
         return "AgreementVersionFeeTierEntity[" + id + "]";
     }
+
+    /** Lombok fills in this builder; its own text replaces the generated one (as {@link AgreementVersionEntity}'s). */
+    public static class AgreementVersionFeeTierEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "AgreementVersionFeeTierEntityBuilder[hidden]";
+        }
+    }
 }
