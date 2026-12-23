@@ -93,7 +93,8 @@ class NotAcceptableExceptionHandlerTest {
 	void answerThatCannotBeWritten_goesToTheOtherHandlers() {
 		assertNull(resolve(response, null, new HttpMessageNotWritableException("no converter")));
 		assertNull(resolve(response, "application/json", new HttpMessageNotWritableException("no converter")));
-		assertNull(resolve(response, "application/json;charset=utf-8",
+		assertNull(resolve(response, "application/json;charset=UTF-8", new HttpMessageNotWritableException("no converter")));
+		assertNull(resolve(response, "application/json;charset=utf-16",
 				new HttpMessageNotWritableException("a getter failed", new IllegalStateException())));
 		assertEquals(200, response.getStatus());
 	}

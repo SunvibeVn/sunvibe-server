@@ -18,6 +18,7 @@ import org.springframework.web.servlet.ModelAndView;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.log4j.Log4j2;
+import vn.sunvibe.config.web.AcceptHeaderFilter;
 import vn.sunvibe.config.web.ErrorAnswerFormatConfig;
 
 /**
@@ -62,15 +63,15 @@ public class NotAcceptableExceptionHandler implements HandlerExceptionResolver {
     }
 
     /**
-     * Two other exceptions Spring has for the header. An operation that names its forms ({@code produces}, the actuator)
-     * gives the first when the caller takes them only in a character set they are not written in; a failure while writing
-     * has a cause. The second is a list with more matches than Spring compares. Without such a header either is a fault
-     * of the server.
+     * Two other exceptions Spring has for the header, as {@link AcceptHeaderFilter} leaves it. An operation that names its
+     * forms ({@code produces}, the actuator) gives the first when the caller takes them only in a character set they are
+     * not written in; a failure while writing has a cause. The second is a list with more matches than Spring compares.
+     * Without such a header either is a fault of the server.
      */
     private static boolean isForTheHeader(HttpServletRequest request, Exception e) {
         String accept = String.join(",", Collections.list(request.getHeaders(HttpHeaders.ACCEPT)));
         return e instanceof HttpMessageNotWritableException && e.getCause() == null
-                && accept.toLowerCase(Locale.ROOT).contains("charset")
+                && accept.toLowerCase(Locale.ROOT).replace("charset=utf-8", "").contains("charset=")
                 || e instanceof InvalidMimeTypeException && accept.split(",").length > ALWAYS_COMPARED;
     }
 }
