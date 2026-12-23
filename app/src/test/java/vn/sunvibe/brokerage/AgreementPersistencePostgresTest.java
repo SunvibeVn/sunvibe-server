@@ -17,6 +17,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
@@ -815,6 +816,58 @@ class AgreementPersistencePostgresTest {
 
 		assertEquals(BrokerageFee.NONE, version.getFee());
 		assertNull(version.getSentAtOrNull());
+	}
+
+	/**
+	 * brokerage-agreement BR-7, BR-17: the store leaves the order of the tiers and their formula to the aggregate, so rows
+	 * that break them are a data fault when read, never a request error, and its message names no stored value.
+	 */
+	@Test
+	void storedFeeTiers_brokenRows_dataFaultWithoutValues() {
+		String outOfOrder = "A stored agreement version numbers its fee tiers out of order.";
+		String withoutType = "A stored agreement version holds a fee part without its type.";
+		String brokenRules = "A stored agreement version breaks its content rules.";
+		String percent = "fee_formula_type = 'PERCENT_OF_RENT'";
+		String renewalPercent = percent + ", renewal_fee_type = 'PERCENT_OF_RENT'";
+
+		assertDataFault(outOfOrder, percent, versionId -> {
+			insertTier(versionId, false, 1, 1, 50);
+			insertTier(versionId, false, 3, 12, 100);
+		});
+		assertDataFault(outOfOrder, renewalPercent, versionId -> {
+			insertTier(versionId, false, 1, 1, 50);
+			insertTier(versionId, true, 2, 1, 30);
+		});
+		assertDataFault(withoutType, "fee_due_days = 7", versionId -> insertTier(versionId, false, 1, 1, 50));
+		assertDataFault(withoutType, percent, versionId -> {
+			insertTier(versionId, false, 1, 1, 50);
+			insertTier(versionId, true, 1, 1, 30);
+		});
+		assertDataFault(brokenRules, percent, versionId -> { });
+		assertDataFault(brokenRules, percent, versionId -> insertTier(versionId, false, 1, 2, 50));
+		assertDataFault(brokenRules, percent, versionId -> {
+			insertTier(versionId, false, 1, 1, 50);
+			insertTier(versionId, false, 2, 12, 100);
+			insertTier(versionId, false, 3, 12, 110);
+		});
+		assertDataFault(brokenRules, "fee_formula_type = 'FIXED_AMOUNT', fee_fixed_amount = 1000",
+				versionId -> insertTier(versionId, false, 1, 1, 50));
+	}
+
+	/** A draft with these stored columns and rows, which its read refuses as a data fault with exactly this message. */
+	private void assertDataFault(String message, String assignments, Consumer<String> rows) {
+		String agreementId = AgreementFixture.insert(jdbc, ids, ids.generateId(), ids.generateId(), "DRAFTING",
+				"DRAFT");
+		created.add(agreementId);
+		assertDoesNotThrow(() -> tx(() -> agreements.findById(agreementId)));
+		String versionId = versionIdOf(agreementId, 1);
+		setVersion(versionId, assignments);
+		rows.accept(versionId);
+
+		IllegalStateException fault = assertThrows(IllegalStateException.class,
+				() -> tx(() -> agreements.findById(agreementId)), assignments);
+
+		assertEquals(message, fault.getMessage(), assignments);
 	}
 
 	// ==================== E05-S5: the owner's answer, the owner's and the due agreements (5.3) ====================

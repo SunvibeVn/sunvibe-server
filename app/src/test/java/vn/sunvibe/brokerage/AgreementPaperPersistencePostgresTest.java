@@ -186,6 +186,26 @@ class AgreementPaperPersistencePostgresTest {
 	}
 
 	/**
+	 * MG-1, SV-366 (1): a stored record keeps its version's sending time, its recorder and its time; each is taken away
+	 * alone from a whole record that the CHECK accepts, for both outcomes.
+	 */
+	@Test
+	void paperCheck_sendingRecorderOrTimeAloneMissing_refused() {
+		for (List<String> record : List.of(List.of("OWNER_CONFIRMED", signed(-1)),
+				List.of("OWNER_REJECTED", NOT_SIGNED))) {
+			String agreementId = AgreementFixture.insert(jdbc, ids, ids.generateId(), ids.generateId(),
+					"AWAITING_CONFIRMATION", record.get(0));
+			created.add(agreementId);
+			String versionId = versionIdOf(agreementId);
+			assertDoesNotThrow(() -> setVersion(versionId, "sent_at = now() - interval '2 days', " + record.get(1)));
+
+			for (String column : List.of("sent_at", "paper_recorded_by", "paper_recorded_at")) {
+				assertRefused(PAPER_CHECK, () -> setVersion(versionId, column + " = NULL"));
+			}
+		}
+	}
+
+	/**
 	 * S11-D9 migration 2: the activation CHECK, same name, widened by the paper shape: an activation on a SIGNED record
 	 * holds the call time and no document column; the call time never sits on the owner-answer basis, nor on a refusal;
 	 * the old shape on an owner confirmation is still accepted.
