@@ -90,13 +90,13 @@ class ChecklistConcurrencyPostgresTest {
 	/** The text the parts save of a {@link Setup} adds. */
 	private static final String ACCESS_ROUTE = "Alley next to the market";
 	/** After the lead share lock of a checklist command, before any group lock. */
-	static final String SHARE = "findVisibleForShare";
+	static final String SHARE = PortMethods.named(SurveyLeadPort.class, "findVisibleForShare");
 	/** The History insert, the last call of a checklist command: every lock and write of it is held. */
-	static final String ACTIVITY = "recordChecklistActivity";
+	static final String ACTIVITY = PortMethods.named(SurveyLeadPort.class, "recordChecklistActivity");
 	/** A lead command's survey hook, after the lead row was updated. */
 	static final String HOOK = "hook";
 	/** The lead move of a W15 visit record, after the lead row was updated. */
-	static final String LEAD_APPLY = "apply";
+	static final String LEAD_APPLY = PortMethods.named(SurveyLeadPort.class, "apply");
 
 	/** The armed pause: the first call at its point for its lead signals and waits for the release. */
 	static final AtomicReference<Pause> ARMED = new AtomicReference<>();

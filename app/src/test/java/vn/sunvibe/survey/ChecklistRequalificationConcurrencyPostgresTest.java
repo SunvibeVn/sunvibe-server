@@ -79,6 +79,8 @@ class ChecklistRequalificationConcurrencyPostgresTest extends MediaApiTestBase {
 	private static final String OWNER_FORM = ChecklistReviewConcurrencyPostgresTest.OWNER_FORM;
 	/** A lead command's History entry, after the lead row was updated: no hook runs on a QUALIFIED lead. */
 	private static final String LEAD_ACTIVITY = "leadActivity";
+	/** The port method that writes the entry. */
+	private static final String SAVE = PortMethods.named(OwnerLeadActivityDomainRepository.class, "save");
 
 	@TestConfiguration
 	static class PausingLeadActivities {
@@ -94,7 +96,7 @@ class ChecklistRequalificationConcurrencyPostgresTest extends MediaApiTestBase {
 						} catch (InvocationTargetException e) {
 							throw e.getCause();
 						}
-						if ("save".equals(method.getName())) {
+						if (SAVE.equals(method.getName())) {
 							ChecklistReviewConcurrencyPostgresTest.pauseAt(LEAD_ACTIVITY,
 									((OwnerLeadActivity) args[0]).getLeadId().getValue());
 						}

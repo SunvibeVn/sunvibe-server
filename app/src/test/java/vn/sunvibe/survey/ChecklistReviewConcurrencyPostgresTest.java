@@ -66,17 +66,17 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 
 	private static final int ROUNDS = 3;
 	/** The exclusive lead lock of a decision, a cancellation or a resumption: nothing else of it has run. */
-	static final String LOCK = "findVisibleForUpdate";
+	static final String LOCK = PortMethods.named(SurveyLeadPort.class, "findVisibleForUpdate");
 	/** The lead share lock of a submit, a save, a deselection or a hold. */
-	static final String SHARE = "findVisibleForShare";
+	static final String SHARE = PortMethods.named(SurveyLeadPort.class, "findVisibleForShare");
 	/** The History insert, the last call of a checklist command: every lock and write of it is held. */
-	static final String ACTIVITY = "recordChecklistActivity";
+	static final String ACTIVITY = PortMethods.named(SurveyLeadPort.class, "recordChecklistActivity");
 	/** The lead move of a decision or a booking: the lead row and every other lock of it are held. */
-	static final String LEAD_APPLY = "apply";
+	static final String LEAD_APPLY = PortMethods.named(SurveyLeadPort.class, "apply");
 	/** A lead command's survey hook, after the lead row was updated. */
 	static final String HOOK = "hook";
 	/** A read of the checklist answer, built after the writes. */
-	static final String OWNER_FORM = "ownerForm";
+	static final String OWNER_FORM = PortMethods.named(SurveyLeadPort.class, "ownerForm");
 
 	static final AtomicReference<Pause> ARMED = new AtomicReference<>();
 
