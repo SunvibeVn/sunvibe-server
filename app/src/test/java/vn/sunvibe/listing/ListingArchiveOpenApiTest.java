@@ -27,8 +27,8 @@ import tools.jackson.databind.json.JsonMapper;
  * D3, D12; ST-15 archive half), read as {@link ListingStopOpenApiTest} reads the stop operations: explicit operationIds,
  * the tag, each answer's status and the codes and roles its description names, the bodies by reference; every property
  * required, only those the server can send null nullable, every closed list listed, the note's edge bound. The two
- * operations declare no security of their own, as every staff operation of the module (the chain requires the Bearer
- * token). Read from {@code /v3/api-docs} with the annotations of {@link ListingPublicationOpenApiTest}, so its context
+ * operations declare {@code bearerAuth}, as every operation that needs a sign-in (the shared configuration writes
+ * it). Read from {@code /v3/api-docs} with the annotations of {@link ListingPublicationOpenApiTest}, so its context
  * is reused.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -72,7 +72,7 @@ class ListingArchiveOpenApiTest {
 		}
 	}
 
-	/** Spec 4.1, 4.2: the ids, the tag, no security of their own, the statuses, the bodies and the codes named. */
+	/** Spec 4.1, 4.2: the ids, the tag, bearerAuth, the statuses, the bodies and the codes named. */
 	@Test
 	void archiveOperations_idsTagSecurityStatuses() {
 		Map<String, List<String>> found = new LinkedHashMap<>();
@@ -199,7 +199,7 @@ class ListingArchiveOpenApiTest {
 				.path("properties")).stream().sorted().toList());
 	}
 
-	/** Spec 4.3, 4.4: the two takedown reads: ids, the tag, no security of their own, the statuses and the bodies. */
+	/** Spec 4.3, 4.4: the two takedown reads: ids, the tag, bearerAuth, the statuses and the bodies. */
 	@Test
 	void takedownOperations_idsTagSecurityStatuses() {
 		Map<String, List<String>> found = new LinkedHashMap<>();
