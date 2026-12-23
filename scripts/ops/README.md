@@ -275,8 +275,9 @@ ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production
      phone stands in `username` only, which the staff phone rule does find. **0 is not enough:** the script counts
      missing phones, not whether an ADMIN entered a phone or its holder verified it, which the spec asks for as well.
 
-**Go back.** The build of the release before starts on this schema: Flyway ignores later versions that already ran. No
-`NOT NULL` is put back, and a wrong file is mended by a new one, never edited or undone by hand.
+**Go back.** The build of the release before starts on this schema: Flyway ignores later versions that already ran, with
+one warning that the schema is newer than its latest migration (tried on a local database, 2026-12-23). No `NOT NULL` is
+put back, and a wrong file is mended by a new one, never edited or undone by hand.
 
 ## D. The public listing read on and off (SV-339)
 
