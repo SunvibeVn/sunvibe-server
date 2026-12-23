@@ -202,11 +202,11 @@ class ListingRevisionOpenApiTest {
 		operations.put("get " + LISTING + "/terms-sources", "getListingTermsSources");
 		Map<String, List<String>> answers = Map.of(
 				"getListingRevision", List.of("200", "401", "403", "404"),
-				"startListingRevision", List.of("201", "400", "401", "403", "404", "409"),
-				"saveListingRevisionContent", List.of("200", "400", "401", "403", "404", "409"),
-				"captureListingRevisionTerms", List.of("200", "400", "401", "403", "404", "409", "500"),
-				"submitListingRevision", List.of("200", "400", "401", "403", "404", "409", "422", "500"),
-				"withdrawListingRevision", List.of("200", "400", "401", "403", "404", "409"),
+				"startListingRevision", List.of("201", "400", "401", "403", "404", "409", "413"),
+				"saveListingRevisionContent", List.of("200", "400", "401", "403", "404", "409", "413"),
+				"captureListingRevisionTerms", List.of("200", "400", "401", "403", "404", "409", "413", "500"),
+				"submitListingRevision", List.of("200", "400", "401", "403", "404", "409", "413", "422", "500"),
+				"withdrawListingRevision", List.of("200", "400", "401", "403", "404", "409", "413"),
 				"getListingTermsSources", List.of("200", "401", "403", "404", "500"));
 		Map<String, String> successes = Map.of(
 				"getListingRevision", "ListingRevisionDetail",
