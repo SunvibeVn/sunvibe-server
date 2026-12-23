@@ -4,11 +4,13 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.survey.core.domain.exception.common.InvalidSurveyValueException;
 
 import java.text.Normalizer;
+import java.time.Duration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** Free text of survey commands (survey-schedule BR-4, spec A-14, A-24). */
 class SurveyTextTest {
@@ -75,6 +77,15 @@ class SurveyTextTest {
         assertEquals(message, refusal("x".repeat(100_000)));
         assertEquals("reason must not contain a NUL character.", refusal("x".repeat(100_000) + "\u0000"));
         assertThrows(IllegalArgumentException.class, () -> SurveyText.system("x".repeat(100_000), 500));
+    }
+
+    /** The length is checked before the text is normalised; the limit is generous for a slow machine. */
+    @Test
+    void require_farTooLongDecomposed_isRefusedInTime() {
+        String text = "a" + "\u0301".repeat(100_000) + "\u0323".repeat(100_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(
+                "reason must be between 1 and 500 characters.", refusal(text)));
     }
 
     private static String refusal(String text) {

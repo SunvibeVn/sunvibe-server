@@ -18,6 +18,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.Violation;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SALE;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SPACE_1;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SPACE_2;
@@ -336,6 +338,15 @@ class TemplateV1RulesIdentificationTest {
         assertEquals("A".repeat(20), stored.spaces().get(0).code());
         assertEquals(codeRefusal("A".repeat(21)), codeRefusal("A".repeat(100_000)));
         assertEquals(codeRefusal("A".repeat(21)), codeRefusal(space));
+    }
+
+    /** The length is checked before the code is normalised; the limit is generous for a slow machine. */
+    @Test
+    void spaces_farTooLongDecomposedCode_isRefusedInTime() {
+        String code = "a" + "\u0301".repeat(100_000) + "\u0323".repeat(100_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertEquals(codeRefusal("A".repeat(21)), codeRefusal(code)));
     }
 
     private static List<Violation> codeRefusal(String code) {

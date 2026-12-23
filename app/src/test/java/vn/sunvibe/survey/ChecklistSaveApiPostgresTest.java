@@ -2,6 +2,7 @@ package vn.sunvibe.survey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.survey.ChecklistApiTestSupport.set;
@@ -1091,6 +1092,19 @@ class ChecklistSaveApiPostgresTest {
 			set(c, "accessRestrictions", checklists.value(none));
 			set(c, "hazards", checklists.value(List.of()));
 		});
+	}
+
+	/** The length of a text is checked before it is normalised; the limit is generous for a slow machine. */
+	@Test
+	void textsFarTooLong_areRefusedInTime() throws Exception {
+		Draft draft = draft(null, 0);
+		String text = "a" + "\u0301".repeat(50_000) + "\u0323".repeat(50_000);
+
+		assertTimeoutPreemptively(Duration.ofSeconds(15), () -> assertRefused(draft, "identification",
+				c -> c.setAll(checklists.identification("WHOLE", checklists.space(checklists.newId(), text))),
+				"content.spaces.0.code"));
+		assertTimeoutPreemptively(Duration.ofSeconds(15), () -> assertRefused(draft, "identification",
+				c -> c.put("generalNote", text), "content.generalNote"));
 	}
 
 	private void assertRefused(Draft draft, String group, Consumer<ObjectNode> edit, String path) throws Exception {
