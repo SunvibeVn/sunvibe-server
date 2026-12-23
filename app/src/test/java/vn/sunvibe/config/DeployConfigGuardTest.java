@@ -273,7 +273,7 @@ class DeployConfigGuardTest {
 				"MAIL_PASSWORD", ""), "prod");
 	}
 
-	/** One line for one value, whatever the number of variables that hold it. */
+	/** Two equal texts that are also a key are found twice, and named once. */
 	@Test
 	void oneValueInAKeyAndTwoTexts_isNamedInOneLine() throws IOException {
 		String shared = randomKey(32);
@@ -283,6 +283,7 @@ class DeployConfigGuardTest {
 						.contains("JWT_SECRET (", "DB_PASSWORD (", "LISTING_READ_SERVICE_KEY (").containsOnlyOnce("the same value"));
 	}
 
+	/** One line for one value, whatever the number of variables that hold it. */
 	@Test
 	void oneValueInThreeVariables_isNamedInOneLine() throws IOException {
 		String shared = randomKey(32);

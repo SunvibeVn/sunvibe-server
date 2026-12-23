@@ -891,17 +891,19 @@ names every variable at fault, never a value:
 | One of them still holds a placeholder, `${...}` or the `<...>` of a template | the same |
 | One of the keys is not base64; a quote, a space or a line break around it counts too (remove it, the key stays the same) | `... is not base64` |
 | One of them, or `LISTING_REPORT_HASH_KEY`, holds a value of this repository | `... is a value of this repository for development or tests`, for the password `... for development` |
-| Two of them hold the same value (each has its own); only `LISTING_REPORT_HASH_KEY` may equal `ACQUISITION_HASH_KEY`, which it is anyway unless set | `<variable> (<property>) and <variable> (<property>) hold the same value` |
+| Two of them hold the same value (each has its own), or one of them and one of these where it is set: `MAIL_PASSWORD`, `LISTING_READ_SERVICE_KEY`, `LISTING_READ_SERVICE_KEY_NEXT`, `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS`, which differ among themselves too; only `LISTING_REPORT_HASH_KEY` may equal `ACQUISITION_HASH_KEY`, which it is anyway unless set | `<variable> (<property>) and <variable> (<property>) hold the same value` |
 | `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
 
 Of two variables with one value, change the one that comes first here:
 
-1. `JWT_SECRET` or `AUTH_OTP_HASH_KEY`: nothing stored needs the old value.
+1. `JWT_SECRET` or `AUTH_OTP_HASH_KEY`: nothing stored needs the old value. The same holds for a `LISTING_REPORT_HASH_KEY`
+   of its own; a service key is changed in the web app too, and `MAIL_PASSWORD` at the mail provider. When
+   `LISTING_READ_SERVICE_KEY` takes the value of `LISTING_READ_SERVICE_KEY_NEXT`, empty the latter.
 2. The database password: in the database first (`\password <user>` in `psql`, so that it is in no command line), then in
    `DB_PASSWORD` and `POSTGRES_PASSWORD`. The container reads the latter only for an empty volume.
 3. `ACQUISITION_HASH_KEY`, together with a `LISTING_REPORT_HASH_KEY` that holds the same value. Keep the old key in the
    secret store: the hashes already in the consent records need it.
-4. An ID card key only by section 15, or the stored numbers can no longer be read.
+4. An ID card key, a retired one included, only by section 15, or the stored numbers can no longer be read.
 
 Give the API its database password in `DB_PASSWORD` only, the one these checks read: not in
 `SPRING_DATASOURCE_HIKARI_PASSWORD` and not inside `DB_URL`. `POSTGRES_PASSWORD` of the test environment is the same
