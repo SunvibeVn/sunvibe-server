@@ -26,7 +26,10 @@ cleanup() {
   docker rm -f "$MAILPIT" >/dev/null 2>&1 || true
   echo "auth e2e: stopped; Mailpit removed"
 }
-trap cleanup EXIT INT TERM
+# a signal ends the script: without the exit bash would go on after the clean-up
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 export AUTH_PHONE_MODE=$MODE
 export SMS_PROVIDER=log

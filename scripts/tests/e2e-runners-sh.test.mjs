@@ -1,6 +1,7 @@
-// Behavior of scripts/dev/run-e2e-media-api.sh: the API it starts sends its mail to Mailpit (SV-161), and what the
-// runner started is gone afterwards. The runner runs from a copy in a temporary folder, with a stub docker first on PATH
-// and a stub gradlew: no container, port or build. The PowerShell twin: e2e-runners-ps1.test.mjs.
+// Behavior of the bash E2E runners (scripts/dev/run-e2e-auth-api.sh and run-e2e-media-api.sh): the API they start sends
+// its mail to Mailpit (SV-161), and what a runner started is gone afterwards. A runner runs from a copy in a temporary
+// folder, with a stub docker first on PATH and a stub gradlew: no container, port or build. The PowerShell twin:
+// e2e-runners-ps1.test.mjs.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -12,6 +13,7 @@ const DOCKER = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_DOCKER_LOG"
 if [ "$1" = rm ]; then echo "Error response from daemon: No such container" >&2; exit 1; fi
 if [ "$1 $4" = "compose up" ] && [ -n "\${STUB_TERM:-}" ]; then kill -TERM "$PPID"; fi
+if [ "$1" = run ] && [ -n "\${STUB_TERM_AT_RUN:-}" ]; then kill -TERM "$PPID"; fi
 if [ "$1" = run ] && [ -n "\${STUB_RUN_FAILS:-}" ]; then echo "port is already allocated" >&2; exit 125; fi
 `;
 
@@ -19,13 +21,13 @@ const GRADLEW = `#!/usr/bin/env bash
 echo "mail $MAIL_HOST $MAIL_PORT $MAIL_SMTP_AUTH $MAIL_STARTTLS $MAIL_FROM"
 `;
 
-function run(env = {}) {
+function run(name, env = {}) {
   const dir = mkdtempSync(join(tmpdir(), "sv-e2e-runner-"));
   try {
     mkdirSync(join(dir, "temp"));
     mkdirSync(join(dir, "repo", "scripts", "dev"), { recursive: true });
-    const runner = join(dir, "repo", "scripts", "dev", "run-e2e-media-api.sh");
-    copyFileSync(join(REPO_DIR, "scripts", "dev", "run-e2e-media-api.sh"), runner);
+    const runner = join(dir, "repo", "scripts", "dev", name);
+    copyFileSync(join(REPO_DIR, "scripts", "dev", name), runner);
     chmodSync(writeFile(dir, "bin/docker", DOCKER), 0o755);
     chmodSync(writeFile(dir, "repo/gradlew", GRADLEW), 0o755);
     const start = writeFile(dir, "start.sh", 'PATH="$(cd "$(dirname "$0")/bin" && pwd):$PATH" exec bash "$1"\n');
@@ -46,7 +48,7 @@ function run(env = {}) {
 }
 
 test("mediaRunner_api_sendsItsMailToMailpit_andEverythingIsRemoved", () => {
-  const result = run();
+  const result = run("run-e2e-media-api.sh");
 
   assert.equal(result.status, 0, result.output);
   assert.match(result.output, /^mail localhost 1025 false false e2e@sunvibe\.test$/m);
@@ -59,7 +61,7 @@ test("mediaRunner_api_sendsItsMailToMailpit_andEverythingIsRemoved", () => {
 });
 
 test("mediaRunner_mailpitDoesNotStart_startsNoApiAndCleansUp", () => {
-  const result = run({ STUB_RUN_FAILS: "1" });
+  const result = run("run-e2e-media-api.sh", { STUB_RUN_FAILS: "1" });
 
   assert.notEqual(result.status, 0, result.output);
   assert.doesNotMatch(result.output, /^mail /m);
@@ -68,7 +70,7 @@ test("mediaRunner_mailpitDoesNotStart_startsNoApiAndCleansUp", () => {
 });
 
 test("mediaRunner_stoppedWhileItStarts_cleansUpOnceAndGoesNoFurther", () => {
-  const result = run({ STUB_TERM: "1" });
+  const result = run("run-e2e-media-api.sh", { STUB_TERM: "1" });
 
   assert.equal(result.status, 143, result.output);
   assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["compose", "compose", "rm"],
@@ -76,3 +78,21 @@ test("mediaRunner_stoppedWhileItStarts_cleansUpOnceAndGoesNoFurther", () => {
   assert.doesNotMatch(result.output, /^mail /m);
   assert.deepEqual(result.leftInTemp, []);
 });
+
+test("authRunner_api_sendsItsMailToMailpit_andMailpitIsRemoved", () => {
+  const result = run("run-e2e-auth-api.sh");
+
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^mail localhost 1025 false false e2e@sunvibe\.test$/m);
+  assert.match(result.docker[1], /^run -d --rm --name sunvibe-e2e-mailpit -p 127\.0\.0\.1:1025:1025 -p 127\.0\.0\.1:8025:8025 axllent\/mailpit:/);
+  assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["rm", "run", "rm"], result.docker.join("\n"));
+});
+
+test("authRunner_stoppedWhileItStarts_cleansUpOnceAndGoesNoFurther", () => {
+  const result = run("run-e2e-auth-api.sh", { STUB_TERM_AT_RUN: "1" });
+
+  assert.equal(result.status, 143, result.output);
+  assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["rm", "run", "rm"], result.docker.join("\n"));
+  assert.doesNotMatch(result.output, /^mail /m);
+});
+

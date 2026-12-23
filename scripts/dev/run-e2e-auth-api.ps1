@@ -18,6 +18,16 @@ Set-Location (Join-Path $PSScriptRoot '..\..')
 $mailpit = 'sunvibe-e2e-mailpit'
 $mailpitImage = 'axllent/mailpit:v1.22.3'
 $log = 'build/e2e-auth-api.log'
+$settings = @{
+    AUTH_PHONE_MODE = $Mode; SMS_PROVIDER = 'log'
+    MAIL_HOST = 'localhost'; MAIL_PORT = '1025'; MAIL_SMTP_AUTH = 'false'; MAIL_STARTTLS = 'false'; MAIL_FROM = 'e2e@sunvibe.test'
+}
+if ($Mode -eq 'legacy-login') {
+    $settings.AUTH_PHONE_LEGACY_LOGIN_UNTIL = (Get-Date).ToUniversalTime().AddDays(1).ToString("yyyy-MM-ddTHH:mm:ssZ")
+}
+# this script shares the environment of the window it runs in: the values of the caller come back at the end
+$settingsBefore = @{}
+foreach ($name in $settings.Keys) { $settingsBefore[$name] = [System.Environment]::GetEnvironmentVariable($name) }
 
 # On Windows PowerShell 5.1 a redirected stderr line of a native program is an error record, and 'Stop' ends the script on
 # it (SV-137): the functions that redirect stderr run with 'Continue'.
@@ -43,18 +53,8 @@ function Start-Api {
     }
 }
 
-$env:AUTH_PHONE_MODE = $Mode
-$env:SMS_PROVIDER = 'log'
-$env:MAIL_HOST = 'localhost'
-$env:MAIL_PORT = '1025'
-$env:MAIL_SMTP_AUTH = 'false'
-$env:MAIL_STARTTLS = 'false'
-$env:MAIL_FROM = 'e2e@sunvibe.test'
-if ($Mode -eq 'legacy-login') {
-    $env:AUTH_PHONE_LEGACY_LOGIN_UNTIL = (Get-Date).ToUniversalTime().AddDays(1).ToString("yyyy-MM-ddTHH:mm:ssZ")
-}
-
 try {
+    foreach ($name in $settings.Keys) { Set-Item "Env:$name" $settings[$name] }
     Remove-Mailpit
     docker run -d --rm --name $mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 $mailpitImage | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Mailpit did not start' }
@@ -65,5 +65,6 @@ try {
 }
 finally {
     Remove-Mailpit
+    foreach ($name in $settings.Keys) { Set-Item "Env:$name" $settingsBefore[$name] }
     Write-Host 'auth e2e: stopped; Mailpit removed'
 }

@@ -132,3 +132,17 @@ test("mediaRunner_ends_theMailSettingsOfTheCallerAreBack", { skip }, () => {
   assert.match(result.output, /mail localhost 1025 false false e2e@sunvibe\.test/);
   assert.match(result.output, /after \[\] \[mine\]/);
 });
+
+// The same for the auth runner, whose settings reach further: a phone channel left on changes every later start (SV-430)
+test("authRunner_ends_theSettingsOfTheCallerAreBack", { skip }, () => {
+  const names = ["AUTH_PHONE_MODE", "AUTH_PHONE_LEGACY_LOGIN_UNTIL", "SMS_PROVIDER", "MAIL_HOST", "MAIL_PORT",
+    "MAIL_SMTP_AUTH", "MAIL_STARTTLS", "MAIL_FROM"];
+  const result = run("run-e2e-auth-api.ps1", [], {
+    callerScript: names.map((name) => `$env:${name} = $null; `).join("") + "$env:MAIL_FROM = 'mine'; "
+      + "& $args[0] legacy-login; "
+      + `Write-Host "after ${names.map((name) => `[$env:${name}]`).join("")}"\r\n`,
+  });
+
+  assert.match(result.output, /mail localhost 1025 false false e2e@sunvibe\.test/);
+  assert.match(result.output, /after \[\]\[\]\[\]\[\]\[\]\[\]\[\]\[mine\]/);
+});
