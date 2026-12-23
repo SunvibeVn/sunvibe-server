@@ -38,9 +38,12 @@ public record BrokerageAgreementPaperDocumentInput(
                 + " after trimming, no control or bidirectional formatting character", example = "Director")
         String sunvibeSignatoryTitle) {
 
-    /** brokerage-agreement BR-17: the document's values stay out of every log line. */
+    /**
+     * brokerage-agreement BR-17: the document's values stay out of every log line.
+     * So does the type: any text until the converter refuses an unknown one (SV-366).
+     */
     @Override
     public String toString() {
-        return "BrokerageAgreementPaperDocumentInput[" + type + "]";
+        return "BrokerageAgreementPaperDocumentInput[hidden]";
     }
 }

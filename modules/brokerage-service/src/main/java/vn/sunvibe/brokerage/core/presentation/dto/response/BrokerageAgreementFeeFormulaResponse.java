@@ -20,4 +20,10 @@ public record BrokerageAgreementFeeFormulaResponse(
         String currency,
         @Schema(nullable = true, description = "Set for FREE: why the brokerage is free of charge")
         String freeReason) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementFeeFormulaResponse[hidden]";
+    }
 }

@@ -18,4 +18,10 @@ public record AgreementHistoryRow(String eventType, Integer versionNoOrNull, Str
         Objects.requireNonNull(eventType, "eventType");
         Objects.requireNonNull(occurredAt, "occurredAt");
     }
+
+    /** brokerage-agreement BR-17: the actor may be the owner, so no user id is in the text. */
+    @Override
+    public String toString() {
+        return "AgreementHistoryRow[" + eventType + ", " + versionNoOrNull + "]";
+    }
 }

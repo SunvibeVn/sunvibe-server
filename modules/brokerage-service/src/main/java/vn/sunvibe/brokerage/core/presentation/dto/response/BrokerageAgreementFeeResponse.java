@@ -18,4 +18,10 @@ public record BrokerageAgreementFeeResponse(
         @Schema(nullable = true, allowableValues = {"PER_MONTH", "PER_KWH", "PER_M3", "PER_PERSON_PER_MONTH",
                 "PER_VEHICLE_PER_MONTH", "ONE_OFF"}, description = "Set for AMOUNT")
         String chargeUnit) {
+
+    /** brokerage-agreement BR-17: the unpublished rent terms stay out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementFeeResponse[hidden]";
+    }
 }
