@@ -867,7 +867,8 @@ Flyway on it and its notice job would consume real rows. Keep `certs/` outside t
 ```bash
 # certs/: a throwaway CA, relay.crt and relay.key for DNS:localhost signed by it, smtp-auth.txt with one line login:key
 docker run -d --rm --name sv-smtp-relay -p 127.0.0.1:2525:1025 -p 127.0.0.1:8026:8025 -v "$PWD/certs:/certs:ro" \
-  axllent/mailpit:v1.22.3 --smtp-tls-cert /certs/relay.crt --smtp-tls-key /certs/relay.key --smtp-require-starttls \
+  axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721 \
+  --smtp-tls-cert /certs/relay.crt --smtp-tls-key /certs/relay.key --smtp-require-starttls \
   --smtp-auth-file /certs/smtp-auth.txt --enable-chaos
 ```
 

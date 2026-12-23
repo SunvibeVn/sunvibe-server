@@ -36,6 +36,7 @@ exit /b 125
 const GRADLEW = `@echo off
 echo first line of the API
 echo mail %MAIL_HOST% %MAIL_PORT% %MAIL_SMTP_AUTH% %MAIL_STARTTLS% %MAIL_FROM%
+if defined STUB_SHOW_AUTH echo auth %AUTH_PHONE_MODE% %SMS_PROVIDER% %AUTH_PHONE_LEGACY_LOGIN_UNTIL%
 echo WARNING: a warning of the build 1>&2
 echo SMS code 123456
 exit /b 0
@@ -130,5 +131,32 @@ test("mediaRunner_ends_theMailSettingsOfTheCallerAreBack", { skip }, () => {
   });
 
   assert.match(result.output, /mail localhost 1025 false false e2e@sunvibe\.test/);
+  assert.match(result.output, /after \[\] \[mine\]/);
+});
+
+// The same for the auth runner, whose settings reach further: a phone channel left on changes every later start (SV-430)
+test("authRunner_ends_theSettingsOfTheCallerAreBack", { skip }, () => {
+  const names = ["AUTH_PHONE_MODE", "AUTH_PHONE_LEGACY_LOGIN_UNTIL", "SMS_PROVIDER", "MAIL_HOST", "MAIL_PORT",
+    "MAIL_SMTP_AUTH", "MAIL_STARTTLS", "MAIL_FROM"];
+  const result = run("run-e2e-auth-api.ps1", [], {
+    extraEnv: { STUB_SHOW_AUTH: "1" },
+    callerScript: names.map((name) => `$env:${name} = $null; `).join("") + "$env:MAIL_FROM = 'mine'; "
+      + "& $args[0] legacy-login; "
+      + `Write-Host "after ${names.map((name) => `[$env:${name}]`).join("")}"\r\n`,
+  });
+
+  assert.match(result.output, /mail localhost 1025 false false e2e@sunvibe\.test/);
+  assert.match(result.output, /auth legacy-login log \d{4}-\d\d-\d\dT/, "the phone channel and the SMS sender reach the API");
+  assert.match(result.output, /after \[\]\[\]\[\]\[\]\[\]\[\]\[\]\[mine\]/);
+});
+
+// The clean-up can fail too, for example without docker on PATH: the settings come back all the same
+test("authRunner_dockerIsMissing_theSettingsOfTheCallerAreBack", { skip }, () => {
+  const result = run("run-e2e-auth-api.ps1", [], {
+    callerScript: "$env:SMS_PROVIDER = $null; $env:MAIL_FROM = 'mine'; $env:PATH = \"$env:SystemRoot\\System32\"; "
+      + "try { & $args[0] } catch { Write-Host 'refused' }; Write-Host \"after [$env:SMS_PROVIDER] [$env:MAIL_FROM]\"\r\n",
+  });
+
+  assert.match(result.output, /refused/);
   assert.match(result.output, /after \[\] \[mine\]/);
 });
