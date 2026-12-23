@@ -5,4 +5,9 @@ package vn.sunvibe.listing.core.application.shared.external.account;
  * display name only. The name never reaches a log.
  */
 public record PhotographerFacts(String userId, String displayName) {
+
+    @Override
+    public String toString() {
+        return "PhotographerFacts[userId=" + userId + "]";
+    }
 }
