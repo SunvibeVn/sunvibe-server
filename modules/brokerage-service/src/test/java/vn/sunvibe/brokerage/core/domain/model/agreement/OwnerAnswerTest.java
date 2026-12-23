@@ -46,7 +46,7 @@ class OwnerAnswerTest {
         String five = "a".repeat(500);
         assertEquals(five, OwnerAnswer.rejected("O1", five, AT).rejectionReasonOrNull());
 
-        for (String reason : List.of("a".repeat(501), "Too\u0000low", "Too\u009Flow", "Too‮low", "Too⁩low")) {
+        for (String reason : List.of("a".repeat(501), "Too\u0000low", "Too\u009Flow", "Too\u202Elow", "Too\u2069low")) {
             assertEquals("reason", refused(() -> OwnerAnswer.rejected("O1", reason, AT)), reason);
         }
     }

@@ -53,7 +53,7 @@ class SignedDocumentTest {
 
     @Test
     void of_hiddenCharacter_refusedOnItsField() {
-        for (String hidden : List.of("\u0000", "\u001F", "‮", "⁦")) {
+        for (String hidden : List.of("\u0000", "\u001F", "\u202E", "\u2066")) {
             String text = "A" + hidden + "B";
             assertEquals("documentNumber", refused(() -> SignedDocument.of(text, SIGNED_ON, NAME, TITLE, TODAY)));
             assertEquals("sunvibeSignatoryName", refused(() -> SignedDocument.of(NUMBER, SIGNED_ON, text, TITLE, TODAY)));
