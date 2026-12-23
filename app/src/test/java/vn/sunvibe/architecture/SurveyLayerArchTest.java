@@ -96,10 +96,22 @@ class SurveyLayerArchTest {
 	}
 
 	/**
+	 * SV-356 item 1 (listing-publish E06-S11 spec 5.10): the library's scanner and store for dev, test and lan are chosen
+	 * by survey's configuration only, never named by a rule, a service or a controller.
+	 */
+	@Test
+	void mainLayers_useNoDevOnlyMediaClient() {
+		noClasses().that().resideInAnyPackage(DOMAIN, APPLICATION, PRESENTATION)
+				.should().dependOnClassesThat(name("vn.sunvibe.media.scan.StubMalwareScanner")
+						.or(name("vn.sunvibe.media.store.LocalMediaObjectStore")))
+				.check(classes);
+	}
+
+	/**
 	 * SV-274. Every controller of survey, wherever it sits and however it is annotated ({@code @RestController} or a
 	 * {@code @Controller}), carries a class-level {@code @PreAuthorize}. A method-level one replaces the class one for
 	 * that method, it is not combined with it: each one in survey today names a subset of its class's roles. This rule
-	 * does not read the expressions.
+	 * reads no expression; {@link PresentationLayerArchTest} compares the roles.
 	 */
 	@Test
 	void controllers_carryAClassLevelPreAuthorize() {

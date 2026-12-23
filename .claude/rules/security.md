@@ -38,7 +38,8 @@ paths:
   selects an enum by ordinal.
 - CORS allow-list from app.cors.allowed-origins per profile; allowCredentials=true; never "*".
 - No PII (phone, ID card number, email, address) in logs. The username, when an account has one, is a phone number: log
-  the user id or a fixed reason code (SV-009). Bound any client-controlled value in a log line and strip CR/LF (log injection). ID card numbers
+  the user id or a fixed reason code (SV-009). Bound any client-controlled value in a log line and strip CR/LF
+  (log injection) with LogText.of (shared-service). ID card numbers
   stay encrypted (CryptoService). Keep logServerErrorDetail=false: PostgreSQL error text would log row values.
 - Secrets come from env vars only (${...} placeholders). Never add a literal secret to application*.yml.
 - OTPs compared in Java use MessageDigest.isEqual; passwords go through PasswordEncoder. A new high-entropy token is
@@ -60,10 +61,15 @@ paths:
   public only as the copy ADR-013 decision 4 describes, never by opening a private bucket.
 - The server never fetches a URL taken from a request (SSRF). A new outbound call has a fixed or allow-listed host and
   a timeout, and its response is untrusted input.
-- No actuator dependency is on the classpath: SecurityConfig permits /actuator/health, but the path does not exist and
-  the `management:` block in application.yml is inert. Adding the starter as configured would show health details to
-  anonymous callers (`show-details: always`), so it is a security change; so is any new public docs path
-  (application-prod.yml turns the API docs off).
+- The actuator exposes `health` alone, without details or components to anybody (SV-098): GET /actuator/health is public
+  and says UP or DOWN, from the database and nothing else (HealthEndpointApiTest). JWTRequestFilter skips
+  `/actuator/**`, so there is no signed-in caller there and every other actuator path answers 401. Exposing another
+  endpoint, a detail or another health contributor is a security change; so is any new public docs path
+  (application-prod.yml turns the API docs off). The health path has no rate-limit rule, as a fail-safe:
+  the start-up guard for the forwarded address is not built (SV-016), and if a wrong setting makes every caller share
+  the proxy's address, a stranger could turn the host's own check into a 429. With correct client addresses that does
+  not happen, so weigh a rule again once the guard exists. A call borrows a pool connection twice, the same
+  kind of cost as GET /api/v1/public/provinces; an endpoint cache would not help (any query parameter skips it).
 - Some items adapted from ECC skills/springboot-security (commit 76aaa77, MIT, Copyright (c) 2026 Affaan Mustafa);
   its Supabase, session-cookie and BFF examples do not apply. See ../docs/setup/AI_FLOW.md section 12.
 

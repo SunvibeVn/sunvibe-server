@@ -1,12 +1,6 @@
 plugins {
     java
-    id("org.springframework.boot") version "4.1.1"
-}
-
-dependencyManagement {
-    imports {
-        mavenBom("org.springframework.boot:spring-boot-dependencies:4.1.1")
-    }
+    id("org.springframework.boot")
 }
 
 dependencies {
@@ -20,6 +14,9 @@ dependencies {
     implementation(project(":modules:notification-service"))
     implementation(project(":modules:media-library"))
 
+    // For GET /actuator/health, its only open path (application.yml, management). It also keeps request metrics in memory,
+    // which nothing reads yet
+    implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
@@ -71,6 +68,14 @@ tasks.withType<Test> {
 tasks.named<Test>("test") {
     useJUnitPlatform {
         excludeTags("openapi-export", "migration-timing", "r2-contract", "real-clamd", "phone-corpus")
+    }
+    // CI runs this task in parts, side by side (SV-322): a file of "include|exclude <class file>" lines, written by
+    // scripts/ci/plan-test-part.mjs. Without the property, as on a developer's machine, every class runs.
+    providers.gradleProperty("testPart").orNull?.let { part ->
+        rootProject.file(part).forEachLine { line ->
+            val (verb, classFile) = line.split(" ")
+            if (verb == "include") include(classFile) else exclude(classFile)
+        }
     }
     // A contract-only edit re-runs the wire check. Not on exportOpenApi, which writes this file
     inputs.file(rootProject.file("api/openapi.json"))

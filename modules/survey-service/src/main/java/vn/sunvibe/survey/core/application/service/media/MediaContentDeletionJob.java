@@ -18,6 +18,7 @@ import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaSetLocks.LockedSets;
 import vn.sunvibe.survey.core.application.shared.media.MediaSetLocks;
 import vn.sunvibe.survey.core.application.shared.external.media.EvidenceReferencePort;
+import vn.sunvibe.survey.core.application.shared.external.media.MediaProbeRequests;
 import vn.sunvibe.media.store.MediaObjectStore;
 import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.media.store.MediaObjectStore.ListedObject;
@@ -37,8 +38,8 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaJobDomainReposi
  * transaction; under the set, photo and job locks it re-checks that the photo is still asked to be deleted, not held,
  * not deleted yet and referenced by no submission (survey-checklist submission spec I-5); it deletes every object under {@code media/<mediaId>/} outside the locks and checks that a
  * listing of that prefix is empty; then, in a short transaction, sets {@code contentDeletedAt} and bumps the set
- * version. Metadata and hashes stay (I-4). A store failure or an object still listed retries the job later; it is
- * retried until done. Each run records the deletion heartbeat (A-18).
+ * version. Metadata and hashes stay (I-4). A store failure, which also asks for a store probe (A-18), or an object still
+ * listed retries the job later; it is retried until done. Each run records the deletion heartbeat (A-18).
  */
 @Service
 public class MediaContentDeletionJob {
@@ -60,13 +61,14 @@ public class MediaContentDeletionJob {
     private final MediaClock clock;
     private final IdGenerator<String> ulids;
     private final TransactionTemplate transaction;
+    private final MediaProbeRequests probes;
 
     public MediaContentDeletionJob(SurveyMediaJobDomainRepository jobs, SurveyMediaDomainRepository media,
                                    MediaSetLocks setLocks, EvidenceReferencePort references,
                                    MediaObjectStore store,
                                    IntakeHealthRepository health, MediaClock clock,
                                    @Qualifier("Ulid") IdGenerator<String> ulids,
-                                   PlatformTransactionManager transactionManager) {
+                                   PlatformTransactionManager transactionManager, MediaProbeRequests probes) {
         this.jobs = jobs;
         this.media = media;
         this.setLocks = setLocks;
@@ -76,6 +78,7 @@ public class MediaContentDeletionJob {
         this.clock = clock;
         this.ulids = ulids;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.probes = probes;
     }
 
     /** Runs due deletions until none is left. */
@@ -128,6 +131,7 @@ public class MediaContentDeletionJob {
                 return;
             }
         } catch (StoreUnavailableException e) {
+            probes.requestStoreProbe();
             retry(job, token, "STORE_UNAVAILABLE");
             return;
         }

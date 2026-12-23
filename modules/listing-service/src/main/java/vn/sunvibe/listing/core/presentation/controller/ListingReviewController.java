@@ -113,10 +113,11 @@ public class ListingReviewController {
                     + " command (APPROVED, or LIVE when the approval put it live; NEEDS_CHANGES or REJECTED) and"
                     + " dataVersion the listing's new data version"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED (one entry per broken rule:"
-                    + " dataVersion, outcome, checks or changeReasons alone for a list above five elements, checks[i],"
-                    + " changeReasons[i], rejectionGroup, note, or decisionMatchesOutcome when the fields are not"
-                    + " exactly those of the outcome) or MALFORMED_REQUEST (the body cannot be read); answered before"
-                    + " the role",
+                    + " dataVersion, outcome, checks or changeReasons alone for a list above seven elements or"
+                    + " notAcceptedPhotoIds alone for one above twenty, checks[i], changeReasons[i], rejectionGroup,"
+                    + " note, notAcceptedPhotoIds for a malformed or repeated id, or decisionMatchesOutcome when the"
+                    + " fields are not exactly those of the outcome, photos named without PHOTO_NOT_ACCEPTED or missing"
+                    + " with it included) or MALFORMED_REQUEST (the body cannot be read); answered before the role",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -130,6 +131,10 @@ public class ListingReviewController {
                     + " TAKEDOWN_HANDLING_MISMATCH with the entry handlingNote.REQUIRED (an approval of a listing with"
                     + " open takedown marks and no handling reason) or handlingNote.NOT_EXPECTED (a handling reason"
                     + " and no mark); nothing is written",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "422", description = "PHOTO_NOT_IN_REVISION: a photo named as not accepted is"
+                    + " not one of the revision's photos (listing-publish BR-7); after the caller's independence,"
+                    + " nothing is written",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: the agreement's terms break the"
                     + " contract, or the put live meets an E05 group or availability code listing does not know;"

@@ -304,21 +304,30 @@ public class ChecklistViewAssembler {
                 lead.assignedUserId(), assigneeEligible, currentVisit, viewer.userId());
     }
 
-    /** survey-checklist BR-24, spec A-20: the checklists of the lead's cycle numbered below this one. */
+    /** survey-checklist BR-24, spec A-20: the warnings of the earlier revisions as of this one. */
     private List<EarlierHazard> earlierHazards(SurveyChecklist checklist, Map<ChecklistGroup, GroupState> states) {
+        return EarlierHazardChain.of(earlierRevisions(checklist).stream().map(EarlierRevision::hazards).toList(),
+                hazards(checklist, states));
+    }
+
+    /** A revision of the same lead and cycle with a lower number, and the hazards it holds. */
+    public record EarlierRevision(SurveyChecklist checklist, ChecklistHazards hazards) {
+    }
+
+    /** The checklists of the lead's cycle numbered below this one, lowest first (survey-checklist spec A-20). */
+    public List<EarlierRevision> earlierRevisions(SurveyChecklist checklist) {
         List<SurveyChecklist> earlier = checklists.findByLeadId(checklist.getLeadId()).stream()
                 .filter(other -> other.getIntentCycle() == checklist.getIntentCycle()
                         && other.getChecklistNo() < checklist.getChecklistNo())
                 .sorted(Comparator.comparingInt(SurveyChecklist::getChecklistNo))
                 .toList();
-        ChecklistHazards current = hazards(checklist, states);
         if (earlier.isEmpty()) {
-            return EarlierHazardChain.of(List.of(), current);
+            return List.of();
         }
         Map<SurveyChecklistId, Map<ChecklistGroup, GroupState>> earlierGroups = groups.findAllOf(
                 earlier.stream().map(SurveyChecklist::getId).toList());
-        return EarlierHazardChain.of(earlier.stream()
-                .map(other -> hazards(other, earlierGroups.get(other.getId()))).toList(), current);
+        return earlier.stream()
+                .map(other -> new EarlierRevision(other, hazards(other, earlierGroups.get(other.getId())))).toList();
     }
 
     public static ChecklistHazards hazards(SurveyChecklist checklist, Map<ChecklistGroup, GroupState> states) {

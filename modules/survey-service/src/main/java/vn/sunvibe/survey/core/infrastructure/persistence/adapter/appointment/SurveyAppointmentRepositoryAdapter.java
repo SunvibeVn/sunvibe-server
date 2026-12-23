@@ -15,12 +15,14 @@ import vn.sunvibe.survey.core.domain.repository.appointment.SurveyAppointmentHis
 import vn.sunvibe.survey.core.infrastructure.persistence.entity.appointment.SurveyAppointmentEntity;
 import vn.sunvibe.survey.core.infrastructure.persistence.mapper.manual.SurveyAppointmentEntityMapper;
 import vn.sunvibe.survey.core.infrastructure.persistence.repository.appointment.SurveyAppointmentJpaRepository;
+import vn.sunvibe.survey.core.infrastructure.persistence.support.ConstraintViolations;
 
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -36,7 +38,6 @@ public class SurveyAppointmentRepositoryAdapter implements SurveyAppointmentDoma
 
     /** The partial unique index of survey-schedule spec I-1 (one scheduled appointment per lead). */
     static final String ONE_SCHEDULED_INDEX = "uk_survey_appointments_one_scheduled";
-    private static final int MAX_CAUSE_DEPTH = 20;
     private static final String NO_EXCLUSION = "";
 
     private final SurveyAppointmentJpaRepository jpaRepository;
@@ -60,7 +61,7 @@ public class SurveyAppointmentRepositoryAdapter implements SurveyAppointmentDoma
         try {
             saved = jpaRepository.saveAndFlush(mapper.toEntity(appointment));
         } catch (DataIntegrityViolationException e) {
-            if (violates(e, ONE_SCHEDULED_INDEX)) {
+            if (ConstraintViolations.violatesAny(e, Set.of(ONE_SCHEDULED_INDEX))) {
                 throw new AppointmentAlreadyScheduledException(e);
             }
             throw e;
@@ -149,21 +150,5 @@ public class SurveyAppointmentRepositoryAdapter implements SurveyAppointmentDoma
                     return mapper.toDomain(entity, revisions.get(id), events.get(id));
                 })
                 .toList();
-    }
-
-    /** True when the database refused the write because of the named constraint or unique index. */
-    static boolean violates(Throwable e, String constraintName) {
-        Throwable current = e;
-        for (int depth = 0; current != null && depth < MAX_CAUSE_DEPTH; depth++) {
-            if (current instanceof org.hibernate.exception.ConstraintViolationException violation
-                    && constraintName.equalsIgnoreCase(violation.getConstraintName())) {
-                return true;
-            }
-            if (current.getMessage() != null && current.getMessage().contains(constraintName)) {
-                return true;
-            }
-            current = current.getCause();
-        }
-        return false;
     }
 }

@@ -118,6 +118,18 @@ class WireContractFilterTest {
 		assertSame(response, seen.get());
 	}
 
+	/** listing-publish E06-S13 spec 4.2: the twin for the image of a listing photo. */
+	@Test
+	void filter_listingImage_notBuffered() throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		AtomicReference<ServletResponse> seen = new AtomicReference<>();
+
+		filter.doFilter(get("/api/v1/staff/listings/l1/photos/p1/content/preview"), response,
+				(request, passed) -> seen.set(passed));
+
+		assertSame(response, seen.get());
+	}
+
 	@Test
 	void pathOutsideTheApi_isNotBuffered() throws Exception {
 		MockHttpServletResponse response = new MockHttpServletResponse();

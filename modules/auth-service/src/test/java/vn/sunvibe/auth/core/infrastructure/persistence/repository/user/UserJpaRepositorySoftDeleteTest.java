@@ -11,6 +11,7 @@ import vn.sunvibe.auth.core.infrastructure.persistence.entity.user.UserEntity;
 import vn.sunvibe.shared.crypto.AesGcmCryptoService;
 
 import java.time.Instant;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -71,7 +72,7 @@ class UserJpaRepositorySoftDeleteTest {
         deleted.setIdCardNumberHash("shared-hash");
         userJpaRepository.save(deleted);
 
-        assertFalse(userJpaRepository.existsByIdCardNumberHash("shared-hash"));
+        assertFalse(userJpaRepository.existsByIdCardNumberHashIn(List.of("shared-hash")));
     }
 
     @Test
@@ -87,7 +88,7 @@ class UserJpaRepositorySoftDeleteTest {
         active.setIdCardNumberHash("active-hash");
         userJpaRepository.save(active);
 
-        assertTrue(userJpaRepository.existsByIdCardNumberHash("active-hash"));
+        assertTrue(userJpaRepository.existsByIdCardNumberHashIn(List.of("active-hash")));
     }
 
     @Test

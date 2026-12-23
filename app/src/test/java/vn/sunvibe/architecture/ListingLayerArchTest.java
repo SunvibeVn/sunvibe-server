@@ -8,9 +8,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -80,6 +82,18 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * SV-356 item 1 (listing-publish E06-S11 spec 5.10): the library's scanner and store for dev, test and lan are chosen
+	 * by listing's configuration only, never named by a rule, a service or a controller.
+	 */
+	@Test
+	void mainLayers_useNoDevOnlyMediaClient() {
+		noClasses().that().resideInAnyPackage(DOMAIN, APPLICATION, PRESENTATION)
+				.should().dependOnClassesThat(name("vn.sunvibe.media.scan.StubMalwareScanner")
+						.or(name("vn.sunvibe.media.store.LocalMediaObjectStore")))
+				.check(classes);
+	}
+
+	/**
 	 * listing-publish E06-S7 spec E06S7-D6, PB-12 (ADR-012 decision 1, the architecture test): the anonymous controller
 	 * reaches only its use case and the view it answers, the response DTOs, its converter and shared or framework
 	 * types, so no repository, aggregate or staff read can feed the public answer.
@@ -98,7 +112,9 @@ class ListingLayerArchTest {
 						// listing-search E07-S13 spec E07S13-D6: the list's view and its cards' view
 						.or(name(ROOT + ".application.query.ListingPublicListView"))
 						.or(name(ROOT + ".application.query.ListingPublicCardView"))
-						.or(name(ROOT + ".presentation.converter.ListingPublicResponseConverter")))
+						.or(name(ROOT + ".presentation.converter.ListingPublicResponseConverter"))
+						.or(name(ROOT + ".application.usecase.ListingPublicListQuery"))
+						.or(name(ROOT + ".domain.model.listing.PublicListOrder")))
 				.check(classes);
 	}
 
@@ -140,6 +156,64 @@ class ListingLayerArchTest {
 				() -> classes().that().haveSimpleName("ListingEvaluationJob")
 						.should().resideInAPackage(ROOT + ".infrastructure.scheduling")
 						.check(all));
+	}
+
+	/**
+	 * listing-publish E06-S12 spec 5.9: the photo run and the sweep have no user, so each use case is used only by its job
+	 * and its service; no controller, other service or module reaches a photo of another Sale through them.
+	 */
+	@Test
+	void photoProcessingUseCases_dependedOnOnlyByTheirJobAndService() {
+		JavaClasses all = mainClassesOfTheApp();
+
+		assertAll(Stream.of("ListingPhotoProcessing", "ListingPhotoSweep").flatMap(topic -> {
+			String useCase = ROOT + ".application.usecase." + topic + "UseCase";
+			return Stream.<Executable>of(
+					() -> assertThat(all.contain(useCase)).isTrue(),
+					() -> noClasses().that().doNotHaveSimpleName(topic + "Job")
+							.and().doNotHaveSimpleName(topic + "Service")
+							.and().doNotHaveFullyQualifiedName(useCase)
+							.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+							.check(all),
+					() -> classes().that().haveSimpleName(topic + "Job")
+							.should().resideInAPackage(ROOT + ".infrastructure.scheduling")
+							.check(all));
+		}));
+	}
+
+	/**
+	 * listing-publish E06-S13 spec 5.6: the read of a photo's image holds a place, a stream and a deadline, so only the
+	 * endpoint that ends them opens one.
+	 */
+	@Test
+	void photoReadUseCase_dependedOnOnlyByItsControllerAndService() {
+		String useCase = ROOT + ".application.usecase.ListingPhotoReadUseCase";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(useCase)).isTrue();
+
+		noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".presentation.controller.ListingPhotoReadController")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingPhotoReadService")
+				.and().doNotHaveFullyQualifiedName(useCase)
+				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+				.check(all);
+	}
+
+	/**
+	 * listing-publish E06-S13 spec 5.5: whether the intake is open is asked through its gate and changed through its probes;
+	 * nothing else reads or writes the health of listing's photos.
+	 */
+	@Test
+	void photoHealthRepository_dependedOnOnlyByGateProbesAndAdapter() {
+		String repository = ROOT + ".domain.repository.PhotoIntakeHealthDomainRepository";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(repository)).isTrue();
+
+		noClasses().that().doNotHaveFullyQualifiedName(ROOT + ".application.shared.PhotoIntakeGate")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.shared.PhotoHealthProbes")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".infrastructure.persistence.adapter.PhotoIntakeHealthAdapter")
+				.and().doNotHaveFullyQualifiedName(repository)
+				.should().dependOnClassesThat().haveFullyQualifiedName(repository)
+				.check(all);
 	}
 
 	/**

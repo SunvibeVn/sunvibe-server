@@ -13,6 +13,9 @@ public interface SurveyMediaIncidentDomainRepository {
      */
     void recordOverdue(MediaIncidentKind kind, Instant firstOverdueAt, int count, Instant appNow);
 
-    /** Resolves every open incident (a resuming sweep); returns how many. */
-    int resolveOpen(Instant appNow);
+    /**
+     * Resolves every open incident while the failure sequence is still {@code seqAtStart}, the one a clean sweep read
+     * first; returns how many, 0 after a later failure.
+     */
+    int resolveOpen(long seqAtStart, Instant appNow);
 }

@@ -23,11 +23,9 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssemble
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.StartContext;
-import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivity;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityType;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
-import vn.sunvibe.survey.core.application.shared.external.lead.SurveyLeadPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.external.staff.SurveyorDirectoryPort;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyChecklistCommandUseCase;
@@ -45,8 +43,6 @@ import vn.sunvibe.survey.core.domain.model.checklist.Violation;
 import vn.sunvibe.survey.core.domain.model.checklist.unit.GroupDocument;
 import vn.sunvibe.survey.core.domain.model.checklist.unit.GroupState;
 import vn.sunvibe.survey.core.domain.model.lead.LeadStatus;
-import vn.sunvibe.survey.core.domain.model.log.AccessResourceType;
-import vn.sunvibe.survey.core.domain.model.log.SurveyAccessLog;
 import vn.sunvibe.survey.core.domain.model.security.SecurityAction;
 import vn.sunvibe.survey.core.domain.policy.checklist.ChecklistDateRules;
 import vn.sunvibe.survey.core.domain.policy.common.CurrentVisitPolicy;
@@ -55,7 +51,6 @@ import vn.sunvibe.survey.core.domain.repository.appointment.SurveyAppointmentDom
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistGroupDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistTakeoverDomainRepository;
-import vn.sunvibe.survey.core.domain.repository.common.SurveyAccessLogDomainRepository;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -81,13 +76,12 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final SurveyChecklistGroupDomainRepository groups;
     private final SurveyChecklistTakeoverDomainRepository takeovers;
     private final SurveyAppointmentDomainRepository appointments;
-    private final SurveyAccessLogDomainRepository accessLogs;
-    private final SurveyLeadPort leads;
     private final SurveyorDirectoryPort directory;
     private final ChecklistContextLoader loader;
     private final ChecklistViewAssembler views;
     private final ChecklistMediaCascade mediaCascade;
     private final ChecklistGroupWriter writer;
+    private final ChecklistReviewSteps steps;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
 
@@ -95,22 +89,21 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          SurveyChecklistGroupDomainRepository groups,
                                          SurveyChecklistTakeoverDomainRepository takeovers,
                                          SurveyAppointmentDomainRepository appointments,
-                                         SurveyAccessLogDomainRepository accessLogs, SurveyLeadPort leads,
                                          SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
-                                         ChecklistGroupWriter writer, @Qualifier("Ulid") IdGenerator<String> ulids,
+                                         ChecklistGroupWriter writer, ChecklistReviewSteps steps,
+                                         @Qualifier("Ulid") IdGenerator<String> ulids,
                                          @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.checklists = checklists;
         this.groups = groups;
         this.takeovers = takeovers;
         this.appointments = appointments;
-        this.accessLogs = accessLogs;
-        this.leads = leads;
         this.directory = directory;
         this.loader = loader;
         this.views = views;
         this.mediaCascade = mediaCascade;
         this.writer = writer;
+        this.steps = steps;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
     }
@@ -182,8 +175,8 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
             takeovers.save(ChecklistTakeoverRow.startByOther(snowflakes.generateId(), checklist.getId(),
                     viewer.userId(), intake.reason(), intake.basis(), now));
         }
-        ChecklistActivityResult activity = finish(viewer, lead, checklist, ChecklistActivityType.CHECKLIST_STARTED,
-                null, now);
+        ChecklistActivityResult activity = steps.finish(viewer, lead, checklist,
+                ChecklistActivityType.CHECKLIST_STARTED, null, now);
         ChecklistView view = views.assemble(viewer, lead, appointments.findByLeadId(lead.leadId()), checklist);
         return new ChecklistStartResult(view, new LeadState(lead.leadId(), lead.statusName(), lead.version(),
                 activity.lastActivityAt()), activity.entry());
@@ -230,7 +223,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         takeovers.save(new ChecklistTakeoverRow(snowflakes.generateId(), checklist.getId(),
                 takeovers.findNextTakeoverNo(checklist.getId()), TakeoverKind.TAKEOVER, previousHolder,
                 viewer.userId(), input.reason(), input.basis(), new TakeoverCheckpoint(before), now));
-        ChecklistActivityResult activity = finish(viewer, context.lead(), checklist,
+        ChecklistActivityResult activity = steps.finish(viewer, context.lead(), checklist,
                 ChecklistActivityType.CHECKLIST_TAKEN_OVER, null, now);
         return new ChecklistTakeoverResult(views.assemble(viewer, context.lead(), context.ofLead(), checklist),
                 activity.entry());
@@ -247,26 +240,12 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         CommandContext context = saved.context();
         SurveyChecklist checklist = context.checklist();
         if (saved.written()) {
-            finish(viewer, context.lead(), checklist, ChecklistActivityType.CHECKLIST_SAVED, command.group().name(),
-                    now);
+            steps.finish(viewer, context.lead(), checklist, ChecklistActivityType.CHECKLIST_SAVED,
+                    command.group().name(), now);
         } else {
-            log(viewer, context.lead(), checklist, now);
+            steps.logAccess(viewer, context.lead(), checklist, now);
         }
         return views.assemble(viewer, context.lead(), context.ofLead(), checklist);
-    }
-
-    private void log(SurveyViewer viewer, LeadFacts lead, SurveyChecklist checklist, Instant now) {
-        accessLogs.save(SurveyAccessLog.create(snowflakes.generateId(), lead.leadId(), viewer.userId(), now,
-                AccessResourceType.CHECKLIST, checklist.getId().getValue()));
-    }
-
-    /** The access-log row of the answer, then the History entry, the last write (spec 5.5, A-10). */
-    ChecklistActivityResult finish(SurveyViewer viewer, LeadFacts lead, SurveyChecklist checklist,
-                                   ChecklistActivityType type, String detailOrNull, Instant now) {
-        accessLogs.save(SurveyAccessLog.create(snowflakes.generateId(), lead.leadId(), viewer.userId(), now,
-                AccessResourceType.CHECKLIST, checklist.getId().getValue()));
-        return leads.recordChecklistActivity(lead.leadId(), new ChecklistActivity(type, viewer.userId(),
-                checklist.getId().getValue(), checklist.getChecklistNo(), detailOrNull, now));
     }
 
     /** Microseconds, as PostgreSQL stores them, so an answer shows the time a later read returns. */

@@ -8,16 +8,17 @@ import java.util.Set;
 /**
  * The one decision of a reviewed revision (listing-publish US-4 AC-3, BR-7; E06-S4 spec E06S4-D6, D8): stored once, never
  * changed. Its shape per outcome is held here a second time, behind the request's (E06S4-D6): an approval carries the
- * checklist version it confirmed and no reason, group or note; a return 1 to 5 distinct reasons and a note, no group; a
- * rejection a group and a note, no reason. The reasons are kept in {@link ChangeReason} order. The reasons, the group and
- * the note are private (listing BR-2, E06S4-D20): {@link #toString()} names the revision and the outcome only.
+ * checklist version it confirmed, whichever that was, and no reason, group or note; a return 1 to 7 distinct reasons and
+ * a note, no group; a rejection a group and a note, no reason. The reasons are kept in {@link ChangeReason} order; the
+ * photos a return names are kept with the revision's photos (E06-S13 spec 5.1). The reasons, the group and the note are
+ * private (listing BR-2, E06S4-D20): {@link #toString()} names the revision and the outcome only.
  */
 public record RevisionDecision(String revisionId, int revisionNo, ReviewOutcome outcome, String decidedBy,
                                Instant decidedAt, Integer checklistVersionOrNull, List<ChangeReason> changeReasons,
                                RejectionGroup rejectionGroupOrNull, ReviewNote noteOrNull) {
 
-    /** E06S4-D6: a return names 1 to 5 reasons. */
-    public static final int MAX_CHANGE_REASONS = 5;
+    /** listing-publish BR-7 (E06S4-D6): a return names 1 to 7 reasons, each once. */
+    public static final int MAX_CHANGE_REASONS = 7;
 
     public RevisionDecision {
         if (revisionId == null || outcome == null || decidedBy == null || decidedAt == null) {
@@ -46,12 +47,12 @@ public record RevisionDecision(String revisionId, int revisionNo, ReviewOutcome 
     /**
      * An approval that confirmed every check of the current checklist once (E06S4-D6).
      *
-     * @throws IllegalArgumentException the checks are not the five codes of version 1, each once
+     * @throws IllegalArgumentException the checks are not the seven codes of version 2, each once
      */
     public static RevisionDecision approved(String revisionId, int revisionNo, List<ReviewCheck> checks,
                                             String decidedBy, Instant now) {
-        if (checks == null || checks.size() != ReviewCheck.VERSION_1.size()
-                || !Set.copyOf(checks).equals(Set.copyOf(ReviewCheck.VERSION_1))) {
+        if (checks == null || checks.size() != ReviewCheck.VERSION_2.size()
+                || !Set.copyOf(checks).equals(Set.copyOf(ReviewCheck.VERSION_2))) {
             throw new IllegalArgumentException("an approval confirms each check of the checklist once");
         }
         return new RevisionDecision(revisionId, revisionNo, ReviewOutcome.APPROVED, decidedBy, now,

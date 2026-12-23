@@ -1,6 +1,8 @@
 plugins {
 	java
 	id("io.spring.dependency-management") version "1.1.7"
+	// The one place that names the Spring Boot version: :app applies the plugin, and every module imports its BOM below
+	id("org.springframework.boot") version "4.1.1" apply false
 }
 
 group = "vn.sunvibe"
@@ -12,7 +14,7 @@ subprojects {
 	
 	the<io.spring.gradle.dependencymanagement.dsl.DependencyManagementExtension>().apply {
 		imports {
-			mavenBom("org.springframework.boot:spring-boot-dependencies:4.1.1")
+			mavenBom(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
 		}
 	}
 	

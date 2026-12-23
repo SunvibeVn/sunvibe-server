@@ -159,7 +159,7 @@ class ListingArchivePersistencePostgresTest {
 		tx(() -> {
 			Listing listing = listings.findForReview(approving, 1).orElseThrow();
 			ListingRevision target = listing.revision(1).orElseThrow();
-			listing.decide(1, RevisionDecision.approved(target.id(), 1, ReviewCheck.VERSION_1, reviewer, decidedAt),
+			listing.decide(1, RevisionDecision.approved(target.id(), 1, ReviewCheck.VERSION_2, reviewer, decidedAt),
 					ids.generateId(), ids.generateId(), decidedAt);
 			listing.handleTakedownMarks(1, List.of(markOf(takedownId, marked)), StopNote.of("Đã xác minh"), reviewer,
 					ids.generateId(), decidedAt);
@@ -196,7 +196,7 @@ class ListingArchivePersistencePostgresTest {
 			Listing listing = listings.findForReview(approving, 1).orElseThrow();
 			ListingRevision target = listing.revision(1).orElseThrow();
 			String reviewer = ids.generateId();
-			listing.decide(1, RevisionDecision.approved(target.id(), 1, ReviewCheck.VERSION_1, reviewer, now()),
+			listing.decide(1, RevisionDecision.approved(target.id(), 1, ReviewCheck.VERSION_2, reviewer, now()),
 					ids.generateId(), ids.generateId(), now());
 			listing.handleTakedownMarks(1, List.of(markOf(takedownId, marked)), StopNote.of("Đã xác minh"), reviewer,
 					ids.generateId(), now());

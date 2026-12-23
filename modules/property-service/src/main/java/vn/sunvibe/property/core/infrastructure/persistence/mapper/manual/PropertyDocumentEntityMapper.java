@@ -12,11 +12,11 @@ public class PropertyDocumentEntityMapper {
     public PropertyDocument toDomain(PropertyDocumentEntity entity) {
         if (entity == null) return null;
 
-        // The document row keeps the type's name; it is rebuilt as a reference, not as master data
+        // The document row keeps its own name and the type's; they are rebuilt as a reference, not as master data
         return PropertyDocument.load(
                 entity.getId(),
                 PropertyId.of(entity.getPropertyId()),
-                DocumentTypeRef.of(entity.getDocumentTypeId(), entity.getDocumentType()),
+                DocumentTypeRef.stored(entity.getDocumentTypeId(), entity.getDocumentName(), entity.getDocumentType()),
                 entity.getFilePath(),
                 entity.getFileKey(),
                 entity.getIssueDate(),
@@ -36,7 +36,7 @@ public class PropertyDocumentEntityMapper {
                 .id(domain.getId())
                 .propertyId(domain.getPropertyId().getValue())
                 .documentTypeId(domain.getDocumentTypeId())
-                .documentName(documentType.getName())
+                .documentName(documentType.getDocumentName())
                 .documentType(documentType.getName())
                 .filePath(domain.getFilePath())
                 .fileKey(domain.getFileKey())

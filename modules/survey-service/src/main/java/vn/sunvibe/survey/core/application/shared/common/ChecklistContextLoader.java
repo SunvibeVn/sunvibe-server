@@ -133,7 +133,7 @@ public class ChecklistContextLoader {
         SurveyChecklistId id = checklistId(checklistId);
         String leadId = checklists.findLeadIdById(id).orElseThrow(ChecklistNotFoundException::new);
         LeadFacts lead = leads.findVisibleForUpdate(leadId, viewer).orElseThrow(() -> {
-            securityEvents.refused(viewer.userId(), leadId, SecurityResourceType.CHECKLIST, checklistId,
+            securityEvents.refusedThrottled(viewer.userId(), leadId, SecurityResourceType.CHECKLIST, checklistId,
                     SecurityAction.REVIEW, SecurityOutcome.NOT_VISIBLE);
             return new ChecklistNotFoundException();
         });
@@ -256,7 +256,7 @@ public class ChecklistContextLoader {
         SurveyChecklistId id = checklistId(checklistId);
         String leadId = checklists.findLeadIdById(id).orElseThrow(ChecklistNotFoundException::new);
         LeadFacts lead = leads.findVisible(leadId, viewer).orElseThrow(() -> {
-            securityEvents.refused(viewer.userId(), leadId, resourceType, resourceId, SecurityAction.READ,
+            securityEvents.refusedThrottled(viewer.userId(), leadId, resourceType, resourceId, SecurityAction.READ,
                     SecurityOutcome.NOT_VISIBLE);
             return new ChecklistNotFoundException();
         });
@@ -287,7 +287,7 @@ public class ChecklistContextLoader {
                                       String resourceId, SecurityAction action,
                                       Supplier<RuntimeException> notFound) {
         return leads.findVisibleForShare(leadId, viewer).orElseThrow(() -> {
-            securityEvents.refused(viewer.userId(), leadId, resourceType, resourceId, action,
+            securityEvents.refusedThrottled(viewer.userId(), leadId, resourceType, resourceId, action,
                     SecurityOutcome.NOT_VISIBLE);
             return notFound.get();
         });
@@ -296,7 +296,7 @@ public class ChecklistContextLoader {
     private void requireAssignee(SurveyViewer viewer, LeadFacts lead, SecurityResourceType resourceType,
                                  String resourceId, SecurityAction action) {
         if (!viewer.userId().equals(lead.assignedUserId())) {
-            securityEvents.refused(viewer.userId(), lead.leadId(), resourceType, resourceId, action,
+            securityEvents.refusedThrottled(viewer.userId(), lead.leadId(), resourceType, resourceId, action,
                     SecurityOutcome.NOT_ASSIGNEE);
             throw new AccessDeniedException("Only the lead's assignee edits the checklist.");
         }

@@ -11,19 +11,24 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
+import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.StopChange;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownHandling;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
+import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
+import vn.sunvibe.listing.core.domain.repository.ListingListCriteria;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.domain.repository.ListingRevisionPage;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.ListingRowPage;
 import vn.sunvibe.listing.core.domain.repository.PublicListCandidate;
+import vn.sunvibe.listing.core.domain.repository.PublicListCriteria;
 import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
@@ -79,11 +84,13 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final Map<String, ArchiveRecord> archives = new HashMap<>();
     private final List<TakedownRecord> takedowns = new ArrayList<>();
     private final Map<String, TakedownHandling> handlings = new java.util.LinkedHashMap<>();
+    private final Map<String, List<ListingHistoryEntry>> histories = new HashMap<>();
     private boolean refuseNextInsertAsOpen;
     private boolean loseFingerprintWrites;
     private int publicListCandidateReads;
     private String leaseToken;
     private Instant leaseUntil;
+    private DraftPhotos draftPhotos = DraftPhotos.NONE;
 
     /** Stores a listing as if an earlier command had, without recording an insert. */
     public void put(Listing listing) {
@@ -344,6 +351,96 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                 .toList();
     }
 
+    /**
+     * The stored listings as the candidate statement reads them (listing-publish E06S16a-D4, D5): the row, the freshness
+     * summary, the live revision's terms and the publication flag, kept when they {@link #meets} the criteria with their
+     * open mark, below the cursor in listing id descending order, at most {@code limit}.
+     */
+    @Override
+    public List<ListingListCandidate> findListCandidates(ListingListCriteria criteria, String beforeListingIdOrNull,
+                                                         int limit) {
+        calls.add("findListCandidates " + criteria + " " + beforeListingIdOrNull + " " + limit);
+        return stored.stream()
+                .filter(listing -> beforeListingIdOrNull == null || listing.id().compareTo(beforeListingIdOrNull) < 0)
+                .sorted(Comparator.comparing(Listing::id).reversed())
+                .map(this::candidateOf)
+                // the open mark is read only when a condition asks for it; meets ignores it otherwise
+                .filter(candidate -> meets(criteria, candidate, criteria.takedownMarkedOrNull() != null
+                        && !marksOf(candidate.row().listingId()).isEmpty()))
+                .limit(limit)
+                .toList();
+    }
+
+    /** The stored listing of that code as the candidate statement reads it, or empty (listing-detail E07S15b-D7). */
+    @Override
+    public Optional<ListingListCandidate> findListCandidateByCode(String code) {
+        calls.add("findListCandidateByCode " + code);
+        return stored.stream()
+                .filter(listing -> listing.code().value().equals(code))
+                .findFirst()
+                .map(this::candidateOf);
+    }
+
+    /** A stored listing as the candidate statement reads it: row, freshness, live terms and publication flag. */
+    private ListingListCandidate candidateOf(Listing listing) {
+        return new ListingListCandidate(toRow(listing),
+                summaries.getOrDefault(listing.id(), FreshnessSummary.none()),
+                listing.revisions().stream().filter(revision -> revision.status() == RevisionStatus.LIVE)
+                        .map(ListingRevision::termsOrNull).filter(Objects::nonNull).findFirst().orElse(null),
+                publications.containsKey(listing.id()));
+    }
+
+    /**
+     * D5's SQL conditions in Java: whether a listing with that row, freshness, live terms, publication flag and open mark
+     * meets every condition the criteria set. The freshness condition is the SQL's
+     * {@code (latest valid AND confirmed on >= bound) IS NOT TRUE}, so a null column meets it.
+     */
+    public static boolean meets(ListingListCriteria criteria, ListingListCandidate candidate, boolean openMark) {
+        ListingState storedState = candidate.row().storedState();
+        LocalDate confirmedOn = candidate.freshness().confirmedOnOrNull();
+        boolean freshnessHoldsInSql = Boolean.TRUE.equals(candidate.freshness().latestValidOrNull())
+                && confirmedOn != null && criteria.notFreshBoundOrNull() != null
+                && !confirmedOn.isBefore(criteria.notFreshBoundOrNull());
+        return (criteria.storedStateOrNull() == null || storedState == criteria.storedStateOrNull())
+                && (!criteria.storedNotArchived() || storedState != ListingState.ARCHIVED)
+                && (!criteria.withPublication() || candidate.published())
+                && (!criteria.withLiveRevision() || candidate.liveTermsOrNull() != null)
+                && (criteria.notFreshBoundOrNull() == null || !freshnessHoldsInSql)
+                && (criteria.confirmedOnOrBeforeOrNull() == null
+                        || confirmedOn != null && !confirmedOn.isAfter(criteria.confirmedOnOrBeforeOrNull()))
+                && (criteria.takedownMarkedOrNull() == null || criteria.takedownMarkedOrNull() == openMark);
+    }
+
+    /**
+     * The listing's rows of {@link #putHistory} by (time, id) descending, after that row of the listing when an id is
+     * given; none for another listing's row or an unknown id (listing-publish E06S16a-D6).
+     */
+    @Override
+    public List<ListingHistoryEntry> findHistory(String listingId, String afterEntryIdOrNull, int limit) {
+        calls.add("findHistory " + listingId + " " + afterEntryIdOrNull + " " + limit);
+        Comparator<ListingHistoryEntry> newestFirst = Comparator.comparing(ListingHistoryEntry::occurredAt)
+                .thenComparing(ListingHistoryEntry::id).reversed();
+        List<ListingHistoryEntry> rows = histories.getOrDefault(listingId, List.of());
+        if (afterEntryIdOrNull == null) {
+            return rows.stream().sorted(newestFirst).limit(limit).toList();
+        }
+        Optional<ListingHistoryEntry> after = rows.stream()
+                .filter(entry -> entry.id().equals(afterEntryIdOrNull)).findFirst();
+        if (after.isEmpty()) {
+            return List.of();
+        }
+        return rows.stream()
+                .filter(entry -> newestFirst.compare(entry, after.get()) > 0)
+                .sorted(newestFirst)
+                .limit(limit)
+                .toList();
+    }
+
+    /** History rows of a listing as if earlier commands had written them; nothing is recorded. */
+    public void putHistory(String listingId, ListingHistoryEntry... entries) {
+        histories.computeIfAbsent(listingId, id -> new ArrayList<>()).addAll(List.of(entries));
+    }
+
     /** An archive record as if an earlier archive had stored it; nothing is recorded. */
     public void putArchive(String listingId, ArchiveRecord record) {
         archives.put(listingId, record);
@@ -418,6 +515,18 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     /** The stored row version; override to answer what a concurrent command left behind the lock. */
     protected Optional<Long> lockedVersion(String listingId) {
         return stored(listingId).map(Listing::rowVersion);
+    }
+
+    /** What {@link #putDraftPhotos} set for every revision; none by default. */
+    @Override
+    public DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now) {
+        calls.add("findDraftPhotos " + listingId + " " + revisionNo + " " + now);
+        return draftPhotos;
+    }
+
+    /** The photos the next reads find in a Draft (listing-publish E06-S11 spec 5.4). */
+    public void putDraftPhotos(DraftPhotos photos) {
+        draftPhotos = photos;
     }
 
     @Override
@@ -768,15 +877,15 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     }
 
     /**
-     * The public list's chunk (E07S13-D8), filtered and ordered as the adapter's SQL: a stored listing with a publication
-     * row, stored Published, whose summary {@link #findFreshnessSummary} answers is valid and confirmed on or after the
-     * date, by confirmation date descending, put-live time descending, code ascending, after the cursor. Every call is
-     * recorded and counted.
+     * The public list's chunk (E07S13-D8, E07S8-D9), filtered and ordered as the adapter's SQL: a stored listing with a
+     * publication row, stored Published, whose summary {@link #findFreshnessSummary} answers is valid and confirmed on or
+     * after the date, in the criteria's province and wards when set (a publication without a place matches no filter),
+     * in the criteria's order, after the cursor. Every call is recorded and counted.
      */
     @Override
-    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCursor afterOrNull,
-                                                              int limit) {
-        calls.add("findPublicListCandidates " + confirmedOnOrAfter + " " + afterOrNull + " " + limit);
+    public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
+                                                              PublicListCursor afterOrNull, int limit) {
+        calls.add("findPublicListCandidates " + confirmedOnOrAfter + " " + criteria + " " + afterOrNull + " " + limit);
         publicListCandidateReads++;
         List<PublicListCandidate> passing = new ArrayList<>();
         for (ListingPublication publication : publications.values()) {
@@ -784,18 +893,40 @@ public class InMemoryListingRepository implements ListingDomainRepository {
             FreshnessSummary summary = summaries.getOrDefault(publication.listingId(), FreshnessSummary.none());
             if (listing.isEmpty() || listing.get().state() != ListingState.PUBLISHED
                     || !Boolean.TRUE.equals(summary.latestValidOrNull()) || summary.confirmedOnOrNull() == null
-                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter)) {
+                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter) || !inPlaceOf(publication, criteria)) {
                 continue;
             }
             ListingRow row = toRow(listing.get());
             passing.add(new PublicListCandidate(row, publication.terms(), summary, row.code().value(),
                     publication.wentLiveAt()));
         }
+        Comparator<PublicListCandidate> order = orderOf(criteria.order());
         return passing.stream()
-                .filter(candidate -> afterOrNull == null || comesAfter(candidate, afterOrNull))
-                .sorted(PUBLIC_LIST_ORDER)
+                .filter(candidate -> afterOrNull == null || comesAfter(candidate, afterOrNull, criteria.order()))
+                .sorted(order)
                 .limit(limit)
                 .toList();
+    }
+
+    /** True when the publication is in the criteria's province and one of its wards, each only when set (E07S8-D9). */
+    private static boolean inPlaceOf(ListingPublication publication, PublicListCriteria criteria) {
+        return (criteria.provinceCodeOrNull() == null
+                || criteria.provinceCodeOrNull().equals(publication.provinceCodeOrNull()))
+                && (criteria.wardCodes().isEmpty() || criteria.wardCodes().contains(publication.wardCodeOrNull()));
+    }
+
+    /** The order of the list (listing-search BR-4): the rent first for the two rent orders, then the default order. */
+    private static Comparator<PublicListCandidate> orderOf(PublicListOrder order) {
+        Comparator<PublicListCandidate> byRent = Comparator.comparingLong(InMemoryListingRepository::rentOf);
+        return switch (order) {
+            case LATEST_CONFIRMED -> PUBLIC_LIST_ORDER;
+            case RENT_ASC -> byRent.thenComparing(PUBLIC_LIST_ORDER);
+            case RENT_DESC -> byRent.reversed().thenComparing(PUBLIC_LIST_ORDER);
+        };
+    }
+
+    private static long rentOf(PublicListCandidate candidate) {
+        return candidate.publishedTerms().monthlyRent();
     }
 
     /** How many times {@link #findPublicListCandidates} was called. */
@@ -803,8 +934,15 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         return publicListCandidateReads;
     }
 
-    /** True when the candidate comes after the cursor in the list's order (the adapter's keyset condition). */
-    private static boolean comesAfter(PublicListCandidate candidate, PublicListCursor cursor) {
+    /**
+     * True when the candidate comes after the cursor in the list's order (the adapter's keyset condition): for a rent
+     * order a higher (ascending) or lower (descending) rent, or the same rent and after it in the default order.
+     */
+    private static boolean comesAfter(PublicListCandidate candidate, PublicListCursor cursor, PublicListOrder order) {
+        int byRent = Long.compare(rentOf(candidate), cursor.monthlyRent());
+        if (order != PublicListOrder.LATEST_CONFIRMED && byRent != 0) {
+            return order == PublicListOrder.RENT_ASC ? byRent > 0 : byRent < 0;
+        }
         int byDate = cursor.confirmedOn().compareTo(candidate.freshness().confirmedOnOrNull());
         if (byDate != 0) {
             return byDate > 0;

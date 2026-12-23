@@ -56,4 +56,13 @@ public class SurveyChecklistSaveEntity {
     /** JSON array of {unitKey, spaceCode}; TEXT in PostgreSQL. */
     @Column(name = "corrected_units", length = 1_000_000)
     private String correctedUnits;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyChecklistSaveEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyChecklistSaveEntityBuilder[hidden]";
+        }
+    }
 }

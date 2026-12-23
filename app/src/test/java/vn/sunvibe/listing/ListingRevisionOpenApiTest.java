@@ -147,9 +147,10 @@ class ListingRevisionOpenApiTest {
 				"PER_VEHICLE_PER_MONTH", "ONE_OFF"));
 		lists.put("ListingUnitSnapshot.assetType", List.of("HOUSE", "WHOLE_BUILDING", "VILLA", "HOMESTAY", "CONDOTEL",
 				"APARTMENT"));
-		lists.put("ListingRevisionProblem.part", List.of("TITLE", "DESCRIPTION", "TERMS", "FEE_NAME"));
+		lists.put("ListingRevisionProblem.part", List.of("TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER",
+				"PHOTO_FILE", "PHOTO_CAPTION"));
 		lists.put("ListingRevisionProblem.rule", List.of("REQUIRED", "TOO_SHORT", "TOO_LONG", "PHONE_NUMBER", "EMAIL",
-				"LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD"));
+				"LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD", "NOT_READY"));
 		for (Map.Entry<String, List<String>> expected : lists.entrySet()) {
 			String[] key = expected.getKey().split("\\.");
 			JsonNode property = schemas.path(key[0]).path("properties").path(key[1]);

@@ -9,6 +9,16 @@
 # tmpfs work area, no new privileges, the default seccomp profile, no IPC namespace sharing, every capability dropped
 # but the supervisor's SETUID, SETGID, CHOWN and KILL (each run slot runs as its own uid without any), and process, memory and CPU limits; the
 # memory limit is at least the sum of the run limits: 2 worker runs and the probe at 1.5 GiB each (spec A-27).
+#
+# The second service is the listing photos' own processor (ADR-013 decision 2; listing-publish E06-S12): the same image
+# and the same hardening, repeated in full so that a change to one is seen beside the other. It is apart from survey's:
+# its own run slot uids (10201 and 10202, --slot-uid-base), its own memory limit and its own internal network
+# "listing-media-processing", which holds nothing but the API and this container. The API joins that network too and sets
+#   app.listing.media.processor.kind=isolated
+#   app.listing.media.processor.host=listing-media-processor
+#   app.listing.media.processor.port=7300
+#   app.listing.media.processor.version=<this image's digest>
+# ListingMediaDeploymentFilesTest holds the two apart in this file; scripts/ops/README.md section 7 asks a running host.
 services:
   media-processor:
     build: .
@@ -47,6 +57,46 @@ services:
     networks:
       - media-processing
 
+  listing-media-processor:
+    build: .
+    image: sunvibe/media-processor:local
+    read_only: true
+    tmpfs:
+      - /work:size=1g,mode=0711,uid=0,gid=0
+    # the supervisor starts as root with four capabilities to run each slot as its own uid in its own directory and
+    # to end every process of a slot between runs; the runs (the decoders) get none (security review M-1, SV-069)
+    user: "0:0"
+    # an init as process 1 reaps what a killed run leaves behind, so no zombie holds a pid (pids_limit)
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - CHOWN
+      - KILL
+    # no /dev/shm; System V shared memory, message queues and semaphores are switched off in the container's own IPC
+    # namespace, so nothing of a run outlives its reset there (POSIX queues are removed by the reset)
+    ipc: none
+    sysctls:
+      kernel.shmmni: 0
+      kernel.msgmni: 0
+      kernel.sem: "0 0 0 0"
+    # 2 slots of at most 16 processes each (prlimit --nproc, counted per uid on the host) and the supervisor's threads
+    pids_limit: 64
+    # one worker run and the probe at 1.5 GiB each, and the supervisor
+    mem_limit: 3584m
+    memswap_limit: 3584m
+    cpus: 1
+    restart: unless-stopped
+    command: ["--listen", "tcp:0.0.0.0:7300", "--slot-uid-base", "10200", "--max-runs", "2"]
+    networks:
+      - listing-media-processing
+
 networks:
   media-processing:
+    internal: true
+  listing-media-processing:
     internal: true

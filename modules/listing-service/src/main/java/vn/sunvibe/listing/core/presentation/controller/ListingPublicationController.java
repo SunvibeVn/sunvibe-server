@@ -154,15 +154,16 @@ public class ListingPublicationController {
                 ListingRequestConverter.revisionNoOrNull(revisionNo), viewers.current()));
     }
 
-    /** listing-publish US-4 AC-2, BR-7 (E06S6-D12): the review read's gate and scope. */
+    /** listing-publish US-4 AC-2, BR-7 (E06S6-D12, E06-S13 spec 4.8): the review read's gate and scope. */
     @GetMapping("/{listingId}/revisions/{revisionNo}/live-difference")
     @PreAuthorize("hasAnyRole('SALE_LEADER','SALES_MANAGER','ADMIN','LISTING_REVIEWER')")
     @Operation(operationId = "getListingRevisionLiveDifference",
             summary = "What a revision changes against the live revision: its title, description, features and terms"
-                    + " by value")
+                    + " by value, and its photos")
     @ApiResponses({
-            @ApiResponse(responseCode = "200", description = "COMPARED with the live revision and the parts that"
-                    + " differ, NO_LIVE_REVISION or IS_LIVE_REVISION"),
+            @ApiResponse(responseCode = "200", description = "COMPARED with the live revision, the parts that differ and"
+                    + " what differs in the photos (added, taken out, another cover, another order), NO_LIVE_REVISION or"
+                    + " IS_LIVE_REVISION"),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "FORBIDDEN: the caller holds none of SALE_LEADER,"

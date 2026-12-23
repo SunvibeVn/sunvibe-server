@@ -62,7 +62,7 @@ public interface ListingCommandUseCase {
      * Submits a complete Draft for review with its unit snapshot (listing-publish US-2 AC-4, AC-5).
      *
      * @throws RevisionStateException          {@code REVISION_NOT_DRAFT}
-     * @throws RevisionNotSubmittableException every rule the Draft breaks, before property is read
+     * @throws RevisionNotSubmittableException every rule the Draft and its photos break, before property is read
      * @throws IllegalStateException           property answers no profile or one off its contract (500)
      */
     RevisionCommandResult submit(RevisionSubmitCommand command, ListingViewer viewer);

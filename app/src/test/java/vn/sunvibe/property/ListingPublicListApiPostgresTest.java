@@ -4,8 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -178,6 +181,158 @@ class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 		String code = publicCodeOf(liveListing().listingId());
 
 		assertEquals(List.of(401, 401), List.of(head(null, LIST).status(), head(null, PUBLIC + code).status()));
+	}
+
+	// ==================== listing-search E07-S8: place filters and the three orders (spec 4.1) ====================
+
+	/**
+	 * listing-search E07-S8 spec 4.1 (S8-AC-6; E07S8-D7, D9; listing-search BR-3, BR-4): four listings at four rents, A
+	 * and C in Hải Vân (20194), B in Liên Chiểu (20197), D left in Hải Châu (20242). Filtered by Đà Nẵng and the first
+	 * two wards: the rent ascending gives A, C, B; the rent descending B, C, A; the default, the latest put live first (all
+	 * four confirmed today), C, B, A. D is in no answer; each card's rent is the rent its agreement holds.
+	 */
+	@Test
+	void publicList_filtersAndSort_200InOrder() throws Exception {
+		String a = liveListingAtRent(6_000_000L);
+		placedAt(a, "20194");
+		String b = liveListingAtRent(7_000_000L);
+		placedAt(b, "20197");
+		String c = liveListingAtRent(6_500_000L);
+		placedAt(c, "20194");
+		String d = liveListingAtRent(5_000_000L);
+		List<String> codes = List.of(publicCodeOf(a), publicCodeOf(b), publicCodeOf(c), publicCodeOf(d));
+		String places = "?province=48&ward=20194&ward=20197";
+
+		List<String> answers = new ArrayList<>();
+		for (String sort : List.of("&sort=RENT_ASC", "&sort=RENT_DESC", "")) {
+			Result answer = list(places + sort);
+			List<JsonNode> own = ownCards(answer, Set.copyOf(codes));
+			answers.add(sort + " " + answer.status() + " " + answer.header("Cache-Control") + " "
+					+ own.stream().map(card -> card.path("code").asString()).toList() + " rents "
+					+ own.stream().map(card -> card.path("monthlyRent").path("amount").asLong()).toList());
+		}
+
+		assertEquals(List.of(
+						"&sort=RENT_ASC 200 no-store " + List.of(codes.get(0), codes.get(2), codes.get(1)) + " rents "
+								+ List.of(6_000_000L, 6_500_000L, 7_000_000L),
+						"&sort=RENT_DESC 200 no-store " + List.of(codes.get(1), codes.get(2), codes.get(0)) + " rents "
+								+ List.of(7_000_000L, 6_500_000L, 6_000_000L),
+						" 200 no-store " + List.of(codes.get(2), codes.get(1), codes.get(0)) + " rents "
+								+ List.of(6_500_000L, 7_000_000L, 6_000_000L)),
+				answers);
+	}
+
+	/** S8-AC-6 (E07S8-D7): a province or ward code no publication holds answers 200 with count 0 and no card. */
+	@Test
+	void publicList_unknownCodes_200Empty() throws Exception {
+		publicCodeOf(liveListing().listingId());
+
+		List<String> answers = new ArrayList<>();
+		for (String query : List.of("?province=99", "?ward=99999", "?province=ZZ1")) {
+			Result answer = list(query);
+			answers.add(query + " " + answer.status() + " count " + answer.body().path("count").asInt() + " cards "
+					+ answer.body().path("cards").size());
+		}
+
+		assertEquals(List.of("?province=99 200 count 0 cards 0", "?ward=99999 200 count 0 cards 0",
+				"?province=ZZ1 200 count 0 cards 0"), answers);
+	}
+
+	/**
+	 * S8-AC-6 (E07S8-D7, P7; ADR-012 decision 4): a province or ward outside the pattern (an empty value included), a
+	 * repeated province, wards joined by a comma, eleven wards, a sort outside the enum or in other letters: 400
+	 * VALIDATION_FAILED with the one entry naming only its parameter, never a value sent, with {@code no-store}.
+	 */
+	@Test
+	void publicList_badValues_400NamesParameterOnly() throws Exception {
+		List<String> elevenWards = new ArrayList<>();
+		for (int index = 1; index <= 11; index++) {
+			elevenWards.add("ward=%05d".formatted(30_000 + index));
+		}
+		Map<String, String> parameterOf = new LinkedHashMap<>();
+		parameterOf.put("province=4-8", "province");
+		parameterOf.put("province=", "province");
+		parameterOf.put("province=12345678901", "province");
+		parameterOf.put("province=48&province=01", "province");
+		parameterOf.put("ward=", "ward");
+		parameterOf.put("ward=20194,20242", "ward");
+		parameterOf.put("ward=20194&ward=", "ward");
+		parameterOf.put(String.join("&", elevenWards), "ward");
+		parameterOf.put("sort=PRICE", "sort");
+		parameterOf.put("sort=rent_asc", "sort");
+
+		List<String> expected = new ArrayList<>();
+		List<String> answers = new ArrayList<>();
+		for (Map.Entry<String, String> bad : parameterOf.entrySet()) {
+			Result answer = list("?" + bad.getKey());
+			// the body as sent (rawBody() starts with the status), its correlation id taken out
+			String withoutCorrelation = answer.response().body()
+					.replace(answer.body().path("correlationId").asString(), "");
+			List<String> echoed = valuesOf(bad.getKey()).stream().filter(withoutCorrelation::contains).toList();
+			expected.add(bad.getKey() + " 400 VALIDATION_FAILED Validation failed. [{\"field\":\"" + bad.getValue()
+					+ "\",\"message\":\"This value is not accepted.\"}] no-store echoes []");
+			answers.add(bad.getKey() + " " + answer.status() + " " + answer.body().path("code").asString() + " "
+					+ answer.body().path("message").asString() + " " + answer.body().path("errors") + " "
+					+ answer.header("Cache-Control") + " echoes " + echoed);
+		}
+
+		assertEquals(expected, answers);
+	}
+
+	/** The values of a query, each comma part on its own, empty ones left out. */
+	private static List<String> valuesOf(String query) {
+		List<String> values = new ArrayList<>();
+		for (String pair : query.split("&")) {
+			for (String value : pair.substring(pair.indexOf('=') + 1).split(",")) {
+				if (!value.isEmpty()) {
+					values.add(value);
+				}
+			}
+		}
+		return values;
+	}
+
+	/**
+	 * E07S8-P17: a listing shown now whose agreement holds that monthly rent: the chain of {@code activated} with the draft
+	 * saved again at that rent before it is sent, then the steps of {@code ListingPublicListStatementsPostgresTest.visible}.
+	 * E05's terms in effect, the revision's terms and the publication then hold the same rent; the fee policy is a
+	 * percentage of the rent, so it takes any rent. Answers the listing id.
+	 */
+	private String liveListingAtRent(long monthlyRent) throws Exception {
+		LocalDate start = today();
+		LocalDate end = today().plusMonths(6);
+		Chain chain = drafted(start, end);
+		String agreementId = chain.agreementId();
+		Map<String, Object> body = AgreementFeePolicyApiPostgresTest.complete(rowVersion(agreementId));
+		body.put("startDate", start.toString());
+		body.put("endDate", end.toString());
+		// AgreementDraftApiPostgresTest.example puts the terms as a Map<String, Object>
+		@SuppressWarnings("unchecked")
+		Map<String, Object> terms = (Map<String, Object>) body.get("terms");
+		terms.put("monthlyRent", AgreementDraftApiPostgresTest.rent(monthlyRent));
+		Result saved = api.put(sale, AGREEMENTS + "/" + agreementId + "/draft", body);
+		assertEquals(204, saved.status(), saved.rawBody());
+		send(agreementId);
+		confirm(chain.owner(), agreementId, 1);
+		Result activated = activate(admin, agreementId);
+		assertEquals(204, activated.status(), activated.rawBody());
+		Drafting drafting = new Drafting(chain, newListing(sale, agreementId));
+		String listingId = drafting.listingId();
+		submitted(drafting);
+		unitAvailability(chain.unitId(), "OCCUPIED");
+		Result recorded = recordFreshness(sale, listingId, validRecord(dataVersion(listingId)));
+		assertEquals(201, recorded.status(), recorded.rawBody());
+		decided(reviewer, listingId, "1", approval(dataVersion(listingId)));
+		assertEquals("APPROVED", revisionStatus(listingId, 1));
+		unitAvailability(chain.unitId(), "AVAILABLE");
+		putLiveOk(listingId);
+		return listingId;
+	}
+
+	/** E07S8-P17: the listing's publication placed in that seed ward of Đà Nẵng (48); a place is no display condition. */
+	private void placedAt(String listingId, String wardCode) {
+		assertEquals(1, jdbc.update("update listing_publications set province_code = '48', ward_code = ?"
+				+ " where listing_id = ?", wardCode, listingId));
 	}
 
 	private Result list(String query) throws Exception {

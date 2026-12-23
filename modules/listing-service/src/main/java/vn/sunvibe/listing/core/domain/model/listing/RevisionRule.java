@@ -12,5 +12,7 @@ public enum RevisionRule {
     EMAIL,
     LINK,
     SOCIAL_HANDLE,
-    FORBIDDEN_WORD
+    FORBIDDEN_WORD,
+    /** Of the photos' files alone (E06-S13 spec 3.3): each live photo must be READY. */
+    NOT_READY
 }

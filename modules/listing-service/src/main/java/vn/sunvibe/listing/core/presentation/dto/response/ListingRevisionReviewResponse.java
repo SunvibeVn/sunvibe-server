@@ -40,9 +40,10 @@ public record ListingRevisionReviewResponse(
         ListingReviewUnitResponse unit,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         ListingReviewFreshnessResponse freshness,
-        @ArraySchema(schema = @Schema(allowableValues = {"CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES",
-                "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT"}), arraySchema = @Schema(
-                requiredMode = Schema.RequiredMode.REQUIRED, description = "The checklist, version 1, in this order"))
+        @ArraySchema(schema = @Schema(allowableValues = {"CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES",
+                "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT",
+                "EARLIER_LISTINGS_CHECKED"}), arraySchema = @Schema(
+                requiredMode = Schema.RequiredMode.REQUIRED, description = "The checklist, version 2, in this order"))
         List<String> checklist) {
 
     @Override

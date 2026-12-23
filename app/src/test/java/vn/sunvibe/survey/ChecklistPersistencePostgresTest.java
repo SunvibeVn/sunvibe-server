@@ -18,8 +18,6 @@ import java.util.function.Consumer;
 
 import javax.sql.DataSource;
 
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,8 +31,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import jakarta.persistence.EntityManagerFactory;
 import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.HibernateStatementCounter;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistAlreadyStartedException;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentDetails;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentKind;
@@ -88,10 +86,9 @@ import vn.sunvibe.survey.core.domain.repository.common.SurveySecurityEventDomain
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
-		"spring.jpa.hibernate.ddl-auto=validate",
-		"spring.jpa.properties.hibernate.generate_statistics=true" })
+		"spring.jpa.hibernate.ddl-auto=validate" })
 @ActiveProfiles("test")
-@Import(PostgresContainerConfig.class)
+@Import({PostgresContainerConfig.class, HibernateStatementCounter.Config.class})
 class ChecklistPersistencePostgresTest {
 
 	private static final String LEAD = "01JLEADCHECK1AAAAAAAAAAAAA";
@@ -139,9 +136,6 @@ class ChecklistPersistencePostgresTest {
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
-
-	@Autowired
-	private EntityManagerFactory entityManagerFactory;
 
 	@BeforeEach
 	@AfterEach
@@ -208,7 +202,7 @@ class ChecklistPersistencePostgresTest {
 				correction));
 		saves.save(new ChecklistSave(9102L, checklist.getId(), ChecklistGroup.DIMENSIONS, 1L, SALE_B, NOW, null));
 		securityEvents.save(new SurveySecurityEvent(9201L, SALE_B, LEAD, SecurityResourceType.CHECKPOINT,
-				checklist.getId().getValue() + ":2", SecurityAction.READ, SecurityOutcome.NOT_VISIBLE, "corr-1", NOW));
+				checklist.getId().getValue() + ":2", SecurityAction.READ, SecurityOutcome.NOT_VISIBLE, "corr-1", NOW, null));
 		accessLogs.save(SurveyAccessLog.create(9301L, LEAD, SALE_B, NOW, AccessResourceType.CHECKLIST,
 				checklist.getId().getValue()));
 		accessLogs.save(SurveyAccessLog.create(9302L, LEAD, SALE_B, NOW.plusSeconds(1)));
@@ -420,15 +414,15 @@ class ChecklistPersistencePostgresTest {
 
 	/** spec 5.5: a read loads all group rows in one statement, so a GET never shows half of a cascade. */
 	@Test
-	void findAll_readsSevenGroupsInOneStatement() {
+	void findAll_readsSevenGroupsInOneStatement() throws Exception {
 		SurveyChecklist checklist = started(visited(LEAD, 1), 1);
-		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-		statistics.clear();
+		List<Map<ChecklistGroup, GroupState>> read = new java.util.ArrayList<>();
 
-		Map<ChecklistGroup, GroupState> all = groups.findAll(checklist.getId());
+		HibernateStatementCounter.Measured measured = HibernateStatementCounter.onThisThread(
+				() -> read.add(groups.findAll(checklist.getId())));
 
-		assertEquals(7, all.size());
-		assertEquals(1, statistics.getPrepareStatementCount());
+		assertEquals(7, read.get(0).size());
+		assertEquals(1, measured.statements(), () -> "other threads meanwhile: " + measured.others());
 	}
 
 	@Test

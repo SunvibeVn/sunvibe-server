@@ -10,6 +10,7 @@ import vn.sunvibe.acquisition.core.application.shared.StaffNames;
 import vn.sunvibe.acquisition.core.application.shared.external.area.AdministrativeAreaPort;
 import vn.sunvibe.acquisition.core.application.shared.external.area.AdministrativeWard;
 import vn.sunvibe.acquisition.core.application.shared.external.staff.LeadAssigneeDirectoryPort;
+import vn.sunvibe.acquisition.core.application.shared.lock.TerritoryLockPort;
 import vn.sunvibe.acquisition.core.application.usecase.SaleTerritoryUseCase;
 import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritory;
 import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritoryChange;
@@ -31,7 +32,8 @@ import java.util.stream.Collectors;
  * Use Case Implementation - SaleTerritoryService
  * <p>
  * Keeps the ward-to-person assignments (acquisition-owner-lead-queue BR-5: at most one person per ward) and records
- * every change of person (acquisition-owner-lead-queue BR-10). Wards come from the administrative-area catalog.
+ * every change of person (acquisition-owner-lead-queue BR-10). Two changes of one ward run one after the other: each
+ * locks the ward before it reads who has it. Wards come from the administrative-area catalog.
  * Existing leads never move when a ward changes hands (acquisition-owner-lead-queue BR-6): this service does not
  * touch leads.
  * The answers name the person of each ward (acquisition-owner-lead-queue-ui C-18, one lookup per answer, only for
@@ -46,17 +48,19 @@ public class SaleTerritoryService implements SaleTerritoryUseCase {
     private final AdministrativeAreaPort administrativeAreas;
     private final SaleTerritoryDomainRepository territories;
     private final SaleTerritoryChangeDomainRepository changes;
+    private final TerritoryLockPort locks;
     private final LeadAssigneeDirectoryPort assigneeDirectory;
     private final StaffNames staffNames;
     private final IdGenerator<Long> idGenerator;
 
     public SaleTerritoryService(AdministrativeAreaPort administrativeAreas, SaleTerritoryDomainRepository territories,
-                                SaleTerritoryChangeDomainRepository changes,
+                                SaleTerritoryChangeDomainRepository changes, TerritoryLockPort locks,
                                 LeadAssigneeDirectoryPort assigneeDirectory,
                                 @Qualifier("Snowflake") IdGenerator<Long> idGenerator) {
         this.administrativeAreas = administrativeAreas;
         this.territories = territories;
         this.changes = changes;
+        this.locks = locks;
         this.assigneeDirectory = assigneeDirectory;
         this.staffNames = new StaffNames(assigneeDirectory);
         this.idGenerator = idGenerator;
@@ -81,6 +85,7 @@ public class SaleTerritoryService implements SaleTerritoryUseCase {
     @Override
     public SaleTerritoryView assign(String wardCode, String userId, String actorId) {
         AdministrativeWard ward = requireWard(wardCode);
+        locks.lockWard(ward.code());
         Optional<SaleTerritory> current = territories.findByWard(wardCode);
         // Giving the ward to the person who has it changes nothing and records nothing
         if (current.isPresent() && current.get().getUserId().equals(userId)) {
@@ -99,6 +104,7 @@ public class SaleTerritoryService implements SaleTerritoryUseCase {
     @Override
     public void unassign(String wardCode, String actorId) {
         AdministrativeWard ward = requireWard(wardCode);
+        locks.lockWard(ward.code());
         Optional<SaleTerritory> current = territories.findByWard(wardCode);
         if (current.isEmpty()) {
             return;

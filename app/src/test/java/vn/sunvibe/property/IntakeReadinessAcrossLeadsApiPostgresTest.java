@@ -253,6 +253,50 @@ class IntakeReadinessAcrossLeadsApiPostgresTest extends IntakeApiTestBase {
 		assertAllStopped(pair.second().leadId(), "PROPERTY_STOP", "UNIT_STOP");
 	}
 
+	/**
+	 * SV-414, property-create D5-12: a ruling rules out a result that already existed. Here the manager ruled first, and the
+	 * other lead linked to the property lawfully after it, from a new survey at its address: that result stands.
+	 */
+	@Test
+	void otherLeadRuledOutBeforeItsResult_stopsNoUnit() throws Exception {
+		ResultAfterRuling leads = resultAfterRuling();
+
+		assertGateReady(leads.ruledThenCompleted());
+		assertAllUsable(leads.second());
+		assertAllUsable(leads.ruledThenCompleted());
+	}
+
+	private record ResultAfterRuling(String ruledThenCompleted, String second) {
+	}
+
+	/**
+	 * A completed house of the second lead. The other lead, surveyed at a wrong address, linked to that property and a manager
+	 * ruled it a different asset; surveyed again at the property's address, it linked there and completed.
+	 */
+	private ResultAfterRuling resultAfterRuling() throws Exception {
+		String street = unique("Ruled Before");
+		TestUser owner = owner();
+		Passed second = house(street);
+		JsonNode result = createdHouse(second, owner);
+		String propertyId = result.path("propertyId").asString();
+		String unit = result.path("units").path(0).path("unitId").asString();
+		Passed wrongAddress = house(unique("Wrong Address"));
+		String lead = wrongAddress.leadId();
+		checked(wrongAddress, owner);
+		SurveyApiTestSupport.ok(linkTarget(lead, propertyId, wrongAddress.spaceIds(), List.of(unit)));
+		assertEquals("CASE_OPEN", blockOk(sale, lead).path("status").asString());
+		decide(jdbc.queryForObject("select id from inventory_duplicate_cases where candidate_property_id = ?", String.class,
+				propertyId), "DIFFERENT_ASSET");
+		assertAllUsable(second.leadId());
+		fixture.requalify(leader, wrongAddress.checklistId(), "OTHER");
+		Passed again = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", street, "A1");
+		checked(again, owner);
+		SurveyApiTestSupport.ok(linkTarget(lead, propertyId, again.spaceIds(), List.of(unit)));
+		available(lead, again.spaceIds(), "VACANT");
+		assertEquals(propertyId, completed(lead).path("propertyId").asString());
+		return new ResultAfterRuling(lead, second.leadId());
+	}
+
 	// ==================== BR-3 (c) a SAME_ASSET decision that shows another owner (E-15) ====================
 
 	@Test
@@ -544,6 +588,15 @@ class IntakeReadinessAcrossLeadsApiPostgresTest extends IntakeApiTestBase {
 		parity().check(first, pair.second().leadId());
 		close(first);
 		parity().check(first, pair.second().leadId());
+	}
+
+	/** SV-414: the set read keeps the same order of the ruling and the result. */
+	@Test
+	void otherLeadRuledOutBeforeItsResult_stopsNoUnit_forUnitsMatches() throws Exception {
+		ResultAfterRuling leads = resultAfterRuling();
+
+		assertAllUsable(leads.second());
+		parity().check(leads.ruledThenCompleted(), leads.second());
 	}
 
 	@Test

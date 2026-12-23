@@ -31,7 +31,7 @@ import vn.sunvibe.media.common.ScanSamples;
 class RealClamdScannerTest {
 
 	static final DockerImageName CLAMAV = DockerImageName.parse(
-			"clamav/clamav:1.5.4@sha256:6d87c712e3391e13c1ba6e05dfb074d4b1ddb5a6834b23bb9da990d2a4ef042a");
+			"clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd");
 
 	private final GenericContainer<?> clamd = new GenericContainer<>(CLAMAV)
 			.withExposedPorts(3310)
@@ -49,6 +49,14 @@ class RealClamdScannerTest {
 	@AfterAll
 	void stop() {
 		clamd.stop();
+	}
+
+	/** The digest decides what runs, not the tag beside it, so the image is asked for its release (SV-392). */
+	@Test
+	void engine_isThePatchedRelease() throws Exception {
+		String version = clamd.execInContainer("clamd", "--version").getStdout();
+
+		assertEquals("ClamAV 1.5.5", version.split("/")[0].strip(), version);
 	}
 
 	@Test

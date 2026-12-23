@@ -18,7 +18,8 @@ public interface ListingPublicationQueryUseCase {
     ListingPublicationView publication(String listingId, ListingViewer viewer);
 
     /**
-     * The difference of a revision of the listing from its live revision (E06S6-D12), for the readers of reviews.
+     * The difference of a revision of the listing from its live revision (E06S6-D12), for the readers of reviews: its
+     * text, features and terms by value, and the photos both show, their order and their cover (E06-S13 spec 4.8).
      *
      * @throws ListingNotFoundException the listing or the revision is unknown or malformed, or the viewer reads no
      *                                  review: one answer for all

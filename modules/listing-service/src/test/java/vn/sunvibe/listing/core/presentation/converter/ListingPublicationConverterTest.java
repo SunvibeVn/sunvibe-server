@@ -10,11 +10,13 @@ import vn.sunvibe.listing.core.domain.model.listing.DisplayReason;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoDifference;
 import vn.sunvibe.listing.core.presentation.dto.request.ListingRevisionCommandRequest;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingDisplayAnswerResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingFeaturesResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingLiveDifferenceResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingLiveRevisionResponse;
+import vn.sunvibe.listing.core.presentation.dto.response.ListingPhotoDifferenceResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicationApprovedResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicationLiveResponse;
 import vn.sunvibe.listing.core.presentation.dto.response.ListingPublicationResponse;
@@ -93,9 +95,10 @@ class ListingPublicationConverterTest {
         RevisionTerms terms = RevisionFixtures.inEffectTerms();
         LiveDifferenceView compared = new LiveDifferenceView(3, LiveDifferenceView.Comparison.COMPARED,
                 new LiveDifferenceView.LiveRevision(1, WENT_LIVE, RevisionFixtures.completeContent(), terms),
-                List.of(ComparedPart.TITLE, ComparedPart.TERMS));
+                List.of(ComparedPart.TITLE, ComparedPart.TERMS, ComparedPart.PHOTOS),
+                new PhotoDifference(List.of("P4", "P3"), List.of("P1"), true, false));
         LiveDifferenceView noLive = new LiveDifferenceView(3, LiveDifferenceView.Comparison.NO_LIVE_REVISION, null,
-                List.of());
+                List.of(), null);
 
         ListingLiveDifferenceResponse response = responses.toLiveDifference(compared);
 
@@ -107,8 +110,9 @@ class ListingPublicationConverterTest {
                                         true, true, true, "NOT_ALLOWED", true),
                                 new ListingTermsSnapshotResponse("IN_EFFECT", null, terms.capturedAt(),
                                         responses.toTerms(terms))),
-                        List.of("TITLE", "TERMS")), response),
-                () -> assertEquals(new ListingLiveDifferenceResponse(3, "NO_LIVE_REVISION", null, List.of()),
+                        List.of("TITLE", "TERMS", "PHOTOS"),
+                        new ListingPhotoDifferenceResponse(List.of("P4", "P3"), List.of("P1"), true, false)), response),
+                () -> assertEquals(new ListingLiveDifferenceResponse(3, "NO_LIVE_REVISION", null, List.of(), null),
                         responses.toLiveDifference(noLive)),
                 // unpublished text and E05's terms: the text names neither
                 () -> assertFalse(response.toString().contains(RevisionFixtures.TITLE), response.toString()),

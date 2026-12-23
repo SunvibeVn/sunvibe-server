@@ -48,7 +48,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
  * Concurrent submissions on PostgreSQL (acquisition-owner-intake spec 5.1 order of operations; W9-10, W9-10b): the
  * advisory locks (key first, then phone) are taken before any lookup and every lookup after them sees what the other
  * request committed (READ COMMITTED), so racing duplicates never create a second lead and never fail with 500. Each
- * case starts 2 and 8 HTTP calls at one gate, 5 rounds with fresh data. Same context as OwnerIntakeApiPostgresTest
+ * parameterized case starts 2 and 8 HTTP calls at one gate, 5 rounds with fresh data; the cases of a key older than 24
+ * hours queue two calls behind the key's lock instead. Same context as OwnerIntakeApiPostgresTest
  * (rate limit off); phones 092xxxxxxx keep the two classes apart. Needs Docker.
  */
 @SpringBootTest(
@@ -160,6 +161,48 @@ class OwnerIntakeConcurrencyPostgresTest {
 	}
 
 	/**
+	 * W9-8, W9-10b (SV-104 ACQ-14): a key older than 24 hours is forgotten once. Two requests with it wait for the key's
+	 * lock at the same time; the first deletes the old row, writes the new one and creates the lead, the second replays
+	 * that new lead. The old lead stays as it is.
+	 */
+	@Test
+	void post_twoConcurrentWithAKeyOlderThan24h_oneNewLead_theOtherReplaysIt() throws Exception {
+		String phone = nextPhone();
+		String key = newKey();
+		String oldCode = submittedADayAgo(phone, key);
+		String body = json(validBody(phone, nextAddress(), null));
+
+		List<Result> results = queuedOnTheKey(key, List.of(body, body));
+
+		assertAll202(results, statuses(results).toString());
+		assertEquals(1, codes(results).size(), codes(results).toString());
+		assertFalse(codes(results).contains(oldCode), "the old key no longer replays the old lead");
+		assertEquals(1, results.stream().filter(r -> "true".equals(r.header("Idempotent-Replayed"))).count());
+		assertEquals(2, leadsOf(phone), "the old lead and one new lead");
+		assertKeyBelongsTo(key, codes(results).iterator().next());
+	}
+
+	/** As above with two different bodies: the renewed key belongs to the first of them, the other is refused. */
+	@Test
+	void post_twoConcurrentWithAKeyOlderThan24h_differentBodies_oneNewLeadOneConflict() throws Exception {
+		String phone = nextPhone();
+		String key = newKey();
+		submittedADayAgo(phone, key);
+		String address = nextAddress();
+
+		List<Result> results = queuedOnTheKey(key, List.of(json(validBody(phone, address, "Ghi chú 1")),
+				json(validBody(phone, address, "Ghi chú 2"))));
+
+		assertEquals(List.of(202, 409), results.stream().map(Result::status).sorted().toList(),
+				statuses(results).toString());
+		Result accepted = results.stream().filter(r -> r.status() == 202).findFirst().orElseThrow();
+		Result refused = results.stream().filter(r -> r.status() == 409).findFirst().orElseThrow();
+		assertEquals("IDEMPOTENCY_KEY_REUSED", refused.body().path("code").asString(), refused.rawBody());
+		assertEquals(2, leadsOf(phone), "the old lead and one new lead");
+		assertKeyBelongsTo(key, accepted.body().path("requestCode").asString());
+	}
+
+	/**
 	 * The phone lock is per phone, not global: while another transaction holds the lock of phone A, a submission
 	 * for phone B completes and the one for A waits; all of them are accepted.
 	 */
@@ -234,6 +277,57 @@ class OwnerIntakeConcurrencyPostgresTest {
 			results.add(future.get(60, TimeUnit.SECONDS));
 		}
 		return results;
+	}
+
+	/** One accepted request with the key, whose key row is then 25 hours old; returns its request code. */
+	private String submittedADayAgo(String phone, String key) throws Exception {
+		Result old = intake(json(validBody(phone, nextAddress(), null)), key);
+		assertEquals(202, old.status(), old.rawBody());
+		assertEquals(1, jdbc.update("update owner_intake_idempotency_keys set created_at = created_at"
+				+ " - interval '25 hours' where idempotency_key = ?", key));
+		return old.body().path("requestCode").asString();
+	}
+
+	/** Sends every body with the key while the test holds the key's lock, and lets go once all of them wait for it. */
+	private List<Result> queuedOnTheKey(String key, List<String> bodies) throws Exception {
+		List<Future<Result>> futures = new ArrayList<>();
+		try (Connection holder = dataSource.getConnection()) {
+			holder.setAutoCommit(false);
+			try (PreparedStatement lock = holder.prepareStatement("select pg_advisory_xact_lock(hashtext(?))")) {
+				lock.setString(1, "idem:" + key);
+				lock.execute();
+			}
+			try {
+				for (String body : bodies) {
+					futures.add(executor.submit(() -> intake(body, key)));
+				}
+				awaitAdvisoryWaiters(bodies.size());
+			} finally {
+				holder.rollback();
+			}
+		}
+		List<Result> results = new ArrayList<>();
+		for (Future<Result> future : futures) {
+			results.add(future.get(60, TimeUnit.SECONDS));
+		}
+		return results;
+	}
+
+	/** pg_locks is cluster-wide, and the test contexts share one server: only this database's sessions count. */
+	private void awaitAdvisoryWaiters(int expected) throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		while (count("select count(*) from pg_locks where locktype = 'advisory' and not granted and database ="
+				+ " (select oid from pg_database where datname = current_database())") < expected) {
+			if (System.nanoTime() > deadline) {
+				throw new AssertionError(expected + " requests never waited for the lock of the key");
+			}
+			Thread.sleep(20);
+		}
+	}
+
+	private void assertKeyBelongsTo(String key, String requestCode) {
+		assertEquals(1, count("select count(*) from owner_intake_idempotency_keys k join owner_leads l on l.id = k.lead_id"
+				+ " where k.idempotency_key = ? and l.request_code = ?", key, requestCode));
 	}
 
 	private Result intake(String body, String key) throws Exception {

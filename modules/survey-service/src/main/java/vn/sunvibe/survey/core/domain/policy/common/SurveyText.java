@@ -14,6 +14,12 @@ import java.text.Normalizer;
  */
 public final class SurveyText {
 
+    /**
+     * The longest N/A reason, relay basis, and reason or basis of an intake, takeover or correction, in UTF-16 units
+     * (survey-checklist spec 4.6, 5.2). A decision and a requalification have their own limits.
+     */
+    public static final int REASON_MAX = 500;
+
     private SurveyText() {
     }
 

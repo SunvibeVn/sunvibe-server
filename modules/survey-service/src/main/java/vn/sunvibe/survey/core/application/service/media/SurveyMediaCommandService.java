@@ -20,7 +20,6 @@ import vn.sunvibe.survey.core.application.query.media.MediaCreateResult;
 import vn.sunvibe.survey.core.application.query.media.MediaStateResult;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
-import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaContentHeaders.ContentHeaders;
@@ -51,18 +50,16 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     private final MediaUploadSteps uploads;
     private final MediaRemovalSteps removals;
     private final MediaHoldSteps holds;
-    private final SecurityEventRecorder events;
     private final IntakeGate intakeGate;
     private final TransactionTemplate commandTransaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyMediaCommandService(MediaUploadSteps uploads, MediaRemovalSteps removals, MediaHoldSteps holds,
-                                     SecurityEventRecorder events, IntakeGate intakeGate,
+                                     IntakeGate intakeGate,
                                      PlatformTransactionManager transactionManager) {
         this.uploads = uploads;
         this.removals = removals;
         this.holds = holds;
-        this.events = events;
         this.intakeGate = intakeGate;
         this.commandTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction = new TransactionTemplate(transactionManager);
@@ -257,12 +254,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
         return SurveyMediaId.of(mediaId);
     }
 
-    /** One command transaction; its deferred refusal events are written once it released its connection. */
+    /** One command transaction; the request's filter writes its deferred refusal events. */
     private <T> T inCommand(java.util.function.Supplier<T> work) {
-        try {
-            return commandTransaction.execute(status -> work.get());
-        } finally {
-            events.flushDeferred();
-        }
+        return commandTransaction.execute(status -> work.get());
     }
 }

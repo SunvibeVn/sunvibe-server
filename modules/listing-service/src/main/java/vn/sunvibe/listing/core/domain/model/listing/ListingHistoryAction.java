@@ -59,5 +59,11 @@ public enum ListingHistoryAction {
     /** listing-publish US-9 AC-2 (E06S9-D5): a revision not yet live cancelled by the archive; the archive's actor. */
     REVISION_CANCELLED_ON_ARCHIVE,
     /** listing-publish BR-12 (E06S9-D11): an approval handled the open takedown marks; the reviewer and the revision. */
-    TAKEDOWN_MARKS_HANDLED
+    TAKEDOWN_MARKS_HANDLED,
+    /** listing-publish US-3 AC-2 (E06-S11 spec 5.8): a photo's file received into a Draft; the uploader, an author. */
+    PHOTO_ADDED,
+    /** listing-publish US-3 (E06-S11 spec 3.3): a received photo taken out of a Draft; who removed it, an author. */
+    PHOTO_REMOVED,
+    /** listing-publish US-3 AC-4 (E06-S13 spec 3.2): order or cover of a Draft's photos set; who set it, an author. */
+    PHOTOS_ARRANGED
 }

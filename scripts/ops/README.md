@@ -81,8 +81,8 @@ Each line has to be true, with its evidence in the record:
 2. Start one instance. Flyway runs every migration before the API answers; the files themselves took 1 second on an
    empty throw-away database (133 files, 2026-12-22). A failed file rolls back and the start ends with its name in the
    log: fix the cause and start again. On a database that holds nothing yet, a new empty one is the simplest way back.
-3. `GET /api/v1/public/provinces` answers 200 with a list. There is no health path yet (SV-098); do not add one here:
-   with today's settings it would show its details to anybody.
+3. `GET /actuator/health` answers 200 with `{"status":"UP"}` and nothing else, and `GET /api/v1/public/provinces` answers
+   200 with a list. "The health check" in section 12 says what a host's check may conclude from the first.
 4. **What is closed answers closed**, asked from outside: `GET /api/v1/public/listings` 404,
    `POST /api/v1/public/owner-intake-requests` 404, `GET /v3/api-docs` not 200, and a well-formed
    `POST /api/v1/auth/registration/email/send-code` 403 `REGISTRATION_CLOSED` (a 400, 429 or 503 says nothing about the
@@ -161,6 +161,12 @@ again. **Cannot be undone:** the accounts made, and what their holders agreed to
 - The spool folder is a mount on tmpfs or on a volume outside backups, and `APP_SURVEY_MEDIA_SPOOLDIR` names it. Unset,
   raw photos go to the temporary folder of the container without a warning. The proxy passes a body of 20 MB and does
   not write it to disk.
+- The disk of the spool folder holds at least `bodies.per-instance` x 20 MiB for each instance that keeps its bodies on
+  it: 320 MiB with the default of 16 (SV-415). At a start with uploads on, a smaller disk gives one warning, "The survey
+  media spool disk holds", with both numbers, and the API starts all the same: enlarge the disk, or lower
+  `APP_SURVEY_MEDIA_BODIES_PERINSTANCE`, but keep it well above `bodies.per-user` (3), or one person can take every
+  place. A tmpfs is memory of the container of the API: raise its memory limit by as much. The check knows neither the
+  free space nor the other instances, and a size it cannot read is only noted ("is not known").
 - The owner has settled the open lines of SV-069, the paging of the lead history (SV-055) among them.
 - The incident order of section 1 has a named person.
 
@@ -172,9 +178,10 @@ digest of the image); `APP_SURVEY_MEDIA_PROCESSINGENABLED=true`. Restart, check,
 `APP_SURVEY_MEDIA_UPLOADENABLED=true` and restart again. With one adapter missing the API does not start and names the
 property.
 
-**Check.** `q survey-media-status.sql`: `intake|open` within some minutes, both times minutes old, no open incident. A
-staff member uploads one photo to a checklist: it becomes ready, and `photos_on_their_way` falls back to 0. A request
-for one stored object without a key is refused by the store.
+**Check.** The start-up log has neither "The survey media spool disk holds" nor "The size of the survey media spool disk
+is not known"; with the second, compare the size by hand (`df -h`). `q survey-media-status.sql`: `intake|open` within
+some minutes, both times minutes old, no open incident. A staff member uploads one photo to a checklist: it becomes
+ready, and `photos_on_their_way` falls back to 0. A request for one stored object without a key is refused by the store.
 
 **Go back.** `APP_SURVEY_MEDIA_UPLOADENABLED=false` and restart: no new photo; reading, removal and clean-up go on, so
 leave the adapters as they are. To hide every photo: section 3. **Cannot be undone:** once `photos_received_ever` or
@@ -533,12 +540,22 @@ to use the override without the conditions of 4 or 5.
 
 Before uploads are turned on in production (spec 9.4), and at each deploy where noted:
 
-- **clamd timeout and threads** (deployed values, not the committed ones; `ClamdTimeoutRelationTest` checks only the
-  defaults): the API's `app.survey.media.clamav.timeout` (default 30 s) is at least clamd's `MaxScanTime` + 10 s
-  (`docker/clamav/clamd.conf`: 20000 ms), and clamd's `MaxThreads` (there 8) is at least the scans that can run at once
-  plus 1 for the probe: the worker concurrency (`app.survey.media.worker.concurrency`, default 2) times the number of
-  API instances, + 1. A scan waiting for a clamd thread counts against the client timeout. Read the deployed values
-  with `docker exec <clamd container> clamconf | grep -E 'MaxScanTime|MaxThreads'` and the API's environment.
+- **clamd timeout and threads** (deployed values, not the committed ones; `ClamdTimeoutRelationTest` and
+  `ListingMediaDeploymentFilesTest` check only those): the API's `app.survey.media.clamav.timeout` and
+  `app.listing.media.clamav.timeout` (default 30 s each) are at least clamd's `MaxScanTime` + 10 s
+  (`docker/clamav/clamd.conf`: 20000 ms), and clamd's `MaxThreads` (there 10) is at least the scans and probes that can
+  run at once: survey's worker concurrency (`app.survey.media.worker.concurrency`, default 2) + 1 probe + 1 listing photo
+  scan + 1 listing probe, so 5, times the number of API instances (10 for two). A scan waiting for a clamd thread counts
+  against the client timeout. Read the deployed values with
+  `docker exec <clamd container> clamconf | grep -E 'MaxScanTime|MaxThreads'` and the API's environment.
+- **The two image processors apart** (ADR-013 decision 2; `ListingMediaDeploymentFilesTest` checks only the committed
+  files): survey's and the listing's container never run a file under the same uid of the host and never share a network.
+  While each has a run (upload a survey photo and a listing photo; repeat the command, a run lasts a second or two),
+  list the uids of both containers' processes and compare: `docker top <container> -eo uid,pid,comm`. Beside uid 0,
+  survey's shows only 10101 to 10103 and the listing's only 10201 and 10202. No name may be in both answers of
+  `docker inspect -f '{{range $name, $network := .NetworkSettings.Networks}}{{$name}} {{end}}' <container>`. If a uid or
+  a network is in both, stop the listing's processor and correct its `--slot-uid-base` or its networks first
+  (`docker/media-processor/compose.yaml`); listing photos wait meanwhile, for 50 minutes at most, then they fail.
 - **`survey_access_logs` size before `V202611021403`** (the deploy that brings the media-list index): the index is
   built inside the migration's transaction and holds a SHARE lock on the table (writes wait, reads go on) while it
   builds; it took about 5 s on 12 M rows. The migration waits at most 5 s for that lock (`lock_timeout`), during which
@@ -621,6 +638,76 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   reviews of the later listings of those units until the slice is deployed again, and run the file again before every
   approval meanwhile: the older code can still take a listing down, and a new later listing can appear. Rolling forward needs
   nothing, and the job's next run stores the archives the older code left effective only.
+- **Listing photos before a rollback below E06-S11** (listing-publish E06-S12 spec section 5.10; SV-386): code older than
+  E06-S11 cannot read the history actions `PHOTO_ADDED` and `PHOTO_REMOVED`, and it submits a revision without looking at
+  its photos. Turn uploads and processing off first (`app.listing.media.upload-enabled` and
+  `app.listing.media.processing-enabled` false on every instance), so that nothing is added after the count. The rollback
+  is allowed only while no photo row exists; a photo removed from a revision keeps its row. This must answer 0, otherwise
+  roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photos;"`
+- **Listing photos before a rollback below E06-S12** (the same section; SV-393): code of E06-S11 cannot read the statuses
+  `READY`, `REJECTED` and `FAILED`, and it never deletes the source that a `RECEIVED` photo still has in the quarantine.
+  Turn uploads and processing off first, as above, and count once every instance has stopped: with processing off the
+  sweep still ends a photo as `FAILED` that has waited 50 minutes. The rollback is allowed only while no photo row holds
+  one of the four. This must answer 0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_photos WHERE status IN ('RECEIVED', 'READY',
+  'REJECTED', 'FAILED');"`
+  In both cases the columns, the tables `listing_photo_jobs` and `listing_photo_variants` and the wider checks stay: they
+  do not disturb the older code.
+- **Listing photos before a rollback below E06-S13** (listing-publish E06-S13 spec section 5.10): older code cannot read
+  the history action `PHOTOS_ARRANGED`, the return reasons `PHOTO_NOT_ACCEPTED` and `PHOTO_OUTSIDE_CONSENT` or a decision
+  under checklist version 2. It does not know the mark of a photo that may not be used again either, so it would take the
+  bytes of a marked photo once more, also when a Sale set the mark by a removal and no decision was written. Count once
+  every instance has stopped. A rollback below E06-S12 or E06-S11 needs this count too, beside its own. This must answer
+  0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM listing_history WHERE action =
+  'PHOTOS_ARRANGED') + (SELECT count(*) FROM listing_revision_reviews WHERE checklist_version > 1 OR change_reasons LIKE
+  '%PHOTO_%') + (SELECT count(*) FROM listing_photos WHERE barred_at IS NOT NULL);"`
+  The columns and the tables `listing_media_health` and `listing_photo_read_counts` stay.
+- **One version before listing photo uploads are turned on** (the same section; SV-393): before
+  `app.listing.media.upload-enabled` is turned on in production, or on any further deployment, every instance runs
+  E06-S13 or a later version. An older instance asks neither for the health of the intake nor for the mark of a photo.
+  Staging-local, where uploads are on already, runs one API instance.
+- **The health of the listing photo intake** (listing-publish E06-S13 spec sections 5.5 and 5.10): the one row of
+  `listing_media_health` says for every instance whether listing takes photos. While it does not, a new photo and an
+  upload answer 503 `MEDIA_INTAKE_PAUSED`; reading, removing, ordering, submitting and reviewing go on. In an incident
+  read the row first:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT * FROM listing_media_health;"`
+  - `intake_paused_since` and `pause_reason` are set together while the intake is paused. The pause has an ERROR line,
+    `Listing takes no photos now: the intake is paused (<reason>)`, in the log of the instance that wrote it.
+  - `last_sweep_ok_at` empty or older than 10 minutes closes the intake too, with no reason and no such line: no sweep
+    came to its end. Look for the ERROR line `The sweep of the listing photos broke off at the ...`, or for instances
+    that do not run.
+  - `failure_seq` counts the failures and `last_failure_at` dates the last one; `last_probe_ok_at` is the last probe that
+    passed, `last_worker_beat_at` the last sign of the photo run.
+  - `NOT_STARTED`: no clean sweep has ended since the row was made.
+  - `STORE`, `SCANNER`, `PROCESSOR`: the probe of that service got a wrong answer, or twice in a row none. The WARN line
+    `The <name> probe of the listing photos did not pass (<result>)` says which.
+  - `WORKER_STALE`: a photo waits for its check and nothing has worked on one for 10 minutes.
+  - `PROCESSING_OFF`: `app.listing.media.processing-enabled` is false. No sweep opens the intake while it is.
+  - `DELETION_OVERDUE`: an object that should be gone could not be deleted in time, a source of the quarantine after 60
+    minutes or a copy of the media bucket after 24 hours; the ERROR line counts both.
+  - The row holds one reason, the newest. A sweep names the first it finds of `DELETION_OVERDUE`, `PROCESSING_OFF`,
+    `STORE`, `SCANNER`, `PROCESSOR` and `WORKER_STALE`, so when that one is mended the next sweep may name another.
+  - Only a clean sweep opens the intake again: it came to its end, nothing was overdue, every probe passed and nothing
+    failed since it began. A sweep runs 10 seconds after an instance starts and then every 5 minutes, so mend the cause
+    and wait for `Listing takes photos again: a clean sweep ended the pause`. Never edit the row by hand: an intake
+    opened that way takes photos that nobody can check, store or delete.
+- **A copy of a listing photo that could not be deleted** (the same sections): what to do after an ERROR line with
+  `DELETION_OVERDUE` that counts a copy. The pause for a copy ends by itself once the photo's id is older than 48 hours,
+  whether the copy is gone or not, because the sweep looks no further back. A source needs none of this: it keeps the
+  pause until it is gone.
+  1. Take the newest of these ERROR lines, and compare its count of copies with the deleted copies that the INFO lines of
+     the later sweeps report (`The sweep of the listing photos ended ...`). A new ERROR line comes when a count grows,
+     but not when one copy goes and another comes in the same sweep: the number only says that there is something to look
+     for.
+  2. When a copy was not deleted, or it is not clear, list the keys of the media bucket
+     (`app.listing.media.s3.media-bucket`) outside `health/`, and find those that this answer does not hold:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT concat_ws('/', photo_id, attempt, variant) AS key FROM
+     listing_photo_variants ORDER BY key;"`
+  3. Delete by hand those whose photo id, the first part of the key, is older than 48 hours (ids sort by the time they
+     were made). The younger ones are the sweep's; a run may be writing one of them now, before its row exists. The
+     search ends with the list of the bucket, not with the number of the line.
 - **The public read after a rollback** (listing-publish E06-S7 spec R-7, E06S7-D19; SV-339): on a server rollback below
   E06-S7, the older code never writes `listing_publications`, so a later put live or change leaves its rows stale; and
   the outbox rows of the consumer `listing-unit-advertising` (E05's unit advertising event) go `DEAD` with
@@ -903,7 +990,7 @@ add is a lost line: the owner puts back its old value (never the example's `<gen
 anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the build and the `up`
 command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the new one
 runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
-(to go back, build the old commit again).
+(to go back, build the old commit again; not one from before SV-223 once an ID card number is stored, section 15).
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
@@ -982,8 +1069,10 @@ dumps. `$F` and `$T` are those of the comparison above.
      < $T/end-sessions.sql
    ```
 
-4. Start the API, of the commit that made the dump or a later one (Flyway migrates forward, never back), with the command
-   of step 6 of the first start. With survey photos on, first set the reconciliation of section 4 for this one start.
+4. Were the ID card keys rotated after the dump? Count the rows per key (section 15 step 1); the owner puts the key of every
+   id that is not active into the retired lists first. Without it those accounts cannot sign in and their numbers count as
+   free. Then start the API, of the commit that made the dump or a later one (Flyway migrates forward, never back), with the
+   command of step 6 of the first start. With survey photos on, first set the reconciliation of section 4 for this one start.
 5. The smoke checks of step 7, a sign-in, and the newest rows of the business: the last lead and the last registration.
 6. What changed after the dump is back as it was. A password changed since then is the old one again: an account that
    changed it because it was stolen needs a reset. An account locked, a role revoked or data deleted since then: repeat
@@ -1058,6 +1147,49 @@ image. Rebuild when a base image is updated (both are pinned by digest), not onl
 Which commit runs: `docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' <image>`, on the
 image. `docker inspect` on the container prints its secrets.
 
+### The health check (SV-098)
+
+`GET /actuator/health` needs no token and answers `{"status":"UP"}` with 200, or `{"status":"DOWN"}` with 503. It asks one
+thing, whether the API gets a working database connection. Mail, the photo store, ClamAV and the photo processor are left
+out on purpose: without them the API still serves everything else.
+
+- Use GET: a HEAD is answered 401. Give the check a timeout of its own, about 5 seconds, and count no answer as a
+  failure. The API promises no time for its 503: it borrows a connection twice, one after the other, each may wait the
+  pool's 30 seconds, and a database that hangs instead of refusing was not tested.
+- Act on several failures in a row (three, 10 to 30 seconds apart), never on one: a short moment with every connection
+  taken fails a check while the API still serves.
+- Each failed check writes a stack trace to the log (171 lines when measured), so a frequent check, or anybody who
+  calls the path often during an outage, pushes older lines out of a small log.
+- **What a failure does: it calls somebody.** With one instance, taking it out of traffic closes the whole API; that is
+  for a host with a second one. **It must not restart the API by itself:** a restart does not bring a database back, the
+  API does not start without one, and a restart empties the rate limits, which are kept in memory. A host that can only
+  restart on a failed check needs the liveness answer first, which is not open today:
+  `management.endpoint.health.probes.enabled: true`, a rule for `/actuator/health/liveness` in `SecurityConfig`, and the
+  tests of `HealthEndpointApiTest` changed with them.
+- At a start it answers nothing until the migrations are done; give the host's check that long before it counts.
+
+### The media images and Debian's security fixes (SV-220)
+
+`docker/media-processor` and `docker/media-fixtures` install from `snapshot.debian.org` as it was on `DEBIAN_SNAPSHOT`, so
+their packages change only when that date does. The workflow `Debian pins` compares them with Debian's live security
+and stable archives every Monday and fails with the names of the packages that are behind. It can be started by hand
+(Actions, Debian pins, Run workflow), or run as `bash scripts/ci/check-debian-pins.sh` on a machine with Docker.
+
+**Nothing else says that a fix is out.** GitHub mails a failed scheduled run only to the person who last changed its
+schedule, and it switches scheduled workflows off in a public repository after 60 days without activity. So before each
+deploy, and once a month, look at the last run: green, and less than 8 days old. Who gets the alert is open (SV-221).
+When it is red:
+
+1. Set `DEBIAN_SNAPSHOT` in both Dockerfiles to a time after the fix came out, the same in both.
+2. A package marked `(pinned)` also gets its new version in the Dockerfile. A build that cannot find a pinned version
+   names it.
+3. Run the check again until it passes, and open a pull request: its build runs the processor's tests on the new image.
+4. After the merge, build the processor image on each host that runs it and set the new `processor.version` there.
+
+The check knows neither a hole that Debian has not fixed yet, nor the API and ClamAV images, nor what a host runs: a host
+with an older image is behind while the job is green. The scan of ADR-011 before the go-live of the photos stays due.
+"cannot tell" (exit 2) is no verdict: Debian or the snapshot service did not answer, or a build failed. Run it again.
+
 ## 13. The first administrator of an environment (SV-142; auth-email-access hardening spec HO-7)
 
 On an empty database nobody can enter the staff area: the API grants no `SUPER_ADMIN`, and only a `SUPER_ADMIN` grants
@@ -1114,3 +1246,105 @@ and a dump cut short are refused, each for its own reason, and that setting a lo
 copy. One line per step with its seconds; everything it made is removed at the end. Run it after a change of
 these scripts, of the PostgreSQL version or of the image. It proves the procedure and the files, not the backups of an
 environment: for those, restore a real dump on the real host (section 10) at the interval the owner sets, and record it.
+
+## 15. Rotate the keys of the ID card numbers (SV-223)
+
+A stored ID card number names the key it was written with: `users.id_card_number` is `v1.<key id>.<base64>` (AES-256-GCM)
+and `users.id_card_number_hash`, which finds a number in use, is `v1.<key id>.<hash>` (HMAC-SHA256). The key id is the start
+of a SHA-256 of the key: it needs no setting, and nobody gets the key back from it. A value without a name comes from
+before SV-223; the API reads it with every key it has. The two **active** keys write. The **retired** keys only read:
+
+| Env key | Holds |
+|---|---|
+| `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY` | the active encryption key and the active index key, base64 of 32 bytes each |
+| `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS` | earlier keys, separated by commas; no line outside a rotation |
+| `ID_CARD_CRYPTO_ROTATION_ENABLED` | `true` lets the API rewrite the stored rows; no line outside a rotation |
+| `ID_CARD_CRYPTO_ROTATION_INTERVAL` | the pause between two batches of 500 rows; `1m` without a line |
+
+The API refuses to start when a key is no key or stands in two places. When it starts it logs the ids, never a key:
+`ID_CARD_KEYS encryption active=<id> retired=[<ids>] index active=<id> retired=[<ids>]`.
+
+**When:** after a leak or a suspicion of one, when somebody who knew the keys leaves, and at the interval the owner sets.
+**Who:** the owner approves every run on real numbers; note the date. Whoever may open the env file changes it (in the test
+environment only the owner, section 10). Rotate both keys together unless only one is lost.
+
+**Recreate, not restart.** `docker compose restart`, and `stop` then `start`, keep the old environment: the keys would not
+change. Below, "start the API again" is `up -d --no-build --force-recreate api` with the usual files (`$F` of section 10),
+then a look at the new `ID_CARD_KEYS` line.
+
+1. Take a backup. Count the rows per key: `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/ops/id-card-key-usage.sql`, or
+   where the database publishes no port
+   `sudo docker compose $F exec -T postgres sh -c 'psql -X -q -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -' < scripts/ops/id-card-key-usage.sql`.
+   It prints `purpose|key id|live rows|deleted rows`, no value. Every id must be in the `ID_CARD_KEYS` line, or that key is
+   missing. Two entries are no ids and never stand in that line: `untagged`, a value from before SV-223, whose key shows only
+   in step 4 (`unreadable` when it is missing), and `other`, a form the API never wrote: look at what did. The rows of
+   `encryption` and of `index` add up to the same number. Note these ids with the backup: it needs their keys.
+2. Make two new keys, each with `openssl rand -base64 32`, straight into the secret store. In the env file, with an editor
+   and never on a command line: move the two active keys to the front of the retired lists, put the new ones in their
+   place, set `ID_CARD_CRYPTO_ROTATION_ENABLED=true`. **Renew the copy of the env file outside the host now**: once the new
+   keys write, a backup cannot be read without them.
+3. **Stop every instance of the API, then start it again,** not one after the other: while two instances have different
+   active index keys, the unique index does not see that both store the same number. Let no users in before the
+   `ID_CARD_KEYS` line shows the new ids as active and every id of step 1 as retired. A missing index key makes no error: a
+   number in use would simply be accepted again.
+4. Wait for `ID_CARD_KEY_ROTATION rewritten=.. skipped=.. duplicates=0 unreadable=0 remaining=0 passEnded=true`. People
+   work on meanwhile. A row held by a sign-in is skipped and taken in the next pass.
+5. Count again as in step 1: only the two new ids, and the same totals plus the new sign-ups. Then **remove** the lines of
+   the two retired lists and of the switch (an empty value fails `gen-secrets.sh --check`), start the API again and renew the
+   copy of the env file. Keep the old keys in the secret store, marked retired with the date, for as long as a backup that
+   needs them is kept; then delete them there. After a restore of such a backup, put them in the retired lists before the API
+   starts and rotate again.
+
+**Stop:** set the switch to `false` and start the API again, or just stop the API: each row changes in one statement, both
+columns together, so a stop at any moment leaves no half-written row. Keep the retired keys configured. **Repeat:** switch it
+on again; it takes only the rows that are not under the active keys. **Go back:** swap the active and the retired keys and
+follow steps 3 to 5; never back to a key that leaked. An API version from before SV-223 cannot read the new form, and every
+saved account gets that form even without a rotation: before the first deploy of SV-223, step 1 must print nothing, or there
+is no way back to an older image.
+
+**Rows that stay** (`remaining` does not reach 0). `ID_CARD_KEY_ROTATION_LEFT` names up to 20 accounts by user id:
+
+- `reason=duplicate` with `users=[<a>=<b>]`: both live accounts hold the same number, `<b>` under the active index key. It
+  comes from step 3 not followed, or from a sign-up while an index key was missing. **Urgent:** `<a>` still signs in, but a
+  change or reset of its password, a new e-mail and a phone confirmation fail with 500 until it is settled, and its old keys
+  must stay configured. Which account keeps the number is the owner's decision; the other one is emptied as below.
+- `reason=unreadable`: the key of the row is not configured, or the value was changed. Find the key by its id, see below.
+
+An `index` count that stays while `remaining=0` is a hash without a number. The API never writes one; look at what did.
+
+**A leaked key.** The encryption key with a copy of the database or a backup gives every number. The index key is as serious:
+there are few enough ID card numbers to try them all. A rotation protects the live rows from then on, not the copies that
+are already out, nor what still holds the old values: older backups, `_lost_` volumes (section 10), the freed space in
+the table's own files until `VACUUM FULL users` in a quiet hour, and the log of PostgreSQL. That log gets a hash whenever the
+unique index refuses one: when somebody signs up with a number at the moment the rotation moves it, and at every failed save
+of a `duplicate` account. Delete what the owner does not need. Whether people must be told is the owner's decision.
+
+**A lost key.**
+
+- The index key alone: no number is lost, but a number in use is not recognised until its hash is built again.
+  1. Where `AUTH_PHONE_MODE` is `on`, close the sign-up by phone, the only way a number comes in. Prefer `legacy-login`, with
+     `AUTH_PHONE_LEGACY_LOGIN_UNTIL` a few days ahead: accounts without a verified e-mail still sign in with phone and
+     password, the others by e-mail. `off` stops the sign-in by phone too, and so locks out accounts that hold a number. Both
+     also stop the phone confirmation and the password reset by SMS.
+  2. Put a new active index key in, leave the lost one out of the list, and rotate, with
+     `ID_CARD_CRYPTO_ROTATION_INTERVAL=1s` for a short time. The hashes are built again from the numbers.
+  3. Open the sign-up at `remaining=0`. When whole passes end with `rewritten=0 skipped=0` and rows remain, only the rows
+     named above are left. With `duplicate` rows alone it may open: `<b>` makes the number recognised, and the pair still has
+     to be settled. With `unreadable` rows it stays closed, because their numbers are not recognised: put their encryption
+     key back, or the owner has those accounts emptied.
+  4. To open it, set `AUTH_PHONE_MODE` back in the env file and start the API again; the changed line alone does nothing.
+- The encryption key: the numbers under it are gone, in every backup too. No script brings them back, and the accounts that
+  hold one cannot sign in (500), because the API reads the whole account. First look in the secret store, the env files of
+  the hosts and their backups, and put the key in the retired list: everything works again. Only when it is lost for good,
+  and on the owner's decision, empty those accounts. The app has no form yet in which they could give the number again.
+- So the active and the retired keys are kept in the secret store and in one more place than the host that runs the API.
+
+**Empty an account** (the owner's decision, with a backup): in one transaction, commit only when the row count is the one
+expected. By user id for a duplicate, and for the accounts of `reason=unreadable` whose value is `untagged`:
+`BEGIN; UPDATE users SET id_card_number = NULL, id_card_number_hash = NULL WHERE id = '<user id>';`. For every row of a lost
+key the condition is `starts_with(id_card_number, 'v1.<key id>.')`, and the count is the one of the script for that id.
+
+**Rehearse** it on any machine with Docker, on containers of its own and with made-up data, after a change of this code or of
+the image: `scripts/ops/test-env/rehearse-key-rotation.sh --image <api image>`. It goes through steps 2 to 5, takes the key
+away and puts it back, checks sign-in and the refusal of a number in use after every step, and finds no key, number, stored
+value or hash in the logs of the API and of PostgreSQL. One line per step; everything it made is removed at the end.

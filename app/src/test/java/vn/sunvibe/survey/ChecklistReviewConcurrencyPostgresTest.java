@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -64,6 +65,8 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 
 	private static final int ROUNDS = 3;
+	/** The exclusive lead lock of a decision, a cancellation or a resumption: nothing else of it has run. */
+	static final String LOCK = "findVisibleForUpdate";
 	/** The lead share lock of a submit, a save, a deselection or a hold. */
 	static final String SHARE = "findVisibleForShare";
 	/** The History insert, the last call of a checklist command: every lock and write of it is held. */
@@ -115,7 +118,7 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 			return (SurveyLeadPort) Proxy.newProxyInstance(getClass().getClassLoader(),
 					new Class<?>[] { SurveyLeadPort.class }, (proxy, method, args) -> {
 						Object answer = invoke(real, method, args);
-						if (args != null && Set.of(SHARE, ACTIVITY, LEAD_APPLY, OWNER_FORM).contains(method.getName())) {
+						if (args != null && Set.of(LOCK, SHARE, ACTIVITY, LEAD_APPLY, OWNER_FORM).contains(method.getName())) {
 							pauseAt(method.getName(), args[0]);
 						}
 						return answer;
@@ -171,6 +174,7 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 	private ChecklistReviewApiSupport review;
 	private ExecutorService executor;
 	private TestUser sale;
+	private TestUser newAssignee;
 	private TestUser leader;
 	private TestUser manager;
 	private TestUser admin;
@@ -185,6 +189,7 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 		review = new ChecklistReviewApiSupport(checklists, media, store, jdbc);
 		executor = Executors.newFixedThreadPool(6);
 		sale = survey.user("Race Sale", "SALE");
+		newAssignee = survey.user("Race New Assignee", "SALE");
 		leader = survey.user("Race Leader", "SALE_LEADER");
 		manager = survey.user("Race Manager", "SALES_MANAGER");
 		admin = survey.user("Race Admin", "ADMIN");
@@ -420,6 +425,139 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 		assertEquals("DRAFT", text("select status from survey_checklists where id = ?", ready.checklistId()));
 	}
 
+	// ==================== two starts of the next revision (SV-105, CHK-09) ====================
+
+	@Test
+	void startRevision_twoParallel_oneRevision() throws Exception {
+		Ready ready = submitted();
+		review.needsChanges(leader, ready.checklistId(), "DOCUMENTS_ONLY");
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("intake", null);
+		Callable<Result> start = () -> checklists.api().post(sale, ChecklistReviewApiSupport.CHECKLISTS + "/"
+				+ ready.checklistId() + "/revisions", body);
+		// The first start stops with its revision inserted; the second passed the same checks and waits on the insert
+		Pause pause = arm(ACTIVITY, ready.leadId());
+		Future<Result> first = async(start);
+		awaitReached(pause, "first start");
+		Future<Result> second = async(start);
+		awaitLockWaiter("second start");
+		pause.release.countDown();
+
+		Result started = first.get(60, TimeUnit.SECONDS);
+		assertEquals(201, started.status(), started.rawBody());
+		Result refused = second.get(60, TimeUnit.SECONDS);
+		assertEquals(409, refused.status(), refused.rawBody());
+		assertEquals("CHECKLIST_ALREADY_STARTED", refused.body().path("code").asString());
+		assertEquals(2, count("select count(*) from survey_checklists where lead_id = ?", ready.leadId()));
+	}
+
+	// ==================== cancellation and resumption (SV-105, SCH-09) ====================
+
+	@Test
+	void cancel_vsSubmit_cancelFirst_theSubmitComesAfter() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		String resurvey = scheduledResurvey(ready.leadId());
+		Pause pause = arm(LOCK, ready.leadId());
+		Future<Result> cancel = async(() -> cancel(ready.leadId(), resurvey));
+		awaitReached(pause, "cancellation");
+		Future<Result> submit = async(() -> review.submit(sale, ready.checklistId()));
+		awaitLockWaiter("submit");
+		pause.release.countDown();
+
+		Result cancelled = cancel.get(60, TimeUnit.SECONDS);
+		assertEquals(200, cancelled.status(), cancelled.rawBody());
+		Result submitted = submit.get(60, TimeUnit.SECONDS);
+		assertEquals(200, submitted.status(), submitted.rawBody());
+		assertEquals("SURVEY_SCHEDULED", survey.leadStatus(ready.leadId()));
+	}
+
+	@Test
+	void cancel_vsSubmit_submitFirst_itIsRefusedAndTheCancelComesAfter() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		String resurvey = scheduledResurvey(ready.leadId());
+		Pause pause = arm(SHARE, ready.leadId());
+		Future<Result> submit = async(() -> review.submit(sale, ready.checklistId()));
+		awaitReached(pause, "submit");
+		Future<Result> cancel = async(() -> cancel(ready.leadId(), resurvey));
+		awaitLockWaiter("cancellation");
+		pause.release.countDown();
+
+		Result refused = submit.get(60, TimeUnit.SECONDS);
+		assertEquals(409, refused.status(), refused.rawBody());
+		assertEquals("appointment", refused.body().path("errors").path(0).path("field").asString());
+		Result cancelled = cancel.get(60, TimeUnit.SECONDS);
+		assertEquals(200, cancelled.status(), cancelled.rawBody());
+		assertEquals("DRAFT", text("select status from survey_checklists where id = ?", ready.checklistId()));
+		assertEquals("SURVEY_SCHEDULED", survey.leadStatus(ready.leadId()));
+	}
+
+	@Test
+	void cancel_vsVisit_theSecondCommandIsStale() throws Exception {
+		String first = survey.lead(leader, sale, "CONTACTED");
+		String cancelledFirst = overdue(first);
+		Pause pause = arm(LOCK, first);
+		Future<Result> cancel = async(() -> cancel(first, cancelledFirst));
+		awaitReached(pause, "cancellation");
+		Future<Result> visit = async(() -> visit(first, cancelledFirst));
+		awaitLockWaiter("visit");
+		pause.release.countDown();
+		assertEquals(200, cancel.get(60, TimeUnit.SECONDS).status());
+		assertStale(visit.get(60, TimeUnit.SECONDS));
+		assertEquals("CANCELLED", text("select status from survey_appointments where id = ?", cancelledFirst));
+		assertEquals("CONTACTED", survey.leadStatus(first));
+
+		String second = survey.lead(leader, sale, "CONTACTED");
+		String visitedFirst = overdue(second);
+		pause = arm(LEAD_APPLY, second);
+		visit = async(() -> visit(second, visitedFirst));
+		awaitReached(pause, "visit");
+		cancel = async(() -> cancel(second, visitedFirst));
+		awaitLockWaiter("cancellation");
+		pause.release.countDown();
+		assertEquals(200, visit.get(60, TimeUnit.SECONDS).status());
+		assertStale(cancel.get(60, TimeUnit.SECONDS));
+		assertEquals("VISITED", text("select status from survey_appointments where id = ?", visitedFirst));
+		assertEquals("SURVEY_SCHEDULED", survey.leadStatus(second));
+	}
+
+	@Test
+	void resume_vsDecide_resumeFirst_theDecisionComesAfter() throws Exception {
+		Ready ready = submitted();
+		SurveyApiTestSupport.ok(toStatus(ready.leadId(), "ON_HOLD", null));
+		Pause pause = arm(LOCK, ready.leadId());
+		Future<Result> resume = async(() -> resume(ready.leadId()));
+		awaitReached(pause, "resumption");
+		Future<Result> decision = async(() -> review.decide(manager, ready.checklistId(), "PASSED"));
+		awaitLockWaiter("decision");
+		pause.release.countDown();
+
+		Result resumed = resume.get(60, TimeUnit.SECONDS);
+		assertEquals(201, resumed.status(), resumed.rawBody());
+		Result decided = decision.get(60, TimeUnit.SECONDS);
+		assertEquals(200, decided.status(), decided.rawBody());
+		assertEquals("QUALIFIED", survey.leadStatus(ready.leadId()));
+	}
+
+	@Test
+	void resume_vsDecide_decisionFirst_itIsRefusedOnTheHeldLead() throws Exception {
+		Ready ready = submitted();
+		SurveyApiTestSupport.ok(toStatus(ready.leadId(), "ON_HOLD", null));
+		Pause pause = arm(LOCK, ready.leadId());
+		Future<Result> decision = async(() -> review.decide(manager, ready.checklistId(), "PASSED"));
+		awaitReached(pause, "decision");
+		Future<Result> resume = async(() -> resume(ready.leadId()));
+		awaitLockWaiter("resumption");
+		pause.release.countDown();
+
+		Result refused = decision.get(60, TimeUnit.SECONDS);
+		assertEquals(409, refused.status(), refused.rawBody());
+		assertEquals("lead.status", refused.body().path("errors").path(0).path("field").asString());
+		Result resumed = resume.get(60, TimeUnit.SECONDS);
+		assertEquals(201, resumed.status(), resumed.rawBody());
+		assertEquals("SURVEY_SCHEDULED", survey.leadStatus(ready.leadId()));
+		assertEquals("SUBMITTED", text("select status from survey_checklists where id = ?", ready.checklistId()));
+	}
+
 	// ==================== submit against a running save (spec 5.4) ====================
 
 	@Test
@@ -461,6 +599,48 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 		assertEquals("CHECKLIST_READ_ONLY", refused.body().path("code").asString());
 		assertEquals(stored, text("select content from survey_checklist_groups where checklist_id = ? and"
 				+ " group_key = 'SAFETY'", ready.checklistId()));
+	}
+
+	// ==================== submit against a takeover (SV-105, CHK-09) ====================
+
+	/** The new assignee's submit waits for their own running takeover, then its version is the one before it. */
+	@Test
+	void submit_vsTakeover_takeoverFirst_theSubmitIsStale() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		SurveyApiTestSupport.ok(reassign(ready.leadId(), newAssignee));
+		long before = review.version(ready.checklistId());
+		Pause pause = arm(ACTIVITY, ready.leadId());
+		Future<Result> takeover = async(() -> checklists.takeOver(newAssignee, ready.checklistId(), ready.visit()));
+		awaitReached(pause, "takeover");
+		Future<Result> submit = async(() -> review.submit(newAssignee, ready.checklistId(), before));
+		awaitLockWaiter("submit");
+		pause.release.countDown();
+
+		assertEquals(201, takeover.get(60, TimeUnit.SECONDS).status());
+		SurveyApiTestSupport.assertError(submit.get(60, TimeUnit.SECONDS), 409, "CONCURRENT_MODIFICATION",
+				"expectedVersion");
+		assertEquals("DRAFT", text("select status from survey_checklists where id = ?", ready.checklistId()));
+		review.submitted(newAssignee, ready.checklistId());
+	}
+
+	/** A takeover needs the reassignment, which waits for the running submit: the revision is frozen by then. */
+	@Test
+	void submit_vsTakeover_submitFirst_theTakeoverAnswersReadOnly() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		Pause pause = arm(ACTIVITY, ready.leadId());
+		Future<Result> submit = async(() -> review.submit(sale, ready.checklistId()));
+		awaitReached(pause, "submit");
+		Future<Result> reassignment = async(() -> reassign(ready.leadId(), newAssignee));
+		awaitLockWaiter("reassignment");
+		pause.release.countDown();
+
+		assertEquals(200, submit.get(60, TimeUnit.SECONDS).status());
+		assertEquals(200, reassignment.get(60, TimeUnit.SECONDS).status());
+		Result refused = checklists.takeOver(newAssignee, ready.checklistId(), ready.visit());
+		assertEquals(409, refused.status(), refused.rawBody());
+		assertEquals("CHECKLIST_READ_ONLY", refused.body().path("code").asString());
+		assertEquals(sale.userId(), text("select holder_user_id from survey_checklists where id = ?",
+				ready.checklistId()));
 	}
 
 	@Test
@@ -602,6 +782,53 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 		Map<String, Object> booking = new LinkedHashMap<>(survey.booking(leadId, start));
 		booking.put("resurveyReason", "The owner asked for a second look");
 		return survey.book(sale, leadId, booking);
+	}
+
+	/** The id of a second appointment, booked while the revision of the first visit is a draft. */
+	private String scheduledResurvey(String leadId) throws Exception {
+		Result booked = rebook(leadId);
+		assertEquals(201, booked.status(), booked.rawBody());
+		return text("select id from survey_appointments where lead_id = ? and status = 'SCHEDULED'", leadId);
+	}
+
+	/** The id of a scheduled appointment that started a day ago, so it can be cancelled or recorded as visited. */
+	private String overdue(String leadId) throws Exception {
+		String id = survey.booked(sale, leadId, SurveyApiTestSupport.startIn(24));
+		survey.shiftBack(id, Duration.ofDays(2));
+		return id;
+	}
+
+	private Result cancel(String leadId, String appointmentId) throws Exception {
+		Map<String, Object> body = versions(leadId, appointmentId);
+		body.put("cancelReason", "STAFF_CANCELLED");
+		return checklists.api().post(sale, SurveyApiTestSupport.APPOINTMENTS + "/" + appointmentId + "/cancellation",
+				body);
+	}
+
+	private Result visit(String leadId, String appointmentId) throws Exception {
+		Map<String, Object> body = versions(leadId, appointmentId);
+		body.put("arrivedAt", jdbc.queryForObject("select start_at from survey_appointments where id = ?",
+				java.sql.Timestamp.class, appointmentId).toInstant().toString());
+		body.put("note", "Visited");
+		body.put("performedByUserId", sale.userId());
+		return checklists.api().post(sale, SurveyApiTestSupport.APPOINTMENTS + "/" + appointmentId + "/visit", body);
+	}
+
+	private Map<String, Object> versions(String leadId, String appointmentId) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("expectedLeadVersion", survey.version(leadId));
+		body.put("expectedAppointmentVersion", survey.appointmentVersion(appointmentId));
+		return body;
+	}
+
+	private Result resume(String leadId) throws Exception {
+		return checklists.api().post(leader, SurveyApiTestSupport.LEADS + "/" + leadId + "/survey-resumptions",
+				Map.of("expectedLeadVersion", survey.version(leadId), "reason", "Owner is back", "basis",
+						ChecklistApiTestSupport.basis(LocalDate.now(SurveyTimeRules.ZONE), "Owner called")));
+	}
+
+	private static void assertStale(Result result) {
+		SurveyApiTestSupport.assertError(result, 409, "CONCURRENT_MODIFICATION", "expectedLeadVersion");
 	}
 
 	private Result saveEgress(String checklistId, String text) throws Exception {

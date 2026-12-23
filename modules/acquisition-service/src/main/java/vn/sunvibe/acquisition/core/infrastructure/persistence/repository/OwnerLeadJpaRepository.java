@@ -48,6 +48,12 @@ public interface OwnerLeadJpaRepository
     @Query(value = "select * from owner_leads where id = :id for no key update", nativeQuery = true)
     Optional<OwnerLeadEntity> findForNoKeyUpdateById(@Param("id") String id);
 
+    /** The same lock on a lead of this assignee: PostgreSQL neither locks nor waits for a row of someone else. */
+    @Query(value = "select * from owner_leads where id = :id and assigned_user_id = :assignedUserId for no key update",
+            nativeQuery = true)
+    Optional<OwnerLeadEntity> findForNoKeyUpdateByIdAndAssignedUserId(@Param("id") String id,
+                                                                      @Param("assignedUserId") String assignedUserId);
+
     /** The id and intent cycle of a lead, without loading it (survey-checklist submission plan PD-4). */
     interface CycleRow {
         String getId();

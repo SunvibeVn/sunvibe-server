@@ -71,7 +71,8 @@ public interface ListingRevisionJpaRepository extends JpaRepository<ListingRevis
             + " JOIN listing_history h ON h.listing_id = c.listing_id AND h.revision_no = c.revision_no"
             + " WHERE h.actor_user_id IS NOT NULL"
             + " AND h.action IN ('CREATED', 'REVISION_STARTED', 'REVISION_SAVED', 'TERMS_CAPTURED',"
-            + " 'REVISION_SUBMITTED', 'REVISION_COPIED')", nativeQuery = true)
+            + " 'REVISION_SUBMITTED', 'REVISION_COPIED', 'PHOTO_ADDED', 'PHOTO_REMOVED', 'PHOTOS_ARRANGED')",
+            nativeQuery = true)
     List<AuthorRow> findAuthorRows(@Param("revisionIds") Collection<String> revisionIds);
 
     /**
