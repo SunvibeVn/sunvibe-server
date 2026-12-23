@@ -2,7 +2,9 @@ package vn.sunvibe.survey.core.presentation.dto.request.checklist;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Size;
 import vn.sunvibe.survey.core.domain.model.checklist.FieldState;
+import vn.sunvibe.survey.core.domain.policy.checklist.TemplateV1Rules;
 import vn.sunvibe.survey.core.presentation.dto.response.checklist.ChecklistFee;
 import vn.sunvibe.survey.core.presentation.dto.response.checklist.ChecklistTermsSource;
 
@@ -19,6 +21,7 @@ public record ChecklistFeeListTermInput(
         FieldState state,
         @JsonProperty(required = true)
         @Schema(nullable = true, description = "Present exactly when state is VALUE")
+        @Size(max = TemplateV1Rules.MAX_FEES)
         List<ChecklistFee> value,
         @JsonProperty(required = true)
         @Schema(nullable = true, description = "Present exactly when state is NOT_APPLICABLE, 1..500 characters")

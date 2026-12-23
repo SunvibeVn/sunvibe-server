@@ -2,9 +2,11 @@ package vn.sunvibe.survey.core.presentation.dto.request.checklist;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Size;
 import vn.sunvibe.survey.core.domain.model.checklist.DecisionOutcome;
 import vn.sunvibe.survey.core.domain.model.checklist.FailedKind;
 import vn.sunvibe.survey.core.domain.model.checklist.NeedsChangesKind;
+import vn.sunvibe.survey.core.domain.policy.media.MediaLimits;
 
 import java.util.List;
 
@@ -35,6 +37,7 @@ public record ChecklistDecisionRequest(
         @JsonProperty(required = true)
         @Schema(nullable = true, description = "The frozen photos the reviewer does not accept; every other one counts "
                 + "as accepted")
+        @Size(max = MediaLimits.MAX_SELECTED)
         List<ChecklistRejectedEvidenceRequest> rejectedEvidence) {
 
     /** Staff text: never print it. */

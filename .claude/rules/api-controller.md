@@ -44,3 +44,12 @@ Use `review-policy.md` for evidence/severity; access control is in `security.md`
   catch-all: 500, or 404 for a BaseBusinessException under the global handler. A catch-all handler keeps the
   framework's own 4xx statuses and headers (405 `Allow`, 415 `Accept`). See `../docs/known-issues.md`, 2026-10-15 and
   2026-10-21.
+- **Mandatory:** the length of a list is checked before its elements. Every list in a request body, nested ones too, states
+  its maximum as `@Size(max = n)` on the record component, with the number the brief, the spec or the domain gives; none
+  given is a question for the brief, not a number to choose. Take it from the domain's constant where there is one.
+  `ListLengthModule` (app) then reads the list up to its element n + 1 for every converter built from the application's
+  JSON mapper, so a new body needs no code for it. The body carries `@Valid`, and so does each object on the way to the
+  list; a body the domain checks instead has a test there for each list, like `ChecklistListLimitsTest`. A longer list
+  answers the 400 of the module's validation with its length error; what follows its element n + 1 is not reported. Use
+  `List`, not an array or a map. `RequestListLengthTest` holds this for every controller. `@Size` on a list of a class that
+  is read from storage with the application's mapper would shorten it: keep it on request records.

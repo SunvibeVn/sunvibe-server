@@ -33,9 +33,6 @@ import java.util.function.BiFunction;
 /** The body rules of G6 and G8 (survey-checklist spec 4.6; BR-5, BR-11 G6) with the money of survey-checklist spec D-1. */
 final class AmenitiesTermsRules {
 
-    static final int MAX_OTHER_ITEMS = 20;
-    static final int MAX_FEES = 10;
-
     private AmenitiesTermsRules() {
     }
 
@@ -54,7 +51,7 @@ final class AmenitiesTermsRules {
 
     /** The checked items of one level: a v1 code at most once, present or not, with an amenity source. */
     private static List<AmenityItem> items(BodyChecker check, String path, List<AmenityItem> items) {
-        if (check.list(path, items, AmenityCode.values().length, "items") == null) {
+        if (check.list(path, items, TemplateV1Rules.MAX_AMENITY_ITEMS, "items") == null) {
             return null;
         }
         Set<AmenityCode> codes = EnumSet.noneOf(AmenityCode.class);
@@ -78,7 +75,7 @@ final class AmenitiesTermsRules {
     /** survey-checklist spec 4.6 G6: at most 20 other items with a client ULID, a label and an optional space. */
     private static List<OtherItem> otherItems(BodyChecker check, List<OtherItem> items) {
         String path = "content.otherItems";
-        if (check.list(path, items, MAX_OTHER_ITEMS, "other items") == null) {
+        if (check.list(path, items, TemplateV1Rules.MAX_OTHER_ITEMS, "other items") == null) {
             return null;
         }
         Set<String> ids = new HashSet<>();
@@ -243,7 +240,7 @@ final class AmenitiesTermsRules {
 
     /** survey-checklist BR-5: at most 10 fees, each with a name of 1..100, an amount and its unit. */
     private static List<Fee> fees(BodyChecker check, String path, List<Fee> fees) {
-        if (check.list(path, fees, MAX_FEES, "fees") == null) {
+        if (check.list(path, fees, TemplateV1Rules.MAX_FEES, "fees") == null) {
             return null;
         }
         List<Fee> normalised = new ArrayList<>();

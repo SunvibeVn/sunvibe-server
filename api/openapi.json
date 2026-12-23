@@ -16690,19 +16690,25 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistOtherItemInput"
-            }
+            },
+            "maxItems" : 20,
+            "minItems" : 0
           },
           "sharedItems" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistAmenityItemInput"
-            }
+            },
+            "maxItems" : 18,
+            "minItems" : 0
           },
           "spaces" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistAmenitiesSpaceInput"
-            }
+            },
+            "maxItems" : 50,
+            "minItems" : 0
           }
         },
         "required" : [ "otherItems", "sharedItems", "spaces" ]
@@ -16736,7 +16742,9 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistAmenityItemInput"
-            }
+            },
+            "maxItems" : 18,
+            "minItems" : 0
           },
           "spaceId" : {
             "type" : "string"
@@ -17286,7 +17294,9 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistConditionSpaceInput"
-            }
+            },
+            "maxItems" : 50,
+            "minItems" : 0
           }
         },
         "required" : [ "sharedBathroom", "sharedKitchen", "spaces" ]
@@ -17628,7 +17638,9 @@
             "description" : "The frozen photos the reviewer does not accept; every other one counts as accepted",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistRejectedEvidenceRequest"
-            }
+            },
+            "maxItems" : 100,
+            "minItems" : 0
           }
         },
         "required" : [ "expectedVersion", "outcome", "rejectedEvidence" ]
@@ -17836,7 +17848,9 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistDimensionsSpaceInput"
-            }
+            },
+            "maxItems" : 50,
+            "minItems" : 0
           }
         },
         "required" : [ "spaces" ]
@@ -18062,7 +18076,9 @@
             "description" : "Present exactly when state is VALUE",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistFee"
-            }
+            },
+            "maxItems" : 10,
+            "minItems" : 0
           }
         },
         "required" : [ "confirmedOn", "naReason", "receivedByUserId", "relayBasis", "source", "state", "value" ]
@@ -18409,7 +18425,9 @@
             "description" : "Present exactly when state is VALUE",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistHazardInput"
-            }
+            },
+            "maxItems" : 30,
+            "minItems" : 0
           }
         },
         "required" : [ "naReason", "state", "value" ]
@@ -18620,7 +18638,9 @@
             "description" : "At most 50; WHOLE has exactly one",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistObservedSpaceInput"
-            }
+            },
+            "maxItems" : 50,
+            "minItems" : 0
           }
         },
         "required" : [ "differenceNote", "fit", "generalNote", "observedAddress", "otherPartsNote", "propertyType", "rentalScope", "spaces" ]
@@ -19442,7 +19462,9 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistPartsSpaceInput"
-            }
+            },
+            "maxItems" : 50,
+            "minItems" : 0
           },
           "totalFloors" : {
             "$ref" : "#/components/schemas/ChecklistCountFieldInput"
@@ -21017,7 +21039,9 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/ChecklistTermsSpaceInput"
-            }
+            },
+            "maxItems" : 50,
+            "minItems" : 0
           }
         },
         "required" : [ "common", "spaces" ]
