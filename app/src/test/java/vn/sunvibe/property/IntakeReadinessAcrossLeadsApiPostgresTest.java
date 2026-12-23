@@ -379,6 +379,22 @@ class IntakeReadinessAcrossLeadsApiPostgresTest extends IntakeApiTestBase {
 		assertAllUsable(pair.second().leadId());
 	}
 
+	/**
+	 * Pin (property-create paper-owner): a later confirmation that no result names ends no withdrawal; the restoration that
+	 * puts it on the result does.
+	 */
+	@Test
+	void laterConfirmationNoResultNames_keepsTheWithdrawal() throws Exception {
+		Pair pair = housePair();
+		withdrawn(pair);
+
+		reproved(pair.first().leadId(), pair.owner());
+
+		assertAllStopped(pair.second().leadId(), "PROPERTY_STOP");
+		restore(pair.first().leadId());
+		assertAllUsable(pair.second().leadId());
+	}
+
 	/** Spec SV215-D3 (d) revision 4: a closure is no confirmation again; the owner's later confirmed result of P is. */
 	@Test
 	void otherLeadClosedAfterWithdrawal_endsOnTheOwnersLaterConfirmedResult() throws Exception {

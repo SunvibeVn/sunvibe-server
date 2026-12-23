@@ -55,6 +55,11 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	 * cases of the COMPLETED results 1, waiting and ruled intakes 1, proofs of the waiting leads 1.
 	 */
 	private static final long READ_1 = 22;
+	/**
+	 * Read 1 where no decided case names a property of the set and no source is marked: the waiting intakes, the proofs of
+	 * their leads and the requalifications have no row to read, so their three statements are not issued.
+	 */
+	private static final long READ_1_UNDISPUTED = 19;
 	/** Read 1b: properties 1, holdings 1. */
 	private static final long READ_1B = 2;
 	/** Read 2: checklists 1, evidence 1, media 1, media variants 1, requalifications 1. */
@@ -246,6 +251,22 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		assertEquals(40, answer.get().size());
 		assertEquals(READ_1, one);
 		assertEquals(READ_1, all);
+	}
+
+	/** Pin (property-create paper-owner): homes of accounts that no decided case names cost the same for one unit and for all. */
+	@Test
+	void forUnits_accountOwnedChunkWithoutDispute_sameStatementsForOneAndAll() throws Exception {
+		Built rows = built();
+		List<String> undisputed = rows.buildings().stream().skip(1).flatMap(building -> building.unitIds().stream()).toList();
+		AtomicReference<List<UnitIntakeView>> answer = new AtomicReference<>();
+
+		long one = counted(() -> unitIntakes.forUnits(List.of(undisputed.getFirst())), answer);
+		assertEquals(1, answer.get().size());
+		long all = counted(() -> unitIntakes.forUnits(undisputed), answer);
+
+		assertEquals(35, answer.get().size());
+		assertEquals(READ_1_UNDISPUTED, one);
+		assertEquals(READ_1_UNDISPUTED, all);
 	}
 
 	@Test
