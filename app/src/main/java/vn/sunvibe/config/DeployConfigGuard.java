@@ -9,6 +9,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
@@ -25,8 +26,8 @@ import org.springframework.core.env.Profiles;
  * {@code test}, whose files hold those values.
  * <p>
  * Listed in {@code META-INF/spring.factories}: it runs as soon as the configuration is read, before any bean and before
- * Flyway. A message names the variable and the property, never a value. The retired ID card keys are not compared: they
- * only read what an earlier key wrote, and a rotation away from any key needs them.
+ * Flyway. A message names the variable and the property, never a value. A retired ID card key may be any earlier key: it
+ * only reads what it wrote, and a rotation needs it.
  */
 public class DeployConfigGuard implements ApplicationListener<ApplicationEnvironmentPreparedEvent> {
 
@@ -34,13 +35,15 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 	static final String ACQUISITION_KEY_PROPERTY = "app.acquisition.hash-key";
 	static final String REPORT_KEY_PROPERTY = "app.listing.report.hash-key";
 
+	private static final String NOT_SET = " is not set, or holds a placeholder";
+
 	/** Property to variable, in the order a message lists them. Each holds a base64 key. */
 	static final Map<String, String> KEYS = keys();
 
 	/**
 	 * SHA-256 of the decoded bytes of every key in {@code application-dev.yml} and {@code application-test.yml}, and of
-	 * an earlier signing key. {@code DeployConfigGuardTest} reads both files and is red
-	 * when one of their keys is missing here.
+	 * keys no environment may use. {@code DeployConfigGuardTest} reads both files and is red when one of their keys is missing
+	 * here.
 	 */
 	static final Set<String> COMMITTED_KEYS = Set.of(
 			"bc948b1e972c3cf56aa479ed8db570a01185a160280bbed2c6b41458d6e2af81",
@@ -73,15 +76,25 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 		Binder binder = Binder.get(environment);
 		KEYS.forEach((property, variable) -> {
 			String value = value(binder, property);
+			if (property.equals(REPORT_KEY_PROPERTY)
+					&& Objects.equals(value, value(binder, ACQUISITION_KEY_PROPERTY))) {
+				// It is the acquisition key unless set, and that key is named under its own name
+				return;
+			}
 			if (value == null) {
-				problems.add(named(variable, property) + " is not set");
-			} else if (COMMITTED_KEYS.contains(keyFingerprint(value)) && !isFallback(binder, property, value)) {
+				problems.add(named(variable, property) + NOT_SET);
+				return;
+			}
+			String fingerprint = keyFingerprint(value);
+			if (fingerprint.isEmpty()) {
+				problems.add(named(variable, property) + " is not base64");
+			} else if (COMMITTED_KEYS.contains(fingerprint)) {
 				problems.add(named(variable, property) + " is a value of this repository for development or tests");
 			}
 		});
 		String password = value(binder, DB_PASSWORD_PROPERTY);
 		if (password == null) {
-			problems.add(named("DB_PASSWORD", DB_PASSWORD_PROPERTY) + " is not set");
+			problems.add(named("DB_PASSWORD", DB_PASSWORD_PROPERTY) + NOT_SET);
 		} else if (COMMITTED_PASSWORDS.contains(sha256(password.getBytes(StandardCharsets.UTF_8)))) {
 			problems.add(named("DB_PASSWORD", DB_PASSWORD_PROPERTY) + " is the value of this repository for development");
 		}
@@ -91,23 +104,17 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 		}
 	}
 
-	/** The key of the listing reports is the acquisition key unless set: that key is named once, under its own name. */
-	private static boolean isFallback(Binder binder, String property, String value) {
-		return property.equals(REPORT_KEY_PROPERTY) && value.equals(value(binder, ACQUISITION_KEY_PROPERTY));
-	}
-
-	/** Null when it is absent, blank or a placeholder nothing resolved. */
+	/** Null when it is absent, blank or a placeholder: one nothing resolved, or the {@code <...>} of a template. */
 	private static String value(Binder binder, String property) {
 		String value = binder.bind(property, String.class).orElse("");
-		return value.isBlank() || value.contains("${") ? null : value;
+		return value.isBlank() || value.contains("${") || value.strip().matches("<[^>]*>") ? null : value;
 	}
 
-	/** Of the decoded bytes, so another spelling of the same key is the same key; empty when the text is not base64. */
+	/** Of the decoded bytes, so a key with or without padding is the same key; empty when the text is not base64. */
 	static String keyFingerprint(String value) {
 		try {
-			return sha256(Base64.getMimeDecoder().decode(value));
+			return sha256(Base64.getDecoder().decode(value));
 		} catch (IllegalArgumentException notBase64) {
-			// Its consumer refuses it at start-up
 			return "";
 		}
 	}

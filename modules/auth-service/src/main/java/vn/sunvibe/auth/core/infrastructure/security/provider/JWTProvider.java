@@ -6,6 +6,7 @@ import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.io.DecodingException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.DisabledException;
@@ -61,13 +62,24 @@ public class JWTProvider implements AccessTokenIssuerPort {
     public JWTProvider(@Value("${app.jwt.secret}") String jwtSecretKey,
                        @Value("${app.jwt.expiration.minutes}") long jwtExpirationMinutes) {
         // Always HS256, whatever the key length
-        byte[] key = Decoders.BASE64.decode(jwtSecretKey);
+        this.signingKey = signingKey(jwtSecretKey);
+        this.lifetime = Duration.ofMinutes(jwtExpirationMinutes);
+    }
+
+    /** Refuses a value that is not base64 or too short, naming the variable and nothing of the value. */
+    private static SecretKey signingKey(String base64Key) {
+        byte[] key;
+        try {
+            key = Decoders.BASE64.decode(base64Key);
+        } catch (DecodingException notBase64) {
+            // Its message quotes the value, so it is no cause of the refusal
+            key = new byte[0];
+        }
         if (key.length < MIN_KEY_BYTES) {
             throw new IllegalStateException("JWT_SECRET (app.jwt.secret) must be base64 of at least " + MIN_KEY_BYTES
                     + " bytes");
         }
-        this.signingKey = new SecretKeySpec(key, "HmacSHA256");
-        this.lifetime = Duration.ofMinutes(jwtExpirationMinutes);
+        return new SecretKeySpec(key, "HmacSHA256");
     }
 
     /**

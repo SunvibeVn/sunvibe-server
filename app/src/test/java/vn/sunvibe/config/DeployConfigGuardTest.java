@@ -35,7 +35,8 @@ import org.springframework.core.io.ClassPathResource;
 
 /**
  * What a deployed instance refuses at start-up (auth-email-access hardening spec 4.5, HS-13; SV-126, SV-099), on the real
- * configuration files and without the environment of this machine. No assertion prints a configured value.
+ * configuration files. All but the two real starts leave out the environment of this machine. No assertion prints a
+ * configured value.
  */
 class DeployConfigGuardTest {
 
@@ -90,7 +91,7 @@ class DeployConfigGuardTest {
 
 	/** A retired key only reads what it wrote, so a rotation away from any key can start. */
 	@Test
-	void retiredKey_isNotCompared() throws IOException {
+	void retiredKey_anyEarlierKey_passes() throws IOException {
 		check(with(generated(), "ID_CARD_CRYPTO_RETIRED_KEYS", committed("application-dev.yml", "app.crypto.id-card-key")),
 				"prod");
 	}
@@ -111,6 +112,29 @@ class DeployConfigGuardTest {
 		}
 	}
 
+	/** The key of the listing reports follows the acquisition key, so only that one is named; set to nothing, it is. */
+	@Test
+	void reportKey_isNamedOnlyWhenItIsSet() {
+		for (String acquisition : List.of("", " ")) {
+			assertThatThrownBy(() -> check(with(generated(), "ACQUISITION_HASH_KEY", acquisition), "prod"))
+					.hasMessageContaining("ACQUISITION_HASH_KEY (").hasMessageNotContaining("LISTING_REPORT_HASH_KEY");
+		}
+		Map<String, Object> absent = generated();
+		absent.remove("ACQUISITION_HASH_KEY");
+		assertThatThrownBy(() -> check(absent, "prod")).hasMessageNotContaining("LISTING_REPORT_HASH_KEY");
+		assertThatThrownBy(() -> check(with(generated(), "LISTING_REPORT_HASH_KEY", ""), "prod"))
+				.hasMessageContaining("LISTING_REPORT_HASH_KEY (").hasMessageNotContaining("ACQUISITION_HASH_KEY");
+	}
+
+	/** A template marks a value to fill in as {@code <...>}, like scripts/ops/test-env/gen-secrets.sh. */
+	@ParameterizedTest
+	@MethodSource("requiredVariables")
+	void placeholderOfATemplate_refused_namesTheVariable(String variable) {
+		assertThatThrownBy(() -> check(with(generated(), variable, "<generated>"), "prod"))
+				.isInstanceOf(IllegalStateException.class).hasMessageContaining(variable + " (")
+				.hasMessageContaining("placeholder");
+	}
+
 	/** Every committed key is refused in every variable, whichever property the files hold it for. */
 	@ParameterizedTest
 	@MethodSource("keyVariables")
@@ -122,11 +146,26 @@ class DeployConfigGuardTest {
 		}
 	}
 
-	/** The same bytes in another spelling: without padding, or with a line break. */
+	@Test
+	void committedKey_refusedInEveryDeployedProfile() throws IOException {
+		String key = committed("application-dev.yml", "app.jwt.secret");
+
+		for (String[] profiles : new String[][] { {}, { "production" }, { "prod", "lan" } }) {
+			assertThatThrownBy(() -> check(with(generated(), "JWT_SECRET", key), profiles))
+					.isInstanceOf(IllegalStateException.class).hasMessageContaining("JWT_SECRET (");
+		}
+	}
+
+	/** The same bytes in another spelling: without padding, with a line break, or with a sign too many. */
 	@Test
 	void committedKey_writtenAnotherWay_refused() throws IOException {
 		String key = committed("application-dev.yml", "app.crypto.id-card-key");
 
+		String signingKey = committed("application-dev.yml", "app.jwt.secret");
+		for (String spelling : List.of(signingKey + "=", signingKey + "==")) {
+			assertThatThrownBy(() -> check(with(generated(), "JWT_SECRET", spelling), "prod"))
+					.isInstanceOf(IllegalStateException.class).hasMessageContaining("JWT_SECRET (");
+		}
 		for (String spelling : List.of(key.replace("=", ""), key.substring(0, 20) + "\n" + key.substring(20))) {
 			assertThatThrownBy(() -> check(with(generated(), "ID_CARD_CRYPTO_KEY", spelling), "prod"))
 					.isInstanceOf(IllegalStateException.class).hasMessageContaining("ID_CARD_CRYPTO_KEY (");

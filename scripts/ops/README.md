@@ -48,7 +48,7 @@ Each line has to be true, with its evidence in the record:
    file's keys lies apart from the host and from the dumps: without them the stored ID card numbers are lost.
 4. The image is built from the commit to release, which is on `main` with green CI, and passed its check (section 12).
 5. The settings are in the secret store. The API needs `SPRING_PROFILES_ACTIVE=prod` alone (one of `dev`, `test`, `lan`
-   beside it loads public development keys), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (the address and the user, unset,
+   beside it stops the start-up), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (the address and the user, unset,
    fall back to a local database), `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`,
    `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY`, and the mail values of section 9. Every key is made for
    production; none comes from a test environment. The start-up refuses a missing one and one that this repository holds
@@ -808,11 +808,13 @@ names every variable at fault, never a value:
 
 | Mistake | Message |
 |---|---|
-| `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY` or `DB_PASSWORD` unset or blank | `<variable> (<property>) is not set` |
+| `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY` or `DB_PASSWORD` unset or blank, or `LISTING_REPORT_HASH_KEY` set to nothing | `<variable> (<property>) is not set, or holds a placeholder` |
+| One of them still holds a placeholder, `${...}` or the `<...>` of a template | the same |
+| One of the keys is not base64 | `... is not base64` |
 | One of them, or `LISTING_REPORT_HASH_KEY`, holds a value of this repository | `... is a value of this repository for development or tests`, for the password `... for development` |
 | `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
 
-A `JWT_SECRET` under 32 bytes stops it in every profile: `JWT_SECRET (app.jwt.secret) must be base64 of at least 32 bytes`.
+A `JWT_SECRET` that is not base64 or is under 32 bytes stops it in every profile: `JWT_SECRET (app.jwt.secret) must be base64 of at least 32 bytes`.
 
 **It starts and then fails or misleads:**
 

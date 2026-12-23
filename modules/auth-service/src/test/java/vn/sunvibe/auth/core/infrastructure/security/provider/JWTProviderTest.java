@@ -63,6 +63,16 @@ class JWTProviderTest {
         assertDoesNotThrow(() -> new JWTProvider(Base64.getEncoder().encodeToString(new byte[32]), 60));
     }
 
+    /** The refusal names the variable and holds nothing of the value, the text of the decoder included. */
+    @ParameterizedTest
+    @ValueSource(strings = {"not base64 at all, but long enough to be a key", "____________________________________________"})
+    void signingKey_notBase64_refusedWithoutItsValue(String text) {
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> new JWTProvider(text, 60));
+
+        assertEquals("JWT_SECRET (app.jwt.secret) must be base64 of at least 32 bytes", refusal.getMessage());
+        assertNull(refusal.getCause());
+    }
+
     @Test
     void issue_rejectsLockedUser() {
         assertThrows(LockedException.class, () -> provider.issue(user(UserStatus.LOCK, null)));
