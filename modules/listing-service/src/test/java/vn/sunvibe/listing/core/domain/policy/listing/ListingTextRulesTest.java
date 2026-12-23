@@ -5,12 +5,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -202,6 +204,17 @@ class ListingTextRulesTest {
                 "a_b.vn", "a. vn", "a .vn", "vn", "com.a", "www. a", "http:// a", "\u33C2")) {
             assertFalse(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
         }
+    }
+
+    /** The longest description, in characters that count more than once in the copy, gets its verdict. */
+    @Test
+    void broken_longestDescription_verdict() {
+        String wide = "\u33C2";
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken(wide.repeat(3000)));
+            assertEquals(EnumSet.of(RevisionRule.EMAIL), ListingTextRules.broken("a@" + wide.repeat(2998)));
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken(wide.repeat(2998) + "vn"));
+        });
     }
 
     @Test
