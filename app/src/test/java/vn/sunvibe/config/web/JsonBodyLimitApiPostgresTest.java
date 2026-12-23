@@ -83,8 +83,13 @@ class JsonBodyLimitApiPostgresTest {
 
 	@Test
 	void login_exactly16KiB_isJudged_oneByteOver_413() throws Exception {
+		Result small = post(null, LOGIN, login(100), true);
+		assertThat(small.status()).as(small.rawBody()).isEqualTo(401);
+
 		for (boolean announced : List.of(true, false)) {
-			assertThat(post(null, LOGIN, login(KIB_16), announced).status()).isIn(400, 401);
+			Result judged = post(null, LOGIN, login(KIB_16), announced);
+			assertThat(judged.status()).as(judged.rawBody()).isEqualTo(401);
+			assertThat(judged.body().path("code")).isEqualTo(small.body().path("code"));
 			assertTooLarge(post(null, LOGIN, login(KIB_16 + 1), announced));
 		}
 	}
@@ -122,10 +127,21 @@ class JsonBodyLimitApiPostgresTest {
 
 	/** Tomcat raises this error while the filter reads, so the answer is that of the error page. */
 	@Test
-	void brokenChunk_400() throws Exception {
-		List<String> head = head("POST", LOGIN, null, "Transfer-Encoding: chunked", "zz\r\n{}\r\n0\r\n\r\n");
+	void brokenChunk_400WithTheErrorBody() throws Exception {
+		List<String> answer = exchange("POST", LOGIN, null, "Transfer-Encoding: chunked\r\nConnection: close",
+				"zz\r\n{}\r\n0\r\n\r\n");
 
-		assertThat(head.get(0)).contains(" 400");
+		assertThat(answer.get(0)).contains(" 400");
+		String correlation = answer.stream().filter(line -> line.startsWith("X-Correlation-Id: ")).findFirst()
+				.orElseThrow().substring("X-Correlation-Id: ".length());
+		assertThat(String.join("\n", answer)).contains("\"code\":\"MALFORMED_REQUEST\"")
+				.contains("\"correlationId\":\"" + correlation + "\"");
+	}
+
+	/** property-create intake A-11: direct create is closed here, and a closed route answers before the body counts. */
+	@Test
+	void closedRoute_over1MiB_404() throws Exception {
+		assertThat(head("POST", "/api/v1/properties", sale, "Content-Length: " + MIB_95, "").get(0)).contains(" 404");
 	}
 
 	@Test
@@ -138,15 +154,26 @@ class JsonBodyLimitApiPostgresTest {
 	/** Their own limit answers, by an announced length and while a body without one is read. */
 	@Test
 	void stricterLimits_keepTheirAnswers() throws Exception {
-		byte[] tooLarge = login(KIB_16 + 1);
+		for (byte[] tooLarge : List.of(login(KIB_16 + 1), login(MIB_1 + 1))) {
+			for (boolean announced : List.of(true, false)) {
+				Result intake = post(null, INTAKE, tooLarge, announced);
+				assertThat(intake.status()).as(intake.rawBody()).isEqualTo(413);
+				assertThat(intake.body().path("message").asString()).isEqualTo("Request body is larger than 16 KB.");
+				Result media = post(sale, MEDIA, tooLarge, announced);
+				assertThat(media.status()).as(media.rawBody()).isEqualTo(413);
+				assertThat(media.body().path("message").asString()).isEqualTo("Request body is larger than 16 KiB.");
+			}
+		}
+	}
 
-		for (boolean announced : List.of(true, false)) {
-			Result intake = post(null, INTAKE, tooLarge, announced);
-			assertThat(intake.status()).as(intake.rawBody()).isEqualTo(413);
-			assertThat(intake.body().path("message").asString()).isEqualTo("Request body is larger than 16 KB.");
-			Result media = post(sale, MEDIA, tooLarge, announced);
-			assertThat(media.status()).as(media.rawBody()).isEqualTo(413);
-			assertThat(media.body().path("message").asString()).isEqualTo("Request body is larger than 16 KiB.");
+	/** Those routes read JSON only: another type is refused as such, whatever the size of a body without a length. */
+	@Test
+	void stricterRoutes_otherType_keepThe415() throws Exception {
+		for (String path : List.of(INTAKE, MEDIA)) {
+			Result result = api.send(api.request(path.equals(MEDIA) ? sale : null, path)
+					.header("Content-Type", "text/plain").POST(body(login(MIB_1 + 1), false)).build());
+
+			assertThat(result.status()).as(result.rawBody()).isEqualTo(415);
 		}
 	}
 
@@ -190,6 +217,12 @@ class JsonBodyLimitApiPostgresTest {
 
 	/** The status line and the headers of the answer to a request written by hand. */
 	private List<String> head(String method, String path, TestUser caller, String header, String body) throws Exception {
+		return exchange(method, path, caller, header, body).stream().takeWhile(line -> !line.isEmpty()).toList();
+	}
+
+	/** The lines of the answer: all of them when the request asks to close the connection, its head otherwise. */
+	private List<String> exchange(String method, String path, TestUser caller, String header, String body)
+			throws Exception {
 		try (Socket socket = new Socket("localhost", port)) {
 			socket.setSoTimeout(15_000);
 			OutputStream out = socket.getOutputStream();
@@ -200,7 +233,8 @@ class JsonBodyLimitApiPostgresTest {
 			out.flush();
 			BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream(),
 					StandardCharsets.US_ASCII));
-			return in.lines().takeWhile(line -> !line.isEmpty()).toList();
+			return header.contains("Connection: close") ? in.lines().toList()
+					: in.lines().takeWhile(line -> !line.isEmpty()).toList();
 		}
 	}
 }

@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.MDC;
-import org.springframework.core.annotation.OrderUtils;
 import org.springframework.mock.web.DelegatingServletInputStream;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -24,12 +23,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import jakarta.servlet.ServletInputStream;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import vn.sunvibe.acquisition.core.presentation.filter.OwnerIntakeBodyLimitFilter;
-import vn.sunvibe.acquisition.core.presentation.filter.OwnerIntakeEnabledFilter;
-import vn.sunvibe.listing.core.presentation.filter.ListingPhotoBodyLimitFilter;
-import vn.sunvibe.property.core.presentation.filter.IntakeEnabledFilter;
 import vn.sunvibe.shared.logging.CorrelationId;
-import vn.sunvibe.survey.core.presentation.filter.MediaJsonBodyLimitFilter;
 
 /**
  * The common limit of request bodies, without a server (auth-email-access hardening spec 4.4, H-6, HS-10): 16 KiB for the
@@ -194,6 +188,30 @@ class JsonBodyLimitFilterTest {
         assertThat(bytesRead).hasValue(0);
     }
 
+    /** Those routes allow 16 KiB in a filter of their own, for a POST: it sees the request as it came. */
+    @ParameterizedTest
+    @ValueSource(strings = { "/api/v1/public/owner-intake-requests",
+            "/api/v1/staff/listings/01JL1ST0000000000000000001/revisions/1/photos",
+            "/api/v1/staff/survey-checklists/01JCHECK000000000000000001/media",
+            "/api/v1/staff/survey-checklists/01JCHECK000000000000000001/media/01JMED1A000000000000000001/deselection",
+            "/api/v1/staff/survey-media/01JMED1A000000000000000001/removal",
+            "/api/v1/staff/survey-media/01JMED1A000000000000000001/hold",
+            "/api/v1/staff/survey-media/01JMED1A000000000000000001/hold-release" })
+    void routeWithAStricterFilter_postPassesUnread_otherMethodIsBounded(String path) throws Exception {
+        for (MockHttpServletRequest request : List.of(announced("POST", path, MIB_1 + 1),
+                chunked("POST", path, MIB_1 + 1))) {
+            MockFilterChain passed = new MockFilterChain();
+
+            filter.doFilter(request, response, passed);
+
+            assertThat(passed.getRequest()).isSameAs(request);
+        }
+        assertThat(bytesRead).hasValue(0);
+
+        filter.doFilter(announced("PUT", path, MIB_1 + 1), response, chain);
+        assertTooLarge();
+    }
+
     @Test
     void read_isNotFiltered() throws Exception {
         MockHttpServletRequest request = announced("GET", ASSIGNMENTS, 0);
@@ -201,23 +219,6 @@ class JsonBodyLimitFilterTest {
         filter.doFilter(request, response, chain);
 
         assertThat(chain.getRequest()).isSameAs(request);
-    }
-
-    /**
-     * A closed route answers before a body is read, and the stricter limits count inside this one: their exception has a
-     * handler only while a controller runs.
-     */
-    @Test
-    void order_afterTheSwitches_beforeTheStricterLimits() {
-        int own = OrderUtils.getOrder(JsonBodyLimitFilter.class);
-
-        for (Class<?> closing : List.of(OwnerIntakeEnabledFilter.class, IntakeEnabledFilter.class)) {
-            assertThat(OrderUtils.getOrder(closing)).as(closing.getSimpleName()).isLessThan(own);
-        }
-        for (Class<?> stricter : List.of(OwnerIntakeBodyLimitFilter.class, MediaJsonBodyLimitFilter.class,
-                ListingPhotoBodyLimitFilter.class)) {
-            assertThat(OrderUtils.getOrder(stricter)).as(stricter.getSimpleName()).isGreaterThan(own);
-        }
     }
 
     private void assertTooLarge() throws Exception {

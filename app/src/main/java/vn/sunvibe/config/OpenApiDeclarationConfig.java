@@ -70,18 +70,14 @@ public class OpenApiDeclarationConfig {
     }
 
     /**
-     * The 413 of {@link JsonBodyLimitFilter} on every operation it bounds; an operation that declares its own 413 keeps
-     * it, since its stricter limit answers first.
+     * The 413 of {@link JsonBodyLimitFilter} on every operation it bounds. A route with a rule of its own declares its
+     * 413 itself.
      */
     @Bean
     public OpenApiCustomizer bodyLimitCustomizer() {
         return openApi -> openApi.getPaths().forEach((path, item) -> item.readOperationsMap().forEach(
                 (method, operation) -> JsonBodyLimitFilter.limitOf(method.name(), PathContainer.parsePath(path))
-                        .ifPresent(limit -> {
-                            if (operation.getResponses().get("413") == null) {
-                                operation.getResponses().addApiResponse("413", tooLarge(limit));
-                            }
-                        })));
+                        .ifPresent(limit -> operation.getResponses().addApiResponse("413", tooLarge(limit)))));
     }
 
     private static ApiResponse tooLarge(int limit) {

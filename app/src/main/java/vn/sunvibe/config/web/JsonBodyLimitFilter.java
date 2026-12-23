@@ -29,22 +29,25 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
+import vn.sunvibe.acquisition.core.presentation.controller.OwnerIntakeController;
+import vn.sunvibe.listing.core.presentation.controller.ListingController;
+import vn.sunvibe.listing.core.presentation.controller.ListingPhotoController;
 import vn.sunvibe.listing.core.presentation.controller.ListingReportController;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.web.MediaContentPaths;
+import vn.sunvibe.survey.core.presentation.controller.media.SurveyMediaController;
 
 /**
- * Bounds the body of every POST, PUT and PATCH of the API before it is parsed (auth-email-access hardening spec 4.4, H-6;
- * SV-053): 16 KiB for the account paths, 1 MiB for the others. Above it the answer is 413, written here. A larger
- * announced {@code Content-Length} is refused before anything is read; one within the limit goes on unread, since the
- * container stops at it. A body without a length (chunked) is read here, up to the limit and one byte, and handed on from
- * memory.
+ * Bounds the body of a POST, PUT or PATCH of the API before it is parsed (auth-email-access hardening spec 4.4, H-6;
+ * SV-053): 16 KiB for the account paths, 1 MiB for the others. A route with a rule of its own is left to it. Above the
+ * limit the answer is 413, written here. A larger announced {@code Content-Length} is refused before anything is read; one
+ * within the limit goes on unread, since the container stops at it. A body without a length (chunked) is read here, up to
+ * the limit and one byte, and handed on from memory.
  * <p>
  * Runs after Spring Security, so a call without a token gets its 401 first and the 413 carries the correlation id and the
- * CORS headers; after the switches that close a route ({@code OwnerIntakeEnabledFilter}, {@code IntakeEnabledFilter}), so a
- * closed route reads nothing; and before the stricter limits of single routes at order 0, whose counting streams must be
- * read by a controller, where their exceptions have a handler.
+ * CORS headers, and after the switch that closes a route it bounds ({@code IntakeEnabledFilter}), so a closed route reads
+ * nothing.
  */
 @Component
 @Order(-1)
@@ -62,7 +65,17 @@ public class JsonBodyLimitFilter extends OncePerRequestFilter {
      * every request alike (listing-detail E07-S3 spec E07S3-D1).
      */
     private static final List<PathPattern> OWN_RULE = List.of(pattern(MediaContentPaths.UPLOAD_PATTERN),
-            pattern("/api/v1/staff/listings/*/photos/*/content"), pattern(ListingReportController.PATH));
+            pattern(ListingController.PATH + "/*/photos/*/content"), pattern(ListingReportController.PATH));
+    /**
+     * The POST routes with a filter of their own, which allows 16 KiB of JSON and nothing else: {@code
+     * OwnerIntakeBodyLimitFilter}, {@code MediaJsonBodyLimitFilter} and {@code ListingPhotoBodyLimitFilter}.
+     */
+    private static final List<PathPattern> STRICTER_POST = List.of(pattern(OwnerIntakeController.PATH),
+            pattern(ListingPhotoController.PATH), pattern(SurveyMediaController.STAFF + SurveyMediaController.CREATE),
+            pattern(SurveyMediaController.STAFF + SurveyMediaController.DESELECTION),
+            pattern(SurveyMediaController.STAFF + SurveyMediaController.REMOVAL),
+            pattern(SurveyMediaController.STAFF + SurveyMediaController.HOLD),
+            pattern(SurveyMediaController.STAFF + SurveyMediaController.HOLD_RELEASE));
 
     private final JsonMapper jsonMapper;
 
@@ -75,7 +88,8 @@ public class JsonBodyLimitFilter extends OncePerRequestFilter {
      * Spring MVC and Spring Security match: path segments decoded as UTF-8, matrix parameters dropped.
      */
     public static OptionalInt limitOf(String method, PathContainer path) {
-        if (!METHODS.contains(method) || !API.matches(path) || matches(OWN_RULE, path)) {
+        if (!METHODS.contains(method) || !API.matches(path) || matches(OWN_RULE, path)
+                || (method.equals("POST") && matches(STRICTER_POST, path))) {
             return OptionalInt.empty();
         }
         return OptionalInt.of(matches(ACCOUNT, path) ? ACCOUNT_LIMIT : LIMIT);
