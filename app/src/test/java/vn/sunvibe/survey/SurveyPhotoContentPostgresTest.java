@@ -111,30 +111,12 @@ class SurveyPhotoContentPostgresTest {
 	/** Both tables grow with every survey photo, and each listing upload asks twice. */
 	@Test
 	void existsWithContent_bothReads_useTheirIndex() {
-		String plan = tx(() -> {
-			jdbc.execute("SET LOCAL enable_seqscan = off");
-			jdbc.execute("SET LOCAL plan_cache_mode = force_generic_plan");
-			jdbc.execute("PREPARE survey_photo_content_plan (varchar) AS "
-					+ MediaSql.EXISTS_WITH_CONTENT.replace(":sha256", "$1"));
-			List<String> lines = jdbc.queryForList(
-					"EXPLAIN EXECUTE survey_photo_content_plan ('" + "a".repeat(64) + "')", String.class);
-			jdbc.execute("DEALLOCATE survey_photo_content_plan");
-			return String.join("\n", lines);
-		});
+		String plan = EmptyTablePlan.of(jdbc.getDataSource(), List.of("survey_media", "survey_media_variants"),
+				MediaSql.EXISTS_WITH_CONTENT.replace(":sha256", "$1::varchar"), List.of("'" + "a".repeat(64) + "'"));
 
 		assertAll(
-				() -> assertTrue(indexCondition(plan, "idx_survey_media_source_sha256"), plan),
-				() -> assertTrue(indexCondition(plan, "idx_survey_media_variants_sha256"), plan));
-	}
-
-	/** The plan scans the index by a condition on it: with sequential scans off, a whole index may be read instead. */
-	private static boolean indexCondition(String plan, String index) {
-		int scan = plan.indexOf(index);
-		if (scan < 0) {
-			return false;
-		}
-		int nextLine = plan.indexOf('\n', scan);
-		return nextLine >= 0 && plan.substring(nextLine).stripLeading().startsWith("Index Cond:");
+				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_source_sha256", "source_sha256"), plan),
+				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_variants_sha256", "sha256"), plan));
 	}
 
 	private String photo(Row row, String sha256) {
