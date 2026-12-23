@@ -295,6 +295,52 @@ class ListingPublicListPersistencePostgresTest {
 	}
 
 	/**
+	 * S9-AC-3 (BR-4, BR-5; SV-391 item 2): the ward filter holds on every chunk, not on the first alone. Three rows of
+	 * another ward stand among the seven in each of the three orders; walked two at a time, only the seven of the ward
+	 * come, each once and in the order asked for.
+	 */
+	@Test
+	void findPublicListCandidates_placeWithCursor_noGapNoRepeat() {
+		List<String> seeded = sevenWithEqualRents();
+		threeOfAnotherWard();
+
+		for (PublicListOrder order : PublicListOrder.values()) {
+			PublicListCriteria criteria = new PublicListCriteria("48", List.of("20194"), order);
+			List<PublicListCandidate> whole = read(criteria);
+
+			List<String> walked = walkedTwoAtATime(criteria);
+
+			assertAll(order.name(),
+					() -> assertEquals(seeded.stream().map(this::code).sorted().toList(), sorted(whole),
+							"the seven rows of the ward, no other"),
+					() -> assertEquals(whole.stream().sorted(comparatorOf(order)).map(PublicListCandidate::code).toList(),
+							walked, "every row of the ward once, in order"));
+		}
+	}
+
+	/**
+	 * Three shown rows of ward 20195, on days and at rents that put at least one of them after the first two rows of
+	 * ward 20194 in each order.
+	 */
+	private void threeOfAnotherWard() {
+		Instant early = now().plusSeconds(10);
+		placed(shown(BOUND.plusDays(2), early), "48", "20195", 5_500_000);
+		placed(shown(BOUND.plusDays(1), early), "48", "20195", 6_500_000);
+		placed(shown(BOUND, early), "48", "20195", 7_500_000);
+	}
+
+	/** The order asked for, said here by the test: the rent first in the two rent orders, then the default order. */
+	private static Comparator<PublicListCandidate> comparatorOf(PublicListOrder order) {
+		Comparator<PublicListCandidate> byRent = Comparator
+				.comparingLong(ListingPublicListPersistencePostgresTest::rentOf);
+		return switch (order) {
+			case LATEST_CONFIRMED -> LIST_ORDER;
+			case RENT_ASC -> byRent.thenComparing(LIST_ORDER);
+			case RENT_DESC -> byRent.reversed().thenComparing(LIST_ORDER);
+		};
+	}
+
+	/**
 	 * Seven shown rows: four at 6,500,000 on three confirmation dates and two live times (two of them alike in both, so
 	 * the code decides), and one each at 5,000,000, 6,000,000 and 7,000,000.
 	 */
