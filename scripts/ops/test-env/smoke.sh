@@ -10,7 +10,7 @@
 # 401, not 429. Both must pass. --cacert trusts a local CA (Caddy's internal CA on a local stack); --resolve is curl's.
 #
 # Prints PASS or FAIL per check and exits 1 when any check fails (2 on a usage error). It never prints a token, a cookie
-# or a body: every answer goes to /dev/null, and headers are only matched, never echoed.
+# or a body: an answer goes to /dev/null or is only compared, and headers are only matched, never echoed.
 set -uo pipefail
 
 readonly ALLOWED_ORIGIN="https://test.sunvibe.vn"
@@ -148,7 +148,7 @@ else
   fail "d first client: no 429 within $LOGIN_ATTEMPTS failed logins (answers:$codes); a forged header may pick the bucket"
 fi
 
-# (e) no API docs and no actuator
+# (e) no API docs, and of the actuator nothing but /actuator/health
 for path in /v3/api-docs /actuator/env; do
   code=$(status "$base$path")
   # 000 is no answer at all, which proves nothing about the path
@@ -158,6 +158,12 @@ for path in /v3/api-docs /actuator/env; do
     fail "e GET $path answered $code, expected an answer other than 200"
   fi
 done
+health=$(curl -sS --max-time 20 ${curl_extra[@]+"${curl_extra[@]}"} "$base/actuator/health" 2>/dev/null)
+if [ "$health" = '{"status":"UP"}' ]; then
+  pass "e GET /actuator/health says UP and nothing else"
+else
+  fail "e GET /actuator/health does not answer UP alone"
+fi
 
 # (f) noindex on an answer and on an error
 for path in /api/v1/public/provinces /no-such-path; do
