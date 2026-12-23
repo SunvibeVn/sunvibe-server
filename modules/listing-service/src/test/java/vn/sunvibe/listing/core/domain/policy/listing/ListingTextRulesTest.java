@@ -318,6 +318,24 @@ class ListingTextRulesTest {
         assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken(emoji + "zalo"));
     }
 
+    /** The same for every other sign that becomes a letter or a digit in NFKC, such as U+24D8 and U+2460. */
+    @Test
+    void broken_wordBehindASignThatBecomesALetter_verdictOfTheWord() {
+        List<String> signs = IntStream.rangeClosed(0x80, Character.MAX_CODE_POINT)
+                .filter(codePoint -> !Character.isLetterOrDigit(codePoint))
+                .mapToObj(Character::toString)
+                .filter(sign -> !Normalizer.normalize(sign, Normalizer.Form.NFKC).equals(sign))
+                .filter(sign -> Normalizer.normalize(sign, Normalizer.Form.NFKC).codePoints()
+                        .anyMatch(Character::isLetterOrDigit))
+                .toList();
+
+        assertTrue(signs.containsAll(List.of("\u24D8", "\u2460", "\u00B2", "\u33C2")));
+        for (String sign : signs) {
+            assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken(sign + "\uFE0Fzalo"),
+                    Integer.toHexString(sign.codePointAt(0)));
+        }
+    }
+
     @Test
     void broken_brailleBlankBetweenWords_verdictOfTheWords() {
         assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("xin\u2800zalo\u2800nha"));
