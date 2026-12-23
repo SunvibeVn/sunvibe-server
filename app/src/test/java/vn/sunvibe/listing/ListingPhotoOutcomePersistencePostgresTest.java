@@ -291,7 +291,7 @@ class ListingPhotoOutcomePersistencePostgresTest {
 
 	/**
 	 * Spec 5.4: the hash of a source, the hash of a copy and the waiting photos are found by index in a table that grows.
-	 * The plans are made on empty copies of the tables, so the rows of other tests do not change them (SV-393). Its
+	 * The plans are made on empty copies of the tables, so the rows of other tests do not change them. SV-393
 	 * item 2: the index of the waiting photos holds the very status that the sweep asks for.
 	 */
 	@Test

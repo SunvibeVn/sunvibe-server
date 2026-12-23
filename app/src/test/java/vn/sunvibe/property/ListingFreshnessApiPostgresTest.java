@@ -340,7 +340,7 @@ class ListingFreshnessApiPostgresTest extends ListingRevisionApiTestBase {
 	}
 
 	/**
-	 * FR-10, listing BR-17, plan E06S3-P7: a note's marker in no error body and no log line after a 201, a 400 for
+	 * FR-10, listing-publish BR-17, plan E06S3-P7: a note's marker in no error body and no log line after a 201, a 400 for
 	 * another field, a 400 for the note itself and a 409.
 	 */
 	@Test

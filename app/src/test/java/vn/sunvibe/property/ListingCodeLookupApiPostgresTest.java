@@ -158,8 +158,9 @@ class ListingCodeLookupApiPostgresTest extends ListingArchiveApiTestBase {
 	/**
 	 * LK-8, E07S15b-D8, D26: six lookups (a found listing, another Sale's, an unknown code, a malformed text, an owner
 	 * request code and the public link) log nothing on the loggers of listing, the integration adapters, brokerage,
-	 * property, auth and acquisition (the lead's assignee), all at TRACE for the lookups, but the security filter's one DEBUG line per request, and write no
-	 * row. Events are kept by the correlation id each answer carries, so another thread's lines do not count.
+	 * property, auth and acquisition (the lead's assignee), all at TRACE for the lookups, but the security filter's one
+	 * DEBUG line per request, and write no row. Events are kept by the correlation id each answer carries, so another
+	 * thread's lines do not count.
 	 */
 	@Test
 	void lookups_onlyTheFilterLineNoRowWritten() throws Exception {
