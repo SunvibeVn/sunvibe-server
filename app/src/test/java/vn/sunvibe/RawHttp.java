@@ -49,11 +49,29 @@ public final class RawHttp {
 			socket.getOutputStream().write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
 			socket.getOutputStream().write(content);
 			socket.getOutputStream().flush();
-			String answer = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+			String answer = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
 			int end = answer.indexOf("\r\n\r\n");
 			List<String> lines = List.of(answer.substring(0, end).split("\r\n"));
+			boolean chunked = lines.stream().anyMatch(line -> line.equalsIgnoreCase("Transfer-Encoding: chunked"));
+			String received = answer.substring(end + 4);
 			return new Answer(Integer.parseInt(lines.get(0).split(" ")[1]), lines.subList(1, lines.size()),
-					answer.substring(end + 4));
+					new String((chunked ? withoutChunks(received) : received).getBytes(StandardCharsets.ISO_8859_1),
+							StandardCharsets.UTF_8));
+		}
+	}
+
+	/** The body of a chunked answer, one character per byte: each chunk is its length in hex, a line end and the bytes. */
+	private static String withoutChunks(String chunks) {
+		StringBuilder body = new StringBuilder();
+		int at = 0;
+		while (true) {
+			int lineEnd = chunks.indexOf("\r\n", at);
+			int length = Integer.parseInt(chunks.substring(at, lineEnd), 16);
+			if (length == 0) {
+				return body.toString();
+			}
+			body.append(chunks, lineEnd + 2, lineEnd + 2 + length);
+			at = lineEnd + 2 + length + 2;
 		}
 	}
 }

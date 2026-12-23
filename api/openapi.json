@@ -26684,7 +26684,7 @@
             "example" : "lan@example.com",
             "maxLength" : 254,
             "minLength" : 0,
-            "pattern" : "|[^@]+@[^@.]+(\\.[^@.]+)+"
+            "pattern" : "|[^@]+@(?![^@]*\\.\\.)[^@.]+\\.[^@]*[^@.]"
           },
           "intent" : {
             "type" : "string",
