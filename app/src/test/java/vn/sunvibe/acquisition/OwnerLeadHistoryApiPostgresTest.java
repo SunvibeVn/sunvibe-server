@@ -268,6 +268,52 @@ class OwnerLeadHistoryApiPostgresTest {
 				page.path("properties").path("items").path("items").path("$ref").asString());
 	}
 
+	// ==================== an ended call-back ====================
+
+	/**
+	 * acquisition-owner-lead-queue-ui DS-7: a note that names the lead's call-back time ends it; the answer of the note,
+	 * the detail and the History page name the ended time. The same note sent again is answered with the first one (DS-9b).
+	 */
+	@Test
+	void note_endedTime_clearsTheLeadAndNamesItInTheHistory() throws Exception {
+		String lead = submit();
+		String callBack = "2027-01-20T03:00:00.123456Z";
+		assertEquals(201, note(sale, lead, null, Map.of("note", "Hẹn gọi lại", "nextActionAt", callBack)).status());
+		Map<String, Object> body = Map.of("note", "Đã gọi", "completedNextActionAt", callBack);
+
+		Result ended = note(sale, lead, "ended-key-0001", body);
+		Result replay = note(sale, lead, "ended-key-0001", body);
+
+		assertEquals(201, ended.status(), ended.rawBody());
+		JsonNode entry = ended.body().path("activity");
+		assertEquals(callBack, entry.path("completedNextActionAt").asString());
+		assertTrue(entry.path("nextActionAt").isNull());
+		assertTrue(ended.body().path("lead").path("nextActionAt").isNull());
+		assertEquals(2, ended.body().path("lead").path("version").asInt());
+		assertEquals(entry, okHistory(lead, null).path("items").get(0));
+		assertEquals(entry, newestFirstOfDetail(lead).get(0));
+		assertTrue(api.get(sale, LEADS + "/" + lead).body().path("nextActionAt").isNull());
+		assertEquals("true", replay.header("Idempotent-Replayed"));
+		assertEquals(ended.body(), replay.body());
+		assertEquals(2, notes(lead));
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-7: a call-back the person never saw stays, and the entry names none. */
+	@Test
+	void note_endedTimeOfAnotherValue_savesTheEntryAndKeepsTheLead() throws Exception {
+		String lead = submit();
+		assertEquals(201, note(sale, lead, null,
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", "2027-01-20T03:00:00Z")).status());
+
+		Result result = note(sale, lead, null,
+				Map.of("note", "Đã gọi", "completedNextActionAt", "2027-01-20T02:00:00Z"));
+
+		assertEquals(201, result.status(), result.rawBody());
+		assertTrue(result.body().path("activity").path("completedNextActionAt").isNull());
+		assertEquals("2027-01-20T03:00:00Z", result.body().path("lead").path("nextActionAt").asString());
+		assertEquals(1, result.body().path("lead").path("version").asInt());
+	}
+
 	// ==================== the key of a note ====================
 
 	/**

@@ -93,6 +93,30 @@ class OwnerLeadQueryServiceTest {
                 new LeadVisibility(leads), directory, ids);
     }
 
+    /**
+     * acquisition-owner-lead-queue-ui DS-2: every scope puts first the leads whose call-back time has passed when the
+     * request is made; one that comes a minute later changes nothing.
+     */
+    @Test
+    void list_everyScope_comparesWithTheMomentOfTheRequest() {
+        Instant now = Instant.now();
+        OwnerLead mineOverdue = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        OwnerLead mineLater = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        OwnerLead minePlain = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        OwnerLead newOverdue = stored(OwnerLeadStatus.NEW, null, WARD_X);
+        OwnerLead newPlain = stored(OwnerLeadStatus.NEW, null, WARD_X);
+        promise(mineOverdue, now.minusSeconds(60));
+        promise(mineLater, now.plusSeconds(60));
+        promise(newOverdue, now.minusSeconds(120));
+
+        assertEquals(idsOf(mineOverdue, minePlain, mineLater),
+                ids(service.list(OWN_A, query(LeadScope.MINE, Set.of(), null))));
+        assertEquals(idsOf(newOverdue, newPlain),
+                ids(service.list(ALL_LEADER, query(LeadScope.UNASSIGNED, Set.of(), null))));
+        assertEquals(idsOf(newOverdue, mineOverdue, newPlain, minePlain, mineLater),
+                ids(service.list(ALL_LEADER, query(LeadScope.ALL, Set.of(), null))));
+    }
+
     // ==================== requirement changes and survey references (survey-schedule spec 5.3, 7.2) ====================
 
     @Test
@@ -323,7 +347,7 @@ class OwnerLeadQueryServiceTest {
     void get_duplicateOfInvisibleLead_returnsNullDuplicateOf() {
         OwnerLead original = stored(OwnerLeadStatus.ASSIGNED, SALE_B, WARD_X);
         OwnerLead repeat = stored(OwnerLeadStatus.ASSIGNED, SALE_A, WARD_X);
-        repeat.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null);
+        repeat.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null, null);
         leads.save(repeat);
 
         OwnerLeadDetail forSale = service.get(OWN_A, repeat.getId().getValue());
@@ -377,7 +401,7 @@ class OwnerLeadQueryServiceTest {
                 new LeadChange(OwnerLeadActivityType.NOTE_ADDED, null, null, null, null, "Called the owner", later),
                 later));
         activities.save(OwnerLeadActivity.load(1L, lead.getId(), OwnerLeadActivityType.AUTO_ASSIGNED, null,
-                OwnerLeadStatus.NEW, OwnerLeadStatus.ASSIGNED, null, SALE_A, null, null, T0, null, null, null));
+                OwnerLeadStatus.NEW, OwnerLeadStatus.ASSIGNED, null, SALE_A, null, null, null, T0, null, null, null));
 
         OwnerLeadDetail detail = service.get(OWN_A, lead.getId().getValue());
 
@@ -551,13 +575,13 @@ class OwnerLeadQueryServiceTest {
     void detailMakesOneNameLookup() {
         OwnerLead lead = stored(OwnerLeadStatus.ASSIGNED, SALE_B, WARD_X);
         activities.save(OwnerLeadActivity.load(1L, lead.getId(), OwnerLeadActivityType.SUBMITTED, null, null,
-                OwnerLeadStatus.NEW, null, null, null, null, T0, null, null, null));
+                OwnerLeadStatus.NEW, null, null, null, null, null, T0, null, null, null));
         activities.save(OwnerLeadActivity.load(2L, lead.getId(), OwnerLeadActivityType.AUTO_ASSIGNED, null,
-                OwnerLeadStatus.NEW, OwnerLeadStatus.ASSIGNED, null, SALE_A, null, null, T0.plusSeconds(1), null,
-                null, null));
+                OwnerLeadStatus.NEW, OwnerLeadStatus.ASSIGNED, null, SALE_A, null, null, null,
+                T0.plusSeconds(1), null, null, null));
         activities.save(OwnerLeadActivity.load(3L, lead.getId(), OwnerLeadActivityType.REASSIGNED, LEADER,
-                OwnerLeadStatus.ASSIGNED, OwnerLeadStatus.ASSIGNED, SALE_A, SALE_B, null, null, T0.plusSeconds(2),
-                null, null, null));
+                OwnerLeadStatus.ASSIGNED, OwnerLeadStatus.ASSIGNED, SALE_A, SALE_B, null, null, null,
+                T0.plusSeconds(2), null, null, null));
 
         OwnerLeadDetail detail = service.get(ALL_LEADER, lead.getId().getValue());
 
@@ -704,6 +728,12 @@ class OwnerLeadQueryServiceTest {
         return lead;
     }
 
+    /** Gives the stored lead a call-back at this time. */
+    private void promise(OwnerLead lead, Instant callBack) {
+        lead.addNote("Call back", callBack, null);
+        leads.save(lead);
+    }
+
     private static LeadListQuery query(LeadScope scope, Set<OwnerLeadStatus> statuses, String wardCode) {
         return new LeadListQuery(scope, statuses, wardCode, null, null, 0, 20);
     }
@@ -716,6 +746,10 @@ class OwnerLeadQueryServiceTest {
         return page.items().stream().map(OwnerLeadSummary::id).toList();
     }
 
+    private static List<String> idsOf(OwnerLead... leads) {
+        return Arrays.stream(leads).map(lead -> lead.getId().getValue()).toList();
+    }
+
     private static OwnerLeadSummary summaryOf(PageResult<OwnerLeadSummary> page, OwnerLead lead) {
         return page.items().stream()
                 .filter(item -> item.id().equals(lead.getId().getValue()))
@@ -725,7 +759,7 @@ class OwnerLeadQueryServiceTest {
 
     private static OwnerLeadActivity note(long id, OwnerLead lead, Instant occurredAt) {
         return OwnerLeadActivity.load(id, lead.getId(), OwnerLeadActivityType.NOTE_ADDED, SALE_A, null, null, null,
-                null, "note", null, occurredAt, null, null, null);
+                null, "note", null, null, occurredAt, null, null, null);
     }
 
     private static List<String> componentNames(Class<? extends Record> type) {

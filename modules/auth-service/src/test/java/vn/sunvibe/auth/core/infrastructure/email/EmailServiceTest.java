@@ -251,6 +251,26 @@ class EmailServiceTest {
         assertFalse(body.contains(ADDRESS), body);
     }
 
+    /**
+     * property-create BR-30 (paper-owner spec 9.1): staff recorded the withdrawal, so the notice does not say that the
+     * account withdrew or that its password needs a change; it names no lead, place, colleague or channel.
+     */
+    @Test
+    void notify_withdrawalRecorded_neutralTextAndOwnClosing() throws Exception {
+        service.sendOwnerNotice(ADDRESS, "OWNER_WITHDRAWAL_RECORDED", java.time.Instant.parse("2026-11-06T02:30:00Z"));
+
+        MimeMessage message = outbox.sent.getFirst();
+        String body = (String) message.getContent();
+        assertEquals("A property withdrawal was recorded", message.getSubject());
+        assertEquals("43space recorded that you withdrew a property. Time: 2026-11-06 09:30 (Vietnam time). If this is not"
+                + " right, contact 43space.", body);
+        String folded = (message.getSubject() + " " + body).toLowerCase(java.util.Locale.ROOT);
+        for (String word : List.of("password", "code", "lead", "address", "staff", "phone", "http")) {
+            assertFalse(folded.contains(word), word + " in " + body);
+        }
+        assertFalse(body.contains(ADDRESS), body);
+    }
+
     /** D5-7: a refusal is neutral; the account never reads it as a withdrawal of its own. */
     @Test
     void notify_refusalIsNeverAWithdrawal() throws Exception {

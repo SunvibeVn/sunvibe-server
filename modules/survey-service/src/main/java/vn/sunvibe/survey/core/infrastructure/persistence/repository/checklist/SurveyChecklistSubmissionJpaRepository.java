@@ -32,4 +32,23 @@ public interface SurveyChecklistSubmissionJpaRepository extends JpaRepository<Su
 
         Instant getVisitArrivedAt();
     }
+
+    /**
+     * Who made and who recorded the visit of each of these submissions, in one statement, whatever its checklist's status
+     * or mark now (property-create paper-owner spec 5.2, 7.5).
+     */
+    @Query("select s.checklistId as checklistId, s.visitPerformedBy as visitPerformedBy,"
+            + " s.visitRecordedBy as visitRecordedBy"
+            + " from SurveyChecklistSubmissionEntity s where s.checklistId in :checklistIds")
+    List<VisitorsRow> findVisitors(@Param("checklistIds") Collection<String> checklistIds);
+
+    /** One submission of {@link #findVisitors}. */
+    interface VisitorsRow {
+
+        String getChecklistId();
+
+        String getVisitPerformedBy();
+
+        String getVisitRecordedBy();
+    }
 }

@@ -118,6 +118,11 @@ class ChecklistReviewSchemaPostgresTest {
 		for (Map<String, Object> row : oldRowsAfter.get("survey_security_events")) {
 			assertNull(row.get("request_id"));
 		}
+		// The ended call-back of a History entry came later (acquisition-owner-lead-queue-ui DS-D4)
+		for (Map<String, Object> row : oldRowsAfter.get("owner_lead_activities")) {
+			assertTrue(row.containsKey("completed_next_action_at"), "owner_lead_activities has no ended call-back");
+			assertNull(row.remove("completed_next_action_at"), "an old History entry got an ended call-back");
+		}
 		assertEquals(oldRowsBefore, oldRowsAfter);
 		for (String table : OLD_TABLES) {
 			assertTrue(!oldRowsBefore.get(table).isEmpty(), "no row in " + table + ": the comparison proves nothing");

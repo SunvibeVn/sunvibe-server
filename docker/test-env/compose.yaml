@@ -18,6 +18,15 @@ services:
   postgres:
     # Debian (glibc collation), the release the tests run (PostgresImagePinTest)
     image: postgres:17.12-trixie@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+    # An error is logged with its message alone: no detail line, no statement, no parameters
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - log_min_error_statement=panic
+      - -c
+      - log_parameter_max_length_on_error=0
     # Only its own three values, never the whole env file
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in the env file}

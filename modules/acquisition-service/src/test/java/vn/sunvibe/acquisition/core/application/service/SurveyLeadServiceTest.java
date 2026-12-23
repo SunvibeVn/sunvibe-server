@@ -155,7 +155,7 @@ class SurveyLeadServiceTest {
     void findVisible_ownLead_returnsTheFacts() {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
         activities.save(OwnerLeadActivity.load(1L, lead.getId(), OwnerLeadActivityType.NOTE_ADDED, SALE_A, null, null,
-                null, null, "note", null, T0.plusSeconds(60), null, null, null));
+                null, null, "note", null, null, T0.plusSeconds(60), null, null, null));
 
         SurveyLeadFacts facts = service.findVisible(id(lead), OWN_A).orElseThrow();
 
@@ -482,13 +482,13 @@ class SurveyLeadServiceTest {
     void leadStaffIds_assigneeAndHistoryNames() {
         OwnerLead lead = stored(OwnerLeadStatus.SURVEY_SCHEDULED, SALE_B);
         activities.save(OwnerLeadActivity.load(1L, lead.getId(), OwnerLeadActivityType.SUBMITTED, null, null,
-                OwnerLeadStatus.NEW, null, null, null, null, T0, null, null, null));
+                OwnerLeadStatus.NEW, null, null, null, null, null, T0, null, null, null));
         activities.save(OwnerLeadActivity.load(2L, lead.getId(), OwnerLeadActivityType.REASSIGNED, LEADER,
-                OwnerLeadStatus.ASSIGNED, OwnerLeadStatus.ASSIGNED, SALE_A, SALE_B, null, null, T0.plusSeconds(1),
-                null, null, null));
+                OwnerLeadStatus.ASSIGNED, OwnerLeadStatus.ASSIGNED, SALE_A, SALE_B, null, null, null,
+                T0.plusSeconds(1), null, null, null));
         OwnerLead other = stored(OwnerLeadStatus.SURVEY_SCHEDULED, SALE_A);
         activities.save(OwnerLeadActivity.load(3L, other.getId(), OwnerLeadActivityType.NOTE_ADDED,
-                "01JOTHERLEADACTORAAAAAAAAA", null, null, null, null, "note", null, T0, null, null, null));
+                "01JOTHERLEADACTORAAAAAAAAA", null, null, null, null, "note", null, null, T0, null, null, null));
 
         assertEquals(Set.of(SALE_A, SALE_B, LEADER), service.leadStaffIds(id(lead)));
     }
@@ -672,7 +672,7 @@ class SurveyLeadServiceTest {
     private static OwnerLeadActivity statusMove(long id, OwnerLead lead, OwnerLeadStatus from, OwnerLeadStatus to,
                                                 Instant at) {
         return OwnerLeadActivity.load(id, lead.getId(), OwnerLeadActivityType.STATUS_CHANGED, SALE_A, from, to, null,
-                null, null, null, at, null, null, null);
+                null, null, null, null, at, null, null, null);
     }
 
     private static String id(OwnerLead lead) {

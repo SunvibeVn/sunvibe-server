@@ -9,8 +9,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerAccountUseCase;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerStanding;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerStandingUseCase;
+import vn.sunvibe.auth.core.application.usecase.staff.StaffPhoneUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
@@ -32,6 +36,8 @@ import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingUseCase;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingView;
+import vn.sunvibe.survey.core.application.usecase.checklist.SourceVisitorsUseCase;
+import vn.sunvibe.survey.core.application.usecase.checklist.SourceVisitorsView;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyVisitDateUseCase;
 
 /**
@@ -57,6 +63,10 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	private static final long READ_4 = 2;
 	/** Read 3 (listing-detail E07-S3 spec E07S3-D6): the arrivals of the PASSED unmarked revisions 1. */
 	private static final long READ_3 = 1;
+	/** The visitors of the submitted revisions (property-create paper-owner spec 7.5) 1. */
+	private static final long VISITORS = 1;
+	/** The phones of staff accounts, by key and by legacy username (property-create paper-owner spec 7.5) 1. */
+	private static final long STAFF_PHONES = 1;
 
 	private static final String[] CODES = {"P101", "P102", "P103", "P104", "P105"};
 
@@ -76,7 +86,13 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	private SurveyVisitDateUseCase visitDates;
 
 	@Autowired
+	private SourceVisitorsUseCase sourceVisitors;
+
+	@Autowired
 	private OwnerStandingUseCase ownerStandings;
+
+	@Autowired
+	private StaffPhoneUseCase staffPhones;
 
 	@Autowired
 	private OwnerAccountUseCase owners;
@@ -298,6 +314,26 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	}
 
 	@Test
+	void visitors_oneRevisionOrForty_sameStatements() throws Exception {
+		Built rows = built();
+		List<String> forty = filledTo40(rows.buildings().stream()
+				.flatMap(building -> Stream.of(building.first().checklistId(), building.second().checklistId()))
+				.toList(), "REV");
+		AtomicReference<Map<String, SourceVisitorsView>> answer = new AtomicReference<>();
+
+		long one = counted(() -> inTransaction(() -> sourceVisitors.visitors(List.of(rows.one().first().checklistId()))),
+				answer);
+		assertEquals(1, answer.get().size());
+		long all = counted(() -> inTransaction(() -> sourceVisitors.visitors(forty)), answer);
+
+		assertEquals(40, forty.size());
+		// every revision of the buildings, the marked first one of property 1 included
+		assertEquals(16, answer.get().size());
+		assertEquals(VISITORS, one);
+		assertEquals(VISITORS, all);
+	}
+
+	@Test
 	void ownerStandings_oneUserOrForty_sameStatements() throws Exception {
 		Built rows = built();
 		List<String> forty = filledTo40(rows.userIds(), "USER");
@@ -310,6 +346,21 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		assertEquals(40, answer.get().size());
 		assertEquals(READ_4, one);
 		assertEquals(READ_4, all);
+	}
+
+	@Test
+	void staffPhones_onePhoneOrForty_sameStatements() {
+		Set<String> forty = IntStream.range(0, 40).mapToObj(number -> String.format("+84700%06d", number))
+				.collect(Collectors.toSet());
+		AtomicReference<Map<String, Boolean>> answer = new AtomicReference<>();
+
+		long one = counted(() -> staffPhones.staffPhones(Set.of("+84700000000")), answer);
+		assertEquals(1, answer.get().size());
+		long all = counted(() -> staffPhones.staffPhones(forty), answer);
+
+		assertEquals(40, answer.get().size());
+		assertEquals(STAFF_PHONES, one);
+		assertEquals(STAFF_PHONES, all);
 	}
 
 	// ==================== the bounds (S6b-D7, E05S6b-P5) ====================
