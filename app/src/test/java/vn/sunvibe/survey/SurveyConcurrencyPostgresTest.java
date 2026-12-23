@@ -3,6 +3,8 @@ package vn.sunvibe.survey;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -201,6 +203,31 @@ class SurveyConcurrencyPostgresTest {
 			assertPairOutcome(booked, results, "round " + round);
 		}
 		assertInvariants();
+	}
+
+	/**
+	 * SV-397, survey-schedule BR-1: a booking on a lead of someone else is the 404 of an unknown lead while another
+	 * transaction still holds the row: a wait would tell that the lead exists.
+	 */
+	@Test
+	void bookingOnAnotherSalesLeadThatIsBeingChanged_isNotFoundWithoutWaiting() throws Exception {
+		String leadId = lead("CONTACTED");
+		Map<String, Object> booking = bookingAt(leadId, survey.version(leadId), SurveyApiTestSupport.startIn(24));
+
+		try (Connection holder = jdbc.getDataSource().getConnection()) {
+			holder.setAutoCommit(false);
+			try (PreparedStatement lock = holder.prepareStatement(
+					"select id from owner_leads where id = ? for no key update")) {
+				lock.setString(1, leadId);
+				assertTrue(lock.executeQuery().next());
+			}
+			Result answer = executor.submit(() -> survey.book(otherSale, leadId, booking)).get(60, TimeUnit.SECONDS);
+			holder.rollback();
+
+			assertEquals(404, answer.status(), answer.rawBody());
+			assertEquals("NOT_FOUND", answer.body().path("code").asString(), answer.rawBody());
+		}
+		assertEquals(0, count("select count(*) from survey_appointments where lead_id = ?", leadId));
 	}
 
 	// ==================== checks ====================

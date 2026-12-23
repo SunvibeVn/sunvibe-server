@@ -122,6 +122,34 @@ class LeadIntakePostgresTest extends MediaApiTestBase {
 		assertTrue(facts.requestCode().startsWith("SVQ-") || !facts.requestCode().isBlank());
 	}
 
+	/**
+	 * SV-397: the intake and agreement commands lock their lead through this read. A lead of someone else is empty
+	 * without a wait, though another transaction holds its row; the lock timeout refuses a wait.
+	 */
+	@Test
+	void findVisibleForUpdate_otherSalesLeadHeldByAnother_isEmptyWithoutWaiting() throws Exception {
+		String lead = survey.lead(leader, sale, "CONTACTED");
+		CountDownLatch locked = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		CompletableFuture<Void> holder = CompletableFuture.runAsync(() -> inTransaction(() -> {
+			assertTrue(leads.findVisibleForUpdate(lead, viewer(sale)).isPresent());
+			locked.countDown();
+			await(release);
+			return null;
+		}));
+		assertTrue(locked.await(30, TimeUnit.SECONDS));
+
+		try {
+			assertEquals(Optional.empty(), inTransaction(() -> {
+				jdbc.execute("set local lock_timeout = '500ms'");
+				return leads.findVisibleForUpdate(lead, viewer(otherSale));
+			}));
+		} finally {
+			release.countDown();
+			holder.get(30, TimeUnit.SECONDS);
+		}
+	}
+
 	@Test
 	void systemFacts_noTransaction_refused() {
 		assertThrows(IllegalTransactionStateException.class, () -> leads.systemFacts(List.of("01LEAD0000000000000000000A")));

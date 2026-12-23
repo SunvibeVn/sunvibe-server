@@ -15,6 +15,7 @@ import vn.sunvibe.acquisition.core.testsupport.InMemoryOwnerLeadRepository;
 import vn.sunvibe.acquisition.core.testsupport.InMemorySaleTerritoryChangeRepository;
 import vn.sunvibe.acquisition.core.testsupport.InMemorySaleTerritoryRepository;
 import vn.sunvibe.acquisition.core.testsupport.OwnerLeadFixture;
+import vn.sunvibe.acquisition.core.testsupport.RecordingTerritoryLock;
 import vn.sunvibe.shared.exception.ResourceNotFoundException;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
@@ -44,6 +45,7 @@ class SaleTerritoryServiceTest {
     private InMemoryAdministrativeAreaPort areas;
     private InMemorySaleTerritoryRepository territories;
     private InMemorySaleTerritoryChangeRepository changes;
+    private RecordingTerritoryLock locks;
     private InMemoryLeadAssigneeDirectory directory;
     private SaleTerritoryService service;
 
@@ -59,7 +61,8 @@ class SaleTerritoryServiceTest {
         changes = new InMemorySaleTerritoryChangeRepository();
         directory = new InMemoryLeadAssigneeDirectory().withEligible(SALE_A).withEligible(SALE_B);
         IdGenerator<Long> ids = new AtomicLong(9_000L)::incrementAndGet;
-        service = new SaleTerritoryService(areas, territories, changes, directory, ids);
+        locks = new RecordingTerritoryLock();
+        service = new SaleTerritoryService(areas, territories, changes, locks, directory, ids);
     }
 
     @Test
@@ -169,7 +172,7 @@ class SaleTerritoryServiceTest {
     void assign_samePerson_isNoOp() {
         territories.with(SaleTerritory.load(wardCode(1), SALE_A, OLD_ADMIN, T0));
         InMemoryLeadAssigneeDirectory nobodyEligible = new InMemoryLeadAssigneeDirectory();
-        service = new SaleTerritoryService(areas, territories, changes, nobodyEligible,
+        service = new SaleTerritoryService(areas, territories, changes, locks, nobodyEligible,
                 new AtomicLong(1L)::incrementAndGet);
 
         SaleTerritoryView view = service.assign(wardCode(1), SALE_A, ADMIN);
@@ -219,6 +222,26 @@ class SaleTerritoryServiceTest {
         service.unassign(wardCode(3), ADMIN);
 
         assertTrue(changes.all().isEmpty());
+    }
+
+    /** SV-104 ACQ-08: a change locks its ward, also when it turns out to change nothing; the races are on PostgreSQL. */
+    @Test
+    void everyChange_locksItsWardOnce() {
+        service.assign(wardCode(2), SALE_A, ADMIN);
+        service.assign(wardCode(2), SALE_A, ADMIN);
+        service.unassign(wardCode(2), ADMIN);
+        service.unassign(wardCode(3), ADMIN);
+
+        assertEquals(List.of(wardCode(2), wardCode(2), wardCode(2), wardCode(3)), locks.wards());
+    }
+
+    /** Only a ward of the catalog is locked: a code nobody knows is refused before. */
+    @Test
+    void unknownWard_isNotLocked() {
+        assertThrows(ResourceNotFoundException.class, () -> service.assign("99999", SALE_A, ADMIN));
+        assertThrows(ResourceNotFoundException.class, () -> service.unassign("99999", ADMIN));
+
+        assertEquals(List.of(), locks.wards());
     }
 
     @Test
