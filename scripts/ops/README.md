@@ -810,7 +810,7 @@ names every variable at fault, never a value:
 |---|---|
 | `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY` or `DB_PASSWORD` unset or blank, or `LISTING_REPORT_HASH_KEY` set to nothing | `<variable> (<property>) is not set, or holds a placeholder` |
 | One of them still holds a placeholder, `${...}` or the `<...>` of a template | the same |
-| One of the keys is not base64 | `... is not base64` |
+| One of the keys is not base64; a quote, a space or a line break around it counts too (remove it, the key stays the same) | `... is not base64` |
 | One of them, or `LISTING_REPORT_HASH_KEY`, holds a value of this repository | `... is a value of this repository for development or tests`, for the password `... for development` |
 | `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
 
