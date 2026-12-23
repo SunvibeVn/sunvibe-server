@@ -88,7 +88,7 @@ class RequestListLengthTest {
 				.containsExactlyInAnyOrderElementsOf(REFUSED_BY_THE_DOMAIN);
 	}
 
-	/** A converter of another format has a mapper of its own, which knows no maximum and none of the strict settings. */
+	/** A request body is JSON, read with the application's JSON mapper. */
 	@Test
 	void everyBody_isReadAsJsonOnly() {
 		Set<String> others = new TreeSet<>();
@@ -96,7 +96,10 @@ class RequestListLengthTest {
 			Class<?> body = parameter.getParameterType();
 			for (HttpMessageConverter<?> converter : adapter.getMessageConverters()) {
 				for (MediaType type : converter.getSupportedMediaTypes(body)) {
-					MediaType concrete = type.isConcrete() ? type : MediaType.valueOf("application/x-any");
+					// A converter for a wildcard is asked for a type nobody defined, with the suffix if it names one
+					String subtype = type.getSubtype();
+					MediaType concrete = type.isConcrete() ? type : MediaType.valueOf("application/x-any"
+							+ (subtype.startsWith("*+") ? subtype.substring(1) : ""));
 					if (converter.canRead(body, concrete) && !isJson(concrete)) {
 						others.add(converter.getClass().getSimpleName() + " reads " + concrete);
 					}
@@ -169,6 +172,7 @@ class RequestListLengthTest {
 	private static void collect(Class<?> body, Type type, List<String> path, boolean validated, List<BodyList> lists) {
 		Class<?> raw = raw(type);
 		String name = body.getSimpleName() + "." + String.join(".", path);
+		assertThat(raw.isArray() || raw.isInterface()).as(name + " (" + type + ") is a class").isFalse();
 		if (raw == Optional.class) {
 			collect(body, argument(type), path, validated, lists);
 		} else if (raw.isRecord()) {
@@ -184,7 +188,8 @@ class RequestListLengthTest {
 				}
 			}
 		} else if (path.isEmpty() && raw.getPackageName().startsWith("vn.sunvibe.")) {
-			// A body that is an ordinary class: its fields, none of them a list
+			// A body that is an ordinary class: its fields, none of them a list and none inherited
+			assertThat(raw.isEnum() || raw.getSuperclass() == Object.class).as(name + " inherits no field").isTrue();
 			for (Field field : raw.getDeclaredFields()) {
 				if (!Modifier.isStatic(field.getModifiers())) {
 					collect(body, field.getGenericType(), List.of(field.getName()), validated, lists);

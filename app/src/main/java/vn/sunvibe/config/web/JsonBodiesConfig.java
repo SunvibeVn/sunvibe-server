@@ -8,10 +8,9 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 /**
- * Request and response bodies are JSON (the contract declares no other format for them), read and written by converters
- * built from the application's JSON mapper. A converter that a library on the class path adds for another format has a
- * mapper of its own, without the settings of the application, so it is left out and its media type answers 415. Text,
- * bytes and files keep their converters. {@code RequestListLengthTest} holds this for every request body.
+ * Request and response bodies are JSON, as the contract declares, read and written with the application's JSON mapper; any
+ * other format answers 415. Text, bytes and files keep their converters. {@code RequestListLengthTest} holds this for
+ * every request body.
  */
 @Configuration
 public class JsonBodiesConfig implements WebMvcConfigurer {
