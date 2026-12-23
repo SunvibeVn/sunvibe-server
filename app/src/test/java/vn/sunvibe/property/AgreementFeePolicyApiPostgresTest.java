@@ -403,7 +403,7 @@ class AgreementFeePolicyApiPostgresTest extends IntakeApiTestBase {
 						null, null, null)),
 				Map.entry("feePolicy.formula.freeReason", policy(formula("FREE", null, null, null, "Fir\u0085st"), null,
 						null, null, null)),
-				Map.entry("feePolicy.formula.freeReason", policy(formula("FREE", null, null, null, "Fir‮st"), null,
+				Map.entry("feePolicy.formula.freeReason", policy(formula("FREE", null, null, null, "Fir\u202Est"), null,
 						null, null, null)),
 				Map.entry("feePolicy.formula.amount", policy(formula("FREE", null, 1_000, "VND", "Reason"), null, null, null,
 						null)),
