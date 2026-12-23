@@ -78,7 +78,7 @@ public class PropertyCreateService implements PropertyCreateUseCase {
                         "This property code prefix is reserved.");
             }
             if (propertyDomainRepository.existsByCode(propertyCode)) {
-                throw new PropertyAlreadyExistsException("Property code already exists: " + command.propertyCode());
+                throw new PropertyAlreadyExistsException("Property code already exists.");
             }
 
             Property property = Property.create(

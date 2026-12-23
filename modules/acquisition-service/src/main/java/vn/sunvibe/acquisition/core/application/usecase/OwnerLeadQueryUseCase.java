@@ -1,5 +1,6 @@
 package vn.sunvibe.acquisition.core.application.usecase;
 
+import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
 import vn.sunvibe.acquisition.core.application.query.LeadListQuery;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadDetail;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadSummary;
@@ -25,4 +26,15 @@ public interface OwnerLeadQueryUseCase {
      *                                                                                      not visible to the viewer
      */
     OwnerLeadDetail get(LeadViewer viewer, String leadId);
+
+    /**
+     * One page of the History of one lead, newest first, and one access-log row for the viewer: the notes may hold
+     * personal data, as in the detail.
+     *
+     * @param cursorOrNull the cursor of the page before, in digits; null for the newest rows. One that names no row
+     *                     of this lead gives an empty page
+     * @throws vn.sunvibe.acquisition.core.application.exception.OwnerLeadNotFoundException the lead is unknown or
+     *                                                                                      not visible to the viewer
+     */
+    LeadActivityPageView history(LeadViewer viewer, String leadId, String cursorOrNull);
 }

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.acquisition.core.application.exception.OwnerLeadNotFoundException;
 import vn.sunvibe.acquisition.core.application.query.ConsentView;
 import vn.sunvibe.acquisition.core.application.query.DuplicateCandidateView;
+import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityView;
 import vn.sunvibe.acquisition.core.application.query.LeadListQuery;
 import vn.sunvibe.acquisition.core.application.query.LeadScope;
@@ -586,7 +587,113 @@ class OwnerLeadQueryServiceTest {
         assertEquals(0, directory.nameLookups());
     }
 
+    // ==================== the History in pages (SV-055, history-pages spec HP-1 to HP-7) ====================
+
+    /** HP-1, HP-2: 50 rows a page, newest first; the store is asked for one more, never for the whole History. */
+    @Test
+    void history_moreThanOnePage_givesFiftyNewestFirstAndTheCursor() {
+        OwnerLead lead = leadWithNotes(1, 60);
+
+        LeadActivityPageView page = service.history(OWN_A, lead.getId().getValue(), null);
+
+        assertEquals(50, page.items().size());
+        assertEquals(T0.plusSeconds(60), page.items().get(0).occurredAt());
+        assertEquals(T0.plusSeconds(11), page.items().get(49).occurredAt());
+        assertEquals(60, page.totalElements());
+        assertTrue(page.hasMore());
+        assertEquals("11", page.nextCursor());
+        assertEquals(List.of(51), activities.pageLimits());
+    }
+
+    @Test
+    void history_lastPage_hasNoMoreAndNoCursor() {
+        OwnerLead lead = leadWithNotes(1, 60);
+
+        LeadActivityPageView last = service.history(OWN_A, lead.getId().getValue(), "11");
+
+        assertEquals(10, last.items().size());
+        assertEquals(T0.plusSeconds(10), last.items().get(0).occurredAt());
+        assertEquals(60, last.totalElements());
+        assertFalse(last.hasMore());
+        assertNull(last.nextCursor());
+    }
+
+    /** Exactly one full page is also the last one. */
+    @Test
+    void history_exactlyFiftyRows_hasNoMoreAndNoCursor() {
+        OwnerLead lead = leadWithNotes(1, 50);
+
+        LeadActivityPageView page = service.history(OWN_A, lead.getId().getValue(), null);
+
+        assertEquals(50, page.items().size());
+        assertFalse(page.hasMore());
+        assertNull(page.nextCursor());
+    }
+
+    /** HP-5: an unknown id, a row of another lead and more digits than an id has all give the same empty page. */
+    @Test
+    void history_cursorThatNamesNoRowOfTheLead_isAnEmptyPage() {
+        OwnerLead lead = leadWithNotes(1, 3);
+        leadWithNotes(100, 3);
+        LeadActivityPageView empty = new LeadActivityPageView(List.of(), 3, false, null);
+
+        for (String cursor : List.of("77", "101", "9999999999999999999")) {
+            assertEquals(empty, service.history(OWN_A, lead.getId().getValue(), cursor), cursor);
+        }
+    }
+
+    /** HP-7, acquisition-owner-lead-queue BR-7: every page read is recorded, an empty one too. */
+    @Test
+    void history_eachRead_writesOneAccessLogRow() {
+        OwnerLead lead = leadWithNotes(1, 3);
+
+        service.history(OWN_A, lead.getId().getValue(), null);
+        service.history(OWN_A, lead.getId().getValue(), "77");
+
+        assertEquals(2, accessLogs.all().size());
+        for (OwnerLeadAccessLog log : accessLogs.all()) {
+            assertEquals(lead.getId(), log.getLeadId());
+            assertEquals(SALE_A, log.getUserId());
+        }
+    }
+
+    /** HP-6, acquisition-owner-lead-queue BR-2: a hidden lead is the 404 of an unknown one and nothing is read. */
+    @Test
+    void history_leadTheViewerCannotSee_isNotFoundWithoutLogOrRead() {
+        OwnerLead others = stored(OwnerLeadStatus.ASSIGNED, SALE_B, WARD_X);
+
+        OwnerLeadNotFoundException hidden = assertThrows(OwnerLeadNotFoundException.class,
+                () -> service.history(OWN_A, others.getId().getValue(), null));
+        OwnerLeadNotFoundException unknown = assertThrows(OwnerLeadNotFoundException.class,
+                () -> service.history(OWN_A, OwnerLeadId.generate().getValue(), null));
+
+        assertEquals(unknown.getMessage(), hidden.getMessage());
+        assertTrue(accessLogs.all().isEmpty());
+        assertTrue(activities.pageLimits().isEmpty());
+        assertEquals(0, directory.nameLookups());
+    }
+
+    @Test
+    void history_page_looksNamesUpOnce() {
+        OwnerLead lead = leadWithNotes(1, 60);
+
+        LeadActivityPageView page = service.history(OWN_A, lead.getId().getValue(), null);
+
+        assertEquals(1, directory.nameLookups());
+        assertEquals(Set.of(SALE_A), directory.lastNameLookup());
+        assertEquals("Nguyen An", page.items().get(0).actorName());
+    }
+
     // ==================== helpers ====================
+
+    /** A lead of SALE_A with {@code count} notes: ids from {@code firstId}, one second apart. */
+    private OwnerLead leadWithNotes(long firstId, int count) {
+        OwnerLead lead = stored(OwnerLeadStatus.ASSIGNED, SALE_A, WARD_X);
+        for (long id = firstId; id < firstId + count; id++) {
+            activities.save(note(id, lead, T0.plusSeconds(id)));
+        }
+        return lead;
+    }
 
     /** A lead stored in the fake repository (version 0), one minute newer than the previous one. */
     private OwnerLead stored(OwnerLeadStatus status, String assignee, String wardCode) {

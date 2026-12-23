@@ -36,7 +36,7 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
 - E2E lead fixtures (local DB only; run AFTER the accounts seed, which it needs): fifteen owner leads (L13, L14 and L15
   with a visited survey, ready for a checklist; L14 for the survey photo flows, L15 for the review flow), one territory, fixed ids: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v target=local -f scripts/dev/seed-e2e-owner-leads.sql
   (idempotent: deletes and re-inserts only its own fixture rows, their survey photos included). The survey photo E2E
-  API run: scripts/dev/run-e2e-media-api.sh or .ps1 (fresh local store, stub scanner, dev processing container). `npm run e2e:workspace` in sunvibe-ui (the lead
+  API run: scripts/dev/run-e2e-media-api.sh or .ps1 (fresh local store, stub scanner, dev processing container, Mailpit on 127.0.0.1:8025). `npm run e2e:workspace` in sunvibe-ui (the lead
   queue workspace) uses both seeds.
 - The auth E2E API run: scripts/dev/run-e2e-auth-api.sh or .ps1 [off|legacy-login|on] (Mailpit on 127.0.0.1:8025, profile dev,
   that phone channel, the API log in build/e2e-auth-api.log for the codes of the `log` SMS sender).

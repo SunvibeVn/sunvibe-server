@@ -85,7 +85,9 @@ class ChecklistRollbackPostgresTest {
 	 */
 	private static final Map<String, String> LEAD_ROWS = leadRows();
 
-	private static final String RECORD = "recordChecklistActivity";
+	private static final String RECORD = PortMethods.named(SurveyLeadPort.class, "recordChecklistActivity");
+	/** The lead move of a decision, which writes the History with it. */
+	private static final String LEAD_APPLY = PortMethods.named(SurveyLeadPort.class, "apply");
 
 	/** The lead whose checklist History insert fails after the real insert. */
 	static final AtomicReference<String> FAILING_LEAD = new AtomicReference<>();
@@ -234,7 +236,7 @@ class ChecklistRollbackPostgresTest {
 	void decide_historyInsertFails_keepsTheRecordSubmittedAndTheLeadUnmoved() throws Exception {
 		Ready ready = review.ready(leader, sale);
 		review.submitted(sale, ready.checklistId());
-		FAILING_METHOD.set("apply");
+		FAILING_METHOD.set(LEAD_APPLY);
 
 		assertNothingStays(ready.leadId(), 200, List.of("survey_checklists", "survey_checklist_decisions",
 				"owner_leads", "owner_lead_activities"), () -> review.decide(leader, ready.checklistId(), "PASSED"));

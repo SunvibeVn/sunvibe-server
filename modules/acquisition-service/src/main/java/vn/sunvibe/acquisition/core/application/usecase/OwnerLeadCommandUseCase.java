@@ -37,7 +37,18 @@ public interface OwnerLeadCommandUseCase {
     /** Move the lead to another status. Returns the lead after it. */
     OwnerLeadSummary changeStatus(LeadViewer viewer, ChangeLeadStatusCommand command);
 
-    /** Record a note, optionally with the next action time. Returns the history entry and the lead after it. */
+    /**
+     * Record a note, optionally with the next action time. Returns the history entry and the lead after it.
+     * <p>
+     * With an idempotency key, the same command sent again by the same user within 24 hours saves nothing and returns
+     * the first entry with the lead as it is now, also when the lead has been closed since (SV-245). The viewer must
+     * still see the lead.
+     *
+     * @throws vn.sunvibe.acquisition.core.application.exception.IdempotencyKeyReusedException the viewer used the key
+     *         within 24 hours for another lead, note or next action time; nothing is saved
+     * @throws vn.sunvibe.acquisition.core.application.exception.ConcurrentLeadModificationException another change won,
+     *         or an earlier sending with this key is still running; nothing is saved
+     */
     LeadNoteResult addNote(LeadViewer viewer, AddLeadNoteCommand command);
 
     /**

@@ -114,6 +114,26 @@ class IdempotencyKeyCleanupPostgresTest {
 		assertEquals(0, jdbc.queryForObject("select count(*) from owner_intake_idempotency_keys", Integer.class));
 	}
 
+	/** History-pages spec HP-17: the clean-up deletes keys of notes, never a note. */
+	@Test
+	void purgeExpired_noteKeys_goAndTheirNotesStay() {
+		Instant now = Instant.now();
+		for (long id = 1; id <= 2; id++) {
+			jdbc.update("insert into owner_lead_activities (id, lead_id, type, note, occurred_at) "
+					+ "values (?, ?, 'NOTE_ADDED', 'Called', ?)", id, lead.getId().getValue(), Timestamp.from(now));
+			jdbc.update("insert into owner_lead_note_idempotency_keys (user_id, idempotency_key, request_hash, "
+					+ "activity_id, created_at) values ('01SALE', ?, ?, ?, ?)", "note-key-" + id, HASH, id,
+					Timestamp.from(now.minus(Duration.ofHours(id == 1 ? 25 : 23))));
+		}
+
+		assertEquals(1, cleanup.purgeExpired());
+
+		assertEquals(List.of("note-key-2"), jdbc.queryForList(
+				"select idempotency_key from owner_lead_note_idempotency_keys", String.class));
+		assertEquals(2, jdbc.queryForObject("select count(*) from owner_lead_activities where lead_id = ?",
+				Integer.class, lead.getId().getValue()));
+	}
+
 	private void insertKey(String key, Instant createdAt) {
 		jdbc.update("insert into owner_intake_idempotency_keys (idempotency_key, request_hash, lead_id, created_at) "
 				+ "values (?, ?, ?, ?)", key, HASH, lead.getId().getValue(), Timestamp.from(createdAt));

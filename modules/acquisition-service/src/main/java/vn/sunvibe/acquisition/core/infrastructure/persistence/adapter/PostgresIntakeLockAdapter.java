@@ -1,11 +1,15 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.adapter;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.acquisition.core.application.shared.lock.IntakeLockPort;
+
+import java.sql.SQLException;
 
 /**
  * PostgreSQL implementation of {@link IntakeLockPort}: transaction-level advisory locks on a hash of the text, so
@@ -17,6 +21,13 @@ import vn.sunvibe.acquisition.core.application.shared.lock.IntakeLockPort;
 public class PostgresIntakeLockAdapter implements IntakeLockPort {
 
     private static final String LOCK_SQL = "select pg_advisory_xact_lock(hashtext(?))";
+    /** Keeps the note keys apart from the locks above, which a public request can take ("NOTE"). */
+    private static final int NOTE_NAMESPACE = 0x4E4F5445;
+    private static final String NOTE_LOCK_SQL = "select pg_advisory_xact_lock(?, hashtext(?))";
+    private static final String BOUND_WAIT_SQL = "set local lock_timeout = '3s'";
+    private static final String UNBOUND_WAIT_SQL = "set local lock_timeout to default";
+    /** SQLSTATE lock_not_available; Spring has no exception of its own for it. */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -30,11 +41,34 @@ public class PostgresIntakeLockAdapter implements IntakeLockPort {
         lock("phone:" + phoneNormalized);
     }
 
+    @Override
+    public void lockNoteKey(String userId, String key) {
+        requireTransaction();
+        // Bounded: a waiting request holds a database connection, and clients send a note again when it takes long
+        jdbcTemplate.execute(BOUND_WAIT_SQL);
+        try {
+            jdbcTemplate.query(NOTE_LOCK_SQL, (RowCallbackHandler) resultSet -> { }, NOTE_NAMESPACE,
+                    userId + ":" + key);
+        } catch (DataAccessException e) {
+            if (e.getMostSpecificCause() instanceof SQLException cause
+                    && LOCK_NOT_AVAILABLE.equals(cause.getSQLState())) {
+                throw new CannotAcquireLockException("A note key was not free in time.", e);
+            }
+            throw e;
+        }
+        // The waits after this one, for the lead's row, stay as they are without a key
+        jdbcTemplate.execute(UNBOUND_WAIT_SQL);
+    }
+
     private void lock(String text) {
+        requireTransaction();
+        // The function returns void, so there is no value to read
+        jdbcTemplate.query(LOCK_SQL, (RowCallbackHandler) resultSet -> { }, text);
+    }
+
+    private static void requireTransaction() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("An intake lock needs an active transaction.");
         }
-        // The function returns void, so there is no value to read
-        jdbcTemplate.query(LOCK_SQL, (RowCallbackHandler) resultSet -> { }, text);
     }
 }
