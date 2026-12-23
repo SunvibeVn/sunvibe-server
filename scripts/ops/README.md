@@ -78,7 +78,8 @@ Each line has to be true, with its evidence in the record:
    `log_error_verbosity=terse`, `log_min_error_statement=panic` and `log_parameter_max_length_on_error=0`: no detail line,
    statement or parameter. A database run elsewhere gets the same three for the whole server, logs to stderr only (`terse`
    does not apply to the CSV and JSON formats), and logs no statement for another reason: no duration, no sample, no
-   `auto_explain`, no `pgaudit`. The check, as the administrator of the database:
+   level below `warning`, no library that logs statements, such as `auto_explain` and `pgaudit`. The check, as the
+   administrator of the database:
 
    ```sql
    SELECT name || '=' || setting FROM pg_settings WHERE name IN ('log_destination', 'log_error_verbosity',
@@ -93,10 +94,12 @@ Each line has to be true, with its evidence in the record:
    -- log_parameter_max_length_on_error=0
    -- log_statement=none
    -- log_transaction_sample_rate=0
-   SELECT setdatabase, setrole::regrole, setconfig FROM pg_db_role_setting WHERE setconfig::text ~ 'log|preload|audit';
+   SELECT setdatabase, setrole::regrole, setconfig FROM pg_db_role_setting
+     WHERE setconfig::text ~ 'log_|auto_explain|pgaudit|preload_libraries';
    -- no row: a setting of one role or one database wins over the server's
-   SELECT current_setting('shared_preload_libraries'), current_setting('session_preload_libraries');
-   -- neither names auto_explain or pgaudit; "permission denied" is no answer, ask as a role that may read them
+   SELECT current_setting('shared_preload_libraries'), current_setting('session_preload_libraries'),
+     current_setting('local_preload_libraries');
+   -- no library that logs statements; "permission denied" is no answer, ask as a role that may read them
    ```
 
    The message itself can still quote an input it cannot read (a value of the wrong type, a statement that does not
@@ -1138,8 +1141,8 @@ incremental backups are used; `backup-db.sh` makes none. The notes count btree o
 `idx_listing_photo_variants_sha256`). `REINDEX INDEX <name>` ends the message.
 
 **When the pull changed the start command of `postgres`** (`docker/test-env/compose.yaml`): the `up` replaces the database
-container on the same volume too, a short outage; no dump is needed for it. After it, the queries of line 8 of A1, given
-to `sudo docker compose $F exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'`.
+container on the same volume too, a short outage; no dump is needed for it. After it, the queries of line 8 of A1, with `F`
+as above, given to `sudo docker compose $F exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'`.
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.

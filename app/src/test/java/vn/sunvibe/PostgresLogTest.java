@@ -20,8 +20,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.yaml.snakeyaml.Yaml;
 
 /**
- * PostgreSQL logs errors without row values: started with the command of docker/test-env/compose.yaml, a refused write
- * leaves its message with the name of the constraint, and no value of the row or of the statement. Needs Docker.
+ * PostgreSQL logs an error with its message alone: started with the command of docker/test-env/compose.yaml, a refused
+ * write leaves the name of the constraint or the column, and no value of the row or of the statement. Needs Docker.
  */
 class PostgresLogTest {
 
