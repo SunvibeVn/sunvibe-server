@@ -29,7 +29,10 @@ cleanup() {
   rm -rf "$root"
   echo "survey-media e2e: stopped; store root $root deleted"
 }
-trap cleanup EXIT INT TERM
+# a signal ends the script: without the exit bash would go on after the clean-up
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "survey-media e2e: profile dev, store root $root/store, processor $PROCESSOR_VERSION on 127.0.0.1:7300"
 docker compose -f "$COMPOSE" up --build -d

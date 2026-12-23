@@ -18,6 +18,10 @@ $compose = 'docker/media-processor/compose.dev.yaml'
 $processorVersion = if ($env:SURVEY_MEDIA_PROCESSOR_VERSION) { $env:SURVEY_MEDIA_PROCESSOR_VERSION } else { 'dev-8.16.1' }
 $mailpit = 'sunvibe-e2e-mailpit'
 $mailpitImage = 'axllent/mailpit:v1.22.3'
+$mail = @{ MAIL_HOST = 'localhost'; MAIL_PORT = '1025'; MAIL_SMTP_AUTH = 'false'; MAIL_STARTTLS = 'false'; MAIL_FROM = 'e2e@sunvibe.test' }
+# this script shares the environment of the window it runs in: the values of the caller come back at the end
+$mailBefore = @{}
+foreach ($name in $mail.Keys) { $mailBefore[$name] = [System.Environment]::GetEnvironmentVariable($name) }
 
 # On Windows PowerShell 5.1 a redirected stderr line of a native program is an error record, and 'Stop' ends the script on
 # it (SV-137): this function runs with 'Continue'.
@@ -36,11 +40,7 @@ try {
     docker compose -f $compose up --build -d
     if ($LASTEXITCODE -ne 0) { throw 'the dev processing container did not start' }
 
-    $env:MAIL_HOST = 'localhost'
-    $env:MAIL_PORT = '1025'
-    $env:MAIL_SMTP_AUTH = 'false'
-    $env:MAIL_STARTTLS = 'false'
-    $env:MAIL_FROM = 'e2e@sunvibe.test'
+    foreach ($name in $mail.Keys) { Set-Item "Env:$name" $mail[$name] }
     Remove-Mailpit
     docker run -d --rm --name $mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 $mailpitImage | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Mailpit did not start' }
@@ -69,6 +69,7 @@ finally {
     $ErrorActionPreference = 'Continue'
     docker compose -f $compose down 2>$null | Out-Null
     Remove-Mailpit
+    foreach ($name in $mail.Keys) { [System.Environment]::SetEnvironmentVariable($name, $mailBefore[$name]) }
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
     Write-Host "survey-media e2e: stopped; store root $root deleted"
 }

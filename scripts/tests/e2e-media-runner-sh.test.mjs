@@ -11,6 +11,7 @@ import { REPO_DIR, runHook, writeFile } from "./helpers.mjs";
 const DOCKER = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_DOCKER_LOG"
 if [ "$1" = rm ]; then echo "Error response from daemon: No such container" >&2; exit 1; fi
+if [ "$1 $4" = "compose up" ] && [ -n "\${STUB_TERM:-}" ]; then kill -TERM "$PPID"; fi
 if [ "$1" = run ] && [ -n "\${STUB_RUN_FAILS:-}" ]; then echo "port is already allocated" >&2; exit 125; fi
 `;
 
@@ -63,5 +64,15 @@ test("mediaRunner_mailpitDoesNotStart_startsNoApiAndCleansUp", () => {
   assert.notEqual(result.status, 0, result.output);
   assert.doesNotMatch(result.output, /^mail /m);
   assert.match(result.docker.at(-2), / down$/);
+  assert.deepEqual(result.leftInTemp, []);
+});
+
+test("mediaRunner_stoppedWhileItStarts_cleansUpOnceAndGoesNoFurther", () => {
+  const result = run({ STUB_TERM: "1" });
+
+  assert.equal(result.status, 143, result.output);
+  assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["compose", "compose", "rm"],
+    result.docker.join("\n"));
+  assert.doesNotMatch(result.output, /^mail /m);
   assert.deepEqual(result.leftInTemp, []);
 });
