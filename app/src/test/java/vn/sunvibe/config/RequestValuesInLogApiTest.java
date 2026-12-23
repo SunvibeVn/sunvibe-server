@@ -28,10 +28,9 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
- * A caller cannot fill the log with a long value of one request (SV-098): anybody gets a 401 on any path, without a
- * rate limit, and each writes a line. Real HTTP and the real output, so a line of a library counts too. The
- * {@code Authorization} header is not part of this test. The annotations of {@link SecurityErrorBodyApiTest}, so its
- * context is reused.
+ * A log line holds at most 200 characters of a value the caller chose (SV-103): anybody gets a 401 on any path, without
+ * a rate limit, and each writes a line. Real HTTP and the real output, so a line of a library counts too. The
+ * annotations of {@link SecurityErrorBodyApiTest}, so its context is reused.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -45,9 +44,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 @ExtendWith(OutputCaptureExtension.class)
 class RequestValuesInLogApiTest {
 
-	/** 200 characters of the value, and the time, level, thread, ids and logger in front of it. */
-	private static final int LONGEST_LINE = 500;
 	private static final String LONG_VALUE = "x".repeat(4096);
+	private static final String LOGGED_AT_MOST = "x".repeat(200);
 
 	@Value("${local.server.port}")
 	private int port;
@@ -76,7 +74,7 @@ class RequestValuesInLogApiTest {
 
 		assertEquals(401, result.status(), result.rawBody());
 		assertThat(output.toString()).contains("Unauthorized request to /api/v1/xxx");
-		assertNoLongLine(output);
+		assertNoLongValue(output);
 	}
 
 	@Test
@@ -86,34 +84,61 @@ class RequestValuesInLogApiTest {
 
 		assertEquals(403, result.status(), result.rawBody());
 		assertThat(output.toString()).contains("Access denied to /features/admin/xxx");
-		assertNoLongLine(output);
+		assertNoLongValue(output);
 	}
 
-	/** On an open path and on a refused one: the query, the usual headers, a body and a parameter that is no number. */
+	/** Spring's resource handler warns of such a path itself, with the whole path (the logger level in application.yml). */
 	@Test
-	void otherLongValues_leaveNoLongLine(CapturedOutput output) throws Exception {
+	void staticResource_longRefusedPath_isNotLogged(CapturedOutput output) throws Exception {
+		Result result = api.get(null, "/swagger-ui/META-INF/" + LONG_VALUE);
+
+		assertEquals(404, result.status(), result.rawBody());
+		assertNoLongValue(output);
+	}
+
+	/** On an open path and on a refused one: the query and the usual headers. The statuses show that both were reached. */
+	@Test
+	void longQueryOrHeader_isNotLogged(CapturedOutput output) throws Exception {
 		for (String path : List.of("/api/v1/public/provinces", "/api/v1/staff/owner-leads")) {
-			api.get(null, path + "?q=" + LONG_VALUE);
-			for (String header : List.of("User-Agent", "Origin", "Referer", "Cookie", "Accept-Language",
-					"Content-Type", "X-Correlation-Id", "X-Forwarded-For", "Range")) {
-				api.send(HttpRequest.newBuilder(api.uri(path)).header(header, LONG_VALUE).GET().build());
+			int status = path.contains("/public/") ? 200 : 401;
+			assertEquals(status, api.get(null, path + "?q=" + LONG_VALUE).status());
+			for (String header : List.of("User-Agent", "Referer", "Cookie", "Accept-Language", "Content-Type",
+					"X-Correlation-Id", "X-Forwarded-For", "Range")) {
+				Result result = api.send(HttpRequest.newBuilder(api.uri(path)).header(header, LONG_VALUE).GET().build());
+
+				assertEquals(status, result.status(), path + " with " + header);
 			}
+			Result foreign = api.send(HttpRequest.newBuilder(api.uri(path)).header("Origin", LONG_VALUE).GET().build());
+
+			assertEquals(403, foreign.status(), path);
 		}
-		api.get(null, "/api/v1/public/listings?page=" + LONG_VALUE);
-		api.get(null, "/api/v1/public/listings/" + LONG_VALUE);
-		api.get(null, "/api/v1/public/provinces/" + LONG_VALUE + "/wards");
+
+		assertNoLongValue(output);
+	}
+
+	/** A parameter that is no number, a path variable, a body that is no JSON and an unknown field. */
+	@Test
+	void longParameterOrBody_isNotLogged(CapturedOutput output) throws Exception {
+		assertClientError(api.get(null, "/api/v1/public/listings?page=" + LONG_VALUE));
+		assertClientError(api.get(null, "/api/v1/public/listings/" + LONG_VALUE));
+		assertClientError(api.get(null, "/api/v1/public/provinces/" + LONG_VALUE + "/wards"));
 		for (String body : List.of(LONG_VALUE, "{\"" + LONG_VALUE + "\":\"" + LONG_VALUE + "\"}")) {
 			for (String path : List.of("/api/v1/public/owner-intake-requests", "/api/v1/public/listing-reports")) {
-				api.send(HttpRequest.newBuilder(api.uri(path)).header("Content-Type", "application/json")
-						.POST(HttpRequest.BodyPublishers.ofString(body)).build());
+				assertClientError(api.send(HttpRequest.newBuilder(api.uri(path)).header("Content-Type", "application/json")
+						.POST(HttpRequest.BodyPublishers.ofString(body)).build()));
 			}
 		}
 
-		assertNoLongLine(output);
+		assertNoLongValue(output);
 	}
 
-	private static void assertNoLongLine(CapturedOutput output) {
-		assertThat(output.toString().lines().filter(line -> line.length() > LONGEST_LINE)
-				.map(line -> line.length() + ": " + line.substring(0, LONGEST_LINE)).toList()).isEmpty();
+	private static void assertClientError(Result result) {
+		assertThat(result.status()).as(result.rawBody()).isBetween(400, 499);
+	}
+
+	/** The value and not the length of a line: a long line of a job in the background is none of this test's business. */
+	private static void assertNoLongValue(CapturedOutput output) {
+		assertThat(output.toString().lines().filter(line -> line.contains(LOGGED_AT_MOST + "x"))
+				.map(line -> line.length() + ": " + line.substring(0, 300)).toList()).isEmpty();
 	}
 }
