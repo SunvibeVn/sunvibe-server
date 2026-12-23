@@ -26206,7 +26206,9 @@
             "items" : {
               "type" : "integer",
               "format" : "int32"
-            }
+            },
+            "maxItems" : 100,
+            "minItems" : 0
           },
           "bathrooms" : {
             "type" : "integer",
@@ -26236,7 +26238,9 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/PropertyImageRequest"
-            }
+            },
+            "maxItems" : 100,
+            "minItems" : 0
           },
           "latitude" : {
             "type" : "number",
@@ -26276,7 +26280,9 @@
             "items" : {
               "type" : "integer",
               "format" : "int32"
-            }
+            },
+            "maxItems" : 100,
+            "minItems" : 0
           },
           "squareMeters" : {
             "type" : "number",

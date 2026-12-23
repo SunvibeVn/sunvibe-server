@@ -11,6 +11,7 @@ import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -45,10 +46,6 @@ import jakarta.validation.constraints.Size;
 @ActiveProfiles("test")
 class RequestListLengthTest {
 
-	/** No brief or rule states a maximum, and the route is closed (application.yml, app.property.direct-create). */
-	private static final List<String> WITHOUT_A_STATED_MAXIMUM = List.of("PropertyCreateRequest.amenityTypes",
-			"PropertyCreateRequest.images", "PropertyCreateRequest.ruleCategories");
-
 	/** Refused by the rules of the domain, not by {@code @Valid}: {@code ChecklistListLimitsTest} holds each of them. */
 	private static final List<String> REFUSED_BY_THE_DOMAIN = List.of("ChecklistDecisionRequest.rejectedEvidence",
 			"ChecklistSaveAmenitiesRequest.content.otherItems", "ChecklistSaveAmenitiesRequest.content.sharedItems",
@@ -69,8 +66,7 @@ class RequestListLengthTest {
 
 	@Test
 	void everyList_statesItsMaximum() {
-		assertThat(lists().filter(list -> list.max() == null).map(BodyList::name).toList())
-				.containsExactlyInAnyOrderElementsOf(WITHOUT_A_STATED_MAXIMUM);
+		assertThat(lists().filter(list -> list.max() == null).map(BodyList::name).toList()).isEmpty();
 	}
 
 	@Test
@@ -184,7 +180,7 @@ class RequestListLengthTest {
 			} else if (!Collection.class.isAssignableFrom(component.getType())) {
 				value = object(component.getType(), path.subList(1, path.size()), elements);
 			} else if (path.size() == 1) {
-				value = "[" + String.join(",", java.util.Collections.nCopies(elements, element(elementType(component)))) + "]";
+				value = "[" + String.join(",", Collections.nCopies(elements, element(elementType(component)))) + "]";
 			} else {
 				value = "[" + object(elementType(component), path.subList(1, path.size()), elements) + "]";
 			}
