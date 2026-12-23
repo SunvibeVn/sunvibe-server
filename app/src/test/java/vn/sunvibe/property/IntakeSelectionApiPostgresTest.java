@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,6 +40,19 @@ class IntakeSelectionApiPostgresTest extends IntakeApiTestBase {
 
 		assertEquals(404, created.status(), created.rawBody());
 		assertEquals("NOT_FOUND", created.body().path("code").asString());
+	}
+
+	/** The length of the list is checked before its elements: what follows the first one too many is not looked at. */
+	@Test
+	void selection_listAboveItsMaximum_answersItsLengthOnly() throws Exception {
+		List<String> spaceIds = new ArrayList<>(Collections.nCopies(51, ids.generateId()));
+		spaceIds.addAll(Collections.nCopies(30, "X".repeat(27)));
+
+		Result refused = select(sale, ids.generateId(), spaceIds, null);
+
+		assertRefused(400, "VALIDATION_FAILED", refused);
+		assertEquals(1, refused.body().path("errors").size(), refused.rawBody());
+		assertEquals("spaceIds", refused.body().path("errors").path(0).path("field").asString(), refused.rawBody());
 	}
 
 	// ==================== the gate (S-1) ====================

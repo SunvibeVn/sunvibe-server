@@ -811,7 +811,7 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 		Done done = sent();
 		Written before = written(done.agreementId());
 
-		for (String reason : List.of("a".repeat(501), "Too\u0000low", "Too‮low")) {
+		for (String reason : List.of("a".repeat(501), "Too\u0000low", "Too\u202Elow")) {
 			assertError(reject(done.owner(), done.agreementId(), 1, reason), 400, "VALIDATION_FAILED",
 					"[{\"field\":\"reason\",\"message\":\"This value is not accepted.\"}]");
 			assertError(reject(sale, "01JUNKNOWN0000000000000000", 1, reason), 400, "VALIDATION_FAILED",
@@ -848,7 +848,7 @@ class OwnerAgreementApiPostgresTest extends IntakeApiTestBase {
 		Done done = sent();
 		String reason = "Secret reason " + phonePrefix() + " not for logs";
 
-		Result refused = reject(done.owner(), done.agreementId(), 1, reason + "‮");
+		Result refused = reject(done.owner(), done.agreementId(), 1, reason + "\u202E");
 		Result wrong = confirm(done.owner(), "Secret-password-" + phonePrefix(), STATEMENT_VERSION, done.agreementId(), 1);
 		Result accepted = reject(done.owner(), done.agreementId(), 1, reason);
 		Result again = reject(done.owner(), done.agreementId(), 1, reason);

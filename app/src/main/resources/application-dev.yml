@@ -37,8 +37,15 @@ app:
     # never use it for real data. The env var wins if set.
     secret: ${JWT_SECRET:kmQq4ydBV1bxX3Yz7aQBH3xft428PqMVrZJmKGmsv5k2Wh6aFuC9hrCFFIN2ezLo}
 spring:
+  # The local database of a developer; an env var wins if set
+  datasource:
+    password: ${DB_PASSWORD:12345678}
   mail:
     # Empty by default so dev boots without SMTP credentials (sending mail then fails).
     # The env vars win if set.
     username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
+
+logging:
+  level:
+    vn.sunvibe: DEBUG

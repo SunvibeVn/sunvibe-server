@@ -12,6 +12,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -483,6 +484,34 @@ class OwnerLeadBulkAssignApiPostgresTest {
 		item.put("leadId", leadId);
 		item.put("expectedVersion", expectedVersion);
 		return item;
+	}
+
+	/** Request bodies are JSON. */
+	@Test
+	void assignLeads_bodyInAnotherFormat_415() throws Exception {
+		Result result = api.send(api.request(saleLeader, ASSIGNMENTS)
+				.header("Content-Type", "application/yaml")
+				.POST(HttpRequest.BodyPublishers.ofString("assigneeUserId: " + sale2.userId() + "\nleads: []\n"))
+				.build());
+
+		assertEquals(415, result.status(), result.rawBody());
+		assertEquals("MALFORMED_REQUEST", result.body().path("code").asString(), result.rawBody());
+	}
+
+	/** The length of the list is checked before its elements: what follows the first one too many is not looked at. */
+	@Test
+	void assignLeads_listAboveItsMaximum_answersItsLengthOnly() throws Exception {
+		List<Map<String, Object>> leads = new ArrayList<>();
+		for (int i = 0; i < 21; i++) {
+			leads.add(item(ulidGenerator.generateId(), 0));
+		}
+		leads.addAll(Collections.nCopies(30, Map.of()));
+
+		Result result = api.post(saleLeader, ASSIGNMENTS, withLeads(sale2.userId(), null, leads));
+
+		assertEquals(400, result.status(), result.rawBody());
+		assertEquals("VALIDATION_FAILED", result.body().path("code").asString());
+		assertEquals(List.of("leads"), errorFields(result), result.rawBody());
 	}
 
 	/**

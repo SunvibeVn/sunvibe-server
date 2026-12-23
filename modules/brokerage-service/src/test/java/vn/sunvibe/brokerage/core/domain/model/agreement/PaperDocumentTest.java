@@ -52,11 +52,11 @@ class PaperDocumentTest {
 
     @Test
     void of_blankLongOrHiddenText_refusedOnItsField() {
-        for (String bad : new String[]{"", "   ", "a".repeat(51), "A\u0000B", "A‮B"}) {
+        for (String bad : new String[]{"", "   ", "a".repeat(51), "A\u0000B", "A\u202EB"}) {
             assertEquals("document.number", refused(() -> of(bad, TODAY, OWNER, NAME, TITLE)), bad);
         }
         String tooLong = "a".repeat(99) + EMOJI;
-        for (String bad : new String[]{"", "   ", tooLong, "A\u0000B", "A‮B"}) {
+        for (String bad : new String[]{"", "   ", tooLong, "A\u0000B", "A\u202EB"}) {
             assertEquals("document.ownerSignatoryName", refused(() -> of(NUMBER, TODAY, bad, NAME, TITLE)), bad);
             assertEquals("document.sunvibeSignatoryName", refused(() -> of(NUMBER, TODAY, OWNER, bad, TITLE)), bad);
             assertEquals("document.sunvibeSignatoryTitle", refused(() -> of(NUMBER, TODAY, OWNER, NAME, bad)), bad);

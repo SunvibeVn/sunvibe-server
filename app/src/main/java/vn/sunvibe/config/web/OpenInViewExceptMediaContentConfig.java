@@ -29,13 +29,16 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 	/** The brokerage agreement detail read (E05-S2 spec S2-D13). */
 	static final String BROKERAGE_AGREEMENT_PATTERN = "/api/v1/staff/brokerage-agreements/*";
 
-	/** The brokerage agreement draft write (E05-S3 spec S3-D16); {@code /*} above matches one segment only. */
+	/**
+	 * The brokerage agreement draft write (E05-S3 spec S3-D16). It needs its own pattern: the one of the detail read ends
+	 * in one path segment, the agreement id.
+	 */
 	static final String BROKERAGE_AGREEMENT_DRAFT_PATTERN = "/api/v1/staff/brokerage-agreements/*/draft";
 
 	/** The survey reference of an agreement's draft (E05-S3 spec S3-D16). */
 	static final String BROKERAGE_AGREEMENT_SURVEY_TERMS_PATTERN = "/api/v1/staff/brokerage-agreements/*/survey-terms";
 
-	/** The sending of an agreement's draft (E05-S4 spec S4-D12); {@code /*}{@code /draft} matches that path only. */
+	/** The sending of an agreement's draft (E05-S4 spec S4-D12). The pattern of the draft write does not cover it. */
 	static final String BROKERAGE_AGREEMENT_SUBMISSION_PATTERN = "/api/v1/staff/brokerage-agreements/*/draft/submission";
 
 	/** The owner's read of their agreements (E05-S5 spec S5-D15). */

@@ -2,6 +2,7 @@ package vn.sunvibe.brokerage.core.infrastructure.persistence.mapper.manual;
 
 import org.springframework.stereotype.Component;
 import vn.sunvibe.brokerage.core.domain.exception.AgreementContentException;
+import vn.sunvibe.brokerage.core.domain.exception.AgreementPeriodException;
 import vn.sunvibe.brokerage.core.domain.model.agreement.ActivationDecision;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementPeriod;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementTermination;
@@ -226,10 +227,22 @@ public class AgreementEntityMapper {
             throw new IllegalStateException("A stored agreement version breaks its content rules.", e);
         }
         return AgreementVersion.load(version.getId(), version.getVersionNo(), version.getStatus(),
-                new AgreementPeriod(version.getStartDate(), version.getEndDate()), version.getBasisLeadId(),
+                period(version), version.getBasisLeadId(),
                 version.getBasisIntakeId(), version.getCreatedByUserId(), version.getCreatedAt(),
                 version.getUpdatedAt(), consent, terms, fee, version.getSentAt(), ownerAnswer(version),
                 activation(version), paperRecord(version));
+    }
+
+    /**
+     * The stored period. One outside the rules of brokerage-agreement BR-6 or the technical bounds of its years, which no
+     * CHECK holds, is a data fault, never a request error (SV-312 (6)); the message names no stored value.
+     */
+    private static AgreementPeriod period(AgreementVersionEntity version) {
+        try {
+            return new AgreementPeriod(version.getStartDate(), version.getEndDate());
+        } catch (AgreementPeriodException e) {
+            throw new IllegalStateException("A stored agreement version breaks the period rules.", e);
+        }
     }
 
     /**
