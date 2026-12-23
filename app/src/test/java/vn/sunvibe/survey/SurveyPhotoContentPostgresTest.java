@@ -115,8 +115,8 @@ class SurveyPhotoContentPostgresTest {
 				MediaSql.EXISTS_WITH_CONTENT.replace(":sha256", "$1::varchar"), List.of("'" + "a".repeat(64) + "'"));
 
 		assertAll(
-				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_source_sha256"), plan),
-				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_variants_sha256"), plan));
+				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_source_sha256", "source_sha256"), plan),
+				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_variants_sha256", "sha256"), plan));
 	}
 
 	private String photo(Row row, String sha256) {

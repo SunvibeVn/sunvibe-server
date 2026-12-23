@@ -9,6 +9,8 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
@@ -53,11 +55,12 @@ final class EmptyTablePlan {
 	}
 
 	/**
-	 * Whether the plan searches the index by a condition: with sequential scans off, a whole index may be read instead, and
-	 * the plan would name it too.
+	 * Whether the plan searches the index by a condition on these columns. A name alone is not enough: with sequential
+	 * scans off, PostgreSQL may read a whole index, or search it by one column only.
 	 */
-	static boolean searches(String plan, String index) {
-		return Pattern.compile("\\b" + index + "\\b.*\\R\\s*Index Cond:").matcher(plan).find();
+	static boolean searches(String plan, String index, String... columns) {
+		String condition = Stream.of(columns).map(column -> "(?=.*\\b" + column + "\\b)").collect(Collectors.joining());
+		return Pattern.compile("\\b" + index + "\\b.*\\R\\s*Index Cond:" + condition).matcher(plan).find();
 	}
 
 	/** A prepared statement outlives the rollback, and the connection goes back to the pool. */
