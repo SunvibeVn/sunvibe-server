@@ -8,10 +8,12 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 
 import java.text.Normalizer;
+import java.time.Duration;
 import java.util.Set;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * The title and the description of a save at the edge (listing-publish BR-2; E06-S2 spec E06S2-D4), read as
@@ -57,6 +59,15 @@ class ListingRevisionContentRequestTest {
     void texts_farTooLong_oneEntryOfTheField() {
         assertEquals(TITLE, refusedTitle("a".repeat(100_000)));
         assertEquals(DESCRIPTION, refusedDescription("a".repeat(100_000)));
+    }
+
+    /** The length is checked before a text is normalized; the limit is generous for a slow machine. */
+    @Test
+    void texts_farTooLongDecomposed_refusedInTime() {
+        String text = "a" + "\u0301".repeat(100_000) + "\u0323".repeat(100_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(TITLE, refusedTitle(text)));
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(DESCRIPTION, refusedDescription(text)));
     }
 
     private static String decomposed(String text) {
