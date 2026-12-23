@@ -626,14 +626,18 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 - **Agreements before a rollback below E05-S11** (E05-S11 spec S11-D9; SV-366): since E05-S11 staff record how an
   agreement was signed on paper, and a manager decides on that record. Code older than E05-S11 cannot load an agreement
   whose version holds such a decision, or a refusal for one of the two reasons that came with it (`RECORD_WRONG`,
-  `OWNER_DENIED`): its detail and every command on it answer 500. Count once every instance has stopped. This must answer
-  0, otherwise roll forward:
+  `OWNER_DENIED`): its detail and every command on it answer 500, and so does every page of the agreement list and every
+  read of listings that includes it. Count once every instance has stopped. This must answer 0, otherwise roll forward:
   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
   activation_decision IS NOT NULL AND (paper_outcome IS NOT NULL OR activation_refusal_type IN ('RECORD_WRONG',
   'OWNER_DENIED'));"`
   A paper record that nobody has decided on yet does not count: the older code reads that agreement, but it cannot
   activate it nor end its waiting time, so both wait until the slice is deployed again. The columns stay; they do not
   disturb the older code.
+  The older code also has the landlord's online path that E05-S11 closed: it mails the landlord when an agreement is sent
+  or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts, set
+  `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
+  answer to a version already waiting, so activate nothing until the slice is deployed again.
 - **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
