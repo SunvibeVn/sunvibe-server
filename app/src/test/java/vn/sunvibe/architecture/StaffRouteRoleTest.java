@@ -3,6 +3,7 @@ package vn.sunvibe.architecture;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Modifier;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -18,9 +19,15 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authorization.AuthorizationResult;
 import org.springframework.security.core.annotation.SecurityAnnotationScanner;
 import org.springframework.security.core.annotation.SecurityAnnotationScanners;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.bind.annotation.RequestMethod;
@@ -37,11 +44,13 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import vn.sunvibe.auth.core.domain.model.user.enums.RoleName;
 
 /**
- * Every annotated handler of the running application under {@code /api/v1/staff} asks for a staff role (SV-207).
- * Registration is public and the security chain asks these paths for a sign-in only, one path excepted, so
- * {@code @PreAuthorize} on the method or its controller is what keeps a customer out. The routes come from Spring's
- * handler mappings and not from class or package names, so a new module, a path built from a constant and a method added
- * beside annotated ones are all seen; the annotation is found the way method security finds it.
+ * Every annotated handler of the running application asks for a staff role (SV-207), except on the paths of
+ * {@link #WITHOUT_STAFF_ROLE} (SV-423); under {@code /api/v1/staff} there is no exemption. Registration is public and
+ * the security chain asks a path it does not name for a sign-in only, so {@code @PreAuthorize} on the method or its
+ * controller is what keeps a customer out. The routes come from Spring's handler mappings and not from class or package
+ * names, so a new module, a path built from a constant and a method added beside annotated ones are all seen; the
+ * annotation is found the way method security finds it. The actuator has a mapping of its own and no annotated handler:
+ * {@code HealthEndpointApiTest} holds it.
  * {@link PresentationLayerArchTest} reads the expressions of some modules more closely, but passes a controller that has
  * no annotation. The class has the annotations of {@code BrokerageOpenInViewTest}, so it needs no database and shares
  * that context.
@@ -53,6 +62,19 @@ class StaffRouteRoleTest {
 
 	private static final String STAFF = "/api/v1/staff";
 
+	/**
+	 * The paths whose handlers need no staff role, and why. A new handler elsewhere needs a staff role or, as a decision
+	 * of its feature, a line here; a line no handler needs any more has to go.
+	 */
+	private static final List<Exempt> WITHOUT_STAFF_ROLE = List.of(
+			new Exempt("/api/v1/public/**", Caller.ANYBODY, "forms and reads for visitors without an account"),
+			new Exempt("/api/v1/auth/**", Caller.ANYBODY, "sign-in, registration and password reset come before a session"),
+			new Exempt("/api/v1/me/**", Caller.SIGNED_IN, "the caller's own account, agreements and confirmations"),
+			new Exempt("/v3/api-docs/**", Caller.ANYBODY, "the API description"),
+			new Exempt("/v3/api-docs.yaml", Caller.SIGNED_IN, "the API description"),
+			new Exempt("/swagger-ui.html", Caller.SIGNED_IN, "the redirect to the Swagger page"),
+			new Exempt("/error", Caller.SIGNED_IN, "the container's error answer; the chain lets the error dispatch pass"));
+
 	/** The scanner Spring Security builds for {@code @PreAuthorize}: the method first, then its class. */
 	private static final SecurityAnnotationScanner<PreAuthorize> PRE_AUTHORIZE =
 			SecurityAnnotationScanners.requireUnique(PreAuthorize.class);
@@ -60,11 +82,46 @@ class StaffRouteRoleTest {
 	private static final Set<String> STAFF_ROLES =
 			RoleName.STAFF.stream().map(RoleName::name).collect(Collectors.toUnmodifiableSet());
 
+	private static final AnonymousAuthenticationToken ANONYMOUS = new AnonymousAuthenticationToken("test", "anonymous",
+			AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
+
 	/** Method security works through a subclass proxy, which cannot override such a method. */
 	private static final int NOT_PROXIED = Modifier.PRIVATE | Modifier.STATIC | Modifier.FINAL;
 
 	@Autowired
 	private ApplicationContext context;
+
+	@Autowired
+	private SecurityFilterChain chain;
+
+	@Test
+	void handlers_everyOneOutsideTheList_asksForAStaffRole() {
+		List<Route> others = routes().stream().filter(route -> exemptionsOf(route).isEmpty()).toList();
+
+		assertThat(problems(others))
+				.as("handlers that ask for no staff role, on a path that WITHOUT_STAFF_ROLE does not name").isEmpty();
+		assertThat(withoutProxy(others))
+				.as("controllers without the proxy that enforces their annotations").isEmpty();
+	}
+
+	@Test
+	void exemptions_eachIsNeededByAHandler() {
+		Set<Exempt> needed = routes().stream().filter(route -> problem(route.handler()).isPresent())
+				.flatMap(route -> exemptionsOf(route).stream()).collect(Collectors.toSet());
+
+		assertThat(WITHOUT_STAFF_ROLE).as("lines of WITHOUT_STAFF_ROLE that no handler needs: remove them")
+				.allSatisfy(exemption -> assertThat(needed).contains(exemption));
+	}
+
+	/** The security chain and the list agree on who reaches these handlers, for every handler and verb. */
+	@Test
+	void exemptions_theSecurityChainLetsInWhomTheyName() {
+		assertThat(routes().stream()
+				.flatMap(route -> exemptionsOf(route).stream()
+						.filter(exemption -> !anonymousPasses(route).equals(Set.of(exemption.caller() == Caller.ANYBODY)))
+						.map(exemption -> route.mapping() + " " + route.handler() + ": listed for " + exemption.caller())))
+				.as("handlers the security chain lets other callers reach than WITHOUT_STAFF_ROLE says").isEmpty();
+	}
 
 	@Test
 	void staffHandlers_everyOne_asksForAStaffRole() {
@@ -74,8 +131,7 @@ class StaffRouteRoleTest {
 				.as("the modules whose staff handlers were read")
 				.contains("auth", "property", "acquisition", "survey", "brokerage", "listing");
 		assertThat(problems(routes)).as("staff handlers that do not ask for a staff role").isEmpty();
-		assertThat(routes.stream().map(route -> route.handler().createWithResolvedBean().getBean())
-				.filter(controller -> !AopUtils.isAopProxy(controller)).map(controller -> controller.getClass().getName()))
+		assertThat(withoutProxy(routes))
 				.as("staff controllers without the proxy that enforces their annotations").isEmpty();
 	}
 
@@ -137,6 +193,29 @@ class StaffRouteRoleTest {
 	}
 
 	@ParameterizedTest
+	@ValueSource(strings = { "/api/v1/me", "/api/v1/me/sessions", "/api/v1/me/{id}/confirm" })
+	void covers_aPathUnderTheExemption_isCovered(String pattern) {
+		assertThat(new Exempt("/api/v1/me/**", Caller.SIGNED_IN, "").covers(pattern)).isTrue();
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/api/v1/menu", "/api/v1/{area}", "/api/v1/{area}/sessions", "/api/v1/**", "/{*path}",
+			"/api/v1", "/me", "" })
+	void covers_aPathThatOnlyLooksLikeItOrReachesFurther_isNot(String pattern) {
+		assertThat(new Exempt("/api/v1/me/**", Caller.SIGNED_IN, "").covers(pattern)).isFalse();
+	}
+
+	/** A second path outside the list opens the handler there. */
+	@Test
+	void exemptionsOf_aHandlerWithAPathOutsideTheList_isNotExempt() throws Exception {
+		HandlerMethod handler = new HandlerMethod(new ByMethod(), ByMethod.class.getDeclaredMethod("withoutAnnotation"));
+
+		assertThat(exemptionsOf(new Route(RequestMappingInfo.paths("/api/v1/me/things").build(), handler))).hasSize(1);
+		assertThat(exemptionsOf(new Route(RequestMappingInfo.paths("/api/v1/me/things", "/api/v1/things").build(), handler)))
+				.isEmpty();
+	}
+
+	@ParameterizedTest
 	@CsvSource({ "staffRole, false", "withoutAnnotation, true", "signedIn, true", "customer, true",
 			"staffOrCustomer, true", "staffOrAnybody, true", "hidden, true", "shared, true", "fixed, true" })
 	void problem_controllerAnnotatedMethodByMethod_onlyAStaffRolePasses(String method, boolean open) throws Exception {
@@ -169,6 +248,40 @@ class StaffRouteRoleTest {
 				.flatMap(route -> problem(route.handler())
 						.map(found -> route.mapping() + " " + route.handler() + ": " + found).stream())
 				.sorted().toList();
+	}
+
+	/** The names of the controllers whose bean is not the proxy of method security. */
+	private static List<String> withoutProxy(List<Route> routes) {
+		return routes.stream().map(route -> route.handler().createWithResolvedBean().getBean())
+				.filter(controller -> !AopUtils.isAopProxy(controller)).map(controller -> controller.getClass().getName())
+				.distinct().toList();
+	}
+
+	/** The exemptions that cover the handler; none when one of its paths lies outside the list. */
+	private static List<Exempt> exemptionsOf(Route route) {
+		Set<String> patterns = route.mapping().getPatternValues();
+		boolean covered = patterns.stream()
+				.allMatch(pattern -> WITHOUT_STAFF_ROLE.stream().anyMatch(exemption -> exemption.covers(pattern)));
+		return !covered ? List.of() : WITHOUT_STAFF_ROLE.stream()
+				.filter(exemption -> patterns.stream().anyMatch(exemption::covers)).toList();
+	}
+
+	/** What the security chain answers a caller without a sign-in on the handler's paths and verbs. */
+	private Set<Boolean> anonymousPasses(Route route) {
+		Collection<RequestMethod> verbs = route.mapping().getMethodsCondition().getMethods();
+		return route.mapping().getPatternValues().stream().map(pattern -> pattern.replaceAll("\\{[^/]*}", "x"))
+				.flatMap(path -> (verbs.isEmpty() ? List.of(RequestMethod.values()) : verbs).stream()
+						.map(verb -> anonymousPasses(verb.name(), path)))
+				.collect(Collectors.toSet());
+	}
+
+	/** Asks the rules of the chain themselves; like its filter, takes no answer for a pass. */
+	private boolean anonymousPasses(String verb, String path) {
+		AuthorizationFilter filter = chain.getFilters().stream().filter(AuthorizationFilter.class::isInstance)
+				.map(AuthorizationFilter.class::cast).findFirst().orElseThrow();
+		AuthorizationResult result = filter.getAuthorizationManager()
+				.authorize(() -> ANONYMOUS, new MockHttpServletRequest(verb, path));
+		return result == null || result.isGranted();
 	}
 
 	/** Whether the pattern can match a staff path, segment by segment; a variable or wildcard matches any segment. */
@@ -210,6 +323,19 @@ class StaffRouteRoleTest {
 	}
 
 	private record Route(RequestMappingInfo mapping, HandlerMethod handler) {
+	}
+
+	/** Whom the security chain lets through to a handler that asks for no staff role. */
+	private enum Caller { ANYBODY, SIGNED_IN }
+
+	/** One path, or with {@code /**} at its end the path and everything below it. */
+	private record Exempt(String path, Caller caller, String reason) {
+
+		/** Compares the pattern as it is written, so a variable or wildcard that reaches further is not covered. */
+		boolean covers(String pattern) {
+			String root = path.endsWith("/**") ? path.substring(0, path.length() - 3) : null;
+			return root == null ? pattern.equals(path) : pattern.equals(root) || pattern.startsWith(root + "/");
+		}
 	}
 
 	/** Plain classes, no controllers: only their annotations are read. */
