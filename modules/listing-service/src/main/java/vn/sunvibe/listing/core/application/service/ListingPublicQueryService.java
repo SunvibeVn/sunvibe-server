@@ -17,6 +17,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.ListingUrlWords;
+import vn.sunvibe.listing.core.domain.model.listing.Pets;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
@@ -178,7 +179,10 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         return shown;
     }
 
-    /** E07S13-D6, D10: the cards of the page's slice, in its order, from the publications read by their codes. */
+    /**
+     * E07S13-D6, D10: the cards of the page's slice, in its order, from the publications read by their codes. E07S9-D5
+     * (listing-search BR-7): the three living conditions are those of the publication; pets only when they are allowed.
+     */
     private List<ListingPublicCardView> cardsOf(List<PublicListCandidate> slice) {
         if (slice.isEmpty()) {
             return List.of();
@@ -203,7 +207,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
             cards.add(new ListingPublicCardView(publication.code(), words.value(), publication.propertyTypeOrNull(),
                     ward == null ? null : ward.provinceName(), wardNameOrNull, wardTypeOrNull, publication.bedrooms(),
                     publication.bathrooms(), publication.areaSqm(), publication.terms(), publication.title(),
-                    candidate.freshness().confirmedOnOrNull()));
+                    candidate.freshness().confirmedOnOrNull(), publication.features().noSharedLandlord(),
+                    publication.features().flexibleHours(), publication.features().petsOrNull() == Pets.ALLOWED));
         }
         return cards;
     }

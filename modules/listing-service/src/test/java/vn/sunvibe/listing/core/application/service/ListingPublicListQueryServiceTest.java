@@ -18,7 +18,10 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.ListingUrlWords;
+import vn.sunvibe.listing.core.domain.model.listing.Pets;
 import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionFeatures;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
@@ -435,6 +438,46 @@ class ListingPublicListQueryServiceTest {
                 () -> assertEquals(List.of(withoutPlace, withPlace), codes(everywhere)));
     }
 
+    /**
+     * Spec 4.2 (E07S9-D5; listing-search US-7 AC-1, AC-5, BR-7): a card's three conditions are those of the live version;
+     * pets are allowed only for the value ALLOWED, so "not allowed" and "not chosen" are both false, and a newer draft with
+     * other choices changes nothing.
+     */
+    @Test
+    void publicListings_conditions_ofTheLiveVersion() {
+        RevisionFeatures every = conditions(Pets.ALLOWED, true);
+        RevisionFeatures noPets = conditions(Pets.NOT_ALLOWED, true);
+        shown(today.minusDays(1), every);
+        shown(today.minusDays(2), RevisionFeatures.NONE_CHOSEN);
+        shown(today.minusDays(3), noPets);
+        shown(today.minusDays(4), every, RevisionFeatures.NONE_CHOSEN);
+        shown(today.minusDays(5), RevisionFeatures.NONE_CHOSEN, every);
+
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(1));
+
+        assertEquals(List.of(List.of(true, true, true), List.of(false, false, false), List.of(true, true, false),
+                List.of(true, true, true), List.of(false, false, false)), view.cards().stream()
+                .map(card -> List.of(card.noSharedLandlord(), card.flexibleHours(), card.petsAllowed())).toList());
+    }
+
+    /** No feature chosen but the pets value, and the landlord not living there and the free hours as told. */
+    private static RevisionFeatures conditions(Pets pets, boolean chosen) {
+        return new RevisionFeatures(null, false, false, false, null, null, false, false, false, false, false, pets,
+                chosen, chosen);
+    }
+
+    /** One shown listing whose live version has those features, with a newer draft for each further value. */
+    private void shown(LocalDate confirmedOn, RevisionFeatures live, RevisionFeatures... drafts) {
+        List<ListingRevision> newer = new ArrayList<>();
+        for (RevisionFeatures draft : drafts) {
+            newer.add(ListingRevision.load("D" + stored, newer.size() + 2, RevisionStatus.DRAFT, "S1", CREATED, CREATED,
+                    new RevisionContent(RevisionFixtures.TITLE, RevisionFixtures.DESCRIPTION, draft), null, null, null,
+                    null));
+        }
+        shown(confirmedOn, NOW, RevisionFixtures.unitSnapshot(),
+                new RevisionContent(RevisionFixtures.TITLE, RevisionFixtures.DESCRIPTION, live), newer);
+    }
+
     /** Page 1 of every place, in the default order, filtered by those rents alone. */
     private static ListingPublicListQuery rentsOf(Long fromOrNull, Long toOrNull) {
         return new ListingPublicListQuery(1, null, List.of(), fromOrNull, toOrNull, PublicListOrder.LATEST_CONFIRMED);
@@ -459,14 +502,21 @@ class ListingPublicListQueryServiceTest {
      * confirmation of that day. Codes rise with each listing stored, so a tie of date and live time orders as stored.
      */
     private String shown(LocalDate confirmedOn, Instant liveAt, UnitSnapshot snapshot) {
+        return shown(confirmedOn, liveAt, snapshot, RevisionFixtures.completeContent(), List.of());
+    }
+
+    /** As {@link #shown(LocalDate, Instant, UnitSnapshot)}, live with that content, beside those newer revisions. */
+    private String shown(LocalDate confirmedOn, Instant liveAt, UnitSnapshot snapshot, RevisionContent content,
+                         List<ListingRevision> newer) {
         int number = stored++;
         String listingId = "L%05d".formatted(number);
         ListingCode code = ListingCode.of(codeOf(number));
         ListingRevision live = ListingRevision.load("R" + number, 1, RevisionStatus.LIVE, "S1", CREATED, CREATED,
-                RevisionFixtures.completeContent(), RevisionFixtures.inEffectTerms(), snapshot, CREATED, "S1", null,
-                liveAt, null, true);
+                content, RevisionFixtures.inEffectTerms(), snapshot, CREATED, "S1", null, liveAt, null, true);
+        List<ListingRevision> revisions = new ArrayList<>(List.of(live));
+        revisions.addAll(newer);
         Listing listing = Listing.load(listingId, code, unitOf(code.value()), TransactionType.LONG_TERM_RENT,
-                agreementOf(code.value()), ListingState.PUBLISHED, "S1", CREATED, CREATED, 7L, List.of(live));
+                agreementOf(code.value()), ListingState.PUBLISHED, "S1", CREATED, CREATED, 7L, revisions);
         listings.put(listing);
         listings.putPublication(ListingPublication.of(listing, live).orElseThrow());
         rights.review(review(unitOf(code.value()), agreementOf(code.value()), true, List.of()));
