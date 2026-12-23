@@ -20,6 +20,9 @@ public final class SurveyText {
      */
     public static final int REASON_MAX = 500;
 
+    /** NFC makes at most four UTF-16 units one (U+1F82 typed as a letter and three marks). */
+    private static final int MOST_UNITS_FOR_ONE = 4;
+
     private SurveyText() {
     }
 
@@ -30,7 +33,7 @@ public final class SurveyText {
      */
     public static String require(String field, String value, int max) {
         requireStorable(field, value);
-        String text = clean(value);
+        String text = clean(value, max);
         if (text == null || text.isEmpty() || text.length() > max) {
             throw new InvalidSurveyValueException(field, field + " must be between 1 and " + max + " characters.");
         }
@@ -58,7 +61,7 @@ public final class SurveyText {
      * @throws InvalidSurveyValueException on the field
      */
     public static String optional(String field, String value, int max) {
-        String text = clean(value);
+        String text = clean(value, max);
         return text == null || text.isEmpty() ? null : require(field, text, max);
     }
 
@@ -67,7 +70,7 @@ public final class SurveyText {
      * blank is absent, no phone rule. Longer than max is a bug.
      */
     public static String system(String value, int max) {
-        String text = clean(value);
+        String text = clean(value, max);
         if (text == null || text.isEmpty()) {
             return null;
         }
@@ -77,7 +80,16 @@ public final class SurveyText {
         return text;
     }
 
-    private static String clean(String value) {
-        return value == null ? null : Normalizer.normalize(value, Normalizer.Form.NFC).strip();
+    /**
+     * The text in NFC and trimmed; null stays null. A text that no normalisation brings down to max comes back trimmed
+     * only, still longer than max: the caller refuses it on its length.
+     */
+    public static String clean(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        String text = value.strip();
+        return text.length() > MOST_UNITS_FOR_ONE * max ? text
+                : Normalizer.normalize(text, Normalizer.Form.NFC).strip();
     }
 }

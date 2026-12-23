@@ -5,6 +5,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
 import vn.sunvibe.listing.core.presentation.validation.StorableListingDescription;
 import vn.sunvibe.listing.core.presentation.validation.StorableListingTitle;
 
@@ -20,13 +21,15 @@ public record ListingRevisionContentRequest(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "int64", minimum = "0",
                 description = "The listing's data version the caller read (listing BR-3)")
         Long dataVersion,
-        @Size(max = 360) @StorableListingTitle
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, maxLength = 360,
+        @Size(max = RevisionContent.TITLE_EDGE_UNITS) @StorableListingTitle
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
+                maxLength = RevisionContent.TITLE_EDGE_UNITS,
                 description = "At most 90 characters (code points after NFC, trimmed) on one line, no control or"
                         + " format character; null or blank is empty")
         String title,
-        @Size(max = 12000) @StorableListingDescription
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, maxLength = 12000,
+        @Size(max = RevisionContent.DESCRIPTION_EDGE_UNITS) @StorableListingDescription
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
+                maxLength = RevisionContent.DESCRIPTION_EDGE_UNITS,
                 description = "At most 3,000 characters (code points after NFC, trimmed), line feeds allowed, no"
                         + " other control or format character; null or blank is empty")
         String description,

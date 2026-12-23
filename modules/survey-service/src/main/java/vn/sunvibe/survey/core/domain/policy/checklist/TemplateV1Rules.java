@@ -26,10 +26,10 @@ import vn.sunvibe.survey.core.domain.model.checklist.TemplateV1;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsContent;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsSpace;
 import vn.sunvibe.shared.text.PhoneNumberDetector;
+import vn.sunvibe.survey.core.domain.policy.common.SurveyText;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -63,6 +63,9 @@ public final class TemplateV1Rules {
     public static final int MAX_SPACES = 50;
     private static final BigDecimal MIN_AREA = new BigDecimal("0.1");
     private static final BigDecimal MAX_AREA = new BigDecimal("99999.9");
+
+    /** The longest space code. */
+    private static final int MAX_CODE = 20;
 
     private TemplateV1Rules() {
     }
@@ -200,7 +203,7 @@ public final class TemplateV1Rules {
     }
 
     private static String code(BodyChecker check, String path, String value) {
-        String code = value == null ? null : Normalizer.normalize(value, Normalizer.Form.NFC).strip();
+        String code = SurveyText.clean(value, MAX_CODE);
         if (code == null || !SPACE_CODE.matcher(code).matches()) {
             check.add(path, path + " must be 1 to 20 of the letters A-Z, with Vietnamese marks or without, digits, space,"
                     + " '.', '_', '/' or '-'.");
