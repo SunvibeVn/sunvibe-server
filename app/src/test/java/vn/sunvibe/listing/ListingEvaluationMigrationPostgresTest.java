@@ -22,7 +22,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The two tables of the listing job (listing-publish E06-S7c spec E06S7c-D11; criterion LJ-22) on a PostgreSQL of their
@@ -41,7 +42,7 @@ class ListingEvaluationMigrationPostgresTest {
 	private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 	private static final String SALE = "01EVALMIGSALE0000000000001";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1);
 	private final List<String> created = new ArrayList<>();
 	private JdbcTemplate jdbc;

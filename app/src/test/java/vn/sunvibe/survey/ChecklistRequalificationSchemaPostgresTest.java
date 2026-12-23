@@ -29,7 +29,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The requalification migrations (property-create requalification spec 5.2, I-1, S-1) on a real PostgreSQL holding rows
@@ -64,7 +65,7 @@ class ChecklistRequalificationSchemaPostgresTest {
 			+ " rows, (SELECT count(*) FROM survey_checklists WHERE requalified_at IS NOT NULL) AS marks, (SELECT count(*)"
 			+ " FROM owner_lead_activities WHERE type = 'REQUALIFICATION_MARKED') AS history";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1000);
 	private JdbcTemplate jdbc;
 	private String oldLead;

@@ -25,7 +25,6 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * The unit and ownership migrations on a real PostgreSQL (property-units US-1, US-2, BR-7, BR-10, BR-13, BR-14,
@@ -96,7 +95,7 @@ class PropertyUnitMigrationPostgresTest {
 			"WT-MIG-008", "BLOCKED",
 			"WT-MIG-009", "AVAILABLE");
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private JdbcTemplate jdbc;
 	private Flyway flywayToLatest;
 	private List<Map<String, Object>> propertiesBefore;

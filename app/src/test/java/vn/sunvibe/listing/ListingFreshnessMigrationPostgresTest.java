@@ -26,7 +26,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The freshness migrations (listing-publish E06-S3 spec 5.3, E06S3-D6, FR-3, FR-9, FR-16; plan E06S3-P12) on a
@@ -53,7 +54,7 @@ class ListingFreshnessMigrationPostgresTest {
 	private static final Pattern CONSTRAINT_NAME = Pattern.compile("constraint \"([^\"]+)\"");
 	private static final String SALE = "01FRESHMIGSALE000000000001";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1);
 	private final List<String> earlierListings = new ArrayList<>();
 	private final List<String> created = new ArrayList<>();

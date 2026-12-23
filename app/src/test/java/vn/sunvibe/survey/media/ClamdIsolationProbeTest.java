@@ -19,6 +19,8 @@ import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import vn.sunvibe.PostgresContainerConfig;
+
 /**
  * The clamd boundary of docker/clamav/compose.yaml (survey-media ADR-011 decision 4, spec I-7; plan Task A9; SM-19
  * clamd half): clamd sits on an internal network shared only with the API's worker, holds no API secret and reads its
@@ -30,7 +32,7 @@ class ClamdIsolationProbeTest {
 
 	private final Network internal = Network.builder().createNetworkCmdModifier(cmd -> cmd.withInternal(true))
 			.build();
-	private final PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer database = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private GenericContainer<?> clamd;
 	private GenericContainer<?> neighbour;
 	private java.nio.file.Path signatures;
@@ -69,7 +71,7 @@ class ClamdIsolationProbeTest {
 						"clamdscan --ping 1 --config-file=/etc/clamav-sunvibe/clamd.conf")
 						.withStartupTimeout(Duration.ofMinutes(5)));
 		clamd.start();
-		neighbour = new GenericContainer<>(DockerImageName.parse("alpine:3.20"))
+		neighbour = new GenericContainer<>(DockerImageName.parse("alpine:3.25"))
 				.withNetwork(internal)
 				.withCommand("sleep", "3600");
 		neighbour.start();

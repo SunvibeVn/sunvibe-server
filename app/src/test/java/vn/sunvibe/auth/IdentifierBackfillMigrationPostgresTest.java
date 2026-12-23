@@ -33,9 +33,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
+import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.auth.core.domain.exception.share.AuthValidationException;
 import vn.sunvibe.auth.core.infrastructure.persistence.migration.UserIdentifierKeyBackfill;
 import vn.sunvibe.auth.core.shared.enums.AuthFieldName;
@@ -68,7 +68,7 @@ class IdentifierBackfillMigrationPostgresTest {
 	/** More rows than one page of the backfill. */
 	private static final int BULK_ROWS = 1_200;
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private DriverManagerDataSource dataSource;
 	private JdbcTemplate jdbc;
 	private Map<String, String> storedBefore;

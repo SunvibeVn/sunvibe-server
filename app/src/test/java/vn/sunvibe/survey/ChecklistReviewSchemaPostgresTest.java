@@ -30,7 +30,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The checklist submission and review migrations (survey-checklist submission spec 5.3, 7.4, S-19) on a real PostgreSQL
@@ -72,7 +73,7 @@ class ChecklistReviewSchemaPostgresTest {
 	private static final String OLD_MEDIA = "01REVMEDIA0000000000000001";
 	private static final String SHA = "a".repeat(64);
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1000);
 	private JdbcTemplate jdbc;
 	private Map<String, List<Map<String, Object>>> oldRowsBefore;

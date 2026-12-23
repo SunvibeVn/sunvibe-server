@@ -26,7 +26,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The stop record migrations of listing-publish E06-S8 (spec E06S8-D4, ST-17) on a PostgreSQL of their own, migrated to
@@ -43,7 +44,7 @@ class ListingStopMigrationPostgresTest {
 	private static final Pattern CONSTRAINT_NAME = Pattern.compile("constraint \"([^\"]+)\"");
 	private static final String SALE = "01STOPMIGSALE0000000000001";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1);
 	private final List<String> created = new ArrayList<>();
 	private JdbcTemplate jdbc;
