@@ -110,8 +110,7 @@ public class BrokerageAgreementController {
             @ApiResponse(responseCode = "200", description = "One page: newest first, then by id; with endsWithin30Days,"
                     + " soonest end date first, then by id"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: one entry naming the parameter, never its"
-                    + " value: status (with its allowedValues), page, size or endsWithin30Days"
-                    + "; MALFORMED_REQUEST: the query cannot be read",
+                    + " value: status (with its allowedValues), page, size or endsWithin30Days",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -164,7 +163,7 @@ public class BrokerageAgreementController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "One page of the agreement's events, newest first"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: one entry naming the parameter, never its"
-                    + " value: page or size; MALFORMED_REQUEST: the query cannot be read",
+                    + " value: page or size",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

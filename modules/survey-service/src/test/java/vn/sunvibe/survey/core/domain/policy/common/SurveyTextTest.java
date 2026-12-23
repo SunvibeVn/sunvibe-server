@@ -169,7 +169,7 @@ class SurveyTextTest {
         assertTrue(refused > 20_000, "refused " + refused);
     }
 
-    /** Many texts of one request that are too long in any form; the limit is generous for a slow machine. */
+    /** Many texts that are too long in any form; the limit is generous for a slow machine. */
     @Test
     void require_manyTextsTooLongInAnyForm_areRefusedInTime() {
         String text = "a" + "\u0301".repeat(3_999) + "\u0323".repeat(4_000);

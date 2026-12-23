@@ -7,8 +7,8 @@ spring:
   jpa:
       hibernate:
         ddl-auto: validate
-      # survey-media spec A-13: open-in-view stays for every endpoint but the two media content streams, through
-      # OpenInViewExceptMediaContentConfig; the server-wide switch is a separate decision
+      # survey-media spec A-13: open-in-view stays for every endpoint but those OpenInViewExceptMediaContentConfig
+      # lists; the server-wide switch is a separate decision
       open-in-view: false
   mvc:
     formcontent:

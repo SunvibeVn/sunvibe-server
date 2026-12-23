@@ -146,7 +146,7 @@ public final class SurveyText {
         return left > max;
     }
 
-    /** True for a character that NFC and NFD order behind a letter (its canonical combining class is not 0). */
+    /** True for a character that NFC and NFD order behind a letter: its decomposition starts with such a mark. */
     static boolean isCombining(int codePoint) {
         return COMBINING.get(codePoint);
     }

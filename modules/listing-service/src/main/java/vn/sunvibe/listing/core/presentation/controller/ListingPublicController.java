@@ -124,8 +124,7 @@ public class ListingPublicController {
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: the page is not an integer from 1 to"
                     + " 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province"
                     + " is repeated, more than 10 wards are given, or the sort is not LATEST_CONFIRMED, RENT_ASC or"
-                    + " RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value"
-                    + "; MALFORMED_REQUEST: the query cannot be read",
+                    + " RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value",
                     headers = @Header(name = "Cache-Control", description = NO_STORE,
                             schema = @Schema(type = "string")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

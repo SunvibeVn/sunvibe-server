@@ -57,7 +57,7 @@ public class ListingListController {
                     + " to load more from"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: one entry naming the parameter whose"
                     + " value is unreadable, never the value; also for a cursor that names no listing of a SALE's own"
-                    + " (read the first answer again); MALFORMED_REQUEST: the query cannot be read",
+                    + " (read the first answer again)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

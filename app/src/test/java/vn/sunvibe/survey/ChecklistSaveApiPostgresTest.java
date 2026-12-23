@@ -1063,6 +1063,41 @@ class ChecklistSaveApiPostgresTest {
 		return new Draft(visit, id, spaces);
 	}
 
+	/**
+	 * The save of each group answers the whole checklist, as a read right after it does: here one with a takeover,
+	 * corrections, a hazard and two editors. The saves run without open-in-view, the read with it.
+	 */
+	@Test
+	void save_ofEachGroup_answersTheWholeChecklistAsTheReadDoes() throws Exception {
+		Draft draft = draft("WHOLE", 1);
+		fillNeeded(draft);
+		checklists.reassign(leader, draft.visit().leadId(), saleB);
+		Result takenOver = checklists.takeOver(saleB, draft.id(), draft.visit());
+		assertEquals(201, takenOver.status(), takenOver.rawBody());
+		Map<String, Consumer<ObjectNode>> edits = new LinkedHashMap<>();
+		edits.put("identification", c -> c.put("generalNote", "Seen from the street as well"));
+		edits.put("parts", c -> set(c, "accessRoute", checklists.value("Alley behind the market")));
+		edits.put("dimensions", c -> set(c, "spaces.0.area", checklists.sourced(new BigDecimal("82"), "MEASURED")));
+		edits.put("condition", c -> set(c, "spaces.0.bathroom", checklists.value(
+				checklists.areaCheck("INSPECTED", false, "A cracked tile", null))));
+		edits.put("safety", c -> set(c, "hazards", checklists.value(List.of(
+				checklists.hazard(checklists.newId(), "IMPORTANT", "OPEN", null)))));
+		edits.put("amenities", c -> ((ArrayNode) c.path("sharedItems")).add(item("ELEVATOR", "YES")));
+		edits.put("terms", c -> set(c, "spaces.0.monthlyRent", checklists.sourced(checklists.rent(12_000_000),
+				"OBSERVED_ON_SITE")));
+		assertEquals(ChecklistApiTestSupport.GROUPS, List.copyOf(edits.keySet()));
+
+		for (Map.Entry<String, Consumer<ObjectNode>> edit : edits.entrySet()) {
+			Result saved = checklists.save(saleB, draft.id(), edit.getKey(), ChecklistApiTestSupport.correction(
+					"Checked again", draft.visit().arrivalDate(), "The owner showed it"), edit.getValue());
+
+			assertEquals(200, saved.status(), edit.getKey() + ": " + saved.rawBody());
+			assertEquals(checklists.readOk(saleB, draft.id()).body(), saved.body(), edit.getKey());
+			assertEquals(1, saved.body().path("takeovers").size(), edit.getKey());
+			assertTrue(saved.body().path("corrections").size() > 0, edit.getKey());
+		}
+	}
+
 	/** Fills every needed field of G2..G5 for the one space (G1 is already saved). */
 	private JsonNode fillNeeded(Draft draft) throws Exception {
 		checklists.saved(sale, draft.id(), "parts", c -> {

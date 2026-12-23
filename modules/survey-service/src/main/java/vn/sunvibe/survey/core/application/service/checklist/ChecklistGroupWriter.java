@@ -134,9 +134,9 @@ public class ChecklistGroupWriter {
     }
 
     /**
-     * Save check order (spec 5.5): (1) the body, checked before ({@link #checkBody}), and the G1 catalog and pin, before
-     * any lookup → (2)..(5)
-     * checklist, visible lead, assignee, read-only, eligible → (6) holder → locks, no group row read before its lock:
+     * Save check order (spec 5.5): (1) the body, checked before ({@link #checkBody}), and the G1 catalog and pin,
+     * before any lookup → (2)..(5) checklist, visible lead, assignee, read-only, eligible → (6) holder → locks, no
+     * group row read before its lock:
      * a G2..G8 save shares the G1 row then locks its own; a G1 save locks G1, reads the others, cascades and locks each
      * group it changes in group order → (7) the canonical content equal to the stored one and no cascade: a no-op →
      * (8) versions → (9) rules that need stored data, on changed units → (10) a correction where the rule asks for one.

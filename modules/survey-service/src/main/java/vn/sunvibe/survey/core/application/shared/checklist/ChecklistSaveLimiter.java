@@ -12,8 +12,8 @@ import java.util.function.LongSupplier;
 /**
  * The group saves of each user (SV-444): a bucket of {@link ChecklistSaveSettings#perMinute()} saves that fills again
  * evenly over a minute, shared by the seven groups of every checklist. A refused save and one that changes nothing
- * count too. In memory: each instance counts for itself (SV-017), and a restart gives every user a full bucket. One
- * entry per staff account that saved, so nothing is evicted.
+ * count too; a request whose JSON cannot be read as a save never comes here. In memory: each instance counts for itself
+ * (SV-017), and a restart gives every user a full bucket. One entry per staff account that saved, so nothing is evicted.
  */
 @Component
 public class ChecklistSaveLimiter {

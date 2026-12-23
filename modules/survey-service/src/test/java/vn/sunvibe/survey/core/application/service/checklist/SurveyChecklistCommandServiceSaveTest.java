@@ -119,7 +119,7 @@ class SurveyChecklistCommandServiceSaveTest {
         assertEquals(List.of(), h.securityEvents.all());
     }
 
-    /** The rules that need the body alone run before the transaction, so a refused body never takes a connection. */
+    /** The rules that need the body alone run before the transaction, so none is open while a body is checked. */
     @Test
     void save_refusedBody_beginsNoTransaction() {
         start(SALE_A);
@@ -128,8 +128,10 @@ class SurveyChecklistCommandServiceSaveTest {
         DimensionsContent bad = new DimensionsContent(List.of(new DimensionsSpace("bad", SourcedField.unknown(),
                 SourcedField.unknown(), SourcedField.unknown(), SourcedField.unknown(), null)));
 
-        assertPaths(() -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, bad, null), "content.spaces.0.spaceId");
-        assertPaths(() -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
+        assertPaths(() -> h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(),
+                ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, bad)), "content.spaces.0.spaceId");
+        assertPaths(() -> h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(),
+                ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, null)), "content");
 
         assertEquals(List.of(), h.journal);
     }
@@ -144,7 +146,8 @@ class SurveyChecklistCommandServiceSaveTest {
         save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
         save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
         List<ChecklistGroup> groups = ChecklistGroup.stored();
-        for (int i = 2; i < 60; i++) {
+        // start() saved the identification
+        for (int i = 3; i < 60; i++) {
             ChecklistGroup group = groups.get(i % groups.size());
             assertPaths(() -> save(SALE_A, group, 0L, null, null), "content");
         }
@@ -178,7 +181,8 @@ class SurveyChecklistCommandServiceSaveTest {
             }
         };
 
-        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, new DimensionsContent(spaces), null);
+        h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(), ChecklistGroup.DIMENSIONS, 0L, Map.of(),
+                null, new DimensionsContent(spaces)));
 
         List<String> journal = h.journal;
         int begin = journal.indexOf("tx:begin");
