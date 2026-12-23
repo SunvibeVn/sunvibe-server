@@ -17,7 +17,8 @@ import vn.sunvibe.survey.core.presentation.dto.request.media.MediaCreateRequest;
  * the application's JSON mapper plus {@code FAIL_ON_UNKNOWN_PROPERTIES} and {@code FAIL_ON_NULL_FOR_PRIMITIVES}, so an
  * unknown key (a {@code meta} or server field sent back) is a 400 on its path, plus {@code FAIL_ON_IGNORED_PROPERTIES}, so
  * reading stops at that key and its value is not read ({@code UnknownFieldModule} of app), and without
- * {@code ACCEPT_FLOAT_AS_INT}, so a fraction sent for an amount, a count or a version is a 400 on its path instead of being cut (survey-checklist spec 7.1: JSON integers). The converter
+ * {@code ACCEPT_FLOAT_AS_INT}, so a fraction sent for an amount, a count or a version is a 400 on its path instead of
+ * being cut (survey-checklist spec 7.1: JSON integers). The converter
  * only reads those types and never writes; it is added ahead of the defaults and is not a bean, so Boot's own mapper
  * and converter stay as they are and the other survey bodies keep ignoring unknown keys.
  */

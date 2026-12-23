@@ -904,8 +904,8 @@ Of two variables with one value, change the one that comes first here:
 3. `LISTING_REPORT_HASH_KEY` alone, or `ACQUISITION_HASH_KEY` together with a report key that holds the same value. Keep the
    old key in the secret store: the hashes already in the listing reports and the consent records need it.
 4. An ID card key, a retired one included, only by section 15, or the stored numbers can no longer be read. When both
-   variables hold ID card keys, the count of section 15 step 1 shows which purpose has rows of that key: take it out of
-   a variable only when its purpose has none.
+   variables hold ID card keys, put back what the env file of the last start that worked holds: the API never starts with
+   one of them in two places. Only a key that is active and retired for the same purpose is taken out, of the retired list.
 
 Give the API its database password in `DB_PASSWORD` only, the one these checks read: not in
 `SPRING_DATASOURCE_HIKARI_PASSWORD` and not inside `DB_URL`. `POSTGRES_PASSWORD` of the test environment is the same
