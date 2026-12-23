@@ -2,6 +2,8 @@ package vn.sunvibe.acquisition.core.application.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import vn.sunvibe.acquisition.core.application.command.AddLeadNoteCommand;
