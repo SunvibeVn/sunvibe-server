@@ -48,6 +48,9 @@ public class JWTProvider implements AccessTokenIssuerPort {
     /** Claim holding the credential version at issue time; the request filter refuses a lower one. */
     public static final String CREDENTIAL_VERSION_CLAIM = "cv";
 
+    /** RFC 7518 section 3.2: a key of HMAC-SHA256 has at least 256 bits. */
+    private static final int MIN_KEY_BYTES = 32;
+
     private final SecretKey signingKey;
     private final Duration lifetime;
 
@@ -58,7 +61,12 @@ public class JWTProvider implements AccessTokenIssuerPort {
     public JWTProvider(@Value("${app.jwt.secret}") String jwtSecretKey,
                        @Value("${app.jwt.expiration.minutes}") long jwtExpirationMinutes) {
         // Always HS256, whatever the key length
-        this.signingKey = new SecretKeySpec(Decoders.BASE64.decode(jwtSecretKey), "HmacSHA256");
+        byte[] key = Decoders.BASE64.decode(jwtSecretKey);
+        if (key.length < MIN_KEY_BYTES) {
+            throw new IllegalStateException("JWT_SECRET (app.jwt.secret) must be base64 of at least " + MIN_KEY_BYTES
+                    + " bytes");
+        }
+        this.signingKey = new SecretKeySpec(key, "HmacSHA256");
         this.lifetime = Duration.ofMinutes(jwtExpirationMinutes);
     }
 

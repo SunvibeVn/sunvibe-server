@@ -35,6 +35,9 @@ class ConfigSecretsGuardTest {
 	private static final String ACQUISITION_HASH_KEY = "app.acquisition.hash-key";
 	private static final String OTP_HASH_KEY = "app.auth.otp-hash-key";
 
+	private static final String DB_PASSWORD = "spring.datasource.password";
+	private static final String LOG_LEVEL = "logging.level.vn.sunvibe";
+
 	private static final Map<String, String> BASE_PLACEHOLDERS = Map.of(
 			MAIL_USERNAME, "${MAIL_USERNAME}",
 			MAIL_PASSWORD, "${MAIL_PASSWORD}",
@@ -70,6 +73,26 @@ class ConfigSecretsGuardTest {
 
 		BASE_PLACEHOLDERS.keySet().forEach(key -> assertThrows(IllegalArgumentException.class,
 				() -> resolver.getProperty(key), key + " must not resolve without its env var"));
+	}
+
+	/** auth-email-access hardening spec 4.5, HS-13 (SV-099): only the dev profile knows a database password. */
+	@Test
+	void databasePassword_hasADefaultInTheDevProfileOnly() throws IOException {
+		assertTrue("${DB_PASSWORD}".equals(rawValue(load("application.yml"), DB_PASSWORD)),
+				DB_PASSWORD + " must be a placeholder without a default");
+		assertNull(rawValue(load("application-prod.yml"), DB_PASSWORD));
+		assertTrue(String.valueOf(rawValue(load("application-dev.yml"), DB_PASSWORD)).startsWith("${DB_PASSWORD:"),
+				"the dev profile must resolve without the variable");
+		assertEquals("", rawValue(load("application-test.yml"), DB_PASSWORD), "the H2 database has none");
+	}
+
+	/** SV-099: the application logs at INFO, and in more detail only on a developer's machine and in the tests. */
+	@Test
+	void applicationLogLevel_isInfo_debugOnlyForDevAndTest() throws IOException {
+		assertEquals("INFO", rawValue(load("application.yml"), LOG_LEVEL));
+		assertNull(rawValue(load("application-prod.yml"), LOG_LEVEL));
+		assertEquals("DEBUG", rawValue(load("application-dev.yml"), LOG_LEVEL));
+		assertEquals("DEBUG", rawValue(load("application-test.yml"), LOG_LEVEL));
 	}
 
 	/** survey-media spec 5.1, ADR-002: the R2 credentials come only from env vars; no profile commits a value. */
