@@ -166,8 +166,8 @@ class ListingPauseApiPostgresTest extends ListingStopApiTestBase {
 		String listingId = liveListing().listingId();
 		StopRows before = stopRows(listingId);
 
-		assertValidation(pause(sale, listingId, pauseBody(versionOf(listingId), "OTHER", " ")), "note", null);
-		assertValidation(pause(sale, listingId, pauseBody(versionOf(listingId), "OTHER", "　 ")), "note", null);
+		assertValidation(pause(sale, listingId, pauseBody(versionOf(listingId), "OTHER", "\u00A0")), "note", null);
+		assertValidation(pause(sale, listingId, pauseBody(versionOf(listingId), "OTHER", "\u3000 ")), "note", null);
 		assertNothingWritten(before, listingId);
 	}
 

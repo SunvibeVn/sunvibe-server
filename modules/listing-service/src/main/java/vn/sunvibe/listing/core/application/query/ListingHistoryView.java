@@ -25,5 +25,12 @@ public record ListingHistoryView(List<Item> items, boolean hasMore, String nextC
      */
     public record Item(ListingHistoryAction action, Integer revisionNoOrNull, String actorNameOrNull, boolean system,
                        Instant occurredAt) {
+
+        /** Without the actor's name, which no log line may hold (listing-publish US-10 AC-4). */
+        @Override
+        public String toString() {
+            return "Item[action=" + action + ", revisionNo=" + revisionNoOrNull + ", system=" + system
+                    + ", occurredAt=" + occurredAt + "]";
+        }
     }
 }
