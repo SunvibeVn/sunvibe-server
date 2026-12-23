@@ -79,6 +79,15 @@ tasks.named<Test>("test") {
     }
     // A contract-only edit re-runs the wire check. Not on exportOpenApi, which writes this file
     inputs.file(rootProject.file("api/openapi.json"))
+    // The other files outside the source folders that these tests read: compose files, runbook SQL, a corpus of another
+    // module. An edit of one re-runs the task (SV-395); scripts/tests/app-test-inputs.test.mjs keeps the list complete
+    inputs.files(
+        rootProject.fileTree("docker"),
+        rootProject.fileTree("scripts/dev"),
+        // A filled env file there is local and secret (.gitignore): no test reads it
+        rootProject.fileTree("scripts/ops") { exclude("env/*.env") },
+        rootProject.file("modules/auth-service/src/test/resources/auth/identifier-corpus.json"),
+    ).withPropertyName("repositoryFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     // MediaTestStoreReset empties the media test store before the run (SV-264). This task only: exportOpenApi and the
     // tagged tasks share the classpath and must not wipe the store under a running build
     systemProperty("media.test.reset", "true")

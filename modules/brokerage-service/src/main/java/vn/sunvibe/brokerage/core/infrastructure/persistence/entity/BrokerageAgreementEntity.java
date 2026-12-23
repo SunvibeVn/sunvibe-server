@@ -109,4 +109,13 @@ public class BrokerageAgreementEntity {
     public String toString() {
         return "BrokerageAgreementEntity[" + id + "]";
     }
+
+    /** Lombok fills in this builder; its own text replaces the generated one (as {@link AgreementVersionEntity}'s). */
+    public static class BrokerageAgreementEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "BrokerageAgreementEntityBuilder[hidden]";
+        }
+    }
 }

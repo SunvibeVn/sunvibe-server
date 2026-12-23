@@ -29,4 +29,10 @@ public record BrokerageAgreementOwnerItemResponse(
         List<BrokerageAgreementVersionResponse> versions,
         @Schema(nullable = true, description = "The statement of the version the owner may answer now; null when none")
         BrokerageAgreementStatementResponse statement) {
+
+    /** brokerage-agreement BR-17: the unit's code and place stay out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementOwnerItemResponse[" + agreementId + ", " + status + "]";
+    }
 }

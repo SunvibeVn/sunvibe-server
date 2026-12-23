@@ -34,9 +34,12 @@ public record BrokerageAgreementTerminationRequest(
                 + " formatting character")
         String note) {
 
-    /** brokerage-agreement BR-17: the date, the channel, the answer on the tenant and the note stay out of every log. */
+    /**
+     * brokerage-agreement BR-17: the date, the channel, the answer on the tenant and the note stay out of every log.
+     * So does the type: any text until the converter refuses an unknown one (SV-366).
+     */
     @Override
     public String toString() {
-        return "BrokerageAgreementTerminationRequest[" + type + "]";
+        return "BrokerageAgreementTerminationRequest[hidden]";
     }
 }
