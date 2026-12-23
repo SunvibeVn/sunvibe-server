@@ -3,6 +3,7 @@ package vn.sunvibe.survey;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.math.BigDecimal;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -216,8 +217,10 @@ public final class PassedRevisionFixture {
 			photos.add(review.photo(sale, id, null, null, "SHARED_BATHROOM"));
 		}
 		for (int i = 0; i < codes.length; i++) {
+			// The upload takes the code of the stored checklist, which is in NFC; this row is written without the upload
+			String code = Normalizer.normalize(codes[i], Normalizer.Form.NFC);
 			for (String category : List.of("MAIN_SPACE", "KITCHEN", "BATHROOM")) {
-				photos.add(review.photo(sale, id, spaces.get(i), codes[i], category));
+				photos.add(review.photo(sale, id, spaces.get(i), code, category));
 			}
 		}
 		return photos;

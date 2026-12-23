@@ -21,6 +21,7 @@ import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,6 +43,8 @@ import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.space;
 class TemplateV1RulesIdentificationTest {
 
     private static final String PHONE = "gọi 0905 123 456";
+    /** The letters of the Vietnamese alphabet that are not in A-Z: every vowel with every tone, and đ. */
+    private static final String VIETNAMESE_LETTERS = "àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ";
     private static final ObservedLocation ADDRESS = new ObservedLocation("12 Bạch Đằng", "48", "20194", null, null);
 
     @Test
@@ -210,16 +213,78 @@ class TemplateV1RulesIdentificationTest {
         }
     }
 
-    /** Review Focus 5: a Vietnamese space code is refused with the allowed characters. */
+    /** SV-248: a Sale types what stands on the door; the code is kept in NFC, however the keyboard sent it. */
     @Test
-    void identification_codeWithVietnameseLetters_isRefused() {
-        ChecklistValidationException refused = assertThrows(ChecklistValidationException.class,
-                () -> TemplateV1Rules.checkAndNormalise(withSpaces(RentalScope.WHOLE,
-                        observedSpace(SPACE_1, "Phòng 101")), TODAY));
+    void spaces_codeWithVietnameseLetters_isKeptInNfc() {
+        for (String code : List.of("Phòng 101", "Tầng trệt", "PHÒNG ĐÔI", "Căn hộ Ô-2", "Gác lửng/ấ_1.b")) {
+            assertEquals(code, codeOf(code), code);
+            assertEquals(code, codeOf(" " + Normalizer.normalize(code, Normalizer.Form.NFD) + " "), code);
+        }
+    }
 
-        assertEquals(List.of("content.spaces.0.code"), paths(refused));
-        assertEquals("content.spaces.0.code must be 1 to 20 of the letters A-Z, digits, space, '.', '_', '/' or '-'.",
-                refused.violations().get(0).message());
+    @Test
+    void spaces_everyVietnameseLetter_isAcceptedInACode() {
+        for (String letter : (VIETNAMESE_LETTERS + VIETNAMESE_LETTERS.toUpperCase(Locale.ROOT)).split("")) {
+            assertEquals(letter, codeOf(letter), letter);
+            assertEquals(letter, codeOf(Normalizer.normalize(letter, Normalizer.Form.NFD)), letter);
+        }
+    }
+
+    /** 67 plain characters and the 134 marked letters: the set the web app checks too (its test counts the same). */
+    @Test
+    void spaces_everyCharacterOfTheBasicPlane_onlyTheSetIsAccepted() {
+        int accepted = 0;
+        for (int point = 0; point <= Character.MAX_VALUE; point++) {
+            String character = String.valueOf((char) point);
+            if (Normalizer.isNormalized(character, Normalizer.Form.NFC) && isCode("P" + character + "1")) {
+                accepted++;
+            }
+        }
+        assertEquals(67 + 134, accepted);
+    }
+
+    /** The length is counted after NFC: twenty letters typed in NFD are sixty characters on the wire. */
+    @Test
+    void spaces_codeLength_isCountedAfterNfc() {
+        String twenty = "ệ".repeat(20);
+
+        assertEquals(twenty, codeOf(Normalizer.normalize(twenty, Normalizer.Form.NFD)));
+        assertPaths(withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, twenty + "ệ")), "content.spaces.0.code");
+    }
+
+    @Test
+    void spaces_codesThatDifferOnlyInCaseOrForm_areOneCode() {
+        assertPaths(withSpaces(RentalScope.PARTS, observedSpace(SPACE_1, "Phòng Đôi 1"),
+                observedSpace(SPACE_2, "PHÒNG ĐÔI 1")), "content.spaces.1.code");
+        assertPaths(withSpaces(RentalScope.PARTS, observedSpace(SPACE_1, "Tầng trệt"),
+                observedSpace(SPACE_2, Normalizer.normalize("tầng TRỆT", Normalizer.Form.NFD))),
+                "content.spaces.1.code");
+    }
+
+    /** A mark makes another word: "Tầng trên" and "Tang tren" are what two doors may say. */
+    @Test
+    void spaces_codesThatDifferInAMark_areTwoCodes() {
+        IdentificationContent content = withSpaces(RentalScope.PARTS, observedSpace(SPACE_1, "Tầng trên"),
+                observedSpace(SPACE_2, "Tang tren"));
+
+        assertEquals(content, TemplateV1Rules.checkAndNormalise(content, TODAY));
+    }
+
+    /** Look-alikes of other scripts, letters no Vietnamese word has, loose marks and characters nobody sees. */
+    @Test
+    void spaces_codeWithAnyOtherCharacter_isRefused() {
+        for (String code : List.of("\u0410101", "\u0391101", "\uFF21101", "\uFB01", "\u2167", "\u0131", "\u017F",
+                "\u00E7", "\u00F1", "\u00FC", "\u00F0", "\u00DF", "\u01B0\u0308", "b\u0301", "\u1EC7\u0301", "\u0301",
+                "P\u0661", "P\uFF11", "P\u200B1", "P\u200D1", "P\u00AD1", "\u202EP1", "P\u20661", "P\uFEFF1",
+                "P\u00A01", "P\t1", "P\n1", "P\u00001", "P\u01001", "P\uD83C\uDFE01", "P\uD83C1", "P@1", "P#1", "P(1)",
+                "P,1", "P:1", "P\\1", "P<1>", "\u0111\u4E2D")) {
+            ChecklistValidationException refused = assertThrows(ChecklistValidationException.class, () -> codeOf(code),
+                    () -> "accepted " + code.codePoints().mapToObj(Integer::toHexString).toList());
+
+            assertEquals(List.of("content.spaces.0.code"), paths(refused));
+            assertEquals("content.spaces.0.code must be 1 to 20 of the letters A-Z, with Vietnamese marks or without,"
+                    + " digits, space, '.', '_', '/' or '-'.", refused.violations().get(0).message());
+        }
     }
 
     @Test
@@ -227,6 +292,8 @@ class TemplateV1RulesIdentificationTest {
         assertPaths(withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, "A".repeat(21))), "content.spaces.0.code");
         assertPaths(withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, " ")), "content.spaces.0.code");
         assertPaths(withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, "0905123456")), "content.spaces.0.code");
+        assertPaths(withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, "Phòng 0905123456")),
+                "content.spaces.0.code");
     }
 
     @Test
@@ -355,6 +422,15 @@ class TemplateV1RulesIdentificationTest {
     }
 
     /** The code as it is stored when the only space is sent with this one. */
+    private static boolean isCode(String typed) {
+        try {
+            codeOf(typed);
+            return true;
+        } catch (ChecklistValidationException refused) {
+            return false;
+        }
+    }
+
     private static String codeOf(String typed) {
         IdentificationContent stored = (IdentificationContent) TemplateV1Rules.checkAndNormalise(
                 withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, typed)), TODAY);
