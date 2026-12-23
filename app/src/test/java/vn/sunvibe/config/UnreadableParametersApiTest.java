@@ -162,6 +162,19 @@ class UnreadableParametersApiTest extends MediaApiTestBase {
 		assertNothingLogged(output);
 	}
 
+	/** The error answer has one form, whatever form the request accepts. */
+	@Test
+	void refusal_isTheSameForEveryAccept(CapturedOutput output) throws Exception {
+		for (String accept : List.of("text/html", "image/png", MARKER)) {
+			List<String> headers = List.of("Accept: " + accept, "X-Correlation-Id: corr-12345678");
+
+			assertRefusal(RawHttp.send(port, "GET", "/api/v1/public/listings?" + MARKER + "=%zz", headers, null), accept);
+			assertContainerRefusal(404, "NOT_FOUND", RawHttp.send(port, "GET", "/WEB-INF/x", headers, null));
+		}
+
+		assertNothingLogged(output);
+	}
+
 	private Answer get(String path) throws Exception {
 		List<String> headers = new ArrayList<>(List.of("Origin: " + ORIGIN, "X-Correlation-Id: corr-12345678"));
 		if (!path.contains("/public/")) {

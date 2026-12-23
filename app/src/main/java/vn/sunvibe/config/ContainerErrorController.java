@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.boot.webmvc.error.ErrorController;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -86,7 +87,8 @@ public class ContainerErrorController implements ErrorController {
     private static ResponseEntity<ErrorResponse<ValidationError>> answer(int status, String code, String message,
                                                                          List<ValidationError> errors,
                                                                          String correlationId) {
-        return ResponseEntity.status(status).header(HttpHeaders.CONTENT_DISPOSITION, FIXED_FILE_NAME)
+        return ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.CONTENT_DISPOSITION, FIXED_FILE_NAME)
                 .body(new ErrorResponse<>(code, message, errors, correlationId));
     }
 }
