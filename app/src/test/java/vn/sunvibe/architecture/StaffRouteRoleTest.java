@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -20,9 +21,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authorization.AuthorizationResult;
+import org.springframework.security.config.annotation.web.configuration.WebSecurityCustomizer;
 import org.springframework.security.core.annotation.SecurityAnnotationScanner;
 import org.springframework.security.core.annotation.SecurityAnnotationScanners;
 import org.springframework.security.core.authority.AuthorityUtils;
@@ -31,10 +34,13 @@ import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.stereotype.Controller;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.handler.AbstractUrlHandlerMapping;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaModifier;
@@ -64,12 +70,20 @@ class StaffRouteRoleTest {
 
 	/**
 	 * The paths whose handlers need no staff role, and why. A new handler elsewhere needs a staff role or, as a decision
-	 * of its feature, a line here; a line no handler needs any more has to go.
+	 * of its feature, a line here; a line no handler needs any more has to go. The chain opens the public and auth paths
+	 * one by one, so there a new handler is red until the chain names it. It asks every path of {@code /me} for a sign-in
+	 * alone, which a customer has, so each of its resources has a line.
 	 */
 	private static final List<Exempt> WITHOUT_STAFF_ROLE = List.of(
 			new Exempt("/api/v1/public/**", Caller.ANYBODY, "forms and reads for visitors without an account"),
 			new Exempt("/api/v1/auth/**", Caller.ANYBODY, "sign-in, registration and password reset come before a session"),
-			new Exempt("/api/v1/me/**", Caller.SIGNED_IN, "the caller's own account, agreements and confirmations"),
+			new Exempt("/api/v1/me", Caller.SIGNED_IN, "the caller's own account"),
+			new Exempt("/api/v1/me/verification/phone/**", Caller.SIGNED_IN, "the caller verifies their own phone"),
+			new Exempt("/api/v1/me/email/**", Caller.SIGNED_IN, "the caller binds their own email"),
+			new Exempt("/api/v1/me/password/change", Caller.SIGNED_IN, "the caller changes their own password"),
+			new Exempt("/api/v1/me/sessions/logout-all", Caller.SIGNED_IN, "the caller ends their own sessions"),
+			new Exempt("/api/v1/me/property-confirmations/**", Caller.SIGNED_IN, "an owner answers what was sent to them"),
+			new Exempt("/api/v1/me/brokerage-agreements/**", Caller.SIGNED_IN, "an owner answers what was sent to them"),
 			new Exempt("/v3/api-docs/**", Caller.ANYBODY, "the API description"),
 			new Exempt("/v3/api-docs.yaml", Caller.SIGNED_IN, "the API description"),
 			new Exempt("/swagger-ui.html", Caller.SIGNED_IN, "the redirect to the Swagger page"),
@@ -94,6 +108,9 @@ class StaffRouteRoleTest {
 	@Autowired
 	private SecurityFilterChain chain;
 
+	@Autowired
+	private RoleHierarchy roleHierarchy;
+
 	@Test
 	void handlers_everyOneOutsideTheList_asksForAStaffRole() {
 		List<Route> others = routes().stream().filter(route -> exemptionsOf(route).isEmpty()).toList();
@@ -106,21 +123,29 @@ class StaffRouteRoleTest {
 
 	@Test
 	void exemptions_eachIsNeededByAHandler() {
-		Set<Exempt> needed = routes().stream().filter(route -> problem(route.handler()).isPresent())
-				.flatMap(route -> exemptionsOf(route).stream()).collect(Collectors.toSet());
+		List<List<Exempt>> used = routes().stream().filter(route -> problem(route.handler()).isPresent())
+				.map(StaffRouteRoleTest::exemptionsOf).toList();
 
-		assertThat(WITHOUT_STAFF_ROLE).as("lines of WITHOUT_STAFF_ROLE that no handler needs: remove them")
-				.allSatisfy(exemption -> assertThat(needed).contains(exemption));
+		assertThat(WITHOUT_STAFF_ROLE.stream().filter(exemption -> used.stream().noneMatch(of -> of.contains(exemption))))
+				.as("lines of WITHOUT_STAFF_ROLE that no handler needs: remove them").isEmpty();
+		assertThat(used.stream().filter(of -> of.size() > 1))
+				.as("lines of WITHOUT_STAFF_ROLE that cover the same handler: keep one").isEmpty();
 	}
 
-	/** The security chain and the list agree on who reaches these handlers, for every handler and verb. */
+	/**
+	 * The security chain and the list agree on who reaches these handlers, with a sample value for each path variable: a
+	 * visitor passes on the verbs of a handler for anybody, and on no verb at all of one for signed-in callers.
+	 */
 	@Test
 	void exemptions_theSecurityChainLetsInWhomTheyName() {
 		assertThat(routes().stream()
 				.flatMap(route -> exemptionsOf(route).stream()
-						.filter(exemption -> !anonymousPasses(route).equals(Set.of(exemption.caller() == Caller.ANYBODY)))
-						.map(exemption -> route.mapping() + " " + route.handler() + ": listed for " + exemption.caller())))
+						.filter(exemption -> !anonymousPasses(route, exemption.caller())
+								.equals(Set.of(exemption.caller() == Caller.ANYBODY)))
+						.map(exemption -> route.mapping() + " " + route.handler() + ": listed as " + exemption)))
 				.as("handlers the security chain lets other callers reach than WITHOUT_STAFF_ROLE says").isEmpty();
+		assertThat(context.getBeansOfType(WebSecurityCustomizer.class).keySet())
+				.as("a customizer can take paths out of the security chain, which this rule would not see").isEmpty();
 	}
 
 	@Test
@@ -159,6 +184,30 @@ class StaffRouteRoleTest {
 				.as("functional routes have no method to annotate, so the staff role rule cannot read them:"
 						+ " check their paths and name the bean here")
 				.isEmpty();
+	}
+
+	/** What answers without a handler method has no annotation to read: static files only, all behind one servlet. */
+	@Test
+	void otherMappings_serveStaticFilesOnly() {
+		assertThat(context.getBeansOfType(AbstractUrlHandlerMapping.class).values().stream()
+				.flatMap(mapping -> mapping.getHandlerMap().entrySet().stream())
+				.filter(entry -> !(entry.getValue() instanceof ResourceHttpRequestHandler)))
+				.as("paths answered by something else than a controller or a static file, which no role rule reads")
+				.isEmpty();
+		assertThat(((WebApplicationContext) context).getServletContext().getServletRegistrations())
+				.as("servlets beside Spring's own, which no role rule reads").containsOnlyKeys("dispatcherServlet");
+	}
+
+	/** No other role passes a staff rule through the role hierarchy. */
+	@Test
+	void roleHierarchy_onlyStaffRolesReachAStaffRole() {
+		Set<String> staffAuthorities = STAFF_ROLES.stream().map("ROLE_"::concat).collect(Collectors.toSet());
+
+		assertThat(Stream.of(RoleName.values()).filter(role -> !RoleName.STAFF.contains(role))
+				.filter(role -> roleHierarchy
+						.getReachableGrantedAuthorities(AuthorityUtils.createAuthorityList("ROLE_" + role.name())).stream()
+						.anyMatch(authority -> staffAuthorities.contains(authority.getAuthority()))))
+				.as("roles outside RoleName.STAFF that the hierarchy gives a staff role").isEmpty();
 	}
 
 	/** A role that registration gives, or that an owner holds, is no staff role, whatever the enum's set says one day. */
@@ -210,8 +259,9 @@ class StaffRouteRoleTest {
 	void exemptionsOf_aHandlerWithAPathOutsideTheList_isNotExempt() throws Exception {
 		HandlerMethod handler = new HandlerMethod(new ByMethod(), ByMethod.class.getDeclaredMethod("withoutAnnotation"));
 
-		assertThat(exemptionsOf(new Route(RequestMappingInfo.paths("/api/v1/me/things").build(), handler))).hasSize(1);
-		assertThat(exemptionsOf(new Route(RequestMappingInfo.paths("/api/v1/me/things", "/api/v1/things").build(), handler)))
+		assertThat(exemptionsOf(new Route(RequestMappingInfo.paths("/api/v1/me/email/things").build(), handler))).hasSize(1);
+		assertThat(exemptionsOf(new Route(
+				RequestMappingInfo.paths("/api/v1/me/email/things", "/api/v1/things").build(), handler)))
 				.isEmpty();
 	}
 
@@ -266,21 +316,24 @@ class StaffRouteRoleTest {
 				.filter(exemption -> patterns.stream().anyMatch(exemption::covers)).toList();
 	}
 
-	/** What the security chain answers a caller without a sign-in on the handler's paths and verbs. */
-	private Set<Boolean> anonymousPasses(Route route) {
-		Collection<RequestMethod> verbs = route.mapping().getMethodsCondition().getMethods();
+	/** What the security chain answers a visitor on the handler's paths: on its own verbs, or on every verb. */
+	private Set<Boolean> anonymousPasses(Route route, Caller caller) {
+		Collection<RequestMethod> verbs = caller == Caller.ANYBODY ? route.mapping().getMethodsCondition().getMethods()
+				: List.of(RequestMethod.values());
 		return route.mapping().getPatternValues().stream().map(pattern -> pattern.replaceAll("\\{[^/]*}", "x"))
-				.flatMap(path -> (verbs.isEmpty() ? List.of(RequestMethod.values()) : verbs).stream()
-						.map(verb -> anonymousPasses(verb.name(), path)))
+				.flatMap(path -> verbs.stream().map(verb -> anonymousPasses(verb.name(), path)))
 				.collect(Collectors.toSet());
 	}
 
-	/** Asks the rules of the chain themselves; like its filter, takes no answer for a pass. */
+	/** Asks the rules of the chain themselves; a request outside the chain passes, and so does one without an answer. */
 	private boolean anonymousPasses(String verb, String path) {
+		MockHttpServletRequest request = new MockHttpServletRequest(verb, path);
+		if (!chain.matches(request)) {
+			return true;
+		}
 		AuthorizationFilter filter = chain.getFilters().stream().filter(AuthorizationFilter.class::isInstance)
 				.map(AuthorizationFilter.class::cast).findFirst().orElseThrow();
-		AuthorizationResult result = filter.getAuthorizationManager()
-				.authorize(() -> ANONYMOUS, new MockHttpServletRequest(verb, path));
+		AuthorizationResult result = filter.getAuthorizationManager().authorize(() -> ANONYMOUS, request);
 		return result == null || result.isGranted();
 	}
 
