@@ -100,6 +100,17 @@ class UnknownFieldTest {
 		}
 	}
 
+	/** The one text of an unknown field that is ignored though a declared field refuses it: it is passed over, not decoded. */
+	@Test
+	void halfASurrogatePair_isRefusedInADeclaredFieldOnly() throws Exception {
+		String half = "\u00ed\u00a0\u0080";
+
+		assertThat(readLogin(("{\"username\":\"name\",\"password\":\"word\",\"zq\":\"" + half + "\"}")
+				.getBytes(StandardCharsets.ISO_8859_1))).isEqualTo(new LoginRequest(null, "name", "word"));
+		assertThatThrownBy(() -> readLogin(("{\"password\":\"" + half + "\"}").getBytes(StandardCharsets.ISO_8859_1)))
+				.isInstanceOf(HttpMessageNotReadableException.class);
+	}
+
 	private Object readLogin(byte[] json) throws Exception {
 		MockHttpInputMessage message = new MockHttpInputMessage(new ByteArrayInputStream(json));
 		message.getHeaders().setContentType(MediaType.APPLICATION_JSON);
