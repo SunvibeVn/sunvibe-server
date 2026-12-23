@@ -73,7 +73,9 @@ import java.util.Optional;
  * lists the statuses of the transition table, so it tells nothing about duplicates. A DUPLICATE close reads both
  * leads with a row lock before it checks them, the lead {@code FOR NO KEY UPDATE} and the original {@code FOR SHARE},
  * in ascending id order; every other status change reads the lead without a lock. A note without a next action time
- * writes no lead row, so no version guards it: it reads the lead {@code FOR SHARE}. The key of a note is looked at
+ * writes no lead row, so no version guards it: it reads the lead {@code FOR SHARE}. A note that ends one may write the
+ * row or not, by what the lead holds: it reads the lead {@code FOR NO KEY UPDATE} and compares under that lock
+ * (acquisition-owner-lead-queue-ui DS-9). The key of a note is looked at
  * between the 404 and the status, under a lock taken before the lead is read (SV-245). The lead and its history entry
  * are saved in the same transaction, and every answer carries the version the saved lead now has, and names the
  * lead's assignee; a note answer also names the people of its history entry (acquisition-owner-lead-queue-ui C-18, one
@@ -213,7 +215,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         String duplicateOfText = command.duplicateOfLeadId() == null || command.duplicateOfLeadId().isBlank()
                 ? null : command.duplicateOfLeadId();
         OwnerLead.checkStatusChangeValues(command.toStatus(), command.reason(), duplicateOfText != null,
-                command.note(), command.nextActionAt(), null);
+                command.note(), command.nextActionAt(), command.completedNextActionAt());
         OwnerLead lead;
         OwnerLeadId duplicateOf = null;
         if (command.toStatus() == OwnerLeadStatus.DUPLICATE) {
@@ -230,7 +232,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         }
         OwnerLeadStatus from = lead.getStatus();
         LeadChange change = lead.changeStatus(command.toStatus(), command.reason(), duplicateOf, command.note(),
-                command.nextActionAt(), null);
+                storedPrecision(command.nextActionAt()), storedPrecision(command.completedNextActionAt()));
         Instant now = now();
         leads.save(lead);
         // survey-checklist D3-13: asked with the row written, so a running decision or submit is waited for first
@@ -285,28 +287,25 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public LeadNoteResult addNote(LeadViewer viewer, AddLeadNoteCommand command) {
-        OwnerLead.checkNoteValues(command.note(), command.nextActionAt(), null);
+        OwnerLead.checkNoteValues(command.note(), command.nextActionAt(), command.completedNextActionAt());
         String key = command.idempotencyKey();
         if (key != null) {
             // Before any read. Nobody asks for this lock while holding a lead row, so it closes no lock cycle
             lockNoteKey(viewer.userId(), key);
         }
         Instant nextActionAt = storedPrecision(command.nextActionAt());
-        // Only a next action time changes the lead row; a plain note leaves it, and its version, as it is. The shared
-        // lock makes a plain note wait for a running close or reassignment and be checked against its result
-        boolean changesLead = nextActionAt != null;
-        OwnerLead lead = changesLead ? visibility.requireVisible(viewer, command.leadId())
-                : visibility.findVisibleForShare(viewer, command.leadId()).orElseThrow(OwnerLeadNotFoundException::new);
-        String requestHash = key == null ? null
-                : RequestHash.of(lead.getId().getValue(), command.note(), nextActionAt);
+        Instant ended = storedPrecision(command.completedNextActionAt());
+        OwnerLead lead = leadOfNote(viewer, command.leadId(), nextActionAt, ended);
+        String requestHash = key == null ? null : noteHash(lead, command.note(), nextActionAt, ended);
         if (key != null) {
             Optional<OwnerLeadActivity> first = firstNote(viewer.userId(), key, requestHash);
             if (first.isPresent()) {
                 return noteResult(viewer, lead, first.get(), true);
             }
         }
-        LeadChange change = lead.addNote(command.note(), nextActionAt, null);
-        if (changesLead) {
+        LeadChange change = lead.addNote(command.note(), nextActionAt, ended);
+        // Only a new or an ended next action time changes the lead row; else it stays, with its version, as it is
+        if (nextActionAt != null || change.completedNextActionAt() != null) {
             saveForNote(lead);
         }
         OwnerLeadActivity activity = activity(viewer, lead, change, now());
@@ -316,6 +315,30 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
                     activity.getOccurredAt()));
         }
         return noteResult(viewer, lead, activity, false);
+    }
+
+    /**
+     * The lead of a note, read once. A note with a new next action time always writes the row, so its version decides
+     * and it takes no lock. Any other note waits for a running close or reassignment and is checked against its
+     * result: a plain one shares the row, one that ends a next action time may write it, so it takes the lock of a
+     * writer, whether the time will match or not (acquisition-owner-lead-queue-ui DS-9).
+     */
+    private OwnerLead leadOfNote(LeadViewer viewer, String leadId, Instant nextActionAt, Instant ended) {
+        if (nextActionAt != null) {
+            return visibility.requireVisible(viewer, leadId);
+        }
+        Optional<OwnerLead> locked = ended == null ? visibility.findVisibleForShare(viewer, leadId)
+                : visibility.findVisibleForUpdate(viewer, leadId);
+        return locked.orElseThrow(OwnerLeadNotFoundException::new);
+    }
+
+    /**
+     * The ended time goes into the hash only when there is one: a key in use while the server is replaced still finds
+     * its note (acquisition-owner-lead-queue-ui spec 9.1).
+     */
+    private static String noteHash(OwnerLead lead, String note, Instant nextActionAt, Instant ended) {
+        String id = lead.getId().getValue();
+        return ended == null ? RequestHash.of(id, note, nextActionAt) : RequestHash.of(id, note, nextActionAt, ended);
     }
 
     /** A note that cannot get its key in time is refused like one that lost to another change: send it again. */

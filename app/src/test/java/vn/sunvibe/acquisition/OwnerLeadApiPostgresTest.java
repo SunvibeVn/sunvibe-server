@@ -1060,6 +1060,116 @@ class OwnerLeadApiPostgresTest {
 		assertEquals(2, activityCount(lead));
 	}
 
+	// ==================== the call-back of a lead (acquisition-owner-lead-queue-ui DS-4, DS-7, DS-8) ====================
+
+	/** DS-4: a note sets the call-back on the lead; the list, the detail and the entry show it. */
+	@Test
+	void note_newTime_isInListDetailAndHistory() throws Exception {
+		String lead = submit(SON_TRA);
+
+		Result result = api.post(sale1, LEADS + "/" + lead + "/activities",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", NEXT_ACTION.toString()));
+
+		assertEquals(201, result.status(), result.rawBody());
+		assertCallBackShown(lead, "NOTE_ADDED");
+	}
+
+	/** DS-4: so does a move to another open status. */
+	@Test
+	void statusChange_newTime_isInListDetailAndHistory() throws Exception {
+		String lead = submit(SON_TRA);
+
+		Result result = api.post(sale1, LEADS + "/" + lead + "/status-changes",
+				Map.of("toStatus", "CONTACTED", "expectedVersion", 0, "nextActionAt", NEXT_ACTION.toString()));
+
+		assertEquals(200, result.status(), result.rawBody());
+		assertCallBackShown(lead, "STATUS_CHANGED");
+	}
+
+	private void assertCallBackShown(String lead, String type) throws Exception {
+		JsonNode row = item(okList(sale1, "?size=100"), lead);
+		assertEquals(NEXT_ACTION.toString(), row.path("nextActionAt").asString());
+		JsonNode detail = okDetail(sale1, lead);
+		assertEquals(NEXT_ACTION.toString(), detail.path("nextActionAt").asString());
+		Result history = api.get(sale1, LEADS + "/" + lead + "/activities");
+		assertEquals(200, history.status(), history.rawBody());
+		JsonNode newest = history.body().path("items").get(0);
+		assertEquals(type, newest.path("type").asString());
+		assertEquals(NEXT_ACTION.toString(), newest.path("nextActionAt").asString());
+		assertTrue(newest.path("completedNextActionAt").isNull(), newest.toString());
+		assertEquals(newest, detail.path("activities").get(detail.path("activities").size() - 1));
+	}
+
+	/**
+	 * DS-8: a new and an ended time together are a 400 on completedNextActionAt before the lead is looked up, on a note
+	 * and on an open and a closing status change, and change nothing.
+	 */
+	@Test
+	void bothTimes_unknownLead_isBadRequestBeforeNotFound() throws Exception {
+		String lead = submit(SON_TRA);
+		String later = NEXT_ACTION.plusSeconds(3600).toString();
+		assertEquals(201, api.post(sale1, LEADS + "/" + lead + "/activities",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", NEXT_ACTION.toString())).status());
+		int before = activityCount(lead);
+
+		for (String id : List.of("01JZZZZZZZZZZZZZZZZZZZZZZZ", lead)) {
+			assertValidationError(api.post(sale1, LEADS + "/" + id + "/activities", Map.of("note", "Đã gọi",
+					"nextActionAt", later, "completedNextActionAt", NEXT_ACTION.toString())), "completedNextActionAt");
+			assertValidationError(api.post(sale1, LEADS + "/" + id + "/status-changes", Map.of("toStatus", "CONTACTED",
+					"expectedVersion", 1, "nextActionAt", later, "completedNextActionAt", NEXT_ACTION.toString())),
+					"completedNextActionAt");
+			assertValidationError(api.post(sale1, LEADS + "/" + id + "/status-changes", Map.of("toStatus", "REJECTED",
+					"expectedVersion", 1, "reason", "Không phù hợp", "nextActionAt", later,
+					"completedNextActionAt", NEXT_ACTION.toString())), "completedNextActionAt");
+		}
+
+		assertEquals("ASSIGNED", status(lead));
+		assertEquals(1L, version(lead));
+		assertEquals(before, activityCount(lead));
+		assertEquals(NEXT_ACTION.toString(), okDetail(sale1, lead).path("nextActionAt").asString());
+	}
+
+	/** DS-8: on a closing change the ended time alone is ignored; the close ends the call-back by itself. */
+	@Test
+	void endedTime_closingStatusChange_isIgnored() throws Exception {
+		String lead = submit(SON_TRA);
+		assertEquals(201, api.post(sale1, LEADS + "/" + lead + "/activities",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", NEXT_ACTION.toString())).status());
+
+		Result closed = api.post(sale1, LEADS + "/" + lead + "/status-changes", Map.of("toStatus", "REJECTED",
+				"expectedVersion", 1, "reason", "Không phù hợp", "completedNextActionAt", NEXT_ACTION.toString()));
+
+		assertEquals(200, closed.status(), closed.rawBody());
+		assertTrue(closed.body().path("nextActionAt").isNull());
+		JsonNode activities = okDetail(sale1, lead).path("activities");
+		assertTrue(activities.get(activities.size() - 1).path("completedNextActionAt").isNull());
+	}
+
+	/** DS-14, acquisition-owner-lead-queue BR-1, BR-2: the lead of someone else is a 404 and keeps its call-back. */
+	@Test
+	void endedTime_leadOfSomeoneElse_isNotFoundAndChangesNothing() throws Exception {
+		String lead = submit(SON_TRA);
+		assertEquals(201, api.post(sale1, LEADS + "/" + lead + "/activities",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", NEXT_ACTION.toString())).status());
+		int before = activityCount(lead);
+
+		Result note = api.post(sale2, LEADS + "/" + lead + "/activities",
+				Map.of("note", "Đã gọi", "completedNextActionAt", NEXT_ACTION.toString()));
+		Result change = api.post(sale2, LEADS + "/" + lead + "/status-changes", Map.of("toStatus", "CONTACTED",
+				"expectedVersion", 1, "completedNextActionAt", NEXT_ACTION.toString()));
+		Result unknown = api.post(sale2, LEADS + "/01JZZZZZZZZZZZZZZZZZZZZZZZ/activities",
+				Map.of("note", "Đã gọi", "completedNextActionAt", NEXT_ACTION.toString()));
+
+		for (Result refused : List.of(note, change, unknown)) {
+			assertEquals(404, refused.status(), refused.rawBody());
+			assertEquals("NOT_FOUND", refused.body().path("code").asString());
+			assertEquals(unknown.body().path("message"), refused.body().path("message"));
+		}
+		assertEquals(before, activityCount(lead));
+		assertEquals(1L, version(lead));
+		assertEquals(NEXT_ACTION.toString(), okDetail(sale1, lead).path("nextActionAt").asString());
+	}
+
 	// ==================== SV-087: text the database cannot store ====================
 
 	/** SV-087: PostgreSQL refuses U+0000 in text, so it is a 400 on the field, never a 500, and changes nothing. */

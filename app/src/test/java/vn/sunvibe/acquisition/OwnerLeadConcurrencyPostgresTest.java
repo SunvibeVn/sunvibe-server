@@ -26,6 +26,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -70,6 +72,8 @@ class OwnerLeadConcurrencyPostgresTest {
 	private static final String BA_NA = "20308";
 	private static final String HOA_VANG = "20320";
 	private static final int ROUNDS = 5;
+	/** The call-back time of {@link #submitWithCallBack()}. */
+	private static final String CALL_BACK = "2027-01-20T03:00:00Z";
 
 	/** Phones 0982xxxxxx, apart from the other acquisition test classes. */
 	private static final AtomicInteger PHONE_SEQUENCE = new AtomicInteger(1);
@@ -585,6 +589,52 @@ class OwnerLeadConcurrencyPostgresTest {
 		assertEquals(0, notes(lead));
 	}
 
+	/**
+	 * acquisition-owner-lead-queue-ui DS-9: a note that ends a call-back waits behind the close and is refused by its
+	 * result, whether the time it names is the lead's or not; a 409 of the status, not of a lost write.
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = {CALL_BACK, "2027-01-20T02:00:00Z"})
+	void noteWithEndedTime_whileACloseIsInFlight_waitsAndIsRefused(String ended) throws Exception {
+		String lead = submitWithCallBack();
+		long version = version(lead);
+
+		List<Result> results = behind(lead,
+				() -> api.post(sale1, LEADS + "/" + lead + "/status-changes",
+						Map.of("toStatus", "REJECTED", "expectedVersion", version, "reason", "Không phù hợp")),
+				() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+						Map.of("note", "Đã gọi", "completedNextActionAt", ended)));
+
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		Result note = results.get(1);
+		assertEquals(409, note.status(), note.rawBody());
+		assertEquals("INVALID_STATE_TRANSITION", note.body().path("code").asString(), note.rawBody());
+		assertEquals("status", note.body().path("errors").path(0).path("field").asString(), note.rawBody());
+		assertEquals(1, notes(lead));
+		assertEquals(version + 1, version(lead));
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-9: behind a reassignment it is the 404 of a lead of someone else. */
+	@ParameterizedTest
+	@ValueSource(strings = {CALL_BACK, "2027-01-20T02:00:00Z"})
+	void noteWithEndedTime_whileTheLeadIsReassigned_waitsAndIsNotFound(String ended) throws Exception {
+		String lead = submitWithCallBack();
+		long version = version(lead);
+
+		List<Result> results = behind(lead,
+				() -> api.post(saleLeader, LEADS + "/" + lead + "/assign",
+						Map.of("assigneeUserId", sale2.userId(), "expectedVersion", version)),
+				() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+						Map.of("note", "Đã gọi", "completedNextActionAt", ended)));
+
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		assertEquals(404, results.get(1).status(), results.get(1).rawBody());
+		assertEquals(1, notes(lead));
+		assertEquals(version + 1, version(lead));
+		assertEquals(1, count("select count(*) from owner_leads where id = ? and next_action_at = ?::timestamptz",
+				lead, CALL_BACK));
+	}
+
 	/** SV-104 ACQ-07: notes do not wait on each other: one is written while another reader shares the row. */
 	@Test
 	void note_whileAnotherNoteSharesTheRow_doesNotWait() throws Exception {
@@ -812,6 +862,15 @@ class OwnerLeadConcurrencyPostgresTest {
 		Result assigned = api.post(saleLeader, LEADS + "/" + lead + "/assign",
 				Map.of("assigneeUserId", assignee.userId(), "expectedVersion", version(lead)));
 		assertEquals(200, assigned.status(), assigned.rawBody());
+		return lead;
+	}
+
+	/** A lead of sale1 with a call-back at {@link #CALL_BACK}, set by the one note it has. */
+	private String submitWithCallBack() throws Exception {
+		String lead = submitAssignedTo(sale1);
+		Result planned = api.post(sale1, LEADS + "/" + lead + "/activities",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", CALL_BACK));
+		assertEquals(201, planned.status(), planned.rawBody());
 		return lead;
 	}
 

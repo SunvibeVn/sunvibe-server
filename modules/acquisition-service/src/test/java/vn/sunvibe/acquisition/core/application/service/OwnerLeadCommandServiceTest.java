@@ -154,9 +154,9 @@ class OwnerLeadCommandServiceTest {
         surveys.answering(APPOINTMENT, 1);
 
         service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(held), OwnerLeadStatus.ON_HOLD, 0L, null, null,
-                "  Owner abroad, call 0905 123 456  ", null));
+                "  Owner abroad, call 0905 123 456  ", null, null));
         service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(closed), OwnerLeadStatus.REJECTED, 0L,
-                "Not a fit", null, null, null));
+                "Not a fit", null, null, null, null));
 
         assertEquals("LEAD_ON_HOLD", surveys.calls().get(0).hook());
         assertEquals("Owner abroad, call 0905 123 456", surveys.calls().get(0).argument());
@@ -172,7 +172,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
 
         service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.ON_HOLD, 0L, null, null,
-                null, null));
+                null, null, null));
 
         assertEquals(List.of(), surveys.calls());
     }
@@ -224,7 +224,7 @@ class OwnerLeadCommandServiceTest {
         surveys.withState(PASSED);
 
         ChangeLeadStatusCommand close = new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.WITHDRAWN, 0L,
-                "Owner withdrew", null, null, null);
+                "Owner withdrew", null, null, null, null);
 
         assertEquals(OwnerLeadStatus.WITHDRAWN, service.changeStatus(OWN_A, close).status());
     }
@@ -453,10 +453,11 @@ class OwnerLeadCommandServiceTest {
         assertEquals(1, activities.all().size());
 
         OwnerLeadSummary contacted = service.changeStatus(ALL_LEADER,
-                new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.CONTACTED, 1L, null, null, null, null));
+                new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.CONTACTED, 1L, null, null, null, null, null));
         assertEquals(latestStored(lead), contacted.lastActivityAt());
 
-        LeadNoteResult noted = service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Owner is abroad", null, null));
+        LeadNoteResult noted =
+                service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Owner is abroad", null, null, null));
         assertEquals(noted.activity().occurredAt(), noted.lead().lastActivityAt());
         assertEquals(latestStored(lead), noted.lead().lastActivityAt());
     }
@@ -516,8 +517,8 @@ class OwnerLeadCommandServiceTest {
         assertThrows(OwnerLeadNotFoundException.class, () -> service.changeStatus(OWN_A,
                 statusChange(lead, OwnerLeadStatus.ON_HOLD, summary.version())));
         assertThrows(OwnerLeadNotFoundException.class,
-                () -> service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Still mine?", null, null)));
-        LeadNoteResult result = service.addNote(OWN_B, new AddLeadNoteCommand(id(lead), "Took over", null, null));
+                () -> service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Still mine?", null, null, null)));
+        LeadNoteResult result = service.addNote(OWN_B, new AddLeadNoteCommand(id(lead), "Took over", null, null, null));
         assertEquals(SALE_B, result.lead().assignedUserId());
     }
 
@@ -717,7 +718,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = stored(OwnerLeadStatus.ASSIGNED, SALE_A);
 
         OwnerLeadSummary summary = service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead),
-                OwnerLeadStatus.CONTACTED, 0L, null, null, "Owner answered", NEXT));
+                OwnerLeadStatus.CONTACTED, 0L, null, null, "Owner answered", NEXT, null));
 
         assertEquals(OwnerLeadStatus.CONTACTED, summary.status());
         assertEquals(1L, summary.version());
@@ -787,7 +788,7 @@ class OwnerLeadCommandServiceTest {
                 () -> service.changeStatus(OWN_A, statusChange(others, OwnerLeadStatus.CONTACTED, 0L)));
         assertThrows(OwnerLeadNotFoundException.class, () -> service.changeStatus(OWN_A,
                 new ChangeLeadStatusCommand(id(unassigned), OwnerLeadStatus.REJECTED, 99L, "Not real", null, null,
-                        null)));
+                        null, null)));
         assertTrue(activities.all().isEmpty());
     }
 
@@ -797,19 +798,19 @@ class OwnerLeadCommandServiceTest {
 
         InvalidLeadCommandException blank = assertThrows(InvalidLeadCommandException.class,
                 () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(others), OwnerLeadStatus.REJECTED,
-                        0L, "   ", null, null, null)));
+                        0L, "   ", null, null, null, null)));
         InvalidLeadCommandException missing = assertThrows(InvalidLeadCommandException.class,
                 () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(OwnerLeadId.generate().getValue(),
-                        OwnerLeadStatus.WITHDRAWN, 0L, null, null, null, null)));
+                        OwnerLeadStatus.WITHDRAWN, 0L, null, null, null, null, null)));
         InvalidLeadCommandException noTarget = assertThrows(InvalidLeadCommandException.class,
                 () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(others), OwnerLeadStatus.DUPLICATE,
-                        0L, "Same owner", null, null, null)));
+                        0L, "Same owner", null, null, null, null)));
         InvalidLeadCommandException noStatus = assertThrows(InvalidLeadCommandException.class,
                 () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(others), null, 0L, null, null,
-                        null, null)));
+                        null, null, null)));
         InvalidLeadCommandException blankNote = assertThrows(InvalidLeadCommandException.class,
                 () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(others), OwnerLeadStatus.CONTACTED,
-                        0L, null, null, "  ", null)));
+                        0L, null, null, "  ", null, null)));
 
         assertEquals("reason", blank.getField());
         assertEquals("reason", missing.getField());
@@ -833,14 +834,14 @@ class OwnerLeadCommandServiceTest {
         for (String target : targets) {
             InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
                     () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.DUPLICATE,
-                            0L, "Same owner", target, null, null)), target);
+                            0L, "Same owner", target, null, null, null)), target);
             assertEquals("duplicateOfLeadId", ex.getField(), target);
             assertFalse(ex.getMessage().contains(id(others)), target);
             messages.add(ex.getMessage());
         }
         InvalidLeadCommandException missing = assertThrows(InvalidLeadCommandException.class,
                 () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.DUPLICATE,
-                        0L, "Same owner", null, null, null)));
+                        0L, "Same owner", null, null, null, null)));
         messages.add(missing.getMessage());
 
         assertEquals(1, messages.stream().distinct().count(), messages.toString());
@@ -855,7 +856,7 @@ class OwnerLeadCommandServiceTest {
 
         InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
                 () -> service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(others), OwnerLeadStatus.DUPLICATE,
-                        0L, "Same owner", id(othersToo), null, null)));
+                        0L, "Same owner", id(othersToo), null, null, null)));
 
         assertEquals("duplicateOfLeadId", ex.getField());
     }
@@ -870,7 +871,7 @@ class OwnerLeadCommandServiceTest {
         leads.save(lead);
 
         OwnerLeadSummary summary = service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead),
-                OwnerLeadStatus.DUPLICATE, 1L, " Same  owner ", id(original), null, null));
+                OwnerLeadStatus.DUPLICATE, 1L, " Same  owner ", id(original), null, null, null));
 
         OwnerLead after = reload(lead);
         assertEquals(OwnerLeadStatus.DUPLICATE, after.getStatus());
@@ -891,7 +892,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = stored(OwnerLeadStatus.ASSIGNED, SALE_A);
 
         OwnerLeadSummary summary = service.changeStatus(ALL_LEADER, new ChangeLeadStatusCommand(id(lead),
-                OwnerLeadStatus.DUPLICATE, 0L, "Same owner", id(rejected), null, null));
+                OwnerLeadStatus.DUPLICATE, 0L, "Same owner", id(rejected), null, null, null));
 
         assertEquals(OwnerLeadStatus.DUPLICATE, summary.status());
         assertEquals(rejected.getId(), reload(lead).getDuplicateOfLeadId());
@@ -1007,7 +1008,7 @@ class OwnerLeadCommandServiceTest {
         service.changeStatus(ALL_LEADER, closeAsDuplicate(first, original, 0L));
         service.changeStatus(ALL_LEADER, closeAsDuplicate(second, original, 0L));
         OwnerLeadSummary rejected = service.changeStatus(ALL_LEADER, new ChangeLeadStatusCommand(id(original),
-                OwnerLeadStatus.REJECTED, 0L, "Not a fit", null, null, null));
+                OwnerLeadStatus.REJECTED, 0L, "Not a fit", null, null, null, null));
         OwnerLead third = stored(OwnerLeadStatus.ASSIGNED, SALE_A);
         service.changeStatus(ALL_LEADER, closeAsDuplicate(third, original, 0L));
 
@@ -1026,7 +1027,7 @@ class OwnerLeadCommandServiceTest {
         service.changeStatus(OWN_A, statusChange(lead, OwnerLeadStatus.CONTACTED, 0L));
         service.changeStatus(OWN_A, statusChange(lead, OwnerLeadStatus.ON_HOLD, 1L));
         service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.REJECTED, 2L, "Not a fit",
-                null, null, null));
+                null, null, null, null));
 
         assertEquals(OwnerLeadStatus.REJECTED, reload(lead).getStatus());
         assertEquals(List.of(), leads.lockLog());
@@ -1125,7 +1126,7 @@ class OwnerLeadCommandServiceTest {
         int saves = leads.saveCount;
 
         LeadNoteResult result = service.addNote(OWN_A,
-                new AddLeadNoteCommand(id(lead), "  Owner is abroad  ", null, null));
+                new AddLeadNoteCommand(id(lead), "  Owner is abroad  ", null, null, null));
 
         assertEquals(saves, leads.saveCount, "a note without a next action does not write the lead row");
         assertEquals(0L, reload(lead).getVersion());
@@ -1149,7 +1150,7 @@ class OwnerLeadCommandServiceTest {
     void addNote_withoutNextAction_readsTheLeadWithAShareLock() {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
 
-        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null));
+        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null, null));
 
         assertEquals(List.of("share:" + id(lead)), leads.lockLog());
     }
@@ -1159,7 +1160,7 @@ class OwnerLeadCommandServiceTest {
     void addNote_withNextAction_readsTheLeadWithoutALock() {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
 
-        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", NEXT, null));
+        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", NEXT, null, null));
 
         assertEquals(List.of(), leads.lockLog());
     }
@@ -1171,7 +1172,7 @@ class OwnerLeadCommandServiceTest {
 
         for (String leadId : List.of(id(ofSomeoneElse), OwnerLeadId.generate().getValue(), "not-an-id")) {
             assertThrows(OwnerLeadNotFoundException.class,
-                    () -> service.addNote(OWN_A, new AddLeadNoteCommand(leadId, "Called", null, null)));
+                    () -> service.addNote(OWN_A, new AddLeadNoteCommand(leadId, "Called", null, null, null)));
         }
         assertTrue(activities.all().isEmpty());
     }
@@ -1182,7 +1183,7 @@ class OwnerLeadCommandServiceTest {
         directory.withName(SALE_A, "Nguyen An");
         OwnerLead lead = stored(OwnerLeadStatus.ASSIGNED, SALE_A);
 
-        LeadNoteResult result = service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null));
+        LeadNoteResult result = service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null, null));
 
         assertEquals("Nguyen An", result.activity().actorName());
         assertNull(result.activity().fromAssigneeName());
@@ -1195,7 +1196,8 @@ class OwnerLeadCommandServiceTest {
     void addNote_withNextAction_updatesLeadAndBumpsVersion() {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
 
-        LeadNoteResult result = service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", NEXT, null));
+        LeadNoteResult result =
+                service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", NEXT, null, null));
 
         assertEquals(1L, reload(lead).getVersion());
         assertEquals(NEXT, reload(lead).getNextActionAt());
@@ -1210,7 +1212,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = stored(OwnerLeadStatus.REJECTED, SALE_A);
 
         InvalidLeadTransitionException ex = assertThrows(InvalidLeadTransitionException.class,
-                () -> service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Too late", NEXT, null)));
+                () -> service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Too late", NEXT, null, null)));
 
         assertNull(ex.getTo());
         assertEquals(List.of(), ex.getAllowed());
@@ -1222,7 +1224,7 @@ class OwnerLeadCommandServiceTest {
     void addNote_blankNote_isBadRequestBeforeVisibility() {
         InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
                 () -> service.addNote(OWN_A,
-                        new AddLeadNoteCommand(OwnerLeadId.generate().getValue(), " ", null, null)));
+                        new AddLeadNoteCommand(OwnerLeadId.generate().getValue(), " ", null, null, null)));
 
         assertEquals("note", ex.getField());
     }
@@ -1237,7 +1239,7 @@ class OwnerLeadCommandServiceTest {
         leads.failNextSave = true;
 
         ConcurrentLeadModificationException ex = assertThrows(ConcurrentLeadModificationException.class,
-                () -> service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", NEXT, null)));
+                () -> service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", NEXT, null, null)));
 
         assertNull(ex.getField());
         assertTrue(activities.all().isEmpty());
@@ -1278,7 +1280,7 @@ class OwnerLeadCommandServiceTest {
             whileWaitingForTheKey = () -> { };
             service.addNote(OWN_A, keyed(lead, "Called", null));
             service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.REJECTED, 0L,
-                    "Not for rent", null, null, null));
+                    "Not for rent", null, null, null, null));
         };
 
         LeadNoteResult second = service.addNote(OWN_A, keyed(lead, "Called", null));
@@ -1344,7 +1346,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
         LeadNoteResult first = service.addNote(OWN_A, keyed(lead, "Called", null));
         service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.REJECTED, 0L,
-                "Not for rent", null, null, null));
+                "Not for rent", null, null, null, null));
 
         LeadNoteResult second = service.addNote(OWN_A, keyed(lead, "Called", null));
 
@@ -1369,7 +1371,7 @@ class OwnerLeadCommandServiceTest {
     void addNote_replayWithNextAction_doesNotWriteTheLeadAgain() {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
         service.addNote(OWN_A, keyed(lead, "Visit planned", NEXT));
-        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Later", NEXT.plusSeconds(3600), null));
+        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Later", NEXT.plusSeconds(3600), null, null));
         int saves = leads.saveCount;
 
         LeadNoteResult replay = service.addNote(OWN_A, keyed(lead, "Visit planned", NEXT));
@@ -1406,7 +1408,8 @@ class OwnerLeadCommandServiceTest {
         Instant sent = NEXT.plusNanos(123_456_789);
         Instant kept = NEXT.plusNanos(123_456_000);
 
-        LeadNoteResult result = service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", sent, null));
+        LeadNoteResult result =
+                service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Visit planned", sent, null, null));
 
         OwnerLeadActivity row = activities.all().get(0);
         assertEquals(kept, result.activity().nextActionAt());
@@ -1431,7 +1434,7 @@ class OwnerLeadCommandServiceTest {
             service.assign(ALL_LEADER, new AssignLeadCommand(id(lead), SALE_B, version + 1, null));
         }
         service.changeStatus(ALL_LEADER, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.CONTACTED, 40L, null,
-                null, null, null));
+                null, null, null, null));
 
         for (int other = 0; other < 20; other++) {
             service.changeIntent(OWN_A, intentChange(stored(OwnerLeadStatus.CONTACTED, SALE_A)));
@@ -1490,8 +1493,8 @@ class OwnerLeadCommandServiceTest {
     void addNote_withoutKey_takesNoKeyLock() {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
 
-        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null));
-        LeadNoteResult second = service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null));
+        service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null, null));
+        LeadNoteResult second = service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called", null, null, null));
 
         assertFalse(second.replayed());
         assertEquals(2, activities.all().size());
@@ -1500,7 +1503,7 @@ class OwnerLeadCommandServiceTest {
     }
 
     private static AddLeadNoteCommand keyed(OwnerLead lead, String note, Instant nextActionAt) {
-        return new AddLeadNoteCommand(id(lead), note, nextActionAt, KEY);
+        return new AddLeadNoteCommand(id(lead), note, nextActionAt, null, KEY);
     }
 
     /** Makes the one stored key older. */
@@ -1508,6 +1511,144 @@ class OwnerLeadCommandServiceTest {
         NoteIdempotencyRecord key = noteKeys.all().get(0);
         noteKeys.save(new NoteIdempotencyRecord(key.userId(), key.key(), key.requestHash(), key.activityId(),
                 key.createdAt().minus(age)));
+    }
+
+    // ==================== a note that ends a call-back (acquisition-owner-lead-queue-ui DS-7, DS-9) ====================
+
+    /**
+     * DS-9: it waits for a running close or reassignment, as a plain note does, and may write the row, so it takes the
+     * lock of a writer, whether the time will match or not.
+     */
+    @Test
+    void addNote_withEndedTime_locksTheLeadForUpdate() {
+        OwnerLead matching = storedWithCallBack(NEXT);
+        OwnerLead other = storedWithCallBack(NEXT.plusSeconds(60));
+
+        service.addNote(OWN_A, ending(matching, NEXT, null));
+        service.addNote(OWN_A, ending(other, NEXT, null));
+
+        assertEquals(List.of("update:" + id(matching), "update:" + id(other)), leads.lockLog());
+    }
+
+    /** DS-14: the lead of someone else and an unknown lead give one answer, and nothing changes. */
+    @Test
+    void addNote_withEndedTimeOnALeadTheViewerCannotSee_isNotFound() {
+        OwnerLead lead = storedWithCallBack(NEXT);
+
+        assertThrows(OwnerLeadNotFoundException.class, () -> service.addNote(OWN_B, ending(lead, NEXT, null)));
+
+        assertEquals(NEXT, reload(lead).getNextActionAt());
+        assertTrue(activities.all().isEmpty());
+    }
+
+    @Test
+    void addNote_endedTimeMatches_writesTheLeadOnce() {
+        OwnerLead lead = storedWithCallBack(NEXT);
+        int saves = leads.saveCount;
+
+        LeadNoteResult result = service.addNote(OWN_A, ending(lead, NEXT, null));
+
+        assertEquals(saves + 1, leads.saveCount);
+        assertNull(reload(lead).getNextActionAt());
+        assertNull(result.lead().nextActionAt());
+        assertEquals(1L, result.lead().version());
+        assertEquals(NEXT, result.activity().completedNextActionAt());
+        assertNull(result.activity().nextActionAt());
+        assertEquals(NEXT, activityOf(lead).getCompletedNextActionAt());
+    }
+
+    @Test
+    void addNote_endedTimeDoesNotMatch_writesTheEntryOnly() {
+        OwnerLead lead = storedWithCallBack(NEXT.plusSeconds(60));
+        int saves = leads.saveCount;
+
+        LeadNoteResult result = service.addNote(OWN_A, ending(lead, NEXT, null));
+
+        assertEquals(saves, leads.saveCount);
+        assertEquals(NEXT.plusSeconds(60), reload(lead).getNextActionAt());
+        assertEquals(0L, reload(lead).getVersion());
+        assertEquals(0L, result.lead().version());
+        assertNull(result.activity().completedNextActionAt());
+        assertNull(activityOf(lead).getCompletedNextActionAt());
+    }
+
+    /** Spec 9.1: the lead keeps microseconds, so the sent time is cut before the two are compared. */
+    @Test
+    void addNote_endedTimeBelowAMicrosecond_stillMatches() {
+        Instant kept = NEXT.plusNanos(123_456_000);
+        OwnerLead lead = storedWithCallBack(kept);
+
+        LeadNoteResult result = service.addNote(OWN_A, ending(lead, NEXT.plusNanos(123_456_789), null));
+
+        assertNull(result.lead().nextActionAt());
+        assertEquals(kept, result.activity().completedNextActionAt());
+    }
+
+    @Test
+    void changeStatus_endedTimeBelowAMicrosecond_stillMatches() {
+        Instant kept = NEXT.plusNanos(123_456_000);
+        OwnerLead lead = storedWithCallBack(kept);
+
+        OwnerLeadSummary summary = service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead),
+                OwnerLeadStatus.ON_HOLD, 0L, null, null, null, null, NEXT.plusNanos(123_456_789)));
+
+        assertNull(summary.nextActionAt());
+        assertEquals(kept, activityOf(lead).getCompletedNextActionAt());
+    }
+
+    /** Both instants of a status change are cut, as those of a note are (HP-D8). */
+    @Test
+    void changeStatus_newTimeBelowAMicrosecond_isCutInTheLeadAndTheEntry() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
+
+        OwnerLeadSummary summary = service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead),
+                OwnerLeadStatus.ON_HOLD, 0L, null, null, null, NEXT.plusNanos(123_456_789), null));
+
+        assertEquals(NEXT.plusNanos(123_456_000), summary.nextActionAt());
+        assertEquals(NEXT.plusNanos(123_456_000), activityOf(lead).getNextActionAt());
+    }
+
+    /** DS-9b: the answer was lost; the same request finds its entry although the lead has no call-back any more. */
+    @Test
+    void addNote_sameKeyAndEndedTime_replaysAfterTheTimeIsGone() {
+        OwnerLead lead = storedWithCallBack(NEXT);
+
+        LeadNoteResult first = service.addNote(OWN_A, ending(lead, NEXT, KEY));
+        LeadNoteResult second = service.addNote(OWN_A, ending(lead, NEXT, KEY));
+
+        assertFalse(first.replayed());
+        assertTrue(second.replayed());
+        assertEquals(first.activity(), second.activity());
+        assertEquals(NEXT, second.activity().completedNextActionAt());
+        assertNull(second.lead().nextActionAt());
+        assertEquals(1L, second.lead().version());
+        assertEquals(1, activities.all().size());
+    }
+
+    /** DS-9b: a key names one request, the ended time included. */
+    @Test
+    void addNote_sameKeyOtherEndedTime_isRefused() {
+        OwnerLead lead = storedWithCallBack(NEXT);
+        service.addNote(OWN_A, ending(lead, NEXT, KEY));
+
+        assertThrows(IdempotencyKeyReusedException.class,
+                () -> service.addNote(OWN_A, ending(lead, NEXT.plusSeconds(60), KEY)));
+        assertThrows(IdempotencyKeyReusedException.class, () -> service.addNote(OWN_A, ending(lead, null, KEY)));
+
+        assertEquals(1, activities.all().size());
+    }
+
+    private static AddLeadNoteCommand ending(OwnerLead lead, Instant ended, String keyOrNull) {
+        return new AddLeadNoteCommand(id(lead), "Called", null, ended, keyOrNull);
+    }
+
+    /** A CONTACTED lead of SALE_A with this call-back time (version 0). */
+    private OwnerLead storedWithCallBack(Instant nextActionAt) {
+        OwnerLead lead = OwnerLeadFixture.newLead(OwnerLeadStatus.CONTACTED, SALE_A, WARD,
+                T0.plusSeconds(60L * minutes++));
+        lead.addNote("Call back", nextActionAt, null);
+        leads.save(lead);
+        return lead;
     }
 
     @Test
@@ -1524,8 +1665,8 @@ class OwnerLeadCommandServiceTest {
     void commands_toString_doNotPrintStaffText() {
         assertFalse(new AssignLeadCommand("id", SALE_A, 0L, "secret-note").toString().contains("secret-note"));
         assertFalse(new ChangeLeadStatusCommand("id", OwnerLeadStatus.REJECTED, 0L, "secret-reason", null,
-                "secret-note", null).toString().contains("secret"));
-        assertFalse(new AddLeadNoteCommand("id", "secret-note", null, null).toString().contains("secret-note"));
+                "secret-note", null, null).toString().contains("secret"));
+        assertFalse(new AddLeadNoteCommand("id", "secret-note", null, null, null).toString().contains("secret-note"));
     }
 
     // ==================== helpers ====================
@@ -1582,13 +1723,13 @@ class OwnerLeadCommandServiceTest {
     }
 
     private static ChangeLeadStatusCommand statusChange(OwnerLead lead, OwnerLeadStatus to, long expectedVersion) {
-        return new ChangeLeadStatusCommand(id(lead), to, expectedVersion, null, null, null, null);
+        return new ChangeLeadStatusCommand(id(lead), to, expectedVersion, null, null, null, null, null);
     }
 
     /** Close the lead as a duplicate of the original, with the reason "Same owner". */
     private static ChangeLeadStatusCommand closeAsDuplicate(OwnerLead lead, OwnerLead original, long expectedVersion) {
         return new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.DUPLICATE, expectedVersion, "Same owner",
-                id(original), null, null);
+                id(original), null, null, null);
     }
 
     /** The lead fake, able to lose the next save to a change made at the same time. */
