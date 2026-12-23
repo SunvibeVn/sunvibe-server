@@ -22,14 +22,14 @@ class StorableListingTextTest {
         String typed = Normalizer.normalize("ộ".repeat(90), Normalizer.Form.NFD);
 
         assertTrue(title.isValid(typed, null));
-        assertTrue(title.isValid("  " + "a".repeat(90) + "  ", null));
+        assertTrue(title.isValid("  " + "a".repeat(90) + " \u00A0", null));
         assertTrue(title.isValid("a".repeat(89) + "😀", null));
     }
 
     @Test
     void title_lineBreakControlFormatOrNinetyOne_invalid() {
-        for (String value : List.of("a".repeat(91), "Phòng\nmới", "Phòng\r\nmới", "a b",
-                "a\u0000b", "a\u0007b", "a​b", "a﻿b", "a‮b",
+        for (String value : List.of("a".repeat(91), "Phòng\nmới", "Phòng\r\nmới", "a\u2028b",
+                "a\u0000b", "a\u0007b", "a\u200Bb", "a\uFEFFb", "a\u202Eb",
                 Normalizer.normalize("ộ".repeat(91), Normalizer.Form.NFD))) {
             assertFalse(title.isValid(value, null), Integer.toString(value.length()));
         }
@@ -39,7 +39,7 @@ class StorableListingTextTest {
     void description_threeThousandOne_invalid() {
         assertFalse(description.isValid("a".repeat(3001), null));
         assertFalse(description.isValid("a\u0000b", null));
-        assertFalse(description.isValid("a​b", null));
+        assertFalse(description.isValid("a\u200Bb", null));
         assertTrue(description.isValid("a".repeat(3000), null));
     }
 

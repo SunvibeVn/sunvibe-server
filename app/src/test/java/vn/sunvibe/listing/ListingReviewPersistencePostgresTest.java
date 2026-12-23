@@ -359,6 +359,30 @@ class ListingReviewPersistencePostgresTest {
 		assertEquals(Optional.empty(), tx(() -> listings.findDecision(ids.generateId(), 1)));
 	}
 
+	/**
+	 * SV-335 (4): the column counts characters as the domain counts code points, so a note of the greatest length stores
+	 * and reads back also when each of its characters takes two UTF-16 units.
+	 */
+	@Test
+	void findDecision_noteOfThousandSupplementaryCharacters_storedAndReadBack() {
+		String listing = insertListingRow("UNPUBLISHED");
+		String target = insertPending(listing, 1, now().minusSeconds(60));
+		String note = "\uD83C\uDFE0".repeat(ReviewNote.MAX_CODE_POINTS);
+		RevisionDecision decision = RevisionDecision.needsChanges(target, 1, List.of(ChangeReason.OTHER),
+				ReviewNote.ofOrNull(note), ids.generateId(), now());
+
+		tx(() -> {
+			Listing loaded = listings.findForReview(listing, 1).orElseThrow();
+			loaded.decide(1, decision, ids.generateId(), ids.generateId(), decision.decidedAt());
+			listings.update(loaded);
+			return null;
+		});
+
+		assertEquals(Optional.of(decision), tx(() -> listings.findDecision(listing, 1)));
+		assertEquals(1000, jdbc.queryForObject("SELECT char_length(note) FROM listing_revision_reviews WHERE revision_id = ?",
+				Integer.class, target));
+	}
+
 	/** S13-AC-12: the table takes a return with every reason of listing-publish BR-7, in their order. */
 	@Test
 	void return_allSevenReasons_writtenAndReadBack() {

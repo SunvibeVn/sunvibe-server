@@ -13,7 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * The one reading of a typed text or a public link (listing-detail E07-S15b spec section 4.1, E07S15b-D2; LK-2, LK-7):
  * every spelling of a code reads as that code, a link reads as the code at the end of its last segment, an {@code SV}
- * code is an owner request, and anything else is malformed. No character is mapped to another.
+ * code is an owner request, and anything else is malformed. But for the case of a to z, no character is mapped to
+ * another.
  */
 class ListingCodeNormalizerTest {
 
@@ -59,6 +60,13 @@ class ListingCodeNormalizerTest {
     void normalize_charactersOutsideAlphabetOrLength_malformed() {
         assertEach(MALFORMED, "TD-7K3M-Q9TO", "TD-7K3M-Q9TI", "TD-7K3M-Q9T0", "TD-7K3M-Q9T1", "TD-7K3M-Q9T",
                 "TD-7K3M-Q9TX1", "7K3M-Q9TXY", "TD-7K3M-Q9TX\u0000", "TD-7K3M\tQ9TX!", "", "   ", null);
+    }
+
+    /** SV-379 (3), LK-2: the capitals of the long s, the sharp s and the ligature st are letters of the alphabet. */
+    @Test
+    void normalize_letterOutsideAsciiWithAsciiCapital_malformed() {
+        assertEach(MALFORMED, "TD-7K3M-Q9T\u017F", "TD-7K3M-Q9\u00DF", "TD-7K3M-Q9\uFB06", "\u017FV22222222",
+                "https://sunvibe.vn/properties/nha-td-7k3m-q9t\u017F");
     }
 
     @Test

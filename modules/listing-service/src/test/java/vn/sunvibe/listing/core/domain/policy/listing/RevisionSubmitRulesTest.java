@@ -100,7 +100,7 @@ class RevisionSubmitRulesTest {
     void violations_refusedPhoneVectorInEachPart_bothParts() {
         List<String> storable = new ArrayList<>();
         ListingTextRulesTest.refusedPhoneVectors()
-                .filter(vector -> !vector.contains("\n") && !vector.contains("​"))
+                .filter(vector -> !vector.contains("\n") && !vector.contains("\u200B"))
                 .forEach(storable::add);
         assertEquals(36, storable.size());
         for (String vector : storable) {

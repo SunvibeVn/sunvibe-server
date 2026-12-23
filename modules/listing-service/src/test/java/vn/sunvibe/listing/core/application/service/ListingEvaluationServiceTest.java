@@ -351,7 +351,9 @@ class ListingEvaluationServiceTest {
                         addedByThird.stream().filter(line -> line.startsWith("WARN")).toList()),
                 () -> assertEquals(List.of(), logs.list.stream().map(ILoggingEvent::getFormattedMessage)
                         .filter(line -> forbidden.stream().anyMatch(line::contains)).toList(),
-                        "no line holds an id or a code"));
+                        "no line holds an id or a code"),
+                () -> assertEquals(List.of(), logs.list.stream().filter(event -> event.getThrowableProxy() != null)
+                        .map(ILoggingEvent::getMessage).toList(), "no line carries the exception, whose text names a unit"));
     }
 
     /** LJ-17, ADR-012 decision 9: a run is slow above 20 seconds. */
@@ -540,6 +542,28 @@ class ListingEvaluationServiceTest {
                         outbox.events()),
                 () -> assertEquals(List.of("INFO " + RUN + " listings=2 changed=2 unreadable=0 failedChunks=0 millis=*"),
                         lines()));
+    }
+
+    /** SV-340 (4): a page read that answers nothing is a broken read, not an empty last page; the lease is released. */
+    @Test
+    void runOnceAt_pageReadAnswersNothing_illegalStateLeaseReleased() {
+        InMemoryListingRepository answeringNothing = new InMemoryListingRepository() {
+            @Override
+            public List<String> findPublishedListingIdsAfter(String afterListingIdOrNull, int limit) {
+                super.findPublishedListingIdsAfter(afterListingIdOrNull, limit);
+                return null;
+            }
+        };
+        moveWorldTo(answeringNothing, firstSight(1));
+
+        RuntimeException escaped = escapedFrom(() -> service(answeringNothing, rights, units,
+                new NoDatabaseTransactions(), outbox, 250).runOnceAt(now));
+
+        assertAll(
+                () -> assertEquals(IllegalStateException.class, escaped.getClass()),
+                () -> assertEquals("a page read answered nothing", escaped.getMessage()),
+                () -> assertEquals(now, answeringNothing.leaseUntil(), "the lease released"),
+                () -> assertEquals(List.of(), outbox.events()));
     }
 
     /** Plan E06S7c-P4: a claim that fails ends the run before the walk: nothing read, nothing released. */

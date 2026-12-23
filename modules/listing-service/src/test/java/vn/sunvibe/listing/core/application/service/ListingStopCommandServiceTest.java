@@ -512,7 +512,7 @@ class ListingStopCommandServiceTest {
     void archive_blankNote_noneInTheRecord() {
         world(ListingState.PUBLISHED, OpenStops.NONE, live(1));
 
-        service().archive(new ListingArchiveCommand(LISTING, VERSION, "OTHER", " \n "), SALE_VIEWER);
+        service().archive(new ListingArchiveCommand(LISTING, VERSION, "OTHER", " \n\u00A0"), SALE_VIEWER);
 
         assertEquals(null, listings.archives().get(LISTING).noteOrNull());
     }

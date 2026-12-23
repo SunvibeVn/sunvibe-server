@@ -32,13 +32,13 @@ class RevisionContentTest {
 
     @Test
     void normalized_surroundingSpacesAndNoBreakSpaces_trimmed() {
-        assertEquals("Phòng đẹp", RevisionContent.normalized("  \t Phòng đẹp   \r\n"));
-        assertEquals("a   b", RevisionContent.normalized(" a   b "));
+        assertEquals("Phòng đẹp", RevisionContent.normalized("\u00A0 \t Phòng đẹp \u00A0\u202F\r\n"));
+        assertEquals("a \u00A0 b", RevisionContent.normalized(" a \u00A0 b "));
     }
 
     @Test
     void normalized_onlySpaces_null() {
-        assertNull(RevisionContent.normalized("  \t\r\n "));
+        assertNull(RevisionContent.normalized(" \u00A0\t\r\n "));
         assertNull(RevisionContent.normalized(""));
         assertNull(RevisionContent.normalized(null));
     }
@@ -75,8 +75,8 @@ class RevisionContentTest {
     void titleStorable_lineBreak_false() {
         assertAll(
                 () -> assertFalse(RevisionContent.titleStorable("Phòng\nmới")),
-                () -> assertFalse(RevisionContent.titleStorable("Phòng mới")),
-                () -> assertFalse(RevisionContent.titleStorable("Phòng mới")));
+                () -> assertFalse(RevisionContent.titleStorable("Phòng\u2028mới")),
+                () -> assertFalse(RevisionContent.titleStorable("Phòng\u2029mới")));
     }
 
     @Test
@@ -89,7 +89,7 @@ class RevisionContentTest {
 
     @Test
     void storable_controlOrFormat_false() {
-        for (String character : List.of("\u0000", "\u0007", "​", "﻿", "‮")) {
+        for (String character : List.of("\u0000", "\u0007", "\u200B", "\uFEFF", "\u202E")) {
             String text = "ab" + character + "cd";
             assertFalse(RevisionContent.titleStorable(text), "title " + Integer.toHexString(character.codePointAt(0)));
             assertFalse(RevisionContent.descriptionStorable(text),
@@ -116,7 +116,7 @@ class RevisionContentTest {
                         () -> new RevisionContent(null, "a".repeat(3001), RevisionFeatures.NONE_CHOSEN)),
                 () -> assertThrows(IllegalArgumentException.class, () -> new RevisionContent(null, null, null)));
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> new RevisionContent("secret title​", null, RevisionFeatures.NONE_CHOSEN));
+                () -> new RevisionContent("secret title\u200B", null, RevisionFeatures.NONE_CHOSEN));
         assertFalse(String.valueOf(refused.getMessage()).contains("secret"));
     }
 
