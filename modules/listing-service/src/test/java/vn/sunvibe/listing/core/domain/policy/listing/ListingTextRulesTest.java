@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 
+import java.text.Normalizer;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
@@ -263,6 +264,37 @@ class ListingTextRulesTest {
     void broken_accentedLookalike_noForbiddenWord() {
         for (String text : List.of("ăn toàn", "bảo đảm", "Phòng 1000% đẹp")) {
             assertFalse(ListingTextRules.broken(text).contains(RevisionRule.FORBIDDEN_WORD), text);
+        }
+    }
+
+    /** An emoji written with its variation selector is ordinary text, and hides nothing that stands beside it. */
+    @Test
+    void broken_emojiWithVariationSelector_verdictOfTheText() {
+        for (String text : List.of("Phòng đẹp \u2764\uFE0F gần chợ", "\u2600\uFE0F Có cửa sổ, 2\uFE0F\u20E3 phòng ngủ",
+                "\u2714\uFE0F Giá 8.500.000 đồng\u2764\uFE0F", "Giờ giấc tự do\u2764\uFE0F.Gần chợ")) {
+            assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken(text), text);
+        }
+        assertEquals(EnumSet.of(RevisionRule.PHONE_NUMBER), ListingTextRules.broken("\u260E\uFE0F 0905 123 456"));
+        assertEquals(EnumSet.of(RevisionRule.EMAIL), ListingTextRules.broken("\u2709\uFE0F nhatro@gmail.com"));
+        assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("\u2764\uFE0Fzalo\u2764\uFE0F"));
+    }
+
+    /** Vietnamese written with combining marks reads as the same words written with composed letters. */
+    @Test
+    void broken_decomposedVietnamese_sameVerdict() {
+        Stream.concat(forbiddenPhrases(), Stream.of("ăn toàn", "bảo đảm", "Phòng trọ mới, sạch sẽ, gần chợ.",
+                "Đường Nguyễn Hữu Thọ, có thang máy", "phòng-đẹp.vn", "hộp thư: nhà@trọ.vn")).forEach(text -> {
+            String decomposed = Normalizer.normalize(text, Normalizer.Form.NFD);
+            assertEquals(ListingTextRules.broken(text), ListingTextRules.broken(decomposed), text);
+        });
+    }
+
+    /** Characters next to the ones the copy leaves out or reads as a dot. */
+    @Test
+    void broken_otherMarksAndPunctuation_noLink() {
+        for (String text : List.of("abc\u034E.vn", "abc\u0350.vn", "abc\uFE10.vn", "abc\uFDFF.vn", "abc\uFE20.vn",
+                "abc\uDB40\uDCFF.vn", "abc\uDB40\uDDF0.vn", "abc\u3001vn", "abc\u3003vn", "Phòng đẹp\u3002Gần chợ\u3002")) {
+            assertFalse(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
         }
     }
 
