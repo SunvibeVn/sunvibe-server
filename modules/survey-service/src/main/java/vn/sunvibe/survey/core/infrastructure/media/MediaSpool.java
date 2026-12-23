@@ -60,7 +60,7 @@ import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
  * review M8, SV-069). The bytes are counted and hashed while they are written; the total deadline is checked between
  * reads. A failed read of the request and a failed disk are told apart: the first is an incomplete body, the second is
  * this server's fault. A body that could not be deleted is deleted by the clean-up that runs again and again while the
- * instance runs: this instance's bodies not in use, and the bodies older than an hour of instances that have stopped,
+ * instance runs: this instance's bodies not in use, and the bodies older than 40 minutes of instances that have stopped,
  * so none waits for the next start; one file that cannot be deleted never keeps the others or stops a start. At
  * start-up a disk smaller than every body this instance may receive at once is warned about (SV-415); it never stops
  * the start.
@@ -91,6 +91,8 @@ public class MediaSpool implements MediaBodySpool {
      * deletes that directory's bodies, and the instance of that id may start meanwhile.
      */
     static final Duration LOCK_WAIT = Duration.ofSeconds(2);
+    /** How many times a start makes its directory and lock file again when they went or changed under it. */
+    private static final int REMAKE_LIMIT = 20;
 
     private final Path root;
     private final Path directory;
@@ -286,7 +288,7 @@ public class MediaSpool implements MediaBodySpool {
 
     /** Body files of the earlier layout, directly in the spool directory, older than an hour; how many stay. */
     private int sweepEarlierLayout() throws IOException {
-        return deleteFiles(root, clock.now().minus(ABANDONED_AFTER), false);
+        return deleteFiles(root, clock.now().minus(ABANDONED_AFTER), true);
     }
 
     /**
@@ -333,14 +335,19 @@ public class MediaSpool implements MediaBodySpool {
      * Creates this instance's directory and takes the lock of its lock file, waiting up to {@link #LOCK_WAIT} while
      * another process holds it. The start-up sweep of another instance may delete that lock file under its lock and then
      * the empty directory: a lock won on a file that is no longer the one at the path guards nothing, so it is given
-     * back and the directory and the file are made again. Leaves {@link #lock} null when no lock was won in time.
+     * back and the directory and the file are made again, a bounded number of times. Only the time another process
+     * holds the lock counts against the wait. Leaves {@link #lock} null when the lock is still held at the end, and
+     * throws the last failure when the directory or the file could not be made.
      */
     private void lockOwnDirectory(Path lockFile) throws IOException {
-        long started = System.nanoTime();
+        long heldSince = -1;
+        int remade = 0;
+        IOException failure = null;
         boolean keyed = fileKey(root) != null;
         while (true) {
             FileChannel channel = null;
             boolean again = false;
+            failure = null;
             try {
                 Files.createDirectories(directory);
                 restrictToOwner(directory);
@@ -365,19 +372,36 @@ public class MediaSpool implements MediaBodySpool {
                     again = true;
                 }
             } catch (NoSuchFileException | FileAlreadyExistsException e) {
-                // a sweep deleted the directory or the file meanwhile: make them again
+                // a sweep deleted the directory or the file meanwhile: make them again; it also stays this way when the
+                // path cannot become a directory, so only a few times
                 again = true;
+                failure = e;
             } finally {
                 if (channel != null) {
                     channel.close();
                 }
             }
-            if (System.nanoTime() - started >= LOCK_WAIT.toNanos()) {
-                return;
+            long pause;
+            if (again) {
+                if (++remade > REMAKE_LIMIT) {
+                    if (failure != null) {
+                        throw failure;
+                    }
+                    return;
+                }
+                pause = failure == null ? 0 : 10;
+            } else {
+                long now = System.nanoTime();
+                if (heldSince < 0) {
+                    heldSince = now;
+                } else if (now - heldSince >= LOCK_WAIT.toNanos()) {
+                    return;
+                }
+                pause = 50;
             }
-            if (!again) {
+            if (pause > 0) {
                 try {
-                    Thread.sleep(50);
+                    Thread.sleep(pause);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                     return;

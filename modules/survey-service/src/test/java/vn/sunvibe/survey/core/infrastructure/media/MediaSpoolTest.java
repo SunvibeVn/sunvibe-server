@@ -206,7 +206,7 @@ class MediaSpoolTest {
      * they are gone within the hour after receipt); the lock file and the directory stay for the start-up sweep.
      */
     @Test
-    void sweepLeftBodies_stoppedInstance_bodiesOlderThanAnHourGone_lockAndDirectoryKept() throws Exception {
+    void sweepLeftBodies_stoppedInstance_bodiesOlderThan40MinutesGone_lockAndDirectoryKept() throws Exception {
         Path root = temp.resolve("spool");
         MediaSpool running = start(root, B);
         start(root, A).stop();
@@ -334,6 +334,51 @@ class MediaSpoolTest {
                     "the instance holds the lock of the file at the path");
         }
         spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(60)).close();
+    }
+
+    /**
+     * SV-106: a pass that took longer than {@link MediaSpool#LOCK_WAIT} and has to be made again (here its lock file was
+     * deleted meanwhile) is no sign that another instance holds the id: the start goes on.
+     */
+    @Test
+    void start_slowPassMadeAgain_nobodyHoldsTheId_starts() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        Path dir = root.resolve(A);
+        AtomicInteger calls = new AtomicInteger();
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            java.nio.channels.FileLock tryLock(java.nio.channels.FileChannel channel, Path file) throws IOException {
+                if (calls.incrementAndGet() == 1) {
+                    try {
+                        Thread.sleep(MediaSpool.LOCK_WAIT.toMillis() + 200);
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    Files.delete(file);
+                    Files.delete(dir);
+                }
+                return super.tryLock(channel, file);
+            }
+        };
+
+        spool.start();
+        started.add(spool);
+
+        assertTrue(Files.isRegularFile(dir.resolve(".lock")));
+    }
+
+    /** SV-106: an instance path that cannot become a directory fails the start at once, with its cause. */
+    @Test
+    void start_instancePathIsAFile_failsWithItsCause() throws Exception {
+        Path root = temp.resolve("spool");
+        Files.createDirectories(root);
+        Files.writeString(root.resolve(A), "not a directory");
+        MediaSpool spool = new MediaSpool(root, A, () -> now);
+
+        long began = System.nanoTime();
+        assertThrows(java.io.UncheckedIOException.class, spool::start);
+        assertTrue(System.nanoTime() - began < MediaSpool.LOCK_WAIT.toNanos(), "no wait for a lock nobody holds");
     }
 
     /**
@@ -607,11 +652,16 @@ class MediaSpoolTest {
         Files.setLastModifiedTime(old, FileTime.from(now.minus(Duration.ofMinutes(61))));
         Path recent = Files.writeString(root.resolve("body-recent.part"), "maybe live");
         Files.setLastModifiedTime(recent, FileTime.from(now.minus(Duration.ofMinutes(59))));
+        Path other = Files.writeString(root.resolve("notes.txt"), "not a body");
+        Files.setLastModifiedTime(other, FileTime.from(now.minus(Duration.ofHours(2))));
 
-        start(root, A);
+        MediaSpool spool = start(root, A);
 
         assertFalse(Files.exists(old), "spec A-17: gone at most an hour after receipt");
         assertTrue(Files.exists(recent), "a body of a running instance of the earlier version is kept");
+        assertTrue(Files.exists(other), "only bodies are swept");
+        spool.sweepLeftBodies();
+        assertTrue(Files.exists(other), "only bodies are swept, by the clean-up too");
     }
 
     @Test
