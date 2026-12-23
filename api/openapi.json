@@ -69,6 +69,16 @@
             },
             "description" : "AUTH_CHANNEL_DISABLED: sign-in by phone is closed"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "415" : {
             "content" : {
               "*/*" : {
@@ -180,6 +190,16 @@
             },
             "description" : "AUTH_CHANNEL_DISABLED: this token came by SMS, and that channel is closed"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "415" : {
             "content" : {
               "*/*" : {
@@ -255,6 +275,16 @@
               }
             },
             "description" : "VALIDATION_FAILED on email; MALFORMED_REQUEST (unreadable JSON)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "415" : {
             "content" : {
@@ -341,6 +371,16 @@
               }
             },
             "description" : "AUTH_CHANNEL_DISABLED: reset by SMS is closed"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "415" : {
             "content" : {
@@ -434,6 +474,16 @@
             },
             "description" : "AUTH_CHANNEL_DISABLED: sign-up by phone is closed"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "415" : {
             "content" : {
               "*/*" : {
@@ -526,6 +576,16 @@
             },
             "description" : "EMAIL_NOT_AVAILABLE: the address was taken meanwhile"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "415" : {
             "content" : {
               "*/*" : {
@@ -601,6 +661,16 @@
               }
             },
             "description" : "VALIDATION_FAILED on email; MALFORMED_REQUEST (unreadable JSON)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "415" : {
             "content" : {
@@ -704,6 +774,16 @@
             },
             "description" : "EMAIL_ACCOUNT_EXISTS: the verified address of an account; EMAIL_NOT_AVAILABLE: this address cannot be used now"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "415" : {
             "content" : {
               "*/*" : {
@@ -789,6 +869,16 @@
               }
             },
             "description" : "AUTH_CHANNEL_DISABLED: sign-up by phone is closed"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "415" : {
             "content" : {
@@ -876,6 +966,16 @@
             },
             "description" : "AUTH_CHANNEL_DISABLED: sign-up by phone is closed"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "415" : {
             "content" : {
               "*/*" : {
@@ -941,6 +1041,16 @@
             },
             "description" : "ORIGIN_NOT_ALLOWED: no Origin header, or the API's own origin. A present, not allowed Origin gets the CORS filter's plain-text 403 instead"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -1005,6 +1115,16 @@
               }
             },
             "description" : "ORIGIN_NOT_ALLOWED: no Origin header, or the API's own origin. A present, not allowed Origin gets the CORS filter's plain-text 403 instead"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "429" : {
             "content" : {
@@ -1234,6 +1354,16 @@
             },
             "description" : "AGREEMENT_STATEMENT_OUTDATED (the statement changed; no entry), AGREEMENT_NOT_AWAITING_OWNER (one versions[i] entry per version no longer waiting or past its 7 days), AGREEMENT_NOT_ELIGIBLE (entries versions[i].reasonGroups.<GROUP>, in the order BASIS, PROPERTY, UNIT, OWNER) or CONCURRENT_MODIFICATION (no entry)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "423" : {
             "content" : {
               "*/*" : {
@@ -1348,6 +1478,16 @@
             },
             "description" : "AGREEMENT_NOT_AWAITING_OWNER (the version no longer waits or its 7 days passed; no entry) or CONCURRENT_MODIFICATION (no entry)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "429" : {
             "content" : {
               "*/*" : {
@@ -1447,6 +1587,16 @@
             },
             "description" : "EMAIL_NOT_AVAILABLE: this address cannot be used now"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "415" : {
             "content" : {
               "*/*" : {
@@ -1545,6 +1695,16 @@
               }
             },
             "description" : "Access denied (security chain)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "415" : {
             "content" : {
@@ -1682,6 +1842,16 @@
               }
             },
             "description" : "Access denied (security chain)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "415" : {
             "content" : {
@@ -1870,6 +2040,16 @@
             },
             "description" : "CONCURRENT_MODIFICATION"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "429" : {
             "content" : {
               "*/*" : {
@@ -1962,6 +2142,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "423" : {
             "content" : {
@@ -2066,6 +2256,16 @@
             },
             "description" : "CONCURRENT_MODIFICATION"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "429" : {
             "content" : {
               "*/*" : {
@@ -2155,6 +2355,16 @@
               }
             },
             "description" : "No such request for this account"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "429" : {
             "content" : {
@@ -2249,6 +2459,16 @@
             },
             "description" : "CONCURRENT_MODIFICATION"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
           "423" : {
             "content" : {
               "*/*" : {
@@ -2310,6 +2530,16 @@
               }
             },
             "description" : "Access denied (security chain)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "500" : {
             "content" : {
@@ -2376,6 +2606,16 @@
               }
             },
             "description" : "Access denied (security chain), or AUTH_CHANNEL_DISABLED: phone verification is closed"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "415" : {
             "content" : {
@@ -2465,6 +2705,16 @@
               }
             },
             "description" : "Access denied (security chain), or AUTH_CHANNEL_DISABLED: phone verification is closed"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
           "429" : {
             "content" : {
@@ -2577,6 +2827,16 @@
               }
             },
             "description" : "Property code already exists"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -3241,6 +3501,16 @@
               }
             },
             "description" : "AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER), AGREEMENT_EXISTS (the unit already has an agreement in progress) or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -3316,6 +3586,16 @@
               }
             },
             "description" : "AGREEMENT_NOT_AWAITING_PAPER_RECORD (one versions[i] entry per version not locked for signing or past its 7 days), CONCURRENT_MODIFICATION (one versions[i].expectedDataVersion entry per stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (the recording statement changed; no entry), AGREEMENT_PAPER_OWNERS_DIFFER (the versions are not for one owner; no entry) or AGREEMENT_NOT_ELIGIBLE (entries versions[i].reasonGroups.<GROUP>, in the order BASIS, PROPERTY, UNIT, OWNER)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -3471,6 +3751,16 @@
             },
             "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry), AGREEMENT_PAPER_RECORD_REQUIRED (an ownerCalledAt for a version of the old path, so, where online answers are switched off, every activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -3563,6 +3853,16 @@
               }
             },
             "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry) or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -3657,6 +3957,16 @@
             },
             "description" : "AGREEMENT_ENDED (it has ended), AGREEMENT_TOOK_EFFECT (it took effect: terminate it instead) or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -3750,6 +4060,16 @@
             },
             "description" : "AGREEMENT_NEW_DRAFT_NOT_ALLOWED (a version still waits for the owner or for activation, or the agreement is not drafting; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -3840,6 +4160,16 @@
               }
             },
             "description" : "AGREEMENT_NOT_DRAFT (the agreement has no draft to edit), AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -3934,6 +4264,16 @@
               }
             },
             "description" : "AGREEMENT_NOT_DRAFT (the agreement has no draft), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_VERSION_INCOMPLETE (one entry per missing part, in the order photoConsent, terms.monthlyRent, terms.deposit, terms.minimumTermMonths, terms.paymentPeriodMonths, terms.mandatoryFees, feePolicy.formula, feePolicy.dueDays, feePolicy.renewal, feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no entry)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -4132,6 +4472,16 @@
             },
             "description" : "AGREEMENT_NOT_AWAITING_PAPER_RECORD (the version is not locked for signing or its 7 days have passed; no entry) or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -4305,6 +4655,16 @@
             },
             "description" : "AGREEMENT_ENDED (it has ended), AGREEMENT_NOT_IN_EFFECT (it never took effect), AGREEMENT_ALREADY_SUSPENDED or CONCURRENT_MODIFICATION (no entry: the agreement's basis lead changed, or a change committed at the same time); no entry for any"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -4398,6 +4758,16 @@
             },
             "description" : "AGREEMENT_ENDED (it has ended, its end passed while suspended included), AGREEMENT_NOT_SUSPENDED or CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -4490,6 +4860,16 @@
               }
             },
             "description" : "AGREEMENT_ENDED (it has ended) or CONCURRENT_MODIFICATION (no entry: the agreement's basis lead changed, or a change committed at the same time)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -4738,6 +5118,16 @@
               }
             },
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -4943,6 +5333,16 @@
               }
             },
             "description" : "LISTING_NOT_ALLOWED (one reasonGroups.<GROUP> entry per group, in the order NO_AGREEMENT, NOT_IN_EFFECT, NOT_STARTED, SUSPENDED, ENDED, BASIS, PROPERTY, UNIT, OWNER), LISTING_EXISTS (the agreement already has a listing; no id is answered) or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -5419,6 +5819,16 @@
             },
             "description" : "LISTING_ARCHIVED (stored, or read as archived because its agreement ended) or CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads); nothing is written"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -5659,6 +6069,16 @@
             },
             "description" : "LISTING_ARCHIVED or CONCURRENT_MODIFICATION (the data version is stale, or another command moved it meanwhile)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -5846,6 +6266,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -6396,6 +6826,16 @@
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -6496,6 +6936,16 @@
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -6595,6 +7045,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale) or OPEN_REVISION_EXISTS"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -6759,6 +7219,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION or REVISION_NOT_DRAFT"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -6856,6 +7326,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale), REVISION_NOT_COPYABLE (the revision is not Live, Approved or Needs changes) or OPEN_REVISION_EXISTS"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -7028,6 +7508,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it meanwhile), REVISION_NOT_PENDING, REVISION_TERMS_MISMATCH (an approval of terms equal to no version of the agreement) or TAKEDOWN_HANDLING_MISMATCH with the entry handlingNote.REQUIRED (an approval of a listing with open takedown marks and no handling reason) or handlingNote.NOT_EXPECTED (a handling reason and no mark); nothing is written"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -7457,6 +7947,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT or PHOTO_LIST_CHANGED (the list is not exactly the photos the Draft holds now; nothing was changed)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -7730,6 +8230,16 @@
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads), REVISION_NOT_APPROVED or PUT_LIVE_REFUSED (one entry per reason that stops it, in the order reasons.LISTING_STATE, reasons.ADVERTISING_RIGHT, reasons.TERMS_NOT_IN_EFFECT, reasons.UNIT_NOT_AVAILABLE, reasons.FRESHNESS, each reasonGroups.<GROUP> of E05 right after reasons.ADVERTISING_RIGHT; nothing is written)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -7914,6 +8424,16 @@
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION or REVISION_NOT_DRAFT"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -8031,6 +8551,16 @@
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT or TERMS_SOURCE_ABSENT (the agreement has no such version now)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "500" : {
             "content" : {
               "*/*" : {
@@ -8117,6 +8647,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED or REVISION_NOT_PENDING"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -8224,6 +8764,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION or REVISION_NOT_PENDING"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -8384,6 +8934,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it between the command's reads) or LISTING_STATE_CONFLICT (the command does not apply to the listing's state); nothing is written"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "500" : {
             "content" : {
@@ -8783,6 +9343,16 @@
             },
             "description" : "CONCURRENT_MODIFICATION: the database refused the transaction; no lead changed. Clients read only the code"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -9050,6 +9620,16 @@
               }
             },
             "description" : "INVALID_STATE_TRANSITION (field status): the lead is closed; CONCURRENT_MODIFICATION (no field): a note with nextActionAt lost to a change saved at the same time, or an earlier sending by the caller with the same key is still running: send it again with the same key, a new key could save the note twice; or IDEMPOTENCY_KEY_REUSED (no field): the caller used the key within 24 hours for another lead, note or nextActionAt"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -9141,6 +9721,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION (field expectedVersion) or INVALID_STATE_TRANSITION (field status: the lead is closed)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -9302,6 +9892,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION (field expectedVersion) or INVALID_STATE_TRANSITION (field status, allowedValues the statuses that allow the change)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -9452,6 +10052,16 @@
               }
             },
             "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -9542,6 +10152,16 @@
               }
             },
             "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, AVAILABILITY_NOT_CONFIRMED, INTAKE_PREVIEW_STALE, INTAKE_DUPLICATE_CHECK, INTAKE_ALREADY_COMPLETED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, CANONICAL_UNRECONCILED, INTAKE_SOURCE_INVALID or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -9812,6 +10432,16 @@
               }
             },
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -9902,6 +10532,16 @@
               }
             },
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -9992,6 +10632,16 @@
               }
             },
             "description" : "INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "429" : {
             "content" : {
@@ -10152,6 +10802,16 @@
               }
             },
             "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, INTAKE_DISPUTED or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -10242,6 +10902,16 @@
               }
             },
             "description" : "INTAKE_GATE_FAILED, INTAKE_STATE or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -10332,6 +11002,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -10429,6 +11109,16 @@
               }
             },
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -10519,6 +11209,16 @@
               }
             },
             "description" : "OWNER_PROOF_REQUIRED, CANONICAL_UNRECONCILED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -10610,6 +11310,16 @@
               }
             },
             "description" : "INVALID_STATE_TRANSITION (field toStatus; allowedValues lists the statuses the lead's status may move to, except that DUPLICATE may be listed for a lead that other leads name as their original and is still refused: closing such a lead as DUPLICATE answers this code without DUPLICATE in allowedValues) or CONCURRENT_MODIFICATION (field expectedVersion)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -10762,6 +11472,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION (field expectedLeadVersion), SURVEY_ALREADY_SCHEDULED, SURVEY_NOT_ALLOWED (field status or intent, with the allowed values, or field checklist while the current visit's latest revision is SUBMITTED or the cycle has a PASSED not withdrawn from use) or INVALID_STATE_TRANSITION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -10960,6 +11680,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION (field expectedLeadVersion), INVALID_STATE_TRANSITION (field status, allowed ON_HOLD), NO_CURRENT_VISIT or SURVEY_NOT_ALLOWED (field checklist: the survey record allows neither target)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -11184,6 +11914,16 @@
             },
             "description" : "NOT_FOUND: the ward is not in the catalog"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -11381,6 +12121,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION or INVALID_STATE_TRANSITION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -11472,6 +12222,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION (field expectedLeadVersion or expectedAppointmentVersion) or INVALID_STATE_TRANSITION (field status): not scheduled"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -11574,6 +12334,16 @@
             },
             "description" : "CHECKLIST_NOT_ALLOWED (field appointmentId: not the lead's current visit; intent, allowedValues [LONG_TERM_RENT]; status, allowedValues [SURVEY_SCHEDULED]); CHECKLIST_ALREADY_STARTED"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -11675,6 +12445,16 @@
             },
             "description" : "CONCURRENT_MODIFICATION or INVALID_STATE_TRANSITION"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -11775,6 +12555,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION or INVALID_STATE_TRANSITION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -12015,6 +12805,16 @@
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION (field expectedVersion or otherGroupVersions.<group>)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -12116,6 +12916,16 @@
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION (field expectedVersion or otherGroupVersions.<group>)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -12216,6 +13026,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION (field expectedVersion); CHECKLIST_DECISION_NOT_ALLOWED (fields status, lead.status, lead.intentCycle, visit, media.serving, and for PASSED hazards, evidence.rejected, evidence.unavailable, appointment, evidence.coverage)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -12307,6 +13127,16 @@
               }
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION (field expectedVersion or otherGroupVersions.<group>)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -12408,6 +13238,16 @@
               }
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION (field expectedVersion or otherGroupVersions.<group>)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -12896,6 +13736,16 @@
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION (field expectedVersion or otherGroupVersions.<group>)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -12996,6 +13846,16 @@
               }
             },
             "description" : "CONCURRENT_MODIFICATION (field expectedVersion); SURVEY_NOT_ALLOWED (field checklist): the revision is not the current PASSED of the lead's cycle; INVALID_STATE_TRANSITION (field status): the lead is neither QUALIFIED nor ON_HOLD"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           }
         },
         "security" : [ {
@@ -13087,6 +13947,16 @@
               }
             },
             "description" : "CHECKLIST_NOT_ALLOWED (field status); CHECKLIST_ALREADY_STARTED: a later revision exists"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -13189,6 +14059,16 @@
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION (field expectedVersion or otherGroupVersions.<group>)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -13290,6 +14170,16 @@
             },
             "description" : "CHECKLIST_READ_ONLY; CHECKLIST_TAKEOVER_REQUIRED; CONCURRENT_MODIFICATION (field expectedVersion); CHECKLIST_SUBMISSION_NOT_AVAILABLE (field submission); CHECKLIST_NOT_READY (one error per failing gate: appointment, readiness.missing, media.pending, media.limit, media.unavailable)"
           },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
           "422" : {
             "content" : {
               "*/*" : {
@@ -13390,6 +14280,16 @@
               }
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_NOT_ALLOWED (field holder): the caller already holds it; CONCURRENT_MODIFICATION (field expectedVersion)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -13570,6 +14470,16 @@
               }
             },
             "description" : "CHECKLIST_READ_ONLY (the reason is on the next read); CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION (field expectedVersion or otherGroupVersions.<group>)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {
@@ -14407,6 +15317,16 @@
               }
             },
             "description" : "No such account"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
           "422" : {
             "content" : {

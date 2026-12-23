@@ -109,7 +109,7 @@ public class JWTProvider implements AccessTokenIssuerPort {
         } catch (ExpiredJwtException exception) {
             log.debug("Rejected expired access token");
         } catch (JwtException | IllegalArgumentException exception) {
-            log.warn("Rejected invalid access token: {}", exception.getMessage());
+            log.warn("Rejected invalid access token: {}", exception.getClass().getSimpleName());
         }
         return Optional.empty();
     }
