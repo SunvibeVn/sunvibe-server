@@ -61,6 +61,13 @@ class ListingCodeNormalizerTest {
                 "TD-7K3M-Q9TX1", "7K3M-Q9TXY", "TD-7K3M-Q9TX\u0000", "TD-7K3M\tQ9TX!", "", "   ", null);
     }
 
+    /** SV-379 (3): the long s, the dotless i and the sharp s have capitals of the alphabet or of another length. */
+    @Test
+    void normalize_letterOutsideAsciiWithAsciiCapital_malformed() {
+        assertEach(MALFORMED, "TD-7K3M-Q9T\u017F", "TD-7K3M-Q9\u00DF", "\u017FV22222222",
+                "https://sunvibe.vn/properties/nha-td-7k3m-q9t\u017F");
+    }
+
     @Test
     void normalize_ownerRequestCode_ownerRequestNoCode() {
         assertEach(OWNER_REQUEST, "SV-2222-2222", "sv 2222 2222", "SV22222222");
