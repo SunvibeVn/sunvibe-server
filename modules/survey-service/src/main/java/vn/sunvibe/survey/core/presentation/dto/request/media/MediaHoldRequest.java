@@ -9,6 +9,6 @@ import vn.sunvibe.survey.core.domain.model.media.HoldReason;
 public record MediaHoldRequest(
         @JsonProperty(required = true)
         @Schema(nullable = true, description = "SECURITY_INCIDENT: a malicious or exploit-suspected file, or one "
-                + "produced under a decoder CVE; CREDENTIAL_EXPOSURE: a Sunvibe system secret in the photo or caption")
+                + "produced under a decoder CVE; CREDENTIAL_EXPOSURE: a 43space system secret in the photo or caption")
         HoldReason reason) {
 }

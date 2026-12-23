@@ -32,7 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code urlWords} with its pattern, the three dates of format {@code date}, the terms
  * and the features by reference to the staff schemas. Read from
  * {@code /v3/api-docs} with the annotations of {@link ListingPublicationOpenApiTest}, so its context is reused. The staff
- * preview of spec 4.2 too: {@code getListingRevisionPublicPreview}, tag {@code Listing}, no {@code security} entry.
+ * preview of spec 4.2 too: {@code getListingRevisionPublicPreview}, tag {@code Listing}, {@code bearerAuth}.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -150,7 +150,7 @@ class ListingPublicOpenApiTest {
 		assertEquals("[\"WARD\",\"COMMUNE\",\"SPECIAL_ZONE\",null]", properties.path("wardType").path("enum").toString());
 	}
 
-	/** PB-27, spec 4.2: the staff preview, one GET, its id, the tag Listing, no security entry, its five answers. */
+	/** PB-27, spec 4.2: the staff preview, one GET, its id, the tag Listing, bearerAuth, its five answers. */
 	@Test
 	void publicPreview_oneStaffGetWithItsAnswers() {
 		JsonNode path = contract.path("paths").path(PREVIEW_PATH);
@@ -159,7 +159,7 @@ class ListingPublicOpenApiTest {
 
 		assertEquals("getListingRevisionPublicPreview", operation.path("operationId").asString());
 		assertEquals("[\"Listing\"]", operation.path("tags").toString());
-		assertFalse(operation.has("security"), operation.toString());
+		assertEquals("[{\"bearerAuth\":[]}]", operation.path("security").toString(), operation.toString());
 		JsonNode responses = operation.path("responses");
 		assertEquals(List.of("200", "401", "403", "404", "500"), names(responses).stream().sorted().toList());
 		List<String> refs = new ArrayList<>();
