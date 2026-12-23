@@ -22,6 +22,7 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import vn.sunvibe.EmptyTablePlan;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
 import vn.sunvibe.survey.core.application.usecase.media.SurveyPhotoContentUseCase;

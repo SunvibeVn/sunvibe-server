@@ -93,8 +93,7 @@ public final class ListingAccessPolicy {
      * who is the current assignee of the agreement's basis lead. A listing reviewer does not archive.
      */
     public static boolean mayArchive(Set<String> authorities, String viewerId, String assigneeIdOrNull) {
-        return holdsAny(authorities, EVERY_AGREEMENT)
-                || (holdsAny(authorities, CREATORS) && isAssignee(viewerId, assigneeIdOrNull));
+        return mayPause(authorities, viewerId, assigneeIdOrNull);
     }
 
     /**

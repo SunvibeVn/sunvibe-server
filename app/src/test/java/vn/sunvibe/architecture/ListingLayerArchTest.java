@@ -148,8 +148,9 @@ class ListingLayerArchTest {
 		assertThat(all.contain(useCase)).isTrue();
 
 		assertAll(
-				() -> noClasses().that().doNotHaveSimpleName("ListingEvaluationJob")
-						.and().doNotHaveSimpleName("ListingEvaluationService")
+				() -> noClasses().that()
+						.doNotHaveFullyQualifiedName(ROOT + ".infrastructure.scheduling.ListingEvaluationJob")
+						.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingEvaluationService")
 						.and().doNotHaveFullyQualifiedName(useCase)
 						.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
 						.check(all),
@@ -170,8 +171,9 @@ class ListingLayerArchTest {
 			String useCase = ROOT + ".application.usecase." + topic + "UseCase";
 			return Stream.<Executable>of(
 					() -> assertThat(all.contain(useCase)).isTrue(),
-					() -> noClasses().that().doNotHaveSimpleName(topic + "Job")
-							.and().doNotHaveSimpleName(topic + "Service")
+					() -> noClasses().that()
+							.doNotHaveFullyQualifiedName(ROOT + ".infrastructure.scheduling." + topic + "Job")
+							.and().doNotHaveFullyQualifiedName(ROOT + ".application.service." + topic + "Service")
 							.and().doNotHaveFullyQualifiedName(useCase)
 							.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
 							.check(all),
@@ -246,13 +248,15 @@ class ListingLayerArchTest {
 				"claimEvaluationLease", "releaseEvaluationLease");
 
 		assertAll(
-				() -> noClasses().that().doNotHaveSimpleName("ListingEvaluationService")
+				() -> noClasses().that()
+						.doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingEvaluationService")
 						.should().callMethodWhere(DescribedPredicate.describe(
 								"a call of the listing job's repository methods",
 								(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
 										&& jobMethods.contains(call.getName())))
 						.check(all),
-				() -> noClasses().that().doNotHaveSimpleName("ListingSignalService")
+				() -> noClasses().that()
+						.doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingSignalService")
 						.should().callMethodWhere(DescribedPredicate.describe("a call of the fingerprint delete",
 								(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
 										&& call.getName().equals("deleteFingerprints")))
