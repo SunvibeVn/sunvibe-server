@@ -5,15 +5,18 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** SV-444: sixty group saves at once and one more each second, per user. */
+/** SV-444: sixty group saves at once and one more each second, and four in progress at the same time, per user. */
 class ChecklistSaveLimiterTest {
 
     private static final String A = "01JSALEAAAAAAAAAAAAAAAAAAA";
@@ -84,9 +87,72 @@ class ChecklistSaveLimiterTest {
     }
 
     @Test
+    void take_fourInProgress_theFifthWaitsForOneToEnd() {
+        List<ChecklistSaveLimiter.Lease> open = open(A, 4);
+
+        assertEquals(2, retryAfter(A));
+        limiter.take(B).close();
+        open.get(0).close();
+        ChecklistSaveLimiter.Lease again = limiter.take(A);
+        assertEquals(2, retryAfter(A));
+
+        open.get(0).close();
+        assertEquals(2, retryAfter(A), "a second close of one save ends no other");
+        again.close();
+        open.forEach(ChecklistSaveLimiter.Lease::close);
+        assertEquals(4, open(A, 4).size());
+    }
+
+    /** Four saves in progress, then many refused: 56 of the sixty are left. */
+    @Test
+    void take_refusedForTheSavesInProgress_costsNothingOfTheMinute() {
+        List<ChecklistSaveLimiter.Lease> open = open(A, 4);
+        for (int i = 0; i < 100; i++) {
+            retryAfter(A);
+        }
+
+        open.forEach(ChecklistSaveLimiter.Lease::close);
+
+        assertEquals(56, takes(A, 100));
+    }
+
+    /** A save refused for the minute is not in progress. */
+    @Test
+    void take_refusedForTheMinute_isNotInProgress() {
+        takes(A, 60);
+        for (int i = 0; i < 10; i++) {
+            retryAfter(A);
+        }
+        pass(4_000);
+
+        assertEquals(4, open(A, 4).size());
+    }
+
+    @Test
+    void take_manyThreads_neverMoreThanFourInProgress() {
+        limiter = limiter(100_000);
+        AtomicInteger inProgress = new AtomicInteger();
+        AtomicInteger most = new AtomicInteger();
+
+        IntStream.range(0, 5_000).parallel().forEach(i -> {
+            try (ChecklistSaveLimiter.Lease lease = limiter.take(A)) {
+                most.accumulateAndGet(inProgress.incrementAndGet(), Math::max);
+                LockSupport.parkNanos(20_000);
+                inProgress.decrementAndGet();
+            } catch (ChecklistRateLimitedException e) {
+                // the others hold the four
+            }
+        });
+
+        assertTrue(most.get() <= 4, "at most " + most.get());
+        assertEquals(4, open(A, 4).size());
+    }
+
+    @Test
     void take_manyAtOnce_givesExactlyTheLimit() {
         AtomicInteger taken = new AtomicInteger();
 
+        limiter = new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1_000), () -> nanos);
         IntStream.range(0, 2_000).parallel().forEach(i -> taken.addAndGet(takes(A, 1)));
 
         assertEquals(60, taken.get());
@@ -94,23 +160,28 @@ class ChecklistSaveLimiterTest {
 
     @Test
     void settings_belowOne_areRefused() {
-        assertThrows(IllegalArgumentException.class, () -> new ChecklistSaveSettings(0));
-        assertDoesNotThrow(() -> new ChecklistSaveSettings(1));
+        assertThrows(IllegalArgumentException.class, () -> new ChecklistSaveSettings(0, 1));
+        assertThrows(IllegalArgumentException.class, () -> new ChecklistSaveSettings(1, 0));
+        assertDoesNotThrow(() -> new ChecklistSaveSettings(1, 1));
     }
 
     private ChecklistSaveLimiter limiter(int perMinute) {
-        return new ChecklistSaveLimiter(new ChecklistSaveSettings(perMinute), () -> nanos);
+        return new ChecklistSaveLimiter(new ChecklistSaveSettings(perMinute, 4), () -> nanos);
     }
 
     private void pass(long millis) {
         nanos += TimeUnit.MILLISECONDS.toNanos(millis);
     }
 
+    private List<ChecklistSaveLimiter.Lease> open(String userId, int saves) {
+        return IntStream.range(0, saves).mapToObj(i -> limiter.take(userId)).toList();
+    }
+
     private int takes(String userId, int tries) {
         int taken = 0;
         for (int i = 0; i < tries; i++) {
             try {
-                limiter.take(userId);
+                limiter.take(userId).close();
                 taken++;
             } catch (ChecklistRateLimitedException e) {
                 // counted by its absence

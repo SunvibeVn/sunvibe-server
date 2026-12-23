@@ -242,15 +242,16 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     }
 
     /**
-     * Saves one group: one of the caller's saves is taken (SV-444), whatever becomes of it; then the body is checked,
-     * which needs no connection; then one transaction for the save and its answer.
+     * Saves one group: one of the caller's saves is taken (SV-444), whatever becomes of it, and is in progress until this
+     * returns; then the body is checked, which needs no connection; then one transaction for the save and its answer.
      */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistView save(SurveyViewer viewer, SaveChecklistGroupCommand command) {
-        saveLimiter.take(viewer.userId());
-        CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
-        return saveTransaction.execute(status -> saveInTransaction(viewer, command, checked, now()));
+        try (ChecklistSaveLimiter.Lease inProgress = saveLimiter.take(viewer.userId())) {
+            CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
+            return saveTransaction.execute(status -> saveInTransaction(viewer, command, checked, now()));
+        }
     }
 
     /**

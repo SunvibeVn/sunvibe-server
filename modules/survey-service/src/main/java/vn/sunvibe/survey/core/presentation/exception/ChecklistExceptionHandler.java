@@ -66,7 +66,7 @@ final class ChecklistExceptionHandler {
         return conflict(ErrorCode.CHECKLIST_ALREADY_STARTED, e.getMessage());
     }
 
-    /** SV-444: the caller has no group save left; no entry, for the whole request is refused. */
+    /** SV-444: the caller has no group save left or too many in progress; no entry, for the whole request is refused. */
     static ResponseEntity<ErrorResponse<ValidationError>> handleChecklistRateLimited(ChecklistRateLimitedException e) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
                 .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))

@@ -360,6 +360,8 @@ app:
       # The group saves of a checklist (SV-444): this many at once for each user, filled again evenly over a minute; the
       # seven groups share them, and each application instance counts for itself, like app.security.rate-limit
       saves-per-minute: 60
+      # How many of them may be in progress at the same time for each user; a page of the web app sends one at a time
+      saves-in-progress: 4
     media:
       # Survey photos (survey-media spec A-1, 5.1): uploads stay off in every committed profile until the owner's
       # go-live act (spec 9.4); with every adapter none no photo can exist and nothing is scheduled.

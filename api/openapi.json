@@ -3003,7 +3003,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province is repeated, more than 10 wards are given, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value; MALFORMED_REQUEST: the query cannot be read",
+            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province is repeated, more than 10 wards are given, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value",
             "headers" : {
               "Cache-Control" : {
                 "description" : "no-store on every answer of the path",
@@ -3390,7 +3390,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: status (with its allowedValues), page, size or endsWithin30Days; MALFORMED_REQUEST: the query cannot be read"
+            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: status (with its allowedValues), page, size or endsWithin30Days"
           },
           "401" : {
             "content" : {
@@ -4347,7 +4347,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: page or size; MALFORMED_REQUEST: the query cannot be read"
+            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: page or size"
           },
           "401" : {
             "content" : {
@@ -5222,7 +5222,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry naming the parameter whose value is unreadable, never the value; also for a cursor that names no listing of a SALE's own (read the first answer again); MALFORMED_REQUEST: the query cannot be read"
+            "description" : "VALIDATION_FAILED: one entry naming the parameter whose value is unreadable, never the value; also for a cursor that names no listing of a SALE's own (read the first answer again)"
           },
           "401" : {
             "content" : {
@@ -5465,7 +5465,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: code is missing, blank or longer than 300 characters; one entry naming code, never the value; MALFORMED_REQUEST: the query cannot be read"
+            "description" : "VALIDATION_FAILED: code is missing, blank or longer than 300 characters; one entry naming code, never the value"
           },
           "401" : {
             "content" : {
@@ -6135,7 +6135,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry, cursor, when it is not 26 characters of 0-9 and A-Z; never the value; MALFORMED_REQUEST: the query cannot be read"
+            "description" : "VALIDATION_FAILED: one entry, cursor, when it is not 26 characters of 0-9 and A-Z; never the value"
           },
           "401" : {
             "content" : {
@@ -8014,7 +8014,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: field breaksRules (neither true nor false); answered before the role; MALFORMED_REQUEST: the query cannot be read"
+            "description" : "VALIDATION_FAILED: field breaksRules (neither true nor false); answered before the role"
           },
           "401" : {
             "content" : {
@@ -12833,7 +12833,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -12963,7 +12963,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -13194,7 +13194,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -13324,7 +13324,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -13840,7 +13840,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -14182,7 +14182,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -14613,7 +14613,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",

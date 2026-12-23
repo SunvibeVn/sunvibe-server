@@ -63,8 +63,8 @@ public class SurveyChecklistController {
     private static final String SAVE_409 = "CHECKLIST_READ_ONLY (the reason is on the next read); "
             + "CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION "
             + "(field expectedVersion or otherGroupVersions.<group>)";
-    private static final String SAVE_429 = "RATE_LIMITED: too many group saves of this caller, those of every group and "
-            + "checklist together; no entry";
+    private static final String SAVE_429 = "RATE_LIMITED: too many group saves of this caller in a short time or at the "
+            + "same time, those of every group and checklist together; no entry";
 
     /**
      * GET /api/v1/staff/survey-checklists/{checklistId}

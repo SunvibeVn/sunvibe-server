@@ -162,6 +162,54 @@ class SurveyChecklistCommandServiceSaveTest {
         assertPaths(() -> save(SALE_B, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
     }
 
+    /** SV-444: a save is in progress from before its body is read; the harness allows one for each user. */
+    @Test
+    void save_whileAnotherOfTheUserIsInProgress_isRefused() {
+        start(SALE_A);
+        List<DimensionsSpace> spaces = new AbstractList<>() {
+            @Override
+            public DimensionsSpace get(int index) {
+                assertThrows(ChecklistRateLimitedException.class, () -> save(SALE_A, ChecklistGroup.PARTS, 0L, null, null));
+                assertPaths(() -> save(SALE_B, ChecklistGroup.PARTS, 0L, null, null), "content");
+                h.journal.add("body:read");
+                return dimensions(SPACE_1).spaces().get(index);
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, new DimensionsContent(spaces), null);
+
+        assertTrue(h.journal.contains("body:read"));
+    }
+
+    /** SV-444: whatever becomes of a save, it is no longer in progress; the harness allows one for each user. */
+    @Test
+    void save_everyOutcome_endsTheSaveInProgress() {
+        start(SALE_A);
+
+        assertPaths(() -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
+        assertThrows(ChecklistNotFoundException.class, () -> h.commands.save(own(SALE_A), new SaveChecklistGroupCommand(
+                "01JUNKNOWNAAAAAAAAAAAAAAAA", ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, dimensions(SPACE_1))));
+        assertThrows(IllegalStateException.class, () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L,
+                new DimensionsContent(new AbstractList<>() {
+                    @Override
+                    public DimensionsSpace get(int index) {
+                        throw new IllegalStateException("unexpected");
+                    }
+
+                    @Override
+                    public int size() {
+                        return 1;
+                    }
+                }), null));
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
+    }
+
     /** The entries of a body are read for the check before the transaction begins, and stored within it. */
     @Test
     void save_bodyIsCheckedBeforeTheTransaction_andStoredWithinIt() {

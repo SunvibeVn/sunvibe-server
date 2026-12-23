@@ -2,7 +2,7 @@ package vn.sunvibe.survey.core.application.exception.checklist;
 
 import java.io.Serial;
 
-/** The caller has used the group saves of the minute: 429 RATE_LIMITED with {@code Retry-After} in seconds (SV-444). */
+/** The caller has no group save left or too many in progress: 429 RATE_LIMITED with {@code Retry-After} in seconds (SV-444). */
 public class ChecklistRateLimitedException extends RuntimeException {
 
     @Serial

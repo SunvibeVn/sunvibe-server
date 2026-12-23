@@ -7,22 +7,32 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimit
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
 /**
- * The group saves of each user (SV-444): a bucket of {@link ChecklistSaveSettings#perMinute()} saves that fills again
- * evenly over a minute, shared by the seven groups of every checklist. A refused save and one that changes nothing
- * count too; a request whose JSON cannot be read as a save never comes here. In memory: each instance counts for itself
- * (SV-017), and a restart gives every user a full bucket. One entry per staff account that saved, so nothing is evicted.
+ * The group saves of each user (SV-444), those of the seven groups of every checklist together. A bucket of
+ * {@link ChecklistSaveSettings#perMinute()} saves fills again evenly over a minute, and at most
+ * {@link ChecklistSaveSettings#inProgress()} of them are in progress at the same time. A refused save and one that
+ * changes nothing count too; a request whose JSON cannot be read as a save never comes here. In memory: each instance
+ * counts for itself (SV-017), and a restart gives every user a full bucket. One entry per staff account that saved, so
+ * nothing is evicted.
  */
 @Component
 public class ChecklistSaveLimiter {
 
+    /** A save in progress ends within seconds. */
+    private static final long RETRY_AFTER_ONE_IN_PROGRESS_SECONDS = 2;
+
     private final long nanosPerSave;
     private final long nanosOfAFullBucket;
+    private final int mostInProgress;
     private final LongSupplier nanoTime;
-    /** Per user, the moment their bucket is full again. */
-    private final Map<String, Long> fullAt = new ConcurrentHashMap<>();
+    private final Map<String, Saves> perUser = new ConcurrentHashMap<>();
+
+    /** The moment the bucket of a user is full again, and their saves in progress. */
+    private record Saves(long fullAt, int inProgress) {
+    }
 
     @Autowired
     public ChecklistSaveLimiter(ChecklistSaveSettings settings) {
@@ -33,24 +43,53 @@ public class ChecklistSaveLimiter {
     public ChecklistSaveLimiter(ChecklistSaveSettings settings, LongSupplier nanoTime) {
         this.nanosPerSave = TimeUnit.MINUTES.toNanos(1) / settings.perMinute();
         this.nanosOfAFullBucket = nanosPerSave * settings.perMinute();
+        this.mostInProgress = settings.inProgress();
         this.nanoTime = nanoTime;
     }
 
     /**
-     * Takes one save of the user.
+     * Takes one save of the user, in progress until the lease is closed.
      *
-     * @throws ChecklistRateLimitedException 429 when the user has none left; it costs nothing
+     * @throws ChecklistRateLimitedException 429 when the user has none left or too many in progress; it costs nothing
      */
-    public void take(String userId) {
-        long[] missing = {0};
-        fullAt.compute(userId, (key, full) -> {
+    public Lease take(String userId) {
+        long[] retryAfterSeconds = {0};
+        perUser.compute(userId, (key, saves) -> {
             long now = nanoTime.getAsLong();
-            long used = full == null ? 0 : Math.max(0, full - now);
-            missing[0] = used + nanosPerSave - nanosOfAFullBucket;
-            return missing[0] > 0 ? full : Long.valueOf(now + used + nanosPerSave);
+            long used = saves == null ? 0 : Math.max(0, saves.fullAt() - now);
+            int inProgress = saves == null ? 0 : saves.inProgress();
+            long missing = used + nanosPerSave - nanosOfAFullBucket;
+            if (missing > 0) {
+                retryAfterSeconds[0] = Math.ceilDiv(missing, TimeUnit.SECONDS.toNanos(1));
+                return saves;
+            }
+            if (inProgress >= mostInProgress) {
+                retryAfterSeconds[0] = RETRY_AFTER_ONE_IN_PROGRESS_SECONDS;
+                return saves;
+            }
+            return new Saves(now + used + nanosPerSave, inProgress + 1);
         });
-        if (missing[0] > 0) {
-            throw new ChecklistRateLimitedException(Math.ceilDiv(missing[0], TimeUnit.SECONDS.toNanos(1)));
+        if (retryAfterSeconds[0] > 0) {
+            throw new ChecklistRateLimitedException(retryAfterSeconds[0]);
+        }
+        return new Lease(userId);
+    }
+
+    /** One save in progress; closing it ends it, once. */
+    public final class Lease implements AutoCloseable {
+
+        private final String userId;
+        private final AtomicBoolean closed = new AtomicBoolean();
+
+        private Lease(String userId) {
+            this.userId = userId;
+        }
+
+        @Override
+        public void close() {
+            if (closed.compareAndSet(false, true)) {
+                perUser.computeIfPresent(userId, (key, saves) -> new Saves(saves.fullAt(), saves.inProgress() - 1));
+            }
         }
     }
 }
