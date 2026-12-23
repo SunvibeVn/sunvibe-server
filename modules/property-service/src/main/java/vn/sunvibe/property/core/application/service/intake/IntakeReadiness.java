@@ -14,6 +14,7 @@ import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
 import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessReason;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessState;
@@ -123,8 +124,8 @@ public class IntakeReadiness {
             marksByLead.put(leadId, sources.markedRevisions(leadId));
             suspensionsByLead.put(leadId, suspensions.findByLeadId(leadId));
         }
-        boolean holdsAlone = ownerHoldsAlone(owner,
-                () -> inventory.currentOwnerIds(propertyId, IntakeCommandSupport.today(now)));
+        boolean holdsAlone = ownerHoldsAlone(owner == null ? null : OwnerRef.user(owner),
+                () -> inventory.currentOwners(propertyId, IntakeCommandSupport.today(now)));
         boolean disputed = disputes.ownerDisputed(propertyId, owner);
         boolean ruledOut = disputes.resultRuledOut(propertyId, self);
         return stopFacts(self, owner, standing.eligible(), onProperty, unitsByIntake, proofByRow, marksByLead,
@@ -191,8 +192,8 @@ public class IntakeReadiness {
      * brokerage-agreement BR-3 (e): the OWNER rows valid today name the property's owner and nobody else. They are read
      * only when the property has an owner.
      */
-    static boolean ownerHoldsAlone(String ownerOrNull, Supplier<List<String>> currentOwnerIds) {
-        return ownerOrNull != null && currentOwnerIds.get().equals(List.of(ownerOrNull));
+    static boolean ownerHoldsAlone(OwnerRef ownerOrNull, Supplier<List<OwnerRef>> currentOwners) {
+        return ownerOrNull != null && currentOwners.get().equals(List.of(ownerOrNull));
     }
 
     /**

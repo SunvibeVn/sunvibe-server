@@ -4,11 +4,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -33,6 +36,12 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
             + " p.ward_code, p.ward, p.street, p.address_norm, p.latitude, p.longitude, p.version, p.intake_id from properties p";
     private static final String UNIT_COLUMNS = "select u.id, u.property_id, u.unit_code, u.location_label, u.version,"
             + " u.availability_state from units u";
+    /**
+     * A user counts once however many rows name them, a landlord record once per row, which the third column keeps apart
+     * (property-create paper-owner spec 4.3).
+     */
+    private static final String OWNER_COLUMNS = "user_id, party_id, case when party_id is null then null else id end as record_row";
+    private static final String OWNER_ORDER = "user_id, party_id, record_row";
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private static final RowMapper<PropertyFacts> PROPERTY = (row, number) -> new PropertyFacts(row.getString("id"),
@@ -134,18 +143,19 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
     }
 
     @Override
-    public List<String> currentOwnerIds(String propertyId, LocalDate today) {
-        return jdbc.queryForList("select distinct user_id from property_ownerships where property_id = ?"
-                        + " and relation_type = 'OWNER' and valid_from <= ? and (valid_to is null or valid_to >= ?) order by user_id",
-                String.class, propertyId, Date.valueOf(today), Date.valueOf(today));
+    public List<OwnerRef> currentOwners(String propertyId, LocalDate today) {
+        return jdbc.query("select distinct " + OWNER_COLUMNS + " from property_ownerships where property_id = ?"
+                        + " and relation_type = 'OWNER' and valid_from <= ? and (valid_to is null or valid_to >= ?)"
+                        + " order by " + OWNER_ORDER,
+                (row, number) -> holder(row), propertyId, Date.valueOf(today), Date.valueOf(today));
     }
 
     @Override
     public List<HoldingFacts> holdingsOn(String propertyId, LocalDate today) {
-        return jdbc.query("select user_id, relation_type, verification_state from property_ownerships where property_id = ?"
-                        + " and valid_from <= ? and (valid_to is null or valid_to >= ?) order by user_id, relation_type",
+        return jdbc.query("select user_id, party_id, relation_type, verification_state from property_ownerships where property_id = ?"
+                        + " and valid_from <= ? and (valid_to is null or valid_to >= ?) order by user_id, party_id, relation_type",
                 (row, number) -> new HoldingFacts(row.getString("user_id"), row.getString("relation_type"),
-                        row.getString("verification_state")),
+                        row.getString("verification_state"), row.getString("party_id")),
                 propertyId, Date.valueOf(today), Date.valueOf(today));
     }
 
@@ -159,17 +169,17 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
     }
 
     @Override
-    public Map<String, List<String>> currentOwnerIdsOf(Collection<String> propertyIds, LocalDate today) {
+    public Map<String, List<OwnerRef>> currentOwnersOf(Collection<String> propertyIds, LocalDate today) {
         if (propertyIds.isEmpty()) {
             return Map.of();
         }
         List<String> ids = List.copyOf(new LinkedHashSet<>(propertyIds));
-        Map<String, List<String>> owners = new HashMap<>();
-        jdbc.query("select distinct property_id, user_id from property_ownerships where property_id in (" + marks(ids) + ")"
-                        + " and relation_type = 'OWNER' and valid_from <= ? and (valid_to is null or valid_to >= ?)"
-                        + " order by property_id, user_id",
+        Map<String, List<OwnerRef>> owners = new HashMap<>();
+        jdbc.query("select distinct property_id, " + OWNER_COLUMNS + " from property_ownerships where property_id in ("
+                        + marks(ids) + ") and relation_type = 'OWNER' and valid_from <= ? and (valid_to is null or valid_to >= ?)"
+                        + " order by property_id, " + OWNER_ORDER,
                 row -> {
-                    owners.computeIfAbsent(row.getString("property_id"), id -> new ArrayList<>()).add(row.getString("user_id"));
+                    owners.computeIfAbsent(row.getString("property_id"), id -> new ArrayList<>()).add(holder(row));
                 }, withDay(ids, today));
         return owners;
     }
@@ -181,15 +191,21 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
         }
         List<String> ids = List.copyOf(new LinkedHashSet<>(propertyIds));
         Map<String, List<HoldingFacts>> holdings = new HashMap<>();
-        jdbc.query("select property_id, user_id, relation_type, verification_state from property_ownerships"
+        jdbc.query("select property_id, user_id, party_id, relation_type, verification_state from property_ownerships"
                         + " where property_id in (" + marks(ids) + ") and valid_from <= ? and (valid_to is null or valid_to >= ?)"
-                        + " order by property_id, user_id, relation_type",
+                        + " order by property_id, user_id, party_id, relation_type",
                 row -> {
                     holdings.computeIfAbsent(row.getString("property_id"), id -> new ArrayList<>())
                             .add(new HoldingFacts(row.getString("user_id"), row.getString("relation_type"),
-                                    row.getString("verification_state")));
+                                    row.getString("verification_state"), row.getString("party_id")));
                 }, withDay(ids, today));
         return holdings;
+    }
+
+    /** Whom an ownership row names: the account, or the landlord record (exactly one of the two is stored). */
+    private static OwnerRef holder(ResultSet row) throws SQLException {
+        String userId = row.getString("user_id");
+        return userId != null ? OwnerRef.user(userId) : OwnerRef.party(row.getString("party_id"));
     }
 
     private static String marks(List<String> ids) {

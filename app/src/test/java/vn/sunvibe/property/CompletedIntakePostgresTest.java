@@ -220,8 +220,8 @@ class CompletedIntakePostgresTest extends IntakeApiTestBase {
 		String d = ids.generateId();
 		ownershipRow(id, d, "CO_OWNER", LocalDate.of(2026, 1, 1), null);
 
-		List<HoldingFacts> expected = Stream.of(new HoldingFacts(a, "OWNER", "UNVERIFIED"),
-						new HoldingFacts(d, "CO_OWNER", "UNVERIFIED"))
+		List<HoldingFacts> expected = Stream.of(new HoldingFacts(a, "OWNER", "UNVERIFIED", null),
+						new HoldingFacts(d, "CO_OWNER", "UNVERIFIED", null))
 				.sorted(Comparator.comparing(HoldingFacts::userId).thenComparing(HoldingFacts::relationType)).toList();
 		assertEquals(expected, inventory.holdingsOn(id, day));
 	}

@@ -20,6 +20,7 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessPolicy;
@@ -118,7 +119,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
         Map<String, OwnerStandingFacts> standings = userIds.isEmpty() ? Map.of()
                 : ownerStandings.ownerStandings(List.copyOf(userIds));
         // 12. the OWNER holders valid today of the properties with an owner (brokerage-agreement BR-3 (e))
-        Map<String, List<String>> ownersByProperty = inventory.currentOwnerIdsOf(propertiesById.values().stream()
+        Map<String, List<OwnerRef>> ownersByProperty = inventory.currentOwnersOf(propertiesById.values().stream()
                         .filter(property -> property.ownerId() != null).map(InventoryReadRepository.PropertyFacts::id).toList(),
                 IntakeCommandSupport.today(now));
         // 13. the dispute rows, as IntakeDisputes reads them per property (E05S6b-P1, P9)
@@ -145,7 +146,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
             IntakeReadiness.otherLeadIds(onProperty, lead.leadId())
                     .forEach(leadId -> marksByLead.put(leadId, answered(sources, leadId).markedRevisions()));
             List<DuplicateCase> naming = disputes.namingByProperty().getOrDefault(propertyId, List.of());
-            boolean holdsAlone = IntakeReadiness.ownerHoldsAlone(owner,
+            boolean holdsAlone = IntakeReadiness.ownerHoldsAlone(owner == null ? null : OwnerRef.user(owner),
                     () -> ownersByProperty.getOrDefault(propertyId, List.of()));
             boolean disputed = IntakeDisputes.ownerDisputedOf(disputes.casesNamingByProperty().get(propertyId),
                     disputes::intake, disputes::proofsOfLead, owner);

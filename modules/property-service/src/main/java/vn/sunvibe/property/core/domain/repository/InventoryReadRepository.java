@@ -1,5 +1,7 @@
 package vn.sunvibe.property.core.domain.repository;
 
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -23,8 +25,22 @@ public interface InventoryReadRepository {
         }
     }
 
-    /** One ownership row of a property, its values as stored (brokerage-agreement BR-4, E05-S1). */
-    record HoldingFacts(String userId, String relationType, String verificationState) {
+    /**
+     * One ownership row of a property, its values as stored (brokerage-agreement BR-4, E05-S1). It names an account or a
+     * landlord record (property-create paper-owner spec 4.3): one of {@code userId} and {@code partyId} is null.
+     */
+    record HoldingFacts(String userId, String relationType, String verificationState, String partyId) {
+
+        /** Whom the row names. */
+        public OwnerRef owner() {
+            return userId != null ? OwnerRef.user(userId) : OwnerRef.party(partyId);
+        }
+
+        /** The relation and the verification only: a log line never carries an owner. */
+        @Override
+        public String toString() {
+            return "HoldingFacts[" + relationType + ", " + verificationState + "]";
+        }
     }
 
     /** One unit as the intake reads it. */
@@ -58,14 +74,16 @@ public interface InventoryReadRepository {
     boolean ownsNow(String propertyId, String userId);
 
     /**
-     * The distinct users with an OWNER ownership row valid on {@code today} on this property, sorted
-     * (brokerage-agreement BR-3 (e), SV-215). A CO_OWNER or AUTHORIZED_REPRESENTATIVE row does not count.
+     * The owners with an OWNER ownership row valid on {@code today} on this property (brokerage-agreement BR-3 (e),
+     * SV-215): the users first, sorted, each once; then a landlord record once per row that names it, so two rows of one
+     * record are never read as a single owner (property-create paper-owner spec 4.3). A CO_OWNER or
+     * AUTHORIZED_REPRESENTATIVE row does not count.
      */
-    List<String> currentOwnerIds(String propertyId, LocalDate today);
+    List<OwnerRef> currentOwners(String propertyId, LocalDate today);
 
     /**
      * Every {@code property_ownerships} row of this property valid on {@code today}, any relation and verification,
-     * ordered by user and relation (brokerage-agreement BR-4, E05-S1).
+     * ordered by user, record and relation, the users first (brokerage-agreement BR-4, E05-S1).
      */
     List<HoldingFacts> holdingsOn(String propertyId, LocalDate today);
 
@@ -73,14 +91,14 @@ public interface InventoryReadRepository {
     List<PropertyFacts> properties(Collection<String> propertyIds);
 
     /**
-     * {@link #currentOwnerIds} of each property in one statement: per property that has any, its distinct users with an
-     * OWNER row valid on {@code today}, sorted; a property with none is absent. An empty input reads nothing.
+     * {@link #currentOwners} of each property in one statement, in the same order; a property with none is absent. An empty
+     * input reads nothing.
      */
-    Map<String, List<String>> currentOwnerIdsOf(Collection<String> propertyIds, LocalDate today);
+    Map<String, List<OwnerRef>> currentOwnersOf(Collection<String> propertyIds, LocalDate today);
 
     /**
      * {@link #holdingsOn} of each property in one statement: per property that has any, its rows valid on {@code today},
-     * ordered by user and relation; a property with none is absent. An empty input reads nothing.
+     * in the same order; a property with none is absent. An empty input reads nothing.
      */
     Map<String, List<HoldingFacts>> holdingsOf(Collection<String> propertyIds, LocalDate today);
 

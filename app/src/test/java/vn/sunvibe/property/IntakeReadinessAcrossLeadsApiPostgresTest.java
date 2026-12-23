@@ -23,6 +23,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
@@ -462,11 +463,11 @@ class IntakeReadinessAcrossLeadsApiPostgresTest extends IntakeApiTestBase {
 		ownershipRow(id, ids.generateId(), "CO_OWNER", LocalDate.of(2026, 1, 1), null);
 		ownership(id, a);
 
-		assertEquals(List.of(a), inventory.currentOwnerIds(id, day));
+		assertEquals(List.of(a), inventory.currentOwners(id, day).stream().map(OwnerRef::id).toList());
 
 		String e = ids.generateId();
 		ownership(id, e);
-		assertEquals(Stream.of(a, e).sorted().toList(), inventory.currentOwnerIds(id, day));
+		assertEquals(Stream.of(a, e).sorted().toList(), inventory.currentOwners(id, day).stream().map(OwnerRef::id).toList());
 	}
 
 	private void ownershipRow(String propertyId, String userId, String relation, LocalDate from, LocalDate toOrNull) {
