@@ -10,6 +10,7 @@ import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -20,6 +21,7 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
@@ -74,6 +76,11 @@ public class MediaSpool implements MediaBodySpool {
     private static final Pattern INSTANCE_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     /** survey-media spec A-17: a body file is gone within an hour of receipt; older earlier-layout files are swept. */
     private static final Duration ABANDONED_AFTER = Duration.ofHours(1);
+    /**
+     * The age after which the running clean-up takes a body of a stopped instance: receiving takes up to 11 minutes and
+     * the clean-up comes every 5 by default, so such a body is gone within the hour of spec A-17 after receipt.
+     */
+    private static final Duration STOPPED_BODY_AGE = Duration.ofMinutes(40);
     /**
      * The lock files held in this JVM. On Linux closing any channel of a file releases every lock the process holds
      * on it, so a lock held here is never opened a second time (several application contexts in one test JVM).
@@ -181,7 +188,7 @@ public class MediaSpool implements MediaBodySpool {
         }
     }
 
-    /** Releases this instance's lock; its directory is swept at the next start of any instance. */
+    /** Releases this instance's lock; the clean-up of a running instance and the next start of any sweep its directory. */
     @PreDestroy
     public synchronized void stop() {
         try {
@@ -243,12 +250,21 @@ public class MediaSpool implements MediaBodySpool {
             if (HELD.contains(otherLock)) {
                 return 0;
             }
+            boolean keyed = fileKey(root) != null;
+            Object before = fileKey(otherLock);
+            if (keyed && before == null) {
+                return 0;
+            }
             try (FileChannel channel = FileChannel.open(otherLock, StandardOpenOption.WRITE)) {
-                FileLock free = tryLock(channel, otherLock);
+                FileLock free = stillAt(otherLock, before, keyed) ? tryLock(channel, otherLock) : null;
                 if (free == null) {
                     return 0;
                 }
                 try {
+                    if (!stillAt(otherLock, before, keyed)) {
+                        // the file was deleted by another sweep and its instance may run again on a new one
+                        return 0;
+                    }
                     kept = deleteBodies(other, olderThan);
                     if (olderThan == null && kept == 0) {
                         Files.deleteIfExists(otherLock);
@@ -315,27 +331,43 @@ public class MediaSpool implements MediaBodySpool {
 
     /**
      * Creates this instance's directory and takes the lock of its lock file, waiting up to {@link #LOCK_WAIT} while
-     * another process holds it. The start-up sweep of another instance may delete that lock file under the lock and then
-     * the empty directory: a lock won on a file no longer there is given back and the directory and the file are made
-     * again. Leaves {@link #lock} null when the lock is still held at the end.
+     * another process holds it. The start-up sweep of another instance may delete that lock file under its lock and then
+     * the empty directory: a lock won on a file that is no longer the one at the path guards nothing, so it is given
+     * back and the directory and the file are made again. Leaves {@link #lock} null when no lock was won in time.
      */
     private void lockOwnDirectory(Path lockFile) throws IOException {
         long started = System.nanoTime();
+        boolean keyed = fileKey(root) != null;
         while (true) {
             FileChannel channel = null;
+            boolean again = false;
             try {
                 Files.createDirectories(directory);
                 restrictToOwner(directory);
+                Object before = fileKey(lockFile);
                 channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                FileLock won = tryLock(channel, lockFile);
-                if (won != null && Files.isRegularFile(lockFile, LinkOption.NOFOLLOW_LINKS)) {
-                    lockChannel = channel;
-                    lock = won;
-                    return;
+                if (keyed && before == null) {
+                    // made by this open: read what it is, then lock it
+                    again = true;
+                } else if (stillAt(lockFile, before, keyed)) {
+                    FileLock won = tryLock(channel, lockFile);
+                    if (won != null && stillAt(lockFile, before, keyed)) {
+                        lockChannel = channel;
+                        lock = won;
+                        channel = null;
+                        return;
+                    }
+                    if (won != null) {
+                        won.release();
+                        again = true;
+                    }
+                } else {
+                    again = true;
                 }
-                channel.close();
-            } catch (NoSuchFileException e) {
-                // the sweep deleted the empty directory between its creation and the open: make it again
+            } catch (NoSuchFileException | FileAlreadyExistsException e) {
+                // a sweep deleted the directory or the file meanwhile: make them again
+                again = true;
+            } finally {
                 if (channel != null) {
                     channel.close();
                 }
@@ -343,13 +375,33 @@ public class MediaSpool implements MediaBodySpool {
             if (System.nanoTime() - started >= LOCK_WAIT.toNanos()) {
                 return;
             }
-            try {
-                Thread.sleep(50);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return;
+            if (!again) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
             }
         }
+    }
+
+    /** The identity of the file (its inode, where the file system has one); null when it is gone or has none. */
+    private static Object fileKey(Path file) {
+        try {
+            return Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Whether the file at the path is still the one read before; where files have no identity (Windows), whether one
+     * is there at all.
+     */
+    private static boolean stillAt(Path file, Object before, boolean keyed) {
+        return keyed ? before != null && before.equals(fileKey(file))
+                : Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS);
     }
 
     /** The lock of this lock file, or null when another process holds it. Package-private so a test can step in. */
@@ -440,8 +492,9 @@ public class MediaSpool implements MediaBodySpool {
 
     /**
      * Deletes left bodies (survey-media spec A-17: a body is gone within an hour of receipt): this instance's own that
-     * are not in use, whatever their age, and those older than an hour in the directories of instances whose lock is
-     * free, keeping their lock file and directory for the start-up sweep. A running instance's directory is never touched;
+     * are not in use, whatever their age, those older than {@link #STOPPED_BODY_AGE} in the directories of instances
+     * whose lock is free, keeping their lock file and directory for the start-up sweep, and those of the earlier layout
+     * older than an hour. A running instance's directory is never touched;
      * once this instance has stopped, its directory may be another's, so nothing is swept. Never throws: it runs on a
      * schedule.
      */
@@ -461,7 +514,7 @@ public class MediaSpool implements MediaBodySpool {
             log.warn("The survey media spool directory could not be swept ({})", e.getClass().getSimpleName());
         }
         try {
-            kept += sweepStoppedInstances(clock.now().minus(ABANDONED_AFTER));
+            kept += sweepStoppedInstances(clock.now().minus(STOPPED_BODY_AGE)) + sweepEarlierLayout();
         } catch (IOException | RuntimeException e) {
             log.warn("The survey media spool directories of stopped instances could not be swept ({})",
                     e.getClass().getSimpleName());
