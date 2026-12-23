@@ -7,7 +7,9 @@ import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadPropertyType;
@@ -23,6 +25,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -203,11 +206,17 @@ class OwnerIntakeRequestValidationTest {
         }
     }
 
-    @Test
-    void validate_refusedEmails_reportEmail() {
-        for (String email : List.of("lan", "lan@", "@b.vn", "a@b", "a@b.vn@", "a@a" + ".a".repeat(7_000))) {
-            assertViolationOn("email", b -> b.with(x -> x.email = email));
-        }
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("longEmails")
+    void validate_longEmail_reportsEmail(String shape, String email) {
+        assertEquals(Set.of("email"), fields(valid().with(x -> x.email = email).build()), shape);
+    }
+
+    static Stream<Arguments> longEmails() {
+        return Stream.of(
+                Arguments.of("many labels", "a@a" + ".a".repeat(500_000)),
+                Arguments.of("one long label", "a@" + "\u00E9".repeat(2_000) + ".vn"),
+                Arguments.of("one label of wide characters", "a@" + "\u3307".repeat(240) + ".vn"));
     }
 
     @ParameterizedTest

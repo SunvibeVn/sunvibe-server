@@ -6,7 +6,6 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -15,6 +14,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadPropertyType;
 import vn.sunvibe.acquisition.core.domain.model.lead.PriceUnit;
 import vn.sunvibe.acquisition.core.presentation.validation.StorableDate;
+import vn.sunvibe.acquisition.core.presentation.validation.EmailAddress;
 import vn.sunvibe.acquisition.core.presentation.validation.StorableText;
 
 import java.math.BigDecimal;
@@ -44,12 +44,13 @@ public record OwnerIntakeRequest(
         @StorableText
         String phone,
 
-        // acquisition-owner-intake spec 6.3: Hibernate @Email accepts a@b, so the domain must also hold a dot. The
-        // domain is a label, a dot and a rest that has no two dots in a row and no dot at its end
-        @Size(max = 254, message = "Email must be at most 254 characters.")
-        @Email(message = "Email is not a valid email address.")
+        // acquisition-owner-intake spec 6.3: the rule of @Email accepts a@b, so the domain must also hold a dot. The
+        // domain is a label, a dot and a rest that has no two dots in a row and no dot at its end;
+        // keep it free of nested repetition, so that it runs in linear time
+        @Size(max = EmailAddress.MAX_LENGTH, message = "Email must be at most 254 characters.")
+        @EmailAddress
         @Pattern(regexp = "|[^@]+@(?![^@]*\\.\\.)[^@.]+\\.[^@]*[^@.]", message = "Email is not a valid email address.")
-        @Schema(example = "lan@example.com", maxLength = 254)
+        @Schema(example = "lan@example.com", maxLength = EmailAddress.MAX_LENGTH, format = "email")
         @StorableText
         String email,
 
