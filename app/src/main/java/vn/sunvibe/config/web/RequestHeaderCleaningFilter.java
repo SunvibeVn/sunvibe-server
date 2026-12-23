@@ -16,6 +16,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpServletResponseWrapper;
 
 /**
  * Cleans a header value before anything reads it: each control character but the tab becomes {@link #REPLACEMENT}. Such
@@ -25,9 +26,14 @@ import jakarta.servlet.http.HttpServletResponse;
  * A cleaned value never equals a value a client can send: the replacement is outside the one-byte characters a header is
  * read in. So cleaning turns no refused token, key or origin into an accepted one; a printable replacement could.
  * <p>
+ * An answer can repeat a request value in a header of its own (CORS repeats the headers a preflight asks for), and the
+ * server cannot write the replacement there. There a question mark takes its place, since nothing compares an answer's
+ * header with a credential.
+ * <p>
  * Runs after {@link CorrelationIdFilter}, which checks its own header against a fixed form, and before the rate limit and
- * Spring Security. A request without such a character, the usual one, passes as the same object. Cookies, the remote
- * address and the body are the container's and are not touched.
+ * Spring Security. A request without such a character, the usual one, passes with its response as the same
+ * objects. Cookies, the remote address and the body are the container's and are not touched, and {@code getIntHeader} and
+ * {@code getDateHeader} still parse the container's value.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 5)
@@ -39,7 +45,11 @@ public class RequestHeaderCleaningFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        chain.doFilter(needsCleaning(request) ? new CleanedHeadersRequest(request) : request, response);
+        if (needsCleaning(request)) {
+            chain.doFilter(new CleanedHeadersRequest(request), new RepeatedValuesResponse(response));
+        } else {
+            chain.doFilter(request, response);
+        }
     }
 
     /** The container's error dispatch starts from its own request again, not from the cleaned one. */
@@ -108,6 +118,32 @@ public class RequestHeaderCleaningFilter extends OncePerRequestFilter {
         @Override
         public String getContentType() {
             return clean(super.getContentType());
+        }
+    }
+
+    private static final class RepeatedValuesResponse extends HttpServletResponseWrapper {
+
+        private RepeatedValuesResponse(HttpServletResponse response) {
+            super(response);
+        }
+
+        @Override
+        public void setHeader(String name, String value) {
+            super.setHeader(name, writable(value));
+        }
+
+        @Override
+        public void addHeader(String name, String value) {
+            super.addHeader(name, writable(value));
+        }
+
+        @Override
+        public void setContentType(String type) {
+            super.setContentType(writable(type));
+        }
+
+        private static String writable(String value) {
+            return value == null ? null : value.replace(REPLACEMENT, '?');
         }
     }
 }

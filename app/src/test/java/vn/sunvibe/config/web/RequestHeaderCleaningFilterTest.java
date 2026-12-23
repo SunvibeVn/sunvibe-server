@@ -20,6 +20,7 @@ import org.springframework.security.web.firewall.StrictHttpFirewall;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import vn.sunvibe.auth.core.infrastructure.security.ratelimit.RateLimitFilter;
 
 /** A header value is cleaned before it is read, and a request that needs no cleaning is not changed at all. */
@@ -44,7 +45,12 @@ class RequestHeaderCleaningFilterTest {
         request.addHeader("X-Vietnamese", oneCharacterPerByte("Cà phê"));
         request.addHeader("X-Empty", "");
 
-        assertSame(request, filtered(request));
+        MockFilterChain chain = new MockFilterChain();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request, response, chain);
+
+        assertSame(request, chain.getRequest());
+        assertSame(response, chain.getResponse());
     }
 
     @Test
@@ -88,6 +94,25 @@ class RequestHeaderCleaningFilterTest {
         assertNull(read.getHeader("X-Missing"));
         assertFalse(read.getHeaders("X-Missing").hasMoreElements());
         assertEquals(Collections.list(request.getHeaderNames()), Collections.list(read.getHeaderNames()));
+    }
+
+    /** CORS, for one, repeats a request value; the server cannot write the replacement character into a header. */
+    @Test
+    void answerThatRepeatsACleanedValue_holdsOnlyCharactersTheServerCanWrite() throws Exception {
+        request.addHeader("X-Any", "a\u0085b");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (read, answer) -> {
+            String value = ((HttpServletRequest) read).getHeader("X-Any");
+            ((HttpServletResponse) answer).setHeader("X-Set", value);
+            ((HttpServletResponse) answer).addHeader("X-Added", value);
+            ((HttpServletResponse) answer).addHeader("X-Added", "plain");
+            answer.setContentType("text/plain;v=\"" + value + "\"");
+        });
+
+        assertEquals("a?b", response.getHeader("X-Set"));
+        assertEquals(List.of("a?b", "plain"), response.getHeaders("X-Added"));
+        assertEquals("text/plain;v=\"a?b\"", response.getContentType());
     }
 
     /** The firewall of Spring Security refuses a control character with an exception when the value is read. */

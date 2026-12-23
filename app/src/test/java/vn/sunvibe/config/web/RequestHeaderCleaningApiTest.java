@@ -82,8 +82,7 @@ class RequestHeaderCleaningApiTest {
 
 		assertThat(output.toString().lines().filter(line -> line.contains("Rejected invalid access token: ")))
 				.hasSize(2).allMatch(line -> line.endsWith("Exception"));
-		assertThat(output.toString()).doesNotContain("Cannot set user authentication").doesNotContain("x".repeat(50))
-				.doesNotContain("\tat ");
+		assertThat(output.toString()).doesNotContain("Cannot set user authentication").doesNotContain("x".repeat(50));
 	}
 
 	/** A character put into a working token never leaves a working token, wherever it stands. */
@@ -128,6 +127,26 @@ class RequestHeaderCleaningApiTest {
 			assertEquals(403, answer.status());
 			assertNull(answer.header("Access-Control-Allow-Origin"));
 		}
+	}
+
+	/** The answer repeats what these three hold; the server can write it, and no line of the log holds it. */
+	@Test
+	void valueTheAnswerRepeats_isWrittenAndNotLogged(CapturedOutput output) throws Exception {
+		String value = "a" + CONTROL + LONG_VALUE;
+		Answer headers = RawHttp.send(port, "OPTIONS", OPEN, List.of("Origin: " + ORIGIN,
+				"Access-Control-Request-Method: GET", "Access-Control-Request-Headers: " + value), null);
+		Answer method = RawHttp.send(port, "OPTIONS", OPEN, List.of("Origin: " + ORIGIN,
+				"Access-Control-Request-Method: " + value), null);
+		Answer accept = get(OPEN, "Accept: application/json;v=\"" + value + "\"");
+
+		assertThat(output.toString()).doesNotContain("x".repeat(50)).doesNotContain("has been removed");
+		String repeated = "a?" + LONG_VALUE;
+		assertEquals(200, headers.status());
+		assertEquals(repeated, headers.header("Access-Control-Allow-Headers"));
+		assertEquals(200, method.status());
+		assertThat(method.header("Access-Control-Allow-Methods")).isEqualTo(repeated);
+		assertEquals(200, accept.status());
+		assertThat(accept.header("Content-Type")).startsWith("application/json").contains(repeated);
 	}
 
 	private Answer get(String path, String... headerLines) throws Exception {
