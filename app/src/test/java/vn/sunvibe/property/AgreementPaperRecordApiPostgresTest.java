@@ -443,7 +443,7 @@ class AgreementPaperRecordApiPostgresTest extends IntakeApiTestBase {
 		bounds.put("sunvibeSignatoryName", 100);
 		bounds.put("sunvibeSignatoryTitle", 100);
 		for (Map.Entry<String, Integer> bound : bounds.entrySet()) {
-			for (Object value : Arrays.asList(null, "", "   ", "Q".repeat(bound.getValue() + 1), "A\u0000B", "A‮B")) {
+			for (Object value : Arrays.asList(null, "", "   ", "Q".repeat(bound.getValue() + 1), "A\u0000B", "A\u202EB")) {
 				Map<String, Object> document = document("CONTRACT");
 				document.put(bound.getKey(), value);
 				assertField(record(sale, current, document, one), "document." + bound.getKey(), value);
@@ -801,7 +801,7 @@ class AgreementPaperRecordApiPostgresTest extends IntakeApiTestBase {
 		}
 		long dataVersion = rowVersion(chain.agreementId());
 
-		for (String reason : List.of("r".repeat(501), "Owner‮abroad", "Owner\u0000abroad")) {
+		for (String reason : List.of("r".repeat(501), "Owner\u202Eabroad", "Owner\u0000abroad")) {
 			assertField(notSigned(sale, chain, reason), "reason", reason);
 		}
 		assertField(notSigned(sale, chain.agreementId(), dataVersion, 0, ABSENT), "versionNo", null);

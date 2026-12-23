@@ -79,7 +79,7 @@ class ActivationDecisionTest {
 
     @Test
     void refused_noteTooLongOrHidden_refusedOnNote() {
-        for (String note : List.of("a".repeat(501), "Rent‮differs", "Rent\u0000differs")) {
+        for (String note : List.of("a".repeat(501), "Rent\u202Ediffers", "Rent\u0000differs")) {
             AgreementContentException refused = assertThrows(AgreementContentException.class,
                     () -> ActivationDecision.refused("M1", AT, ActivationRefusalType.DOCUMENT_DIFFERS, note));
             assertEquals("note", refused.field());

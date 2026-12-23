@@ -24,6 +24,7 @@ import vn.sunvibe.auth.core.domain.model.user.vo.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -47,6 +48,29 @@ class JWTProviderTest {
 
     private Claims claimsOf(String token) {
         return provider.validateTokenAndGetJws(token).orElseThrow().getPayload();
+    }
+
+    /** auth-email-access hardening spec 4.5, HS-12: HMAC-SHA256 needs a key of 256 bits (RFC 7518 section 3.2). */
+    @Test
+    void signingKey_31Bytes_refusedWithoutItsValue_32BytesAccepted() {
+        String tooShort = Base64.getEncoder().encodeToString(new byte[31]);
+
+        IllegalStateException refusal =
+                assertThrows(IllegalStateException.class, () -> new JWTProvider(tooShort, 60));
+
+        assertTrue(refusal.getMessage().contains("JWT_SECRET"));
+        assertFalse(refusal.getMessage().contains(tooShort));
+        assertDoesNotThrow(() -> new JWTProvider(Base64.getEncoder().encodeToString(new byte[32]), 60));
+    }
+
+    /** The refusal names the variable and holds nothing of the value, the text of the decoder included. */
+    @ParameterizedTest
+    @ValueSource(strings = {"not base64 at all, but long enough to be a key", "____________________________________________"})
+    void signingKey_notBase64_refusedWithoutItsValue(String text) {
+        IllegalStateException refusal = assertThrows(IllegalStateException.class, () -> new JWTProvider(text, 60));
+
+        assertEquals("JWT_SECRET (app.jwt.secret) must be base64 of at least 32 bytes", refusal.getMessage());
+        assertNull(refusal.getCause());
     }
 
     @Test

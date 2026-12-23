@@ -174,6 +174,7 @@ class JsonBodyLimitApiPostgresTest {
 					.header("Content-Type", "text/plain").POST(body(login(MIB_1 + 1), false)).build());
 
 			assertThat(result.status()).as(result.rawBody()).isEqualTo(415);
+			assertThat(result.body().path("code").asString()).isEqualTo("MALFORMED_REQUEST");
 		}
 	}
 
