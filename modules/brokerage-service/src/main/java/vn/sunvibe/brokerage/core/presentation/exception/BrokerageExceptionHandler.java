@@ -32,6 +32,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import static vn.sunvibe.shared.exception.ApiErrorSupport.isClientDisconnect;
+
 /**
  * ADR-010 error bodies of the brokerage agreement endpoints: the eligibility read (E05-S1 spec 4, plan decision
  * E05S1-P5), the agreement create and detail (E05-S2 spec 4, plan decision E05S2-P2), and the agreement list and history
@@ -144,9 +146,10 @@ public class BrokerageExceptionHandler {
     /**
      * Same rules as the administrative area handler: Spring Security exceptions are rethrown so the 401 and 403 keep
      * their own bodies; a Spring MVC error with a client status (for example 405 for a wrong method) keeps its status
-     * and headers, with {@code MALFORMED_REQUEST} and no log line. Anything else is a server error whose details stay
-     * out of the response. Its log line has the exception class and the correlation id only: no message and no stack
-     * trace, because those can carry request data.
+     * and headers, with {@code MALFORMED_REQUEST} and no log line. A client that closed the connection reads no answer
+     * and is no error (SV-285). Anything else is a server error whose details stay out of the response. Its log line has
+     * the exception class and the correlation id only: no message and no stack trace, because those can carry request
+     * data.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleUnexpected(Exception e) throws Exception {
@@ -158,6 +161,11 @@ public class BrokerageExceptionHandler {
             return ResponseEntity.status(springError.getStatusCode())
                     .headers(springError.getHeaders())
                     .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, REQUEST_NOT_PROCESSED_MESSAGE, List.of()));
+        }
+        if (isClientDisconnect(e)) {
+            log.debug("The client left a brokerage agreement request: {} (correlationId={})", e.getClass().getName(),
+                    CorrelationId.current());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
         log.error("Unexpected error in brokerage agreement eligibility: {} (correlationId={})",
                 e.getClass().getName(), CorrelationId.current());

@@ -24,4 +24,10 @@ public record BrokerageAgreementFeePolicyInput(
         @Min(0) @Max(180)
         @Schema(nullable = true, minimum = "0", maximum = "180", description = "Days after the agreement ends")
         Integer protectionDays) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementFeePolicyInput[hidden]";
+    }
 }

@@ -17,4 +17,10 @@ public record BrokerageAgreementFeeTierInput(
         @NotNull @Min(1) @Max(300)
         @Schema(minimum = "1", maximum = "300", description = "Percent of one month's rent of the signed lease")
         Integer percent) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementFeeTierInput[hidden]";
+    }
 }

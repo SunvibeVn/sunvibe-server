@@ -22,4 +22,10 @@ public record BrokerageAgreementFeePolicyResponse(
         BrokerageAgreementEarlyLeaseEndResponse earlyLeaseEnd,
         @Schema(nullable = true, description = "Days after the agreement ends")
         Integer protectionDays) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementFeePolicyResponse[hidden]";
+    }
 }

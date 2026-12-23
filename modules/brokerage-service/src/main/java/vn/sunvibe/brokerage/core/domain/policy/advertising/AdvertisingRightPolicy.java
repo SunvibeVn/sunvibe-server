@@ -37,6 +37,12 @@ public final class AdvertisingRightPolicy {
      */
     public record ConditionFacts(EligibilityPolicy.Basis basisEntryOrNull, EligibilityPolicy.Owner owner,
                                  String declaredOwnerIdOrNull) {
+
+        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        @Override
+        public String toString() {
+            return "ConditionFacts[" + basisEntryOrNull + ", " + owner + "]";
+        }
     }
 
     /**

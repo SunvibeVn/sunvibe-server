@@ -29,4 +29,10 @@ public record BrokerageAgreementTermsInput(
         @Size(max = 20)
         @Schema(nullable = true, description = "null = not stated yet; [] = no mandatory fee besides the rent")
         List<@NotNull @Valid BrokerageAgreementFeeInput> mandatoryFees) {
+
+    /** brokerage-agreement BR-17: the unpublished rent terms stay out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementTermsInput[hidden]";
+    }
 }

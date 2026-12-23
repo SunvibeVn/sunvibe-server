@@ -39,4 +39,10 @@ public record BrokerageAgreementDraftRequest(
         @Valid
         @Schema(nullable = true, description = "The brokerage fee policy; absent or null = nothing entered yet")
         BrokerageAgreementFeePolicyInput feePolicy) {
+
+    /** brokerage-agreement BR-17: the terms, the fee policy and the consents stay out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementDraftRequest[dataVersion=" + expectedDataVersion + "]";
+    }
 }

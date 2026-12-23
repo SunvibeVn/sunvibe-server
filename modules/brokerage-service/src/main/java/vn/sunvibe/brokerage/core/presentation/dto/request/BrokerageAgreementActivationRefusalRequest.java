@@ -29,9 +29,12 @@ public record BrokerageAgreementActivationRefusalRequest(
                 + " or bidirectional formatting character", example = "The rent differs.")
         String note) {
 
-    /** brokerage-agreement BR-17: the note stays out of every log line. */
+    /**
+     * brokerage-agreement BR-17: the note stays out of every log line.
+     * So does the reason type: any text until the converter refuses an unknown one (SV-366).
+     */
     @Override
     public String toString() {
-        return "BrokerageAgreementActivationRefusalRequest[" + versionNo + ", " + reasonType + "]";
+        return "BrokerageAgreementActivationRefusalRequest[" + versionNo + "]";
     }
 }

@@ -13,4 +13,10 @@ public record BrokerageAgreementDepositResponse(
         Long amount,
         @Schema(nullable = true, allowableValues = {"VND"}, description = "VND with an amount, else null")
         String currency) {
+
+    /** brokerage-agreement BR-17: the unpublished rent terms stay out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementDepositResponse[hidden]";
+    }
 }
