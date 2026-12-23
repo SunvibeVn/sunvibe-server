@@ -239,7 +239,7 @@ class ListingPhotoPersistencePostgresTest {
 		assertTrue(tx(() -> photos.markRemoved(listing, 1, gone, uploader, now, null)));
 		insert(received(listing, uploader, now, "Bản khác"), 2, now);
 
-		assertEquals(new DraftPhotos(4, List.of("Phòng khách", "Bếp có cửa sổ")),
+		assertEquals(new DraftPhotos(4, 4, false, List.of("Phòng khách", "Bếp có cửa sổ")),
 				tx(() -> listings.findDraftPhotos(listing, 1, now)));
 		assertEquals(4, tx(() -> photos.countLive(listing, 1, now)));
 		assertEquals(DraftPhotos.NONE, tx(() -> listings.findDraftPhotos(listing, 3, now)));

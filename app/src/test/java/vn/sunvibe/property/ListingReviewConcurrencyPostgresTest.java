@@ -77,7 +77,7 @@ class ListingReviewConcurrencyPostgresTest extends ListingReviewApiTestBase {
 	}
 
 	private static RevisionDecisionCommand approvalCommand(String listingId, long version) {
-		return new RevisionDecisionCommand(listingId, 1, version, ReviewOutcome.APPROVED, ReviewCheck.VERSION_1,
+		return new RevisionDecisionCommand(listingId, 1, version, ReviewOutcome.APPROVED, ReviewCheck.VERSION_2,
 				List.of(), null, null);
 	}
 

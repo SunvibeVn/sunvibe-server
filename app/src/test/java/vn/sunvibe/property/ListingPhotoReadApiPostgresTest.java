@@ -45,6 +45,10 @@ class ListingPhotoReadApiPostgresTest extends ListingPhotoApiTestBase {
 				item(waitingLong, "RECEIVED", null, true), item(ready, "READY", null, false),
 				item(rejected, "REJECTED", "MOTION_PHOTO", false), item(failed, "FAILED", null, false))),
 				body.path("photos"));
+		assertEquals(api.json().valueToTree(Map.of("interior", true, "exterior", false, "advertisingAllowed", true)),
+				body.path("consent"));
+		assertTrue(body.path("intakePaused").isBoolean() && !body.path("intakePaused").asBoolean(), body.toString());
+		assertTrue(body.path("servingEnabled").asBoolean(), body.toString());
 
 		insertPhotos(listingId, 1, sale.userId(), "AWAITING_CONTENT", 13);
 		assertTrue(read(listingId).path("mayUpload").asBoolean(), "19 photos");
@@ -66,7 +70,7 @@ class ListingPhotoReadApiPostgresTest extends ListingPhotoApiTestBase {
 			Result refused = submit(listingId);
 
 			assertCode(422, "REVISION_NOT_SUBMITTABLE", refused);
-			assertEntries(List.of("photoCover.REQUIRED"), refused);
+			assertEntries(List.of("photoCover.REQUIRED", "photoFile.NOT_READY"), refused);
 			assertEquals(List.of(), photoHistory(listingId), status);
 
 			assertEquals(204, removePhoto(sale, listingId, "1", photoId).status(), status);
@@ -101,6 +105,7 @@ class ListingPhotoReadApiPostgresTest extends ListingPhotoApiTestBase {
 		item.put("sizeBytes", PHOTO.length);
 		item.put("rejectionReason", reasonOrNull);
 		item.put("processingDelayed", delayed);
+		item.put("cover", false);
 		return item;
 	}
 

@@ -38,8 +38,13 @@ public final class PhotoFixtures {
     private PhotoFixtures() {
     }
 
+    /** Images are served, as every committed profile has it. */
     public static ListingPhotoSettings settings(boolean uploadEnabled) {
-        return new ListingPhotoSettings(uploadEnabled, ListingPhotoSettings.StoreKind.NONE, null, null,
+        return settings(uploadEnabled, true);
+    }
+
+    public static ListingPhotoSettings settings(boolean uploadEnabled, boolean servingEnabled) {
+        return new ListingPhotoSettings(uploadEnabled, servingEnabled, ListingPhotoSettings.StoreKind.NONE, null, null,
                 new ListingPhotoSettings.S3(null, "auto", null, null, null, null), 1);
     }
 

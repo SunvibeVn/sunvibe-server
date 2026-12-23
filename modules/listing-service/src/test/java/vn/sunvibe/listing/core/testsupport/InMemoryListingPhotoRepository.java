@@ -5,6 +5,7 @@ import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,12 +32,21 @@ import java.util.stream.Stream;
  */
 public class InMemoryListingPhotoRepository implements ListingPhotoDomainRepository {
 
+    private static final Comparator<RevisionPhotoEntry> READ_ORDER = Comparator
+            .comparing(RevisionPhotoEntry::positionOrNull, Comparator.nullsLast(Comparator.<Integer>naturalOrder()))
+            .thenComparing(RevisionPhotoEntry::addedAt).thenComparing(RevisionPhotoEntry::photoId);
+
     private final Map<String, ListingPhoto> photos = new LinkedHashMap<>();
     private final List<RevisionPhotoEntry> entries = new ArrayList<>();
     private final List<ListingHistoryEntry> writtenHistory = new ArrayList<>();
     private final Map<String, List<ListingPhotoVariant>> variants = new LinkedHashMap<>();
     private final Map<String, String> unitsOfListings = new LinkedHashMap<>();
     private final List<String> contentCalls = new ArrayList<>();
+    private final List<PhotoArrangement> arrangements = new ArrayList<>();
+    private final Map<String, String> marks = new LinkedHashMap<>();
+    private final List<String> markCalls = new ArrayList<>();
+    private final Map<String, Set<String>> notAccepted = new LinkedHashMap<>();
+    private final List<String> heldReads = new ArrayList<>();
     private final List<String> calls;
 
     public InMemoryListingPhotoRepository() {
@@ -79,6 +90,24 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
         return List.copyOf(contentCalls);
     }
 
+    /** The arrangements written, in order; a list of its own, so the calls the older tests compare stay as they are. */
+    public List<PhotoArrangement> arrangements() {
+        return List.copyOf(arrangements);
+    }
+
+    /**
+     * The marks set and asked for (listing-publish BR-5) and the photos of a return, in order; a list of its own, as
+     * {@link #arrangements()}.
+     */
+    public List<String> markCalls() {
+        return List.copyOf(markCalls);
+    }
+
+    /** The photos asked for as held by a listing, in order; a list of its own, as {@link #arrangements()}. */
+    public List<String> heldReads() {
+        return List.copyOf(heldReads);
+    }
+
     /** The unit of a listing; one never named here is for {@link PhotoFixtures#UNIT}. */
     public void unitOf(String listingId, String unitId) {
         unitsOfListings.put(listingId, unitId);
@@ -104,6 +133,14 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     }
 
     @Override
+    public Optional<ListingPhoto> findHeld(String listingId, String photoId) {
+        heldReads.add(photoId);
+        return stored(photoId).filter(photo -> photo.listingId().equals(listingId))
+                .filter(photo -> entries.stream().anyMatch(entry -> entry.listingId().equals(listingId)
+                        && entry.photoId().equals(photoId) && !entry.removed()));
+    }
+
+    @Override
     public Optional<RevisionPhotoEntry> findMembership(String listingId, int revisionNo, String photoId) {
         calls.add("findMembership");
         return entries.stream().filter(entry -> isOf(entry, listingId, revisionNo) && entry.photoId().equals(photoId))
@@ -121,9 +158,21 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     public List<Member> findMembers(String listingId, int revisionNo) {
         calls.add("findMembers");
         return entries.stream().filter(entry -> isOf(entry, listingId, revisionNo) && !entry.removed())
-                .sorted(Comparator.comparing(RevisionPhotoEntry::addedAt).thenComparing(RevisionPhotoEntry::photoId))
+                .sorted(READ_ORDER)
                 .map(entry -> new Member(entry, copy(photos.get(entry.photoId()))))
                 .toList();
+    }
+
+    @Override
+    public void arrange(String listingId, int revisionNo, PhotoArrangement arrangement, ListingHistoryEntry entry) {
+        arrangements.add(arrangement);
+        for (String photoId : arrangement.photoIds()) {
+            entries.replaceAll(member -> isOf(member, listingId, revisionNo) && member.photoId().equals(photoId)
+                    && !member.removed() ? new RevisionPhotoEntry(listingId, revisionNo, photoId, member.addedAt(), null,
+                    null, arrangement.photoIds().indexOf(photoId) + 1, photoId.equals(arrangement.coverPhotoIdOrNull()))
+                    : member);
+        }
+        writtenHistory.add(entry);
     }
 
     @Override
@@ -216,7 +265,7 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
             RevisionPhotoEntry entry = entries.get(index);
             if (isOf(entry, listingId, revisionNo) && entry.photoId().equals(photoId) && !entry.removed()) {
                 entries.set(index, new RevisionPhotoEntry(listingId, revisionNo, photoId, entry.addedAt(), removedAt,
-                        removedBy));
+                        removedBy, entry.positionOrNull(), entry.cover()));
                 if (entryOrNull != null) {
                     writtenHistory.add(entryOrNull);
                 }
@@ -224,6 +273,40 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
             }
         }
         return false;
+    }
+
+    @Override
+    public boolean bar(String photoId, String barredBy, Instant barredAt) {
+        markCalls.add("bar " + photoId);
+        ListingPhoto photo = photos.get(photoId);
+        return photo != null && photo.hasContent() && marks.putIfAbsent(photoId, barredBy) == null;
+    }
+
+    @Override
+    public boolean isContentBarred(String contentSha256) {
+        markCalls.add("isContentBarred");
+        return marks.keySet().stream().map(photos::get).anyMatch(photo -> holds(photo, contentSha256));
+    }
+
+    /** Every membership is checked before one is written, as the adapter's count rolls the whole decision back. */
+    @Override
+    public void markNotAccepted(String listingId, int revisionNo, List<String> photoIds, String reviewerId,
+                                Instant at) {
+        markCalls.add("markNotAccepted " + photoIds);
+        if (!photoIds.stream().allMatch(photoId -> entries.stream().anyMatch(entry ->
+                isOf(entry, listingId, revisionNo) && entry.photoId().equals(photoId) && !entry.removed()))) {
+            throw new IllegalStateException("The return names a photo the revision does not hold.");
+        }
+        notAccepted.computeIfAbsent(listingId + " " + revisionNo, key -> new HashSet<>()).addAll(photoIds);
+        photoIds.forEach(photoId -> marks.putIfAbsent(photoId, reviewerId));
+    }
+
+    @Override
+    public List<String> findNotAccepted(String listingId, int revisionNo) {
+        markCalls.add("findNotAccepted");
+        Set<String> named = notAccepted.getOrDefault(listingId + " " + revisionNo, Set.of());
+        return entries.stream().filter(entry -> isOf(entry, listingId, revisionNo) && named.contains(entry.photoId()))
+                .sorted(READ_ORDER).map(RevisionPhotoEntry::photoId).toList();
     }
 
     @Override
@@ -242,8 +325,7 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
         contentCalls.add("findUnitsHoldingContent");
         return photos.values().stream()
                 .filter(ListingPhoto::hasContent)
-                .filter(photo -> photo.contentSha256().equals(contentSha256) || variantsOf(photo.id()).stream()
-                        .anyMatch(variant -> variant.sha256().equals(contentSha256)))
+                .filter(photo -> holds(photo, contentSha256))
                 .map(photo -> unitsOfListings.getOrDefault(photo.listingId(), PhotoFixtures.UNIT))
                 .filter(unitId -> !unitId.equals(exceptUnitId))
                 .distinct()
@@ -320,6 +402,12 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     private Stream<ListingPhoto> liveClaims(String uploadedBy, Instant now) {
         return photos.values().stream()
                 .filter(photo -> photo.uploadedBy().equals(uploadedBy) && photo.hasLiveClaim(now));
+    }
+
+    /** The received file or one of its processed copies has the hash. */
+    private boolean holds(ListingPhoto photo, String contentSha256) {
+        return photo.contentSha256().equals(contentSha256)
+                || variantsOf(photo.id()).stream().anyMatch(variant -> variant.sha256().equals(contentSha256));
     }
 
     private static boolean isOf(RevisionPhotoEntry entry, String listingId, int revisionNo) {

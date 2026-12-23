@@ -168,13 +168,13 @@ class ListingRevisionCommandsTest {
         assertEquals(RevisionStateException.Reason.REVISION_NOT_DRAFT, refused.reason());
     }
 
-    /** listing-publish US-2 AC-4 (E06-S11 spec 5.3, E06S11-D17): no cover can be chosen yet, so a live photo refuses. */
+    /** listing-publish US-2 AC-4 (E06-S11 spec 5.3, E06S11-D17): a live photo without a chosen cover refuses. */
     @Test
     void requireSubmittable_livePhoto_coverEntryStaysDraft() {
         Listing listing = forCommand(1, completeDraft(1));
 
         RevisionNotSubmittableException refused = assertThrows(RevisionNotSubmittableException.class,
-                () -> listing.requireSubmittable(1, new DraftPhotos(1, List.of("Bếp"))));
+                () -> listing.requireSubmittable(1, new DraftPhotos(1, 0, false, List.of("Bếp"))));
 
         assertEquals(List.of(new RevisionViolation(RevisionPart.PHOTO_COVER, RevisionRule.REQUIRED)),
                 refused.violations());
@@ -190,8 +190,9 @@ class ListingRevisionCommandsTest {
     void submit_livePhoto_refusedNoSubmittedHistory() {
         Listing listing = forCommand(1, completeDraft(1));
 
-        assertThrows(RevisionNotSubmittableException.class, () -> listing.submit(1, new DraftPhotos(1, List.of()),
-                RevisionFixtures.unitSnapshot(), "H1", "S2", NOW));
+        assertThrows(RevisionNotSubmittableException.class,
+                () -> listing.submit(1, new DraftPhotos(1, 0, false, List.of()), RevisionFixtures.unitSnapshot(), "H1",
+                        "S2", NOW));
 
         assertEquals(RevisionStatus.DRAFT, listing.revision(1).orElseThrow().status());
         assertTrue(listing.pendingHistory().isEmpty());

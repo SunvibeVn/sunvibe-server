@@ -328,8 +328,8 @@ public class ListingController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('SALE','SALE_LEADER')")
     @Operation(operationId = "copyListingRevision",
-            summary = "Copy a Live, Approved or Needs changes revision into a new Draft with its content and terms"
-                    + " snapshot")
+            summary = "Copy a Live, Approved or Needs changes revision into a new Draft with its content, its terms"
+                    + " snapshot and its photos that may be used again")
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "The new Draft, numbered after the greatest number, and"
                     + " the listing's new data version"),

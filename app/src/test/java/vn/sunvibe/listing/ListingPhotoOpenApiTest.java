@@ -30,7 +30,7 @@ import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 
 /**
- * The five photo operations and their schemas in the contract (listing-publish E06-S11 spec 4.1 to 4.7): explicit
+ * The photo operations and their schemas in the contract (listing-publish E06-S11 spec 4.1 to 4.7, E06-S13 spec 4): explicit
  * operationIds, the tag, exactly the answers the spec documents, {@code Retry-After} where it is sent, the raw body and
  * headers of the upload, and every property with its type, its values and whether it may be null. Read from
  * {@code /v3/api-docs} with the annotations of {@link ListingRevisionOpenApiTest}, so its context is reused.
@@ -43,7 +43,9 @@ class ListingPhotoOpenApiTest {
 	private static final String LISTING = "/api/v1/staff/listings/{listingId}";
 	private static final String PHOTOS = LISTING + "/revisions/{revisionNo}/photos";
 	private static final String PHOTO = PHOTOS + "/{photoId}";
+	private static final String ARRANGEMENT = PHOTOS + "/arrangement";
 	private static final String CONTENT = LISTING + "/photos/{photoId}/content";
+	private static final String IMAGE = CONTENT + "/{variant}";
 	private static final String PHOTOGRAPHERS = LISTING + "/photographers";
 	private static final List<String> LABELS = Arrays.stream(SpaceLabel.values()).map(Enum::name).toList();
 
@@ -69,15 +71,19 @@ class ListingPhotoOpenApiTest {
 		operations.put("post " + PHOTOS, "createListingPhoto");
 		operations.put("put " + CONTENT, "uploadListingPhotoContent");
 		operations.put("delete " + PHOTO, "removeListingPhoto");
+		operations.put("put " + ARRANGEMENT, "arrangeListingPhotos");
 		operations.put("get " + PHOTOS, "getListingRevisionPhotos");
+		operations.put("get " + IMAGE, "readListingPhotoContent");
 		operations.put("get " + PHOTOGRAPHERS, "getListingPhotographers");
 		Map<String, List<String>> answers = Map.of(
 				"createListingPhoto",
-				List.of("200", "201", "400", "401", "403", "404", "409", "413", "415", "422", "429"),
+				List.of("200", "201", "400", "401", "403", "404", "409", "413", "415", "422", "429", "503"),
 				"uploadListingPhotoContent",
 				List.of("202", "400", "401", "403", "404", "409", "413", "415", "422", "429", "503"),
-				"removeListingPhoto", List.of("204", "401", "403", "404", "409"),
+				"removeListingPhoto", List.of("204", "400", "401", "403", "404", "409"),
+				"arrangeListingPhotos", List.of("204", "400", "401", "403", "404", "409"),
 				"getListingRevisionPhotos", List.of("200", "401", "403", "404"),
+				"readListingPhotoContent", List.of("200", "400", "401", "403", "404", "409", "429", "503"),
 				"getListingPhotographers", List.of("200", "401", "403", "404"));
 		Map<String, String> successes = Map.of(
 				"createListingPhoto", "ListingPhotoItem",
@@ -99,6 +105,11 @@ class ListingPhotoOpenApiTest {
 					assertTrue(response.path("content").isMissingNode(), operationId + " " + response);
 					continue;
 				}
+				if (operationId.equals("readListingPhotoContent") && status.equals("200")) {
+					assertEquals(List.of("image/jpeg"), names(response.path("content")));
+					assertEquals("string binary", shape(response.path("content").path("image/jpeg").path("schema")));
+					continue;
+				}
 				String schema = status.startsWith("2") ? successes.get(operationId) : "ErrorResponse";
 				assertEquals("#/components/schemas/" + schema, schemaRef(response), operationId + status);
 				assertEquals(Set.of("429", "503").contains(status), response.path("headers").has("Retry-After"),
@@ -107,7 +118,8 @@ class ListingPhotoOpenApiTest {
 		}
 		assertEquals(Set.of("get", "post"), Set.copyOf(names(contract.path("paths").path(PHOTOS))));
 		assertEquals(List.of("delete"), names(contract.path("paths").path(PHOTO)));
-		assertEquals(List.of("put"), names(contract.path("paths").path(CONTENT)), "the bytes are never served");
+		assertEquals(List.of("put"), names(contract.path("paths").path(CONTENT)), "the source itself is never served");
+		assertEquals(List.of("get"), names(contract.path("paths").path(IMAGE)));
 	}
 
 	@Test
@@ -115,29 +127,42 @@ class ListingPhotoOpenApiTest {
 		List<String> state = List.of("LISTING_ARCHIVED", "CONCURRENT_MODIFICATION", "REVISION_NOT_DRAFT");
 		assertCodes("post", PHOTOS, "400", "VALIDATION_FAILED", "MALFORMED_REQUEST");
 		assertCodes("post", PHOTOS, "409", state.toArray(String[]::new));
-		assertCodes("post", PHOTOS, "409", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "PHOTO_PERMISSION_OFF",
-				"EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY");
+		assertCodes("post", PHOTOS, "409", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "ADVERTISING_RIGHT_OFF",
+				"PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY",
+				"PHOTO_NOT_REUSABLE");
 		assertCodes("post", PHOTOS, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("post", PHOTOS, "415", "MALFORMED_REQUEST");
 		assertCodes("post", PHOTOS, "422", "PHOTO_DETAILS_REFUSED", "capturedOn.IN_FUTURE", "capturedOn.TOO_EARLY",
 				"photographerId.NOT_ACTIVE_STAFF", "caption.<RULE>");
 		assertCodes("post", PHOTOS, "429", "RATE_LIMITED", "records");
+		assertCodes("post", PHOTOS, "503", "MEDIA_INTAKE_PAUSED");
 
 		assertCodes("put", CONTENT, "400", "MALFORMED_REQUEST", "Content-Length", "Content-Digest", "body");
 		assertCodes("put", CONTENT, "409", state.toArray(String[]::new));
 		assertCodes("put", CONTENT, "409", "MEDIA_UPLOAD_DISABLED", "MEDIA_CONTENT_ALREADY_RECEIVED",
-				"MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF",
-				"PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY");
+				"MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "ADVERTISING_RIGHT_OFF", "PHOTO_PERMISSION_OFF",
+				"EXTERIOR_PERMISSION_OFF", "PHOTO_SAME_AS_SURVEY", "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_NOT_REUSABLE");
 		assertCodes("put", CONTENT, "413", "PAYLOAD_TOO_LARGE");
 		assertCodes("put", CONTENT, "415", "MALFORMED_REQUEST", "Content-Type");
 		assertCodes("put", CONTENT, "422", "PHOTO_DETAILS_REFUSED", "capturedOn.TOO_EARLY");
 		assertCodes("put", CONTENT, "429", "RATE_LIMITED", "bodies");
-		assertCodes("put", CONTENT, "503", "MEDIA_SERVER_BUSY", "MEDIA_STORE_UNAVAILABLE");
+		assertCodes("put", CONTENT, "503", "MEDIA_INTAKE_PAUSED", "MEDIA_SERVER_BUSY", "MEDIA_STORE_UNAVAILABLE");
 
+		assertCodes("delete", PHOTO, "400", "VALIDATION_FAILED", "breaksRules");
 		assertCodes("delete", PHOTO, "409", state.toArray(String[]::new));
 		assertCodes("delete", PHOTO, "409", "MEDIA_UPLOAD_IN_PROGRESS");
-		for (String operation : List.of("post " + PHOTOS, "put " + CONTENT, "delete " + PHOTO, "get " + PHOTOS,
-				"get " + PHOTOGRAPHERS)) {
+
+		assertCodes("put", ARRANGEMENT, "400", "MALFORMED_REQUEST", "VALIDATION_FAILED", "photoIds", "coverPhotoId",
+				"coverListed");
+		assertCodes("put", ARRANGEMENT, "409", state.toArray(String[]::new));
+		assertCodes("put", ARRANGEMENT, "409", "PHOTO_LIST_CHANGED");
+
+		assertCodes("get", IMAGE, "400", "VALIDATION_FAILED", "variant");
+		assertCodes("get", IMAGE, "409", "MEDIA_NOT_AVAILABLE");
+		assertCodes("get", IMAGE, "429", "RATE_LIMITED", "concurrency", "budget");
+		assertCodes("get", IMAGE, "503", "MEDIA_SERVING_DISABLED", "MEDIA_SERVER_BUSY", "MEDIA_STORE_UNAVAILABLE");
+		for (String operation : List.of("post " + PHOTOS, "put " + CONTENT, "delete " + PHOTO, "put " + ARRANGEMENT,
+				"get " + PHOTOS, "get " + IMAGE, "get " + PHOTOGRAPHERS)) {
 			String[] key = operation.split(" ");
 			assertCodes(key[0], key[1], "403", "FORBIDDEN");
 			assertCodes(key[0], key[1], "404", "NOT_FOUND");
@@ -166,6 +191,25 @@ class ListingPhotoOpenApiTest {
 				.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 	}
 
+	/** E06-S13 spec 4.4: the one query parameter of the photo operations, a boolean that may be left out. */
+	@Test
+	void openApi_photoRemoval_breaksRulesOptionalBooleanFalse() {
+		List<JsonNode> queries = new ArrayList<>();
+		contract.path("paths").path(PHOTO).path("delete").path("parameters").forEach(parameter -> {
+			if ("query".equals(parameter.path("in").asString())) {
+				queries.add(parameter);
+			}
+		});
+
+		assertEquals(1, queries.size(), queries.toString());
+		JsonNode breaksRules = queries.getFirst();
+		assertEquals("breaksRules", breaksRules.path("name").asString());
+		assertFalse(breaksRules.path("required").asBoolean(), breaksRules.toString());
+		assertEquals("boolean", shape(breaksRules.path("schema")));
+		JsonNode byDefault = breaksRules.path("schema").path("default");
+		assertTrue(byDefault.isBoolean() && !byDefault.asBoolean(), breaksRules.toString());
+	}
+
 	@Test
 	void openApi_photoSchemas_typesEnumsNullability() {
 		Map<String, String> request = new LinkedHashMap<>();
@@ -180,6 +224,8 @@ class ListingPhotoOpenApiTest {
 		request.put("sizeBytes", "integer int64");
 		request.put("contentSha256", "string");
 		assertSchema("ListingPhotoCreateRequest", request);
+		assertSchema("ListingPhotoArrangementRequest",
+				Map.of("photoIds", "array of string", "coverPhotoId", "string null"));
 
 		Map<String, String> item = new LinkedHashMap<>();
 		item.put("photoId", "string");
@@ -194,12 +240,14 @@ class ListingPhotoOpenApiTest {
 		item.put("sizeBytes", "integer int64");
 		item.put("rejectionReason", "string null");
 		item.put("processingDelayed", "boolean");
+		item.put("cover", "boolean");
 		assertSchema("ListingPhotoItem", item);
 
 		assertSchema("ListingRevisionPhotos", Map.of("revisionNo", "integer int32", "photos",
 				"array of #/components/schemas/ListingPhotoItem", "consent", "#/components/schemas/ListingPhotoConsent",
-				"limit", "integer int32", "mayUpload", "boolean"));
-		assertSchema("ListingPhotoConsent", Map.of("interior", "boolean", "exterior", "boolean"));
+				"limit", "integer int32", "mayUpload", "boolean", "intakePaused", "boolean", "servingEnabled", "boolean"));
+		assertSchema("ListingPhotoConsent",
+				Map.of("interior", "boolean", "exterior", "boolean", "advertisingAllowed", "boolean"));
 		assertSchema("ListingPhotographers", Map.of("items", "array of #/components/schemas/ListingPhotographer"));
 		assertSchema("ListingPhotographer", Map.of("userId", "string", "displayName", "string"));
 

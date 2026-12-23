@@ -9,6 +9,7 @@ import vn.sunvibe.listing.core.application.query.ListingPhotoView;
 import vn.sunvibe.listing.core.application.query.PhotographersView;
 import vn.sunvibe.listing.core.application.query.RevisionPhotosView;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
+import vn.sunvibe.listing.core.application.shared.PhotoIntakeGate;
 import vn.sunvibe.listing.core.application.shared.external.account.PhotographerDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
@@ -23,6 +24,7 @@ import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.policy.photo.ListingPhotoRules;
 import vn.sunvibe.listing.core.domain.policy.photo.PhotoPermissionPolicy;
+import vn.sunvibe.listing.core.domain.policy.photo.RevisionPhotoPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
@@ -54,6 +56,7 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
     private final PhotographerDirectoryPort photographers;
     private final StaffDirectoryPort staff;
     private final ListingPhotoSettings settings;
+    private final PhotoIntakeGate gate;
 
     @Override
     public RevisionPhotosView revisionPhotos(String listingId, Integer revisionNoOrNull, ListingViewer viewer) {
@@ -71,16 +74,17 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                 .orElseThrow(ListingNotFoundException::new);
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         boolean draft = revision.status() == RevisionStatus.DRAFT;
-        // a Draft's photo whose bytes never came leaves the list when its time is over; from the submission on only the
-        // photos whose bytes arrived belong to the revision (E06-S11 spec 4.5, E06-S12 spec 3.6)
         List<ListingPhotoDomainRepository.Member> shown = photos.findMembers(listingId, revision.revisionNo()).stream()
-                .filter(member -> draft ? member.photo().isLive(now) : member.photo().hasContent())
+                .filter(member -> RevisionPhotoPolicy.belongs(revision.status(), member.photo(), now))
                 .toList();
         Map<String, String> names = staff.displayNames(
                 shown.stream().map(member -> member.photo().photographerId()).distinct().toList());
         Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId());
         boolean interior = review.map(AdvertisingReviewFacts::interiorPhotos).orElse(false);
-        boolean mayUpload = draft && settings.uploadEnabled() && PhotoPermissionPolicy.mayUpload(interior)
+        // E06-S13 spec 4.3: with uploads off nobody waits for a pause to end
+        boolean intakePaused = settings.uploadEnabled() && !gate.open(now);
+        boolean mayUpload = draft && settings.uploadEnabled() && !intakePaused
+                && PhotoPermissionPolicy.mayUpload(interior)
                 && shown.size() < ListingPhotoRules.MAX_PHOTOS
                 && ListingAccessPolicy.mayDraft(viewer.expandedAuthorities(), viewer.userId(), assignee);
         return new RevisionPhotosView(revision.revisionNo(),
@@ -89,7 +93,8 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
                                 names.get(member.photo().photographerId()), now))
                         .toList(),
                 interior, review.map(AdvertisingReviewFacts::exteriorPhotos).orElse(false),
-                ListingPhotoRules.MAX_PHOTOS, mayUpload);
+                review.map(AdvertisingReviewFacts::allowed).orElse(false), ListingPhotoRules.MAX_PHOTOS, mayUpload,
+                intakePaused, settings.servingEnabled());
     }
 
     @Override
@@ -108,14 +113,14 @@ public class ListingPhotoQueryService implements ListingPhotoQueryUseCase {
 
     /**
      * A photo as every photo answer shows it at that time: its deadline only while its bytes are still to come, whether
-     * its processing is late as of now (E06-S12 spec 3.3).
+     * its processing is late as of now (E06-S12 spec 3.3) and whether it is the cover (E06-S13 spec 4.3).
      */
     static ListingPhotoView viewOf(ListingPhoto photo, RevisionPhotoEntry entry, String photographerNameOrNull,
                                    Instant now) {
         return new ListingPhotoView(photo.id(), photo.status(), photo.spaceLabel(), photo.captionOrNull(),
                 photo.capturedOn(), photo.photographerId(), photographerNameOrNull, entry.addedAt(),
                 photo.status() == PhotoStatus.AWAITING_CONTENT ? photo.uploadDeadline() : null, photo.sizeBytes(),
-                photo.rejectionReasonOrNull(), photo.isProcessingDelayed(now));
+                photo.rejectionReasonOrNull(), photo.isProcessingDelayed(now), entry.cover());
     }
 
     /** The current assignee of the agreement's basis lead; null when unassigned or E05 no longer returns a standing. */

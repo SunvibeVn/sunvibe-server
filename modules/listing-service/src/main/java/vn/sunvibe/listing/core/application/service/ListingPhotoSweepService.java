@@ -8,6 +8,9 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes.ProbeRun;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes.SweepOutcome;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoSweepUseCase;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoJobErrorCode;
@@ -41,6 +44,9 @@ import java.util.function.Function;
  * <p>It runs with the processing on or off, so switching that off leaves no source behind. Two instances may sweep at
  * once: every step is a guarded update or a delete that may find nothing. No transaction is open while the store is
  * asked. A key whose form is not that of a listing photo's is never touched.
+ *
+ * <p>Around the steps it feeds the health of the intake (E06-S13 spec 5.5): the failures counted before, the probes
+ * after, and what it saw itself. {@link PhotoHealthProbes} decides what that means and never throws.
  */
 @Service
 public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
@@ -57,28 +63,33 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
     private final ListingPhotoJobDomainRepository jobs;
     private final ListingPhotoClients clients;
     private final ListingPhotoProcessingSettings settings;
+    private final PhotoHealthProbes probes;
     /** READ COMMITTED: each guarded update sees what a run has just committed. */
     private final TransactionTemplate transactions;
     private final InstantSource clock;
     /** The last key each paging step looked at, null at the beginning of its bucket; guarded by {@link #sweep()}. */
     private String sourcesAfterOrNull;
     private String variantsAfterOrNull;
+    /** Guarded as the cursors are. */
+    private final Overdue sourcesOverdue = new Overdue();
+    private final Overdue variantsOverdue = new Overdue();
 
     @Autowired
     public ListingPhotoSweepService(ListingPhotoDomainRepository photos, ListingPhotoJobDomainRepository jobs,
                                     ListingPhotoClients clients, ListingPhotoProcessingSettings settings,
-                                    TransactionTemplate transactions) {
-        this(photos, jobs, clients, settings, transactions, AppClock::currentUTC);
+                                    PhotoHealthProbes probes, TransactionTemplate transactions) {
+        this(photos, jobs, clients, settings, probes, transactions, AppClock::currentUTC);
     }
 
     /** The clock is a seam of the tests; production uses {@link AppClock}. */
     public ListingPhotoSweepService(ListingPhotoDomainRepository photos, ListingPhotoJobDomainRepository jobs,
                                     ListingPhotoClients clients, ListingPhotoProcessingSettings settings,
-                                    TransactionTemplate transactions, InstantSource clock) {
+                                    PhotoHealthProbes probes, TransactionTemplate transactions, InstantSource clock) {
         this.photos = photos;
         this.jobs = jobs;
         this.clients = clients;
         this.settings = settings;
+        this.probes = probes;
         this.transactions = new TransactionTemplate(transactions.getTransactionManager());
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.clock = clock;
@@ -86,18 +97,53 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
 
     @Override
     public synchronized void sweep() {
-        Pass pass = new Pass(clock.instant().truncatedTo(ChronoUnit.MICROS));
-        step("photos that never finished", pass::endExpiredPhotos);
-        step("sources that nothing names", pass::deleteUnnamedSources);
-        step("copies that nothing names", pass::deleteUnnamedVariants);
+        long failuresAtStart = probes.failuresSoFar();
+        Pass pass = new Pass(now());
+        // each step runs, whatever became of the one before it
+        boolean photosDone = step("photos that never finished", pass::endExpiredPhotos);
+        boolean sourcesDone = step("sources that nothing names", pass::deleteUnnamedSources);
+        boolean variantsDone = step("copies that nothing names", pass::deleteUnnamedVariants);
         pass.report();
+        ProbeRun probed = probes.runAll(now());
+        probes.finishSweep(new SweepOutcome(failuresAtStart, photosDone && sourcesDone && variantsDone, probed,
+                sourcesOverdue.count(), variantsOverdue.count()), now());
     }
 
-    private static void step(String name, Runnable work) {
+    private Instant now() {
+        return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** Whether the step came to its end. */
+    private static boolean step(String name, Runnable work) {
         try {
             work.run();
+            return true;
         } catch (RuntimeException e) {
             log.error("The sweep of the listing photos broke off at the {} ({})", name, e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /**
+     * The objects of one bucket that should be gone by now and could not be deleted. A step goes through its bucket in
+     * rounds that may take several sweeps, so the last whole round counts until the running one has found more or is over.
+     */
+    private static final class Overdue {
+
+        private int lastRound;
+        private int thisRound;
+
+        private void add() {
+            thisRound++;
+        }
+
+        private void endRound() {
+            lastRound = thisRound;
+            thisRound = 0;
+        }
+
+        private int count() {
+            return Math.max(lastRound, thisRound);
         }
     }
 
@@ -134,14 +180,22 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
                 ObjectPage listed = clients.store().list(Bucket.QUARANTINE, "", sourcesAfterOrNull, KEYS_PER_PAGE);
                 Set<String> old = oldKeys(listed, PhotoProcessingPolicy.ORPHAN_SOURCE_AGE, PhotoObjectKeys::sourceOf)
                         .keySet();
+                Set<String> overdue = oldKeys(listed, PhotoProcessingPolicy.SOURCE_OVERDUE_AGE,
+                        PhotoObjectKeys::sourceOf).keySet();
                 Set<String> named = photos.findWaitingSourceKeys(old, now);
                 for (String key : old) {
-                    if (!named.contains(key) && delete(Bucket.QUARANTINE, key)) {
+                    if (named.contains(key)) {
+                        continue;
+                    }
+                    if (delete(Bucket.QUARANTINE, key)) {
                         sourcesDeleted++;
+                    } else if (overdue.contains(key)) {
+                        sourcesOverdue.add();
                     }
                 }
                 sourcesAfterOrNull = lastKeyOrNull(listed);
                 if (sourcesAfterOrNull == null) {
+                    sourcesOverdue.endRound();
                     return;
                 }
             }
@@ -157,15 +211,23 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
                 ObjectPage listed = clients.store().list(Bucket.MEDIA, "", variantsAfterOrNull, KEYS_PER_PAGE);
                 Map<String, StoredVariant> old = oldKeys(listed, PhotoProcessingPolicy.ORPHAN_VARIANT_AGE,
                         PhotoObjectKeys::variantOf);
+                Set<String> overdue = oldKeys(listed, PhotoProcessingPolicy.VARIANT_OVERDUE_AGE,
+                        PhotoObjectKeys::variantOf).keySet();
                 Set<StoredVariant> recorded = photos.findVariantKeysOf(
                         old.values().stream().map(StoredVariant::photoId).distinct().toList());
                 old.forEach((key, variant) -> {
-                    if (!recorded.contains(variant) && delete(Bucket.MEDIA, key)) {
+                    if (recorded.contains(variant)) {
+                        return;
+                    }
+                    if (delete(Bucket.MEDIA, key)) {
                         variantsDeleted++;
+                    } else if (overdue.contains(key)) {
+                        variantsOverdue.add();
                     }
                 });
                 variantsAfterOrNull = lastKeyOrNull(listed);
                 if (variantsAfterOrNull == null) {
+                    variantsOverdue.endRound();
                     return;
                 }
             }

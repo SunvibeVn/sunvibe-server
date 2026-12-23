@@ -10,8 +10,9 @@ class PhotoBodySlotsTest {
 
     @Test
     void tryAcquire_allTaken_falseUntilReleased() {
-        PhotoBodySlots slots = new PhotoBodySlots(new ListingPhotoSettings(false, ListingPhotoSettings.StoreKind.NONE,
-                null, null, new ListingPhotoSettings.S3(null, "auto", null, null, null, null), 2));
+        PhotoBodySlots slots = new PhotoBodySlots(new ListingPhotoSettings(false, true,
+                ListingPhotoSettings.StoreKind.NONE, null, null,
+                new ListingPhotoSettings.S3(null, "auto", null, null, null, null), 2));
 
         assertTrue(slots.tryAcquire());
         assertTrue(slots.tryAcquire());

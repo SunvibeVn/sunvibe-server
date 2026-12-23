@@ -13,7 +13,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
-/** Spring Data JPA Repository - the photos of listings (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4). */
+/**
+ * Spring Data JPA Repository - the photos of listings (listing-publish E06-S11 spec 5.4, E06-S12 spec 5.4, E06-S13 spec
+ * 5.4).
+ */
 public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEntity, String> {
 
     /**
@@ -50,6 +53,15 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
             + " WHERE v.sha256 = :sha256 AND p.received_at IS NOT NULL AND l.unit_id <> :exceptUnitId";
 
     /**
+     * Whether a marked photo of any listing has the hash as its received file or as a processed copy (listing-publish
+     * BR-5); two reads on the two indexes of {@link #FIND_UNITS_HOLDING_CONTENT}. Only a photo with its bytes is marked.
+     */
+    String IS_CONTENT_BARRED = "SELECT EXISTS (SELECT 1 FROM listing_photos p"
+            + " WHERE p.content_sha256 = :sha256 AND p.barred_at IS NOT NULL)"
+            + " OR EXISTS (SELECT 1 FROM listing_photo_variants v JOIN listing_photos p ON p.id = v.photo_id"
+            + " WHERE v.sha256 = :sha256 AND p.barred_at IS NOT NULL)";
+
+    /**
      * The waiting photos received at {@code :before} or earlier, the oldest first. The status is a literal, so the
      * partial index idx_listing_photos_received_waiting serves it: finished photos stay in the table for good.
      */
@@ -61,11 +73,17 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
 
     Optional<ListingPhotoEntity> findByIdAndListingId(String id, String listingId);
 
+    /** The listing's photo when one of its revisions holds it; the memberships on idx_listing_revision_photos_photo. */
+    @Query("select p from ListingPhotoEntity p where p.id = :photoId and p.listingId = :listingId"
+            + " and exists (select 1 from ListingRevisionPhotoEntity m"
+            + " where m.id.photoId = :photoId and m.id.listingId = :listingId and m.removedAt is null)")
+    Optional<ListingPhotoEntity> findHeld(@Param("listingId") String listingId, @Param("photoId") String photoId);
+
     @Query(value = "SELECT count(*)" + LIVE_OF_REVISION, nativeQuery = true)
     int countLive(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo, @Param("now") Instant now);
 
     /** One row per live photo of the revision, in (added time, photo id) order: at most 20, the limit of a revision. */
-    @Query(value = "SELECT p.status AS \"status\", p.caption AS \"caption\"" + LIVE_OF_REVISION
+    @Query(value = "SELECT p.status AS \"status\", p.caption AS \"caption\", m.is_cover AS \"cover\"" + LIVE_OF_REVISION
             + " ORDER BY m.added_at, m.photo_id", nativeQuery = true)
     List<DraftPhotoRow> findDraftPhotos(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo,
                                         @Param("now") Instant now);
@@ -128,6 +146,15 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
     @Query(value = FIND_UNITS_HOLDING_CONTENT, nativeQuery = true)
     List<String> findUnitsHoldingContent(@Param("sha256") String sha256, @Param("exceptUnitId") String exceptUnitId);
 
+    /** Marks a photo whose bytes arrived, unless it is marked already; answers the rows written (0 or 1). */
+    @Modifying
+    @Query(value = "UPDATE listing_photos SET barred_at = :barredAt, barred_by = :barredBy"
+            + " WHERE id = :id AND barred_at IS NULL AND status <> 'AWAITING_CONTENT'", nativeQuery = true)
+    int bar(@Param("id") String id, @Param("barredBy") String barredBy, @Param("barredAt") Instant barredAt);
+
+    @Query(value = IS_CONTENT_BARRED, nativeQuery = true)
+    boolean isContentBarred(@Param("sha256") String sha256);
+
     /** Ends a received photo; answers the rows written (0 or 1). */
     @Modifying
     @Query("update ListingPhotoEntity p set p.status = :status, p.rejectionReason = :reason, p.finishedAt = :finishedAt"
@@ -144,12 +171,14 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
             nativeQuery = true)
     List<NeededSourceRow> findNeededSources(@Param("photoIds") Collection<String> photoIds, @Param("now") Instant now);
 
-    /** The state and caption of one live photo. */
+    /** The state and caption of one live photo, and whether it is the revision's cover. */
     interface DraftPhotoRow {
 
         String getStatus();
 
         String getCaption();
+
+        boolean getCover();
     }
 
     /** A waiting photo and where its source is. */

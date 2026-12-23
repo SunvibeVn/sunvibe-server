@@ -3,9 +3,10 @@ package vn.sunvibe.listing.core.application.exception;
 import java.io.Serial;
 
 /**
- * An uploader reached a limit of their own (listing-publish E06-S11 spec 4.2 row 15, 4.3 row 15): 429 RATE_LIMITED on
- * the field {@code records} (photo records in an hour) or {@code bodies} (uploads at a time), with {@code Retry-After}
- * in seconds, at least 1.
+ * A user reached a limit of their own: 429 RATE_LIMITED with {@code Retry-After} in seconds, at least 1. The field is
+ * {@code records} (photo records in an hour) or {@code bodies} (uploads at a time) for an uploader (listing-publish
+ * E06-S11 spec 4.2 row 15, 4.3 row 15), {@code concurrency} (images at a time) or {@code budget} (images in an hour) for a
+ * reader (E06-S13 spec 4.2 rows 7, 9).
  */
 public class PhotoRateLimitedException extends RuntimeException {
 

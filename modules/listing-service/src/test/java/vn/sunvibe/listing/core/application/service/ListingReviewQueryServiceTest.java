@@ -30,6 +30,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.listing.UnitAvailability;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -88,11 +89,12 @@ class ListingReviewQueryServiceTest {
     private static final ListingViewer CUSTOMER_VIEWER = new ListingViewer(SALE, Set.of("ROLE_CUSTOMER"));
 
     private InMemoryListingRepository listings = new InMemoryListingRepository();
+    private final InMemoryListingPhotoRepository photos = new InMemoryListingPhotoRepository();
     private StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private StubUnitInventoryPort units = new StubUnitInventoryPort();
 
     private ListingReviewQueryService service() {
-        return new ListingReviewQueryService(listings, rights, units);
+        return new ListingReviewQueryService(listings, photos, rights, units);
     }
 
     @Test
@@ -336,7 +338,7 @@ class ListingReviewQueryServiceTest {
                 () -> assertEquals(new RevisionReviewView.Unit("P101", UnitAvailability.OCCUPIED, true), view.unit()),
                 () -> assertEquals(new RevisionReviewView.Freshness(CONFIRMED_ON,
                         FreshnessPolicy.validThrough(CONFIRMED_ON), true, true), view.freshness()),
-                () -> assertEquals(ReviewCheck.VERSION_1, view.checklist()),
+                () -> assertEquals(ReviewCheck.VERSION_2, view.checklist()),
                 () -> assertEquals("RevisionReviewView[" + LISTING + ", 1]", view.toString()));
         RevisionReviewView.Advertising advertising = view.advertisingOrNull();
         assertNotNull(advertising);
@@ -491,7 +493,8 @@ class ListingReviewQueryServiceTest {
         decided(RevisionDecision.needsChanges("R1", 1, List.of(ChangeReason.TERMS_MISMATCH,
                 ChangeReason.MISSING_INFORMATION), ReviewNote.ofOrNull("Thiếu ảnh phòng tắm."), REVIEWER, DECIDED_AT));
         RevisionDecisionView expected = new RevisionDecisionView(ReviewOutcome.NEEDS_CHANGES, DECIDED_AT, null,
-                List.of(ChangeReason.MISSING_INFORMATION, ChangeReason.TERMS_MISMATCH), null, "Thiếu ảnh phòng tắm.");
+                List.of(ChangeReason.MISSING_INFORMATION, ChangeReason.TERMS_MISMATCH), null, "Thiếu ảnh phòng tắm.",
+                List.of());
 
         for (ListingViewer reader : List.of(REVIEWER_VIEWER, MANAGER_VIEWER, SALE_VIEWER)) {
             assertEquals(expected, service().decision(LISTING, 1, reader), reader.userId());
@@ -499,9 +502,9 @@ class ListingReviewQueryServiceTest {
         assertEquals("RevisionDecisionView[NEEDS_CHANGES]", expected.toString());
 
         world(RevisionFixtures.pending(1), ListingState.UNPUBLISHED, standing(false, SALE), Set.of(SALE));
-        decided(RevisionDecision.approved("R1", 1, ReviewCheck.VERSION_1, REVIEWER, DECIDED_AT));
+        decided(RevisionDecision.approved("R1", 1, ReviewCheck.VERSION_2, REVIEWER, DECIDED_AT));
 
-        assertEquals(new RevisionDecisionView(ReviewOutcome.APPROVED, DECIDED_AT, 1, List.of(), null, null),
+        assertEquals(new RevisionDecisionView(ReviewOutcome.APPROVED, DECIDED_AT, 2, List.of(), null, null, List.of()),
                 service().decision(LISTING, 1, SALE_VIEWER));
     }
 
@@ -540,7 +543,7 @@ class ListingReviewQueryServiceTest {
         units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false));
         rights.standing(new AgreementStandingFacts(A_OPEN, UNIT, "LONG_TERM_RENT", false, SALE));
         putCandidate(2, A_OPEN, SUBMITTED, Set.of(SALE));
-        decided(RevisionDecision.approved("R1", 1, ReviewCheck.VERSION_1, REVIEWER, DECIDED_AT));
+        decided(RevisionDecision.approved("R1", 1, ReviewCheck.VERSION_2, REVIEWER, DECIDED_AT));
         int callsBefore = listings.calls().size();
         Listing storedBefore = listings.stored(LISTING).orElseThrow();
 

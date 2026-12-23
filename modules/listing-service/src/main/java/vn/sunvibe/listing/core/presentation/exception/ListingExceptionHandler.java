@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.util.DisconnectedClientHelper;
 import vn.sunvibe.listing.core.application.exception.ListingCursorException;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingPhotoRefusedException;
@@ -28,6 +29,7 @@ import vn.sunvibe.listing.core.application.exception.PhotoContentTooLargeExcepti
 import vn.sunvibe.listing.core.application.exception.PhotoRateLimitedException;
 import vn.sunvibe.listing.core.application.exception.PhotoRequestMalformedException;
 import vn.sunvibe.listing.core.application.exception.PhotoServerBusyException;
+import vn.sunvibe.listing.core.application.exception.PhotoVariantUnknownException;
 import vn.sunvibe.listing.core.application.exception.ReviewerNotIndependentException;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
@@ -50,6 +52,7 @@ import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -166,7 +169,8 @@ public class ListingExceptionHandler {
      * listing-publish US-2 AC-4, E-4 (E06-S2 spec E06S2-D7, plan E06S2-P8): 422 with one entry per violation, in order,
      * its field {@code <part>.<rule>} and a fixed message per rule; never the text that broke a rule. A fee name's entry
      * is {@code feeName.<position>.<rule>} (E06-S7 spec 4.3, E06S7-D10, E-20); the photos' entries are
-     * {@code photoCover.REQUIRED} and {@code photoCaption.<rule>}, naming no photo (E06-S11 spec 3.4).
+     * {@code photoCover.REQUIRED}, {@code photoFile.NOT_READY} (E06-S13 spec 3.3) and {@code photoCaption.<rule>}, naming
+     * no photo (E06-S11 spec 3.4).
      */
     @ExceptionHandler(RevisionNotSubmittableException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleNotSubmittable(RevisionNotSubmittableException e) {
@@ -192,7 +196,7 @@ public class ListingExceptionHandler {
 
     /**
      * listing-publish US-3 (E06-S11 spec 4.7): a photo command refused by a rule or the photo's state; the reason's name
-     * is the code, its message fixed, no entry.
+     * is the code, its message fixed, no entry; with the seconds to wait when the reason has them (E06-S13 spec 4.5).
      */
     @ExceptionHandler(ListingPhotoRefusedException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoRefused(ListingPhotoRefusedException e) {
@@ -314,6 +318,12 @@ public class ListingExceptionHandler {
         return invalidParameters(names);
     }
 
+    /** listing-publish E06-S13 spec 4.2 row 4: an image that a photo does not have; one entry, never the word itself. */
+    @ExceptionHandler(PhotoVariantUnknownException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handlePhotoVariantUnknown(PhotoVariantUnknownException e) {
+        return invalidParameters(List.of(PhotoVariantUnknownException.FIELD));
+    }
+
     /**
      * listing-detail E07-S2 spec 4.1, 5.4: a report value refused by a domain rule (the description, the contact, the
      * consent or its version) answers as a bean rule does, one entry naming the field, never the value.
@@ -333,8 +343,9 @@ public class ListingExceptionHandler {
 
     /**
      * Spring Security exceptions are rethrown so the 401 and 403 keep their own bodies; a Spring MVC error with a client
-     * status keeps its status and headers. Anything else, an unknown reason code of E05 included, is a server error
-     * whose details stay out of the response; its log line has the exception class and the correlation id only.
+     * status keeps its status and headers. A client that went away while an image was sent to it reads no answer and is no
+     * error (E06-S13 spec 5.6). Anything else, an unknown reason code of E05 included, is a server error whose details
+     * stay out of the response; its log line has the exception class and the correlation id only.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleUnexpected(Exception e) throws Exception {
@@ -346,6 +357,12 @@ public class ListingExceptionHandler {
             return ResponseEntity.status(springError.getStatusCode())
                     .headers(springError.getHeaders())
                     .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, "The request cannot be processed.", List.of()));
+        }
+        if (e instanceof IOException && DisconnectedClientHelper.isClientDisconnectedException(e)) {
+            // Only an I/O failure can be the client leaving: the helper also matches causes and messages
+            log.debug("The client left a listing request: {} (correlationId={})", e.getClass().getName(),
+                    CorrelationId.current());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
         }
         log.error("Unexpected error in listing: {} (correlationId={})", e.getClass().getName(), CorrelationId.current());
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -399,6 +416,7 @@ public class ListingExceptionHandler {
             case LINK -> "Holds a link.";
             case SOCIAL_HANDLE -> "Holds a social or chat account.";
             case FORBIDDEN_WORD -> "Holds a word a listing may not use.";
+            case NOT_READY -> "Every photo must be ready.";
         };
     }
 
@@ -416,7 +434,11 @@ public class ListingExceptionHandler {
 
     private static ResponseEntity<ErrorResponse<ValidationError>> photoRefused(
             ListingPhotoRefusedException.Reason reason, List<ValidationError> entries) {
-        return ResponseEntity.status(reason.status()).body(ErrorResponse.of(reason.name(), reason.message(), entries));
+        ResponseEntity.BodyBuilder answer = ResponseEntity.status(reason.status());
+        if (reason.retryAfterSecondsOrNull() != null) {
+            answer.header(HttpHeaders.RETRY_AFTER, reason.retryAfterSecondsOrNull().toString());
+        }
+        return answer.body(ErrorResponse.of(reason.name(), reason.message(), entries));
     }
 
     /** 503 with the seconds after which the same request may be sent again. */

@@ -54,6 +54,13 @@ class ListingPhotoConfigTest {
         assertEquals(Duration.ofMinutes(10), ListingPhotoSettings.BODY_TIME);
     }
 
+    /** E06-S13 spec 5.6: a stop for an incident, so staff see photos unless somebody turns it off. */
+    @Test
+    void settingsOf_servingEnabled_onUnlessTurnedOff() {
+        assertTrue(settings(Map.of(), "prod").servingEnabled());
+        assertFalse(settings(Map.of(LISTING + "serving-enabled", "false"), "prod").servingEnabled());
+    }
+
     /** One store port and one spool port, and no store of its own type: survey injects that type (spec 5.6). */
     @Test
     void context_beans_storeAndSpoolPortsButNoObjectStoreBean() {
@@ -182,10 +189,18 @@ class ListingPhotoConfigTest {
     void s3Settings_store_tableValues() {
         ListingPhotoSettings settings = settings(s3(), "prod");
 
-        assertEquals(new S3ClientSettings(URI.create("https://store.invalid"), "auto", "listing-quarantine",
-                "listing-media", "listing-key-0000", "listing-secret-0000", 4, Duration.ofSeconds(2),
-                Duration.ofSeconds(30)), ListingPhotoConfig.s3Settings(settings.s3()));
+        // E06-S13 spec 5.6: a connection for each of the 32 images the instance serves; the processing serves none
+        assertEquals(s3SettingsWith(32),
+                ListingPhotoConfig.s3Settings(settings.s3(), ListingPhotoConfig.SERVING_CONNECTIONS));
+        assertEquals(s3SettingsWith(4),
+                ListingPhotoConfig.s3Settings(settings.s3(), ListingPhotoConfig.PROCESSING_CONNECTIONS));
         assertFalse(settings.toString().contains("0000"), "no key in a printed form");
+    }
+
+    private static S3ClientSettings s3SettingsWith(int getConnections) {
+        return new S3ClientSettings(URI.create("https://store.invalid"), "auto", "listing-quarantine",
+                "listing-media", "listing-key-0000", "listing-secret-0000", getConnections, Duration.ofSeconds(2),
+                Duration.ofSeconds(30));
     }
 
     private Map<String, String> local() {

@@ -3,6 +3,7 @@ package vn.sunvibe.listing.core.application.service;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import vn.sunvibe.listing.core.application.command.PhotoArrangeCommand;
 import vn.sunvibe.listing.core.application.command.PhotoContentCommand;
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
 import vn.sunvibe.listing.core.application.command.PhotoRemoveCommand;
@@ -18,8 +19,10 @@ import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
+import vn.sunvibe.listing.core.application.shared.PhotoIntakeGate;
 import vn.sunvibe.listing.core.application.shared.external.account.PhotographerDirectoryPort;
 import vn.sunvibe.listing.core.application.shared.external.account.StaffDirectoryPort;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
@@ -35,12 +38,14 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoViolation;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingAccessPolicy;
 import vn.sunvibe.listing.core.domain.policy.photo.ListingPhotoRules;
 import vn.sunvibe.listing.core.domain.policy.photo.PhotoPermissionPolicy;
+import vn.sunvibe.listing.core.domain.policy.photo.RevisionPhotoPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
@@ -55,11 +60,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5;
- * E06-S12 spec 3.5, 5.5). One short read-write transaction each, under READ COMMITTED; none is open while bytes come.
+ * E06-S12 spec 3.5, 5.5; E06-S13 spec 4.1, 4.5, 5.7). One short read-write transaction each, under READ COMMITTED; none is
+ * open while bytes come.
  *
  * <p>Lock order: the listing's row, then E05's agreement row, then the uploader (a create, a claim) or the content's hash
  * (a receipt), behind which nothing is waited for. A photo does not move the listing's data version, so the row lock
@@ -88,6 +95,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     private final StaffDirectoryPort staff;
     private final IdGenerator<String> ids;
     private final ListingPhotoSettings settings;
+    private final PhotoIntakeGate gate;
 
     @Override
     public PhotoCreateResult create(PhotoCreateCommand command, ListingViewer viewer) {
@@ -104,6 +112,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (earlier.isPresent()) {
             return replay(earlier.get(), command, caption, revisionNo, now);
         }
+        requireIntakeOpen(now);
         requirePermission(listing.row(), command.spaceLabel());
         // listing-publish US-3 AC-4, BR-5: at most 20 photos per revision, counted under the row lock
         if (photos.countLive(command.listingId(), revisionNo, now) >= ListingPhotoRules.MAX_PHOTOS) {
@@ -151,6 +160,37 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!photos.markRemoved(command.listingId(), revisionNo, photo.id(), viewer.userId(), now, entryOrNull)) {
             throw new ListingNotFoundException();
         }
+        if (command.breaksRules()) {
+            // listing-publish BR-5: false for a photo without bytes or with an earlier mark, and it is removed all the same
+            photos.bar(photo.id(), viewer.userId(), now);
+        }
+    }
+
+    @Override
+    public void arrange(PhotoArrangeCommand command, ListingViewer viewer) {
+        Instant now = now();
+        requireWellFormed(command.listingId());
+        int revisionNo = requireNumber(command.revisionNoOrNull());
+        LockedListing listing = lockForDrafting(command.listingId(), viewer);
+        ListingRevision revision = revision(listing, revisionNo);
+        requireDraft(listing, revision);
+        List<ListingPhotoDomainRepository.Member> members = photos.findMembers(command.listingId(), revisionNo).stream()
+                .filter(member -> RevisionPhotoPolicy.belongs(revision.status(), member.photo(), now))
+                .toList();
+        PhotoArrangement stored = new PhotoArrangement(members.stream().map(member -> member.photo().id()).toList(),
+                members.stream().filter(member -> member.entry().cover()).map(member -> member.photo().id()).findFirst()
+                        .orElse(null));
+        PhotoArrangement asked = command.arrangement();
+        // a photo came or went since the Sale read the list: they decide again, with the photos there are now
+        if (!Set.copyOf(asked.photoIds()).equals(Set.copyOf(stored.photoIds()))) {
+            throw refused(Reason.PHOTO_LIST_CHANGED);
+        }
+        if (asked.equals(stored)) {
+            return;
+        }
+        // listing BR-3, listing-publish US-4 AC-4: the row makes the Sale an author of the revision
+        photos.arrange(command.listingId(), revisionNo, asked,
+                history(ListingHistoryAction.PHOTOS_ARRANGED, revisionNo, viewer, now));
     }
 
     @Override
@@ -167,6 +207,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (photo.hasLiveClaim(now)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
+        requireIntakeOpen(now);
         // the bytes announced are the file recorded: its label, date and statements are about that file
         if (declared.length() != photo.sizeBytes()) {
             throw new PhotoRequestMalformedException("Content-Length", false);
@@ -193,6 +234,8 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
         if (!photo.holdsClaim(token)) {
             throw refused(Reason.MEDIA_UPLOAD_IN_PROGRESS);
         }
+        // the intake may have been paused while the bytes came
+        requireIntakeOpen(now());
         requirePermission(uploaded.listing().row(), photo.spaceLabel());
         // listing-publish US-3 AC-2: the capture date is counted from the day the photo arrives; the photographer and
         // the caption were checked at the create
@@ -322,13 +365,28 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     }
 
     /**
+     * ADR-013 decision 2 (E06-S13 spec 3.7, 4.5): only what brings a new photo in asks; every other command goes on while
+     * the intake is paused.
+     */
+    private void requireIntakeOpen(Instant now) {
+        if (!gate.open(now)) {
+            throw refused(Reason.MEDIA_INTAKE_PAUSED);
+        }
+    }
+
+    /**
      * listing-publish US-3 AC-1, BR-5: the unit's current photo permission, read while E05's agreement row is held under
      * its share lock, so a permission taken back at the same time waits for this command or is seen by it. No answer is
-     * no permission.
+     * no permission. When E05 says that the unit may not be advertised at all, that is the refusal (US-3 E-7): the photo
+     * consent, which E05 then answers as off, is not what is missing.
      */
     private void requirePermission(ListingRow row, SpaceLabel label) {
-        Optional<AdvertisingReviewFacts> review = rights.answerUnderShareLock(row.unitId(), row.agreementId())
-                .flatMap(answer -> rights.review(row.unitId(), row.agreementId()));
+        Optional<AdvertisingAnswerFacts> answer = rights.answerUnderShareLock(row.unitId(), row.agreementId());
+        if (answer.isPresent() && !answer.get().allowed()) {
+            throw refused(Reason.ADVERTISING_RIGHT_OFF);
+        }
+        Optional<AdvertisingReviewFacts> review =
+                answer.flatMap(given -> rights.review(row.unitId(), row.agreementId()));
         if (!PhotoPermissionPolicy.mayUpload(review.map(AdvertisingReviewFacts::interiorPhotos).orElse(false))) {
             throw refused(Reason.PHOTO_PERMISSION_OFF);
         }

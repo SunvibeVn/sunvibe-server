@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Which request URIs are raw photo content endpoints, whose refusals close the connection (survey-media spec A-13;
- * listing-publish E06-S11 spec 4.3, 5.11).
+ * listing-publish E06-S11 spec 4.3, 5.11, E06-S13 spec 4.2).
  */
 class MediaContentPathsTest {
 
@@ -33,10 +33,18 @@ class MediaContentPathsTest {
         assertTrue(MediaContentPaths.isContentPath("/api/v1/staff/listings/not-an-id/photos/x/content"));
     }
 
+    /** listing-publish E06-S13 spec 5.6: the staff read of an image; which words name one is the use case's answer. */
+    @Test
+    void isContentPath_listingVariant_true() {
+        for (String variant : List.of("thumbnail", "preview", "full", "thumbnail/", "extra")) {
+            assertTrue(MediaContentPaths.isContentPath(PHOTO + "/content/" + variant), variant);
+        }
+    }
+
     @Test
     void isContentPath_lookalikesAndNull_false() {
         String listing = "/api/v1/staff/listings/01JLISTING0000000000000001";
-        for (String path : List.of(PHOTO, PHOTO + "/", PHOTO + "/content/extra", PHOTO + "/content//",
+        for (String path : List.of(PHOTO, PHOTO + "/", PHOTO + "/content/thumbnail/more", PHOTO + "/content//",
                 listing + "/revisions/1/photos", listing + "/revisions/1/photos/01JPHOTO1",
                 listing + "/revisions/1/photos/01JPHOTO1/content", listing + "/photographers",
                 listing + "/photos//content", "/prefix" + PHOTO + "/content", PHOTO + "/contents",

@@ -23,6 +23,10 @@ public final class PhotoProcessingPolicy {
     public static final Duration ORPHAN_SOURCE_AGE = Duration.ofMinutes(55);
     /** A media object this old that no photo records is deleted. */
     public static final Duration ORPHAN_VARIANT_AGE = Duration.ofMinutes(60);
+    /** ADR-011 decision 5: a quarantine object this old that could not be deleted pauses the intake. */
+    public static final Duration SOURCE_OVERDUE_AGE = Duration.ofMinutes(60);
+    /** ADR-011 decision 5: so does a media object this old that no photo records. */
+    public static final Duration VARIANT_OVERDUE_AGE = Duration.ofHours(24);
 
     private static final List<Duration> BACKOFF = List.of(Duration.ofSeconds(30), Duration.ofMinutes(1),
             Duration.ofMinutes(2), Duration.ofMinutes(5), Duration.ofMinutes(10));

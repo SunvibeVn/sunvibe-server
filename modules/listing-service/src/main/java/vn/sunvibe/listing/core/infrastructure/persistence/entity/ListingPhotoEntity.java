@@ -105,6 +105,13 @@ public class ListingPhotoEntity {
     @Column(name = "finished_at")
     private Instant finishedAt;
 
+    /** listing-publish BR-5: from then on the photo is not used again; null for a photo without the mark. */
+    @Column(name = "barred_at")
+    private Instant barredAt;
+
+    @Column(name = "barred_by", length = 26)
+    private String barredBy;
+
     @Override
     public String toString() {
         return "ListingPhotoEntity[" + id + "]";

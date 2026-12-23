@@ -7,12 +7,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.shared.PhotoProcessingReadiness;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoProcessingUseCase;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoJobErrorCode;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.policy.photo.PhotoProcessingPolicy;
@@ -56,6 +58,9 @@ import java.util.Optional;
  * lease's token fences every change, so a run that lost its job commits nothing, deletes the copies it wrote and leaves
  * the source to who has the job now. A finish without an answer may stand: it deletes nothing. Logs hold the photo's id
  * and fixed codes, never a key, a hash or the text of an exception.
+ *
+ * <p>Each turn also gives the health of the intake its sign and runs the probes somebody asked for (E06-S13 spec 5.5); a
+ * client that gave a run no answer asks for its own. A file that was refused asks for none.
  */
 @Service
 public class ListingPhotoProcessingService implements ListingPhotoProcessingUseCase {
@@ -66,6 +71,7 @@ public class ListingPhotoProcessingService implements ListingPhotoProcessingUseC
     private final ListingPhotoJobDomainRepository jobs;
     private final ListingPhotoClients clients;
     private final PhotoProcessingReadiness readiness;
+    private final PhotoHealthProbes probes;
     private final IdGenerator<String> ids;
     /** READ COMMITTED: the claim passes over a job another instance has just taken. */
     private final TransactionTemplate transactions;
@@ -74,19 +80,21 @@ public class ListingPhotoProcessingService implements ListingPhotoProcessingUseC
     @Autowired
     public ListingPhotoProcessingService(ListingPhotoDomainRepository photos, ListingPhotoJobDomainRepository jobs,
                                          ListingPhotoClients clients, PhotoProcessingReadiness readiness,
-                                         IdGenerator<String> ids, TransactionTemplate transactions) {
-        this(photos, jobs, clients, readiness, ids, transactions, AppClock::currentUTC);
+                                         PhotoHealthProbes probes, IdGenerator<String> ids,
+                                         TransactionTemplate transactions) {
+        this(photos, jobs, clients, readiness, probes, ids, transactions, AppClock::currentUTC);
     }
 
     /** The clock is a seam of the tests; production uses {@link AppClock}. */
     public ListingPhotoProcessingService(ListingPhotoDomainRepository photos, ListingPhotoJobDomainRepository jobs,
                                          ListingPhotoClients clients, PhotoProcessingReadiness readiness,
-                                         IdGenerator<String> ids, TransactionTemplate transactions,
-                                         InstantSource clock) {
+                                         PhotoHealthProbes probes, IdGenerator<String> ids,
+                                         TransactionTemplate transactions, InstantSource clock) {
         this.photos = photos;
         this.jobs = jobs;
         this.clients = clients;
         this.readiness = readiness;
+        this.probes = probes;
         this.ids = ids;
         this.transactions = new TransactionTemplate(transactions.getTransactionManager());
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -95,6 +103,10 @@ public class ListingPhotoProcessingService implements ListingPhotoProcessingUseC
 
     @Override
     public boolean processNext() {
+        Instant polledAt = now();
+        // before the queue is looked at: a paused intake fills no queue, and its probes run all the same
+        probes.poll(polledAt);
+        probes.beat(polledAt);
         Instant now = now();
         if (!jobs.existsDue(now) || !readiness.open(now)) {
             return false;
@@ -168,7 +180,10 @@ public class ListingPhotoProcessingService implements ListingPhotoProcessingUseC
             }
             switch (outcomeOf(photo)) {
                 case Ending ending -> finish(ending, photo);
-                case Retry retry -> retry(retry, photo);
+                case Retry retry -> {
+                    silentClient(retry.code()).ifPresent(client -> probes.failed(client, now()));
+                    retry(retry, photo);
+                }
                 case Lost lost -> drop();
             }
         }
@@ -378,6 +393,16 @@ public class ListingPhotoProcessingService implements ListingPhotoProcessingUseC
                         e.getClass().getSimpleName());
             }
         }
+    }
+
+    /** Which client the health of the intake hears about (E06-S13 spec 5.5); none when a limit of the file was hit. */
+    private static Optional<PhotoPauseReason> silentClient(PhotoJobErrorCode code) {
+        return switch (code) {
+            case STORE_UNAVAILABLE -> Optional.of(PhotoPauseReason.STORE);
+            case SCANNER_SILENT -> Optional.of(PhotoPauseReason.SCANNER);
+            case PROCESSOR_UNAVAILABLE -> Optional.of(PhotoPauseReason.PROCESSOR);
+            default -> Optional.empty();
+        };
     }
 
     /** Every call gets a new stream over the one copy in memory. */

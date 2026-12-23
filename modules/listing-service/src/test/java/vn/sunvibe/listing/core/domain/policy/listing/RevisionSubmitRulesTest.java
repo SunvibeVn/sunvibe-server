@@ -22,11 +22,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.DESCRIPTION;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.PHOTO_CAPTION;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.PHOTO_COVER;
+import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.PHOTO_FILE;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.TERMS;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionPart.TITLE;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.EMAIL;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.FORBIDDEN_WORD;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.LINK;
+import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.NOT_READY;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.PHONE_NUMBER;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.REQUIRED;
 import static vn.sunvibe.listing.core.domain.model.listing.RevisionRule.SOCIAL_HANDLE;
@@ -163,28 +165,63 @@ class RevisionSubmitRulesTest {
     }
 
     /**
-     * listing-publish US-2 AC-4 (E06-S11 spec N-3, E06S11-D17): no cover can be chosen yet, so any live photo is one
-     * missing cover, answered once after the fee names.
+     * listing-publish US-2 AC-4 (E06-S11 spec N-3, E06S11-D17): live photos without a cover are one missing cover,
+     * answered once after the fee names.
      */
     @Test
     void violations_livePhotos_oneCoverEntryAfterFeeNames() {
         RevisionContent complete = content(TITLE_OK, DESCRIPTION_OK);
         for (int live : new int[]{1, 20}) {
             assertEquals(List.of(v(PHOTO_COVER, REQUIRED)),
-                    RevisionSubmitRules.violations(complete, TERMS_IN_EFFECT, new DraftPhotos(live, List.of())));
+                    RevisionSubmitRules.violations(complete, TERMS_IN_EFFECT,
+                            new DraftPhotos(live, 0, false, List.of())));
         }
         assertEquals(List.of(v(DESCRIPTION, REQUIRED), fee(PHONE_NUMBER, 2), v(PHOTO_COVER, REQUIRED)),
                 RevisionSubmitRules.violations(content(TITLE_OK, null), withFees("Điện", "gọi 0905 123 456"),
-                        new DraftPhotos(1, List.of())));
+                        new DraftPhotos(1, 0, false, List.of())));
     }
 
     /** listing-publish BR-2, E-4 (E06-S11 spec 5.2): the union of the captions' rules, naming no photo. */
     @Test
     void violations_brokenCaptions_onePerRuleInRuleOrderAfterCover() {
-        DraftPhotos photos = new DraftPhotos(4, List.of("www.abc.vn", "Phòng ngủ", "abc.vn", "0905 123 456"));
+        DraftPhotos photos = new DraftPhotos(4, 0, false,
+                List.of("www.abc.vn", "Phòng ngủ", "abc.vn", "0905 123 456"));
 
         assertEquals(List.of(v(PHOTO_COVER, REQUIRED), v(PHOTO_CAPTION, PHONE_NUMBER), v(PHOTO_CAPTION, LINK)),
-                RevisionSubmitRules.violations(content(TITLE_OK, DESCRIPTION_OK), TERMS_IN_EFFECT, photos));
+                violations(photos));
+    }
+
+    /** S13-AC-3, listing-publish US-2 AC-4: ready photos still need a cover. */
+    @Test
+    void violations_livePhotosNoCover_coverRequired() {
+        assertEquals(List.of(v(PHOTO_COVER, REQUIRED)), violations(new DraftPhotos(3, 0, false, List.of("Bếp"))));
+    }
+
+    @Test
+    void violations_coverAndReady_nothing() {
+        assertEquals(List.of(), violations(new DraftPhotos(3, 0, true, List.of("Bếp"))));
+    }
+
+    /** S13-AC-3, E06-S13 spec 3.3: once, whatever the number of photos that are not READY. */
+    @Test
+    void violations_notReady_onceAfterTheCover() {
+        assertEquals(List.of(v(PHOTO_COVER, REQUIRED), v(PHOTO_FILE, NOT_READY)),
+                violations(new DraftPhotos(4, 3, false, List.of())));
+        assertEquals(List.of(v(PHOTO_FILE, NOT_READY)), violations(new DraftPhotos(1, 1, true, List.of())));
+    }
+
+    /** E06-S13 spec 3.3: the photos' entries come last, the cover, then the files, then the captions. */
+    @Test
+    void violations_photoOrder_coverFileCaption() {
+        assertEquals(List.of(v(DESCRIPTION, REQUIRED), fee(PHONE_NUMBER, 2), v(PHOTO_COVER, REQUIRED),
+                        v(PHOTO_FILE, NOT_READY), v(PHOTO_CAPTION, LINK)),
+                RevisionSubmitRules.violations(content(TITLE_OK, null), withFees("Điện", "gọi 0905 123 456"),
+                        new DraftPhotos(2, 1, false, List.of("www.abc.vn"))));
+    }
+
+    /** What a revision whose text and terms are in order still breaks with these photos. */
+    private static List<RevisionViolation> violations(DraftPhotos photos) {
+        return RevisionSubmitRules.violations(content(TITLE_OK, DESCRIPTION_OK), TERMS_IN_EFFECT, photos);
     }
 
     private static RevisionTerms withFees(String... names) {

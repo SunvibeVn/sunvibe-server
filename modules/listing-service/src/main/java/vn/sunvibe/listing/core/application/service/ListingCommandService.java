@@ -78,11 +78,11 @@ import java.util.regex.Pattern;
  * lock and writes the listing, its first revision and its history row. A revision command checks, in this order
  * (E06S2-D3): the listing exists and the agreement's standing names the caller as the assignee; the listing is not
  * archived; the data version; the revision; the status; and only then reads E05's terms or property's profile. A
- * submission also locks the listing row and reads the Draft's photos behind it (E06-S11 spec 5.5). No revision command
- * reads E05's right or takes its share lock. Nothing else: no outbox event, no row of another module,
- * no access log, no log of a value. A valid freshness record with an approved revision waiting tries the put live
- * (E06S6-D7): the listing row lock, E05's share lock and terms, property's availability, and, when the revision goes
- * live, the listing's state and the listing event.
+ * submission makes these checks behind the listing's row lock and reads the Draft's photos there (E06-S11 spec 5.5,
+ * E06-S13 spec 5.7). No revision command reads E05's right or takes its share lock. Nothing else: no outbox event, no row
+ * of another module, no access log, no log of a value. A valid freshness record with an approved revision waiting tries
+ * the put live (E06S6-D7): the listing row lock, E05's share lock and terms, property's availability, and, when the
+ * revision goes live, the listing's state and the listing event.
  */
 @Service
 @Transactional
@@ -212,16 +212,12 @@ public class ListingCommandService implements ListingCommandUseCase {
     @Override
     public RevisionCommandResult submit(RevisionSubmitCommand command, ListingViewer viewer) {
         Instant now = now();
-        Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
-                viewer);
-        int revisionNo = targetOf(listing, command.revisionNoOrNull());
         // listing-publish US-2 AC-5 (E06-S11 spec 5.5): a photo command does not move the data version, so the
         // submission takes the row lock those commands take and reads the photos after it: a photo either joined before
         // and is checked here, or finds the revision no longer a Draft
-        long locked = listings.lockRow(listing.id()).orElseThrow(ListingChangedException::new);
-        if (locked != listing.rowVersion()) {
-            throw new ListingChangedException();
-        }
+        Listing listing = lockForSubmission(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
+                viewer);
+        int revisionNo = targetOf(listing, command.revisionNoOrNull());
         DraftPhotos photos = listings.findDraftPhotos(listing.id(), revisionNo, now);
         // listing-publish US-2 AC-4: every violation answers before property is read, so a broken profile cannot hide
         // one (plan E06S2-P6)
@@ -448,6 +444,36 @@ public class ListingCommandService implements ListingCommandUseCase {
             throw new ListingNotFoundException();
         }
         ListingRow row = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
+        requireDraftable(row, viewer);
+        return workingSetOf(listingId, targetRevisionNoOrNull, dataVersion);
+    }
+
+    /**
+     * The checks of {@link #loadForDrafting} in their order, behind the listing's row lock (listing-publish E06-S13 spec
+     * 5.7). An unknown listing is refused without waiting. When another command moved the row while this one waited, the
+     * row is read again. The agreement's standing is read once and only behind the lock: the lead's assignee is a managed
+     * entity of acquisition, so a read before the wait would be answered again after it, with the assignee of before. When
+     * the row is gone, the standing of the agreement the first read named still says who asks; then the caller reads that
+     * the listing changed, as for a version other than theirs.
+     */
+    private Listing lockForSubmission(String listingId, Integer targetRevisionNoOrNull, long dataVersion,
+                                      ListingViewer viewer) {
+        if (listingId == null || !ID.matcher(listingId).matches()) {
+            throw new ListingNotFoundException();
+        }
+        ListingRow read = listings.findRow(listingId).orElseThrow(ListingNotFoundException::new);
+        Optional<Long> locked = listings.lockRow(listingId);
+        ListingRow row = locked.isEmpty() || locked.get() == read.rowVersion() ? read
+                : listings.findRow(listingId).orElseThrow(ListingChangedException::new);
+        requireDraftable(row, viewer);
+        // listing BR-3: a command acts on the version its caller read
+        if (locked.isEmpty() || locked.get() != dataVersion) {
+            throw new ListingChangedException();
+        }
+        return workingSetOf(listingId, targetRevisionNoOrNull, dataVersion);
+    }
+
+    private void requireDraftable(ListingRow row, ListingViewer viewer) {
         // listing BR-16, listing-publish section 2: only the SALE or SALE_LEADER who holds the basis lead now drafts;
         // anyone else in those roles reads "not found" (listing BR-5)
         AgreementStandingFacts standing = rights.standings(List.of(row.agreementId())).stream()
@@ -460,6 +486,9 @@ public class ListingCommandService implements ListingCommandUseCase {
         if (row.storedState().effective(standing.ended()) == ListingState.ARCHIVED) {
             throw ListingRefusedException.archived();
         }
+    }
+
+    private Listing workingSetOf(String listingId, Integer targetRevisionNoOrNull, long dataVersion) {
         Listing listing = listings.findForCommand(listingId, targetRevisionNoOrNull)
                 .orElseThrow(ListingNotFoundException::new);
         // listing BR-3: a command acts on the version its caller read

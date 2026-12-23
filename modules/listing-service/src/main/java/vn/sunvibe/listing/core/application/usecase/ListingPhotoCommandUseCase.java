@@ -1,5 +1,6 @@
 package vn.sunvibe.listing.core.application.usecase;
 
+import vn.sunvibe.listing.core.application.command.PhotoArrangeCommand;
 import vn.sunvibe.listing.core.application.command.PhotoContentCommand;
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
 import vn.sunvibe.listing.core.application.command.PhotoRemoveCommand;
@@ -45,6 +46,14 @@ public interface ListingPhotoCommandUseCase {
      * @throws ListingPhotoRefusedException {@code MEDIA_UPLOAD_IN_PROGRESS}
      */
     void remove(PhotoRemoveCommand command, ListingViewer viewer);
+
+    /**
+     * Sets the order and the cover of a Draft's photos, all of them at once (listing-publish US-3 AC-4, BR-5; E06-S13 spec
+     * 4.1). An arrangement the revision already has writes nothing.
+     *
+     * @throws ListingPhotoRefusedException {@code PHOTO_LIST_CHANGED}: the list is not exactly the Draft's live photos
+     */
+    void arrange(PhotoArrangeCommand command, ListingViewer viewer);
 
     /**
      * Holds the uploader's photo for one content upload of the declared length and digest.

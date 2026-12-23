@@ -42,6 +42,7 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionFeatures;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.ReviewCheck;
 import vn.sunvibe.listing.core.domain.model.listing.ReviewNote;
+import vn.sunvibe.listing.core.domain.model.listing.ReviewOutcome;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.domain.repository.ListingAccessLogDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
@@ -249,7 +250,7 @@ class ListingReviewPersistencePostgresTest {
 
 		tx(() -> {
 			Listing loaded = listings.findForReview(listing, 2).orElseThrow();
-			loaded.decide(2, RevisionDecision.approved(target, 2, ReviewCheck.VERSION_1, reviewer, decidedAt),
+			loaded.decide(2, RevisionDecision.approved(target, 2, ReviewCheck.VERSION_2, reviewer, decidedAt),
 					approveHistory, cancelHistory, decidedAt);
 			listings.update(loaded);
 			return null;
@@ -262,7 +263,7 @@ class ListingReviewPersistencePostgresTest {
 		assertAll(
 				() -> assertEquals(listing, decision.get("listing_id")),
 				() -> assertEquals("APPROVED", decision.get("outcome")),
-				() -> assertEquals(1, ((Number) decision.get("checklist_version")).intValue()),
+				() -> assertEquals(2, ((Number) decision.get("checklist_version")).intValue()),
 				() -> assertNull(decision.get("change_reasons")),
 				() -> assertNull(decision.get("rejection_group")),
 				() -> assertNull(decision.get("note")),
@@ -356,6 +357,49 @@ class ListingReviewPersistencePostgresTest {
 				+ " listing_revision_reviews WHERE revision_id = ?", String.class, target));
 		assertEquals(Optional.empty(), tx(() -> listings.findDecision(listing, 2)));
 		assertEquals(Optional.empty(), tx(() -> listings.findDecision(ids.generateId(), 1)));
+	}
+
+	/** S13-AC-12: the table takes a return with every reason of listing-publish BR-7, in their order. */
+	@Test
+	void return_allSevenReasons_writtenAndReadBack() {
+		String listing = insertListingRow("UNPUBLISHED");
+		String target = insertPending(listing, 1, now().minusSeconds(60));
+		RevisionDecision decision = RevisionDecision.needsChanges(target, 1,
+				List.of(ChangeReason.values()).reversed(), ReviewNote.ofOrNull("Ghi chú"), ids.generateId(), now());
+
+		tx(() -> {
+			Listing loaded = listings.findForReview(listing, 1).orElseThrow();
+			loaded.decide(1, decision, ids.generateId(), ids.generateId(), decision.decidedAt());
+			listings.update(loaded);
+			return null;
+		});
+
+		assertEquals("CONTENT_MISMATCH,PHOTO_NOT_ACCEPTED,PHOTO_OUTSIDE_CONSENT,TEXT_RULE_VIOLATION,MISSING_INFORMATION,"
+				+ "TERMS_MISMATCH,OTHER", jdbc.queryForObject("SELECT change_reasons FROM listing_revision_reviews"
+						+ " WHERE revision_id = ?", String.class, target));
+		assertEquals(Optional.of(decision), tx(() -> listings.findDecision(listing, 1)));
+	}
+
+	/** S13-AC-11: an approval stored under checklist version 1 keeps that version. */
+	@Test
+	void findDecision_versionOneRow_readsAsBefore() {
+		String listing = insertListingRow("UNPUBLISHED");
+		String target = insertRevision(listing, 1, "APPROVED", ids.generateId(), null);
+		String reviewer = ids.generateId();
+		Instant decidedAt = now();
+		jdbc.update("INSERT INTO listing_revision_reviews (revision_id, listing_id, outcome, checklist_version, decided_by,"
+				+ " decided_at) VALUES (?, ?, 'APPROVED', 1, ?, ?)", target, listing, reviewer, Timestamp.from(decidedAt));
+
+		RevisionDecision decision = tx(() -> listings.findDecision(listing, 1)).orElseThrow();
+
+		assertAll(
+				() -> assertEquals(target, decision.revisionId()),
+				() -> assertEquals(ReviewOutcome.APPROVED, decision.outcome()),
+				() -> assertEquals(1, decision.checklistVersionOrNull()),
+				() -> assertEquals(List.of(), decision.changeReasons()),
+				() -> assertNull(decision.noteOrNull()),
+				() -> assertEquals(reviewer, decision.decidedBy()),
+				() -> assertEquals(decidedAt, decision.decidedAt()));
 	}
 
 	/** E06S4-D12, D18: one row with the Snowflake id passed, user, listing, revision, action and time; no location. */

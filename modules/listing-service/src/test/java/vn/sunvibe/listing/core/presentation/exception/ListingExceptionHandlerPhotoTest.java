@@ -43,6 +43,7 @@ class ListingExceptionHandlerPhotoTest {
                         new RevisionViolation(RevisionPart.TITLE, RevisionRule.REQUIRED),
                         new RevisionViolation(RevisionPart.FEE_NAME, RevisionRule.EMAIL, 2),
                         new RevisionViolation(RevisionPart.PHOTO_COVER, RevisionRule.REQUIRED),
+                        new RevisionViolation(RevisionPart.PHOTO_FILE, RevisionRule.NOT_READY),
                         new RevisionViolation(RevisionPart.PHOTO_CAPTION, RevisionRule.LINK))));
 
         assertEquals(422, answer.getStatusCode().value());
@@ -51,6 +52,7 @@ class ListingExceptionHandlerPhotoTest {
                 ValidationError.of("title.REQUIRED", "Required."),
                 ValidationError.of("feeName.2.EMAIL", "Holds an e-mail address."),
                 ValidationError.of("photoCover.REQUIRED", "Required."),
+                ValidationError.of("photoFile.NOT_READY", "Every photo must be ready."),
                 ValidationError.of("photoCaption.LINK", "Holds a link.")), answer.getBody().errors());
     }
 
@@ -58,18 +60,34 @@ class ListingExceptionHandlerPhotoTest {
     @Test
     void photoRefused_eachReason_409ItsCode() {
         Set<Reason> thrown = EnumSet.complementOf(EnumSet.of(Reason.PHOTO_DETAILS_REFUSED));
-        assertEquals(Set.of("PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF", "PHOTO_LIMIT_REACHED",
-                        "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "MEDIA_CONTENT_ALREADY_RECEIVED",
+        assertEquals(Set.of("ADVERTISING_RIGHT_OFF", "PHOTO_PERMISSION_OFF", "EXTERIOR_PERMISSION_OFF",
+                        "PHOTO_LIMIT_REACHED", "MEDIA_UPLOAD_DISABLED", "IDEMPOTENCY_KEY_REUSED", "MEDIA_CONTENT_ALREADY_RECEIVED",
                         "MEDIA_UPLOAD_EXPIRED", "MEDIA_UPLOAD_IN_PROGRESS", "PHOTO_SAME_AS_SURVEY",
-                        "PHOTO_SAME_AS_OTHER_PROPERTY"),
+                        "PHOTO_SAME_AS_OTHER_PROPERTY", "PHOTO_LIST_CHANGED", "PHOTO_NOT_REUSABLE", "PHOTO_NOT_IN_REVISION",
+                        "MEDIA_INTAKE_PAUSED", "MEDIA_NOT_AVAILABLE", "MEDIA_SERVING_DISABLED"),
                 Set.copyOf(thrown.stream().map(Enum::name).toList()));
 
         for (Reason reason : thrown) {
             ResponseEntity<ErrorResponse<ValidationError>> answer =
                     handler.handlePhotoRefused(new ListingPhotoRefusedException(reason));
 
-            assertAnswer(answer, 409, reason.name(), reason.message(), List.of());
+            assertAnswer(answer, statusOf(reason), reason.name(), reason.message(), List.of());
+            assertEquals(retryAfterOf(reason), answer.getHeaders().getFirst("Retry-After"), reason.name());
         }
+    }
+
+    /** 409, but for a photo a return names wrongly and for what ends without the caller (E06-S13 spec 4.2, 4.5, 4.6). */
+    private static int statusOf(Reason reason) {
+        return switch (reason) {
+            case PHOTO_NOT_IN_REVISION -> 422;
+            case MEDIA_INTAKE_PAUSED, MEDIA_SERVING_DISABLED -> 503;
+            default -> 409;
+        };
+    }
+
+    /** Only where waiting helps. */
+    private static String retryAfterOf(Reason reason) {
+        return statusOf(reason) == 503 ? "60" : null;
     }
 
     @Test

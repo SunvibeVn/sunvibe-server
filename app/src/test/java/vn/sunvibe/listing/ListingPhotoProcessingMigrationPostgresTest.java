@@ -111,6 +111,8 @@ class ListingPhotoProcessingMigrationPostgresTest {
 					Map<String, Object> widened = new LinkedHashMap<>(row);
 					widened.put("rejection_reason", null);
 					widened.put("finished_at", null);
+					widened.put("barred_at", null);
+					widened.put("barred_by", null);
 					return widened;
 				})
 				.toList();

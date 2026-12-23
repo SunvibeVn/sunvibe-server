@@ -56,7 +56,8 @@ final class WireContract {
 	/** Framework refusals and injected failures; a status the operation lists is checked like any other. */
 	private static final Set<Integer> UNCHECKED_WHEN_NOT_LISTED = Set.of(405, 415, 500);
 	private static final byte[] CORS_REFUSAL = "Invalid CORS request".getBytes(StandardCharsets.UTF_8);
-	private static final Pattern BINARY_READ = Pattern.compile("^/api/v1/staff/survey-media/[^/]+/content/[^/]+$");
+	private static final Pattern BINARY_READ = Pattern.compile(
+			"^/api/v1/staff/(survey-media/[^/]+|listings/[^/]+/photos/[^/]+)/content/[^/]+$");
 	private static final Pattern PARAMETER = Pattern.compile("\\{[^}]+}");
 	private static final Pattern ARRAY_INDEX = Pattern.compile("/\\d+(?=/|$)");
 
@@ -106,7 +107,10 @@ final class WireContract {
 		}
 	}
 
-	/** True only for {@code GET} on a media variant, which streams binary; {@code PUT .../content} answers JSON. */
+	/**
+	 * True only for {@code GET} on a variant of a survey or a listing photo, which streams binary; {@code PUT .../content}
+	 * answers JSON.
+	 */
 	static boolean isBinaryRead(String method, String uri) {
 		return "GET".equals(method) && BINARY_READ.matcher(uri).matches();
 	}

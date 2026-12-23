@@ -16,7 +16,8 @@ public record ListingHistoryItemResponse(
                 "REVISION_PUT_LIVE", "REVISION_PUT_LIVE_ON_APPROVAL", "REVISION_PUT_LIVE_ON_CONFIRMATION",
                 "REVISION_REPLACED", "LISTING_PAUSED", "LISTING_RESUMED", "LISTING_TAKEN_DOWN", "LISTING_REINSTATED",
                 "REVISION_PUT_LIVE_ON_RESUME", "REVISION_PUT_LIVE_ON_REINSTATEMENT", "LISTING_ARCHIVED",
-                "REVISION_CANCELLED_ON_ARCHIVE", "TAKEDOWN_MARKS_HANDLED", "PHOTO_ADDED", "PHOTO_REMOVED"})
+                "REVISION_CANCELLED_ON_ARCHIVE", "TAKEDOWN_MARKS_HANDLED", "PHOTO_ADDED", "PHOTO_REMOVED",
+                "PHOTOS_ARRANGED"})
         String action,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, format = "int32",
                 description = "The revision the event acts on; null on FRESHNESS_RECORDED, LISTING_PAUSED,"

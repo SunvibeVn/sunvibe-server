@@ -27,6 +27,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingListCandidate;
 import vn.sunvibe.listing.core.domain.repository.ListingListCriteria;
+import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -200,8 +201,8 @@ class ListingListQueryServiceTest {
                 new DisplayConditionsAssembler(rights, units, listings), new StubWardCatalogPort().ward(
                 new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng")),
                 new VisitDateAssembler(new StubVisitDatePort()));
-        ListingPublicationQueryService publicationReads = new ListingPublicationQueryService(listings, rights,
-                new DisplayConditionsAssembler(rights, units, listings));
+        ListingPublicationQueryService publicationReads = new ListingPublicationQueryService(listings,
+                new InMemoryListingPhotoRepository(), rights, new DisplayConditionsAssembler(rights, units, listings));
         List<ListingListView.Item> readable = service().listingsAt(NONE, MANAGER, now).items().stream()
                 .filter(ListingListView.Item::conditionsRead).toList();
         List<String> withLiveAnswer = new ArrayList<>();

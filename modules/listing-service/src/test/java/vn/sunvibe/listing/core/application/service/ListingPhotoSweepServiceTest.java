@@ -13,10 +13,13 @@ import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ProcessorKind;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ScannerKind;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoIntakeHealth;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoJobErrorCode;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
@@ -25,6 +28,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryMediaStore;
 import vn.sunvibe.listing.core.testsupport.NoDatabaseTransactions;
 import vn.sunvibe.listing.core.testsupport.PhotoFixtures;
+import vn.sunvibe.listing.core.testsupport.ProbedIntake;
 import vn.sunvibe.listing.core.testsupport.ScriptedNormalizer;
 import vn.sunvibe.listing.core.testsupport.ScriptedScanner;
 import vn.sunvibe.media.common.VariantKind;
@@ -39,6 +43,7 @@ import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -341,6 +346,213 @@ class ListingPhotoSweepServiceTest {
         }
     }
 
+    /** E06-S13 spec 5.5: the failures so far, the three steps as before, the probes, the close of the sweep. */
+    @Test
+    void sweep_order_countStepsProbesClose() {
+        World world = new World(true, true);
+        String expired = world.received(1, FIFTY_MINUTES_AGO);
+
+        world.service.sweep();
+
+        String inTransaction = InMemoryMediaStore.IN_TRANSACTION;
+        assertEquals(List.of("health.read" + inTransaction, "close", "store.delete QUARANTINE " + key(expired),
+                "store.list QUARANTINE null 1000",
+                "store.list MEDIA " + PhotoObjectKeys.firstIdOf(NOW.minus(Duration.ofHours(48))) + " 1000",
+                "store.probe QUARANTINE", "store.probe MEDIA", "health.recordProbePassed" + inTransaction,
+                "scanner.probe", "health.recordProbePassed" + inTransaction,
+                "processor.probe", "health.recordProbePassed" + inTransaction,
+                "existsDue", "readCounts.purgeBefore 2026-11-10T06:00:00Z" + inTransaction,
+                "health.finishSweep" + inTransaction), world.calls);
+        assertEquals(NOW, world.health().lastSweepOkAtOrNull());
+        assertNull(world.health().intakePausedSinceOrNull());
+    }
+
+    /** ADR-011 decision 5: no source stays an hour. The step sees the whole quarantine, so the pause ends with the object. */
+    @Test
+    void sweep_overdueSource_pausedUntilItIsGone() {
+        World world = new World(true);
+        String stuck = PhotoObjectKeys.source(id(1), id(91));
+        world.store.stored(Bucket.QUARANTINE, stuck, new byte[] {1}, NOW.minus(Duration.ofMinutes(60)));
+        world.store.onCall = failingAt("store.delete QUARANTINE");
+
+        world.now = NOW.minusMillis(1);
+        world.service.sweep();
+        assertNull(world.health().pauseReasonOrNull(), "not an hour old yet");
+
+        world.now = NOW;
+        world.service.sweep();
+        assertPaused(world, PhotoPauseReason.DELETION_OVERDUE, NOW);
+
+        world.now = NOW.plus(Duration.ofHours(72));
+        world.service.sweep();
+        assertPaused(world, PhotoPauseReason.DELETION_OVERDUE, NOW);
+
+        world.store.onCall = call -> { };
+        world.service.sweep();
+        assertEquals(List.of(), world.store.keys(Bucket.QUARANTINE));
+        assertNull(world.health().pauseReasonOrNull());
+    }
+
+    /** The photo ends in this very sweep, whose first step cannot delete the source either: it is one object, not two. */
+    @Test
+    void sweep_overdueSourceOfExpiredPhoto_countedOnce() {
+        World world = new World(true);
+        String expired = world.received(1, NOW.minus(Duration.ofMinutes(60)));
+        world.oldSource(PhotoObjectKeys.source(id(2), id(92)));
+        world.store.onCall = failingAt("store.delete QUARANTINE");
+        Logger probesLogger = (Logger) LoggerFactory.getLogger(PhotoHealthProbes.class);
+        probesLogger.addAppender(log);
+        try {
+            world.service.sweep();
+        } finally {
+            probesLogger.detachAppender(log);
+        }
+
+        assertEquals(PhotoStatus.FAILED, world.photo(expired).status());
+        assertEquals(1, linesAt(Level.ERROR).stream()
+                .filter(line -> line.contains("1 sources and 0 copies could not be deleted in time")).count(),
+                linesAt(Level.ERROR).toString());
+    }
+
+    /**
+     * ADR-011 decision 5: a day for a copy that no row names. The media step looks 48 hours back, so from then on the copy
+     * holds nothing up, although it may still be there (spec 5.5, N-6).
+     */
+    @Test
+    void sweep_overdueCopy_pausedThenOpenAfterFortyEightHours() {
+        World world = new World(true);
+        String stuck = PhotoObjectKeys.variant(PhotoObjectKeys.firstIdOf(NOW), 1, VariantKind.FULL);
+        world.store.stored(Bucket.MEDIA, stuck, new byte[] {1}, NOW);
+        world.store.onCall = failingAt("store.delete MEDIA");
+        Instant aDayOld = NOW.plus(Duration.ofHours(24));
+
+        world.now = aDayOld.minusMillis(1);
+        world.service.sweep();
+        assertNull(world.health().pauseReasonOrNull(), "not a day old yet");
+
+        world.now = aDayOld;
+        world.service.sweep();
+        assertPaused(world, PhotoPauseReason.DELETION_OVERDUE, aDayOld);
+
+        world.now = NOW.plus(Duration.ofHours(48));
+        world.service.sweep();
+        assertPaused(world, PhotoPauseReason.DELETION_OVERDUE, aDayOld);
+
+        world.now = NOW.plus(Duration.ofHours(48)).plusMillis(1);
+        world.service.sweep();
+        assertNull(world.health().pauseReasonOrNull());
+        assertEquals(List.of(stuck), world.store.keys(Bucket.MEDIA));
+    }
+
+    /** A step takes ten pages a sweep: a later part of the bucket that is clean does not end the pause of an earlier one. */
+    @Test
+    void sweep_overdueInEarlierPartOfRound_stillCounts() {
+        for (Bucket bucket : Bucket.values()) {
+            World world = new World(true);
+            String earlier = PhotoObjectKeys.firstIdOf(NOW.minus(Duration.ofHours(30)));
+            String stuck = bucket == Bucket.QUARANTINE ? PhotoObjectKeys.source(earlier, id(91))
+                    : PhotoObjectKeys.variant(earlier, 1, VariantKind.FULL);
+            world.store.stored(bucket, stuck, new byte[] {1}, NOW.minus(Duration.ofHours(30)));
+            for (int number = 1; number <= 10_000; number++) {
+                world.store.stored(bucket, bucket == Bucket.QUARANTINE ? PhotoObjectKeys.source(id(number), id(1))
+                        : PhotoObjectKeys.variant(id(number), 1, VariantKind.FULL), new byte[] {1}, NOW);
+            }
+            world.store.onCall = failingAt("store.delete " + bucket);
+
+            world.service.sweep();
+            assertPaused(world, PhotoPauseReason.DELETION_OVERDUE, NOW);
+            world.service.sweep();
+            assertPaused(world, PhotoPauseReason.DELETION_OVERDUE, NOW);
+
+            // the next round deletes it in its first part, and is over with its second
+            world.store.onCall = call -> { };
+            world.service.sweep();
+            assertFalse(world.store.keys(bucket).contains(stuck));
+            assertPaused(world, PhotoPauseReason.DELETION_OVERDUE, NOW);
+            world.service.sweep();
+            assertNull(world.health().pauseReasonOrNull(), bucket.name());
+        }
+    }
+
+    /** Without a whole sweep the time of the last one stays, so the intake closes by itself when that is too long ago. */
+    @Test
+    void sweep_stepBrokeOff_sweepTimeKept() {
+        List<Consumer<World>> failures = List.of(
+                world -> world.photos.afterTheList = () -> {
+                    throw new IllegalStateException("the database is away");
+                },
+                world -> world.store.onCall = failingAt("store.list QUARANTINE"),
+                world -> world.store.onCall = failingAt("store.list MEDIA"));
+        Instant lastWhole = NOW.minus(Duration.ofMinutes(5));
+
+        for (Consumer<World> failure : failures) {
+            World world = new World(true);
+            world.probed.health.put(new PhotoIntakeHealth(4, null, lastWhole, null, null, lastWhole,
+                    PhotoPauseReason.SCANNER));
+            failure.accept(world);
+
+            world.service.sweep();
+            assertEquals(lastWhole, world.health().lastSweepOkAtOrNull());
+            assertPaused(world, PhotoPauseReason.SCANNER, lastWhole);
+            assertEquals(4, world.probed.probedAndClear().size(), "the probes run all the same");
+
+            world.photos.afterTheList = () -> { };
+            world.store.onCall = call -> { };
+            world.service.sweep();
+            assertEquals(NOW, world.health().lastSweepOkAtOrNull());
+            assertNull(world.health().pauseReasonOrNull());
+        }
+    }
+
+    /** No scanner and no processor are there to ask, and a photo that came in would wait for nobody. */
+    @Test
+    void sweep_processingOff_storeOnlyNeverOpens() {
+        World world = new World(false);
+
+        for (Instant at : List.of(NOW, NOW.plusSeconds(300), NOW.plusSeconds(600))) {
+            world.now = at;
+            world.service.sweep();
+
+            assertEquals(List.of("store.probe QUARANTINE", "store.probe MEDIA"), world.probed.probedAndClear());
+            assertPaused(world, PhotoPauseReason.PROCESSING_OFF, NOW);
+            assertEquals(at, world.health().lastSweepOkAtOrNull());
+        }
+    }
+
+    @Test
+    void sweep_healthRowAway_threeStepsStillRun() {
+        World world = new World(true);
+        String expired = world.received(1, FIFTY_MINUTES_AGO);
+        world.oldSource(PhotoObjectKeys.source(id(2), id(92)));
+        world.oldCopy(PhotoObjectKeys.variant(id(2), 1, VariantKind.FULL));
+        world.probed.health.onCall = call -> {
+            throw new IllegalStateException("the row is away");
+        };
+
+        world.service.sweep();
+
+        assertExpired(world, expired);
+        assertEquals(List.of(), world.store.keys(Bucket.QUARANTINE));
+        assertEquals(List.of(), world.store.keys(Bucket.MEDIA));
+    }
+
+    /** ADR-011: a client may take its time, and no database connection waits for it. */
+    @Test
+    void sweep_probes_noTransactionOpen() {
+        World world = new World(true);
+        world.received(1, FIFTY_MINUTES_AGO);
+
+        world.service.sweep();
+
+        assertEquals(List.of("store.probe QUARANTINE", "store.probe MEDIA", "scanner.probe", "processor.probe"),
+                world.probed.probedAndClear());
+    }
+
+    private static void assertPaused(World world, PhotoPauseReason reason, Instant since) {
+        assertEquals(reason, world.health().pauseReasonOrNull());
+        assertEquals(since, world.health().intakePausedSinceOrNull());
+    }
+
     private static void assertExpired(World world, String photoId) {
         assertEquals(PhotoStatus.FAILED, world.photo(photoId).status());
         assertEquals(NOW, world.photo(photoId).finishedAtOrNull());
@@ -389,17 +601,29 @@ class ListingPhotoSweepServiceTest {
         private final InMemoryListingPhotoJobRepository jobs = new InMemoryListingPhotoJobRepository(calls);
         private final InMemoryMediaStore store = new InMemoryMediaStore(calls);
         private final NoDatabaseTransactions transactions = new NoDatabaseTransactions();
+        /** The probes' clients, repositories and transactions are none of the fields above. */
+        private final ProbedIntake probed;
         private Instant now = NOW;
         private final ListingPhotoSweepService service;
 
         private World(boolean processingOn) {
+            this(processingOn, false);
+        }
+
+        /** With one list, what the probes ask and write stands between the calls of the sweep. */
+        private World(boolean processingOn, boolean oneList) {
+            probed = new ProbedIntake(processingOn, oneList ? calls : new ArrayList<>());
             ListingPhotoClients clients = new ListingPhotoClients(store,
                     processingOn ? new ScriptedScanner(calls) : null, processingOn ? new ScriptedNormalizer(calls) : null);
             ListingPhotoProcessingSettings settings = new ListingPhotoProcessingSettings(processingOn, ScannerKind.NONE,
                     null, 3310, Duration.ofSeconds(30), ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5),
                     Duration.ofMinutes(2), Duration.ofMinutes(5));
-            service = new ListingPhotoSweepService(photos, jobs, clients, settings, new TransactionTemplate(transactions),
-                    () -> now);
+            service = new ListingPhotoSweepService(photos, jobs, clients, settings, probed.probes,
+                    new TransactionTemplate(transactions), () -> now);
+        }
+
+        private PhotoIntakeHealth health() {
+            return probed.health.row();
         }
 
         /** A received photo with its waiting job and its source, all of that time. */

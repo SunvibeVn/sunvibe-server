@@ -76,7 +76,7 @@ class ListingPhotoConfigYamlTest {
 		shipped.put("processor.port", "7300");
 		shipped.put("processor.version", "");
 		shipped.put("worker.poll", "5s");
-		shipped.put("sweep.start-delay", "2m");
+		shipped.put("sweep.start-delay", "10s");
 		shipped.put("sweep.interval", "5m");
 		return shipped;
 	}
@@ -84,6 +84,7 @@ class ListingPhotoConfigYamlTest {
 	private static Map<String, String> shipped() {
 		Map<String, String> shipped = new LinkedHashMap<>();
 		shipped.put("upload-enabled", "false");
+		shipped.put("serving-enabled", "true");
 		shipped.put("store", "none");
 		shipped.put("local.root", "");
 		shipped.put("spool-dir", "");

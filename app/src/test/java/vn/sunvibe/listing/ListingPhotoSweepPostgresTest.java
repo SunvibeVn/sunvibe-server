@@ -38,13 +38,17 @@ import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ProcessorKind;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings.ScannerKind;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
+import vn.sunvibe.listing.core.application.shared.PhotoProcessingReadiness;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoReadCountDomainRepository;
+import vn.sunvibe.listing.core.domain.repository.PhotoIntakeHealthDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.media.store.LocalMediaObjectStore;
@@ -75,6 +79,12 @@ class ListingPhotoSweepPostgresTest {
 
 	@Autowired
 	private ListingPhotoJobDomainRepository jobs;
+
+	@Autowired
+	private PhotoIntakeHealthDomainRepository health;
+
+	@Autowired
+	private ListingPhotoReadCountDomainRepository readCounts;
 
 	@Autowired
 	private TransactionTemplate transactions;
@@ -177,8 +187,15 @@ class ListingPhotoSweepPostgresTest {
 		ListingPhotoProcessingSettings settings = new ListingPhotoProcessingSettings(false, ScannerKind.NONE, null, 3310,
 				Duration.ofSeconds(30), ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5), Duration.ofMinutes(2),
 				Duration.ofMinutes(5));
-		new ListingPhotoSweepService(photos, jobs, new ListingPhotoClients(store, null, null), settings, transactions,
-				() -> now).sweep();
+		ListingPhotoClients clients = new ListingPhotoClients(store, null, null);
+		new ListingPhotoSweepService(photos, jobs, clients, settings, probesOver(clients), transactions, () -> now)
+				.sweep();
+	}
+
+	/** Over the real health row, which {@link ListingPhotoHealthPostgresTest} sets for itself in this shared context. */
+	private PhotoHealthProbes probesOver(ListingPhotoClients clients) {
+		return new PhotoHealthProbes(clients, new PhotoProcessingReadiness(clients), health, readCounts, jobs,
+				transactions);
 	}
 
 	private static Map<String, Object> state(String status, Instant finishedAt) {

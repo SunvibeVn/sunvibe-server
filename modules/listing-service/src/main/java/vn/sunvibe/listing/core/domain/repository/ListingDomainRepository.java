@@ -82,7 +82,9 @@ public interface ListingDomainRepository {
 
     /**
      * The listing row locked {@code FOR UPDATE} until the transaction ends (listing-publish E06-S6 spec E06S6-D5 step
-     * (8)): its row version as locked; empty for an unknown listing. One statement.
+     * (8)): its row version as locked; empty for an unknown listing. One statement. A command whose answer depends on the
+     * lead's assignee asks E05 for the standing only after it (E06-S13 spec 5.7): a submission, a decision and every photo
+     * command. The agreement's row is always locked after this one.
      */
     Optional<Long> lockRow(String listingId);
 
@@ -157,9 +159,9 @@ public interface ListingDomainRepository {
     /**
      * The authors of each revision (listing-publish E06-S4 spec E06S4-D3, plan E06S4-P4): its creator, the actors of its
      * authoring history rows ({@code CREATED}, {@code REVISION_STARTED}, {@code REVISION_SAVED}, {@code TERMS_CAPTURED},
-     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}, {@code PHOTO_ADDED}, {@code PHOTO_REMOVED}), and the authors of
-     * any revision it was copied from, followed back through every copy. One statement for the set; none for an empty
-     * set. A revision unknown here is left out.
+     * {@code REVISION_SUBMITTED}, {@code REVISION_COPIED}, {@code PHOTO_ADDED}, {@code PHOTO_REMOVED},
+     * {@code PHOTOS_ARRANGED}), and the authors of any revision it was copied from, followed back through every copy. One
+     * statement for the set; none for an empty set. A revision unknown here is left out.
      */
     Map<String, Set<String>> findAuthors(Collection<String> revisionIds);
 
@@ -319,8 +321,9 @@ public interface ListingDomainRepository {
 
     /**
      * What a submission and a Draft's read need of the revision's photos at {@code now} (listing-publish E06-S11 spec
-     * 5.4): the live ones not taken out, by the rule of {@code ListingPhoto.isLive}, and the captions of those whose
-     * bytes arrived in (added time, photo id) order; {@link DraftPhotos#NONE} without any. One statement.
+     * 5.4, E06-S13 spec 5.1): how many are live and not taken out, by the rule of {@code ListingPhoto.isLive}, how many of
+     * those are not READY, whether one of them is the cover, and the captions of those whose bytes arrived in (added
+     * time, photo id) order; {@link DraftPhotos#NONE} without any. One statement.
      */
     DraftPhotos findDraftPhotos(String listingId, int revisionNo, Instant now);
 }

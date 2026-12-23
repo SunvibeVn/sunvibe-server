@@ -19,12 +19,13 @@ public class ListingPhotoResponseConverter {
                 photo.captionOrNull(), photo.capturedOn(), photo.photographerId(), photo.photographerNameOrNull(),
                 photo.addedAt(), photo.uploadDeadlineOrNull(), photo.sizeBytes(),
                 photo.rejectionReasonOrNull() == null ? null : photo.rejectionReasonOrNull().name(),
-                photo.processingDelayed());
+                photo.processingDelayed(), photo.cover());
     }
 
     public ListingRevisionPhotosResponse toRevisionPhotos(RevisionPhotosView view) {
         return new ListingRevisionPhotosResponse(view.revisionNo(), view.photos().stream().map(this::toItem).toList(),
-                new ListingPhotoConsentResponse(view.interior(), view.exterior()), view.limit(), view.mayUpload());
+                new ListingPhotoConsentResponse(view.interior(), view.exterior(), view.advertisingAllowed()),
+                view.limit(), view.mayUpload(), view.intakePaused(), view.servingEnabled());
     }
 
     public ListingPhotographersResponse toPhotographers(PhotographersView view) {

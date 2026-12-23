@@ -4,6 +4,7 @@ import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoArrangement;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.media.common.VariantKind;
 
@@ -26,6 +27,12 @@ public interface ListingPhotoDomainRepository {
     /** The photo when it is one of the listing's. */
     Optional<ListingPhoto> findInListing(String listingId, String photoId);
 
+    /**
+     * The photo when a revision of the listing holds it now, whatever that revision's status: a membership not removed
+     * (listing-publish BR-5; E06-S13 spec 4.2). A photo taken out of its only Draft is held by none.
+     */
+    Optional<ListingPhoto> findHeld(String listingId, String photoId);
+
     /** The photo's membership of that revision, removed or not. */
     Optional<RevisionPhotoEntry> findMembership(String listingId, int revisionNo, String photoId);
 
@@ -35,8 +42,18 @@ public interface ListingPhotoDomainRepository {
      */
     Optional<RevisionPhotoEntry> findFirstMembership(String listingId, String photoId);
 
-    /** The revision's memberships not removed, each with its photo, in (added time, photo id) order. */
+    /**
+     * The revision's memberships not removed, each with its photo, in the Sale's order; those without a place come last,
+     * by (added time, photo id).
+     */
     List<Member> findMembers(String listingId, int revisionNo);
+
+    /**
+     * Writes the places 1 to n and the cover of the revision's photos with their history row (listing-publish US-3 AC-4;
+     * E06-S13 spec 5.4). Behind the listing's row lock: the caller compared the photos with the revision's under it, so
+     * a photo the revision does not hold now is a defect and throws {@link IllegalStateException}.
+     */
+    void arrange(String listingId, int revisionNo, PhotoArrangement arrangement, ListingHistoryEntry entry);
 
     /**
      * How many of the revision's memberships not removed hold a live photo, the rule of {@link ListingPhoto#isLive} and
@@ -79,6 +96,31 @@ public interface ListingPhotoDomainRepository {
     /** Takes the photo out of the revision once, with the history row when one is given. */
     boolean markRemoved(String listingId, int revisionNo, String photoId, String removedBy, Instant removedAt,
                         ListingHistoryEntry entryOrNull);
+
+    /**
+     * Marks a photo as not to be used again, once: the first mark stays (listing-publish BR-5; E06-S13 spec 3.5). From
+     * then on no copy of a revision takes it over and no listing accepts its bytes; where it is shown it stays.
+     *
+     * @return false when its bytes have not arrived, so there is nothing to refuse, or when it was marked before
+     */
+    boolean bar(String photoId, String barredBy, Instant barredAt);
+
+    /**
+     * Whether a photo marked by {@link #bar}, of any listing, has this hash as the file received or as one of its
+     * processed copies: an image saved from the page is no way back in.
+     */
+    boolean isContentBarred(String contentSha256);
+
+    /**
+     * Records the photos a return names as not accepted, on their memberships of the revision, and marks each as not to
+     * be used again, as {@link #bar} does (listing-publish BR-5, BR-7; E06-S13 spec 5.4). The caller compared them with
+     * the revision's photos before, so a photo the revision does not hold is a defect and throws
+     * {@link IllegalStateException}.
+     */
+    void markNotAccepted(String listingId, int revisionNo, List<String> photoIds, String reviewerId, Instant at);
+
+    /** The photos of the revision its return named as not accepted, in the revision's photo order. */
+    List<String> findNotAccepted(String listingId, int revisionNo);
 
     /** The photo, whatever its listing: for its processing, which has no user (listing-publish E06-S12 spec 3.1). */
     Optional<ListingPhoto> find(String photoId);

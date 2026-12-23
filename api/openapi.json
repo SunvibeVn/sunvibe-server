@@ -5927,7 +5927,7 @@
                 }
               }
             },
-            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, MEDIA_CONTENT_ALREADY_RECEIVED, MEDIA_UPLOAD_EXPIRED (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, PHOTO_PERMISSION_OFF, EXTERIOR_PERMISSION_OFF, PHOTO_SAME_AS_SURVEY (the file is a survey photo) or PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has received the file)"
+            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, MEDIA_CONTENT_ALREADY_RECEIVED, MEDIA_UPLOAD_EXPIRED (record the photo again), MEDIA_UPLOAD_IN_PROGRESS, ADVERTISING_RIGHT_OFF (the unit may not be advertised now at all), PHOTO_PERMISSION_OFF (its photo consent is off), EXTERIOR_PERMISSION_OFF, PHOTO_SAME_AS_SURVEY (the file is a survey photo), PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has received the file) or PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)"
           },
           "413" : {
             "content" : {
@@ -5986,7 +5986,7 @@
                 }
               }
             },
-            "description" : "MEDIA_SERVER_BUSY or MEDIA_STORE_UNAVAILABLE: send the same request again later",
+            "description" : "MEDIA_SERVER_BUSY, MEDIA_INTAKE_PAUSED (listing takes no photo for the moment) or MEDIA_STORE_UNAVAILABLE: send the same request again later",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -5999,6 +5999,138 @@
           }
         },
         "summary" : "Send the bytes of a recorded photo (its uploader, while the revision is a Draft)",
+        "tags" : [ "Listing" ]
+      }
+    },
+    "/api/v1/staff/listings/{listingId}/photos/{photoId}/content/{variant}" : {
+      "get" : {
+        "description" : "The whole JPEG; Range is ignored. A read counts in the caller's hourly budget of that image unless it is refused before the store is asked. After concurrency, MEDIA_SERVER_BUSY or MEDIA_STORE_UNAVAILABLE the same request may be sent again after Retry-After; after budget not before the next hour.",
+        "operationId" : "readListingPhotoContent",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "photoId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "variant",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "thumbnail", "preview", "full" ]
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "image/jpeg" : {
+                "schema" : {
+                  "type" : "string",
+                  "format" : "binary"
+                }
+              }
+            },
+            "description" : "The image"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: field variant (not thumbnail, preview or full)"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds none of SALE, SALE_LEADER, SALES_MANAGER, ADMIN, LISTING_REVIEWER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: an id is malformed, the listing does not exist, the caller may not read it, or no revision of it holds the photo now: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MEDIA_NOT_AVAILABLE: the photo is not READY, or its image is missing"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: field concurrency (6 reads of the caller at once) or budget (the caller's reads of this image in the hour are used up)",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MEDIA_SERVING_DISABLED (no image is served for now), MEDIA_SERVER_BUSY or MEDIA_STORE_UNAVAILABLE",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "summary" : "Read one image of a listing photo (whoever may read the listing)",
         "tags" : [ "Listing" ]
       }
     },
@@ -6608,7 +6740,7 @@
             "description" : "INTERNAL_ERROR"
           }
         },
-        "summary" : "Copy a Live, Approved or Needs changes revision into a new Draft with its content and terms snapshot",
+        "summary" : "Copy a Live, Approved or Needs changes revision into a new Draft with its content, its terms snapshot and its photos that may be used again",
         "tags" : [ "Listing" ]
       }
     },
@@ -6721,7 +6853,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED (one entry per broken rule: dataVersion, outcome, checks or changeReasons alone for a list above five elements, checks[i], changeReasons[i], rejectionGroup, note, or decisionMatchesOutcome when the fields are not exactly those of the outcome) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
+            "description" : "VALIDATION_FAILED (one entry per broken rule: dataVersion, outcome, checks or changeReasons alone for a list above seven elements or notAcceptedPhotoIds alone for one above twenty, checks[i], changeReasons[i], rejectionGroup, note, notAcceptedPhotoIds for a malformed or repeated id, or decisionMatchesOutcome when the fields are not exactly those of the outcome, photos named without PHOTO_NOT_ACCEPTED or missing with it included) or MALFORMED_REQUEST (the body cannot be read); answered before the role"
           },
           "401" : {
             "content" : {
@@ -6762,6 +6894,16 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale, or another command moved it meanwhile), REVISION_NOT_PENDING, REVISION_TERMS_MISMATCH (an approval of terms equal to no version of the agreement) or TAKEDOWN_HANDLING_MISMATCH with the entry handlingNote.REQUIRED (an approval of a listing with open takedown marks and no handling reason) or handlingNote.NOT_EXPECTED (a handling reason and no mark); nothing is written"
+          },
+          "422" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PHOTO_NOT_IN_REVISION: a photo named as not accepted is not one of the revision's photos (listing-publish BR-7); after the caller's independence, nothing is written"
           },
           "500" : {
             "content" : {
@@ -6805,7 +6947,7 @@
                 }
               }
             },
-            "description" : "COMPARED with the live revision and the parts that differ, NO_LIVE_REVISION or IS_LIVE_REVISION"
+            "description" : "COMPARED with the live revision, the parts that differ and what differs in the photos (added, taken out, another cover, another order), NO_LIVE_REVISION or IS_LIVE_REVISION"
           },
           "401" : {
             "content" : {
@@ -6848,7 +6990,7 @@
             "description" : "INTERNAL_ERROR (also for a live revision read without its terms snapshot)"
           }
         },
-        "summary" : "What a revision changes against the live revision: its title, description, features and terms by value",
+        "summary" : "What a revision changes against the live revision: its title, description, features and terms by value, and its photos",
         "tags" : [ "Listing" ]
       }
     },
@@ -6879,7 +7021,7 @@
                 }
               }
             },
-            "description" : "The photos without their bytes, which are not served"
+            "description" : "The photos in the Sale's order, without their images, which readListingPhotoContent serves"
           },
           "401" : {
             "content" : {
@@ -7012,7 +7154,7 @@
                 }
               }
             },
-            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), PHOTO_PERMISSION_OFF, EXTERIOR_PERMISSION_OFF, PHOTO_LIMIT_REACHED (20 photos), PHOTO_SAME_AS_SURVEY (the file is a survey photo) or PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has the file)"
+            "description" : "MEDIA_UPLOAD_DISABLED, LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT, IDEMPOTENCY_KEY_REUSED (the uploadKey was used for another photo), ADVERTISING_RIGHT_OFF (the unit may not be advertised now at all), PHOTO_PERMISSION_OFF (its photo consent is off), EXTERIOR_PERMISSION_OFF, PHOTO_LIMIT_REACHED (20 photos), PHOTO_SAME_AS_SURVEY (the file is a survey photo), PHOTO_SAME_AS_OTHER_PROPERTY (a listing of another property has the file) or PHOTO_NOT_REUSABLE (the file is a photo that may not be used again)"
           },
           "413" : {
             "content" : {
@@ -7062,14 +7204,122 @@
                 "style" : "simple"
               }
             }
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MEDIA_INTAKE_PAUSED: listing takes no new photo for the moment; send the same request again later",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "summary" : "Record a photo of a Draft before its bytes are sent, while the unit's photo permission allows it",
         "tags" : [ "Listing" ]
       }
     },
+    "/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/photos/arrangement" : {
+      "put" : {
+        "description" : "The list names every photo the Draft holds now, each once. The same request again writes nothing. A cover outside the list is answered as field coverListed.",
+        "operationId" : "arrangeListingPhotos",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "listingId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "revisionNo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ListingPhotoArrangementRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The Draft has this order and this cover"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST (the body cannot be read or a property is missing) or VALIDATION_FAILED (photoIds, coverPhotoId, coverListed); answered before the role"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller holds neither SALE nor SALE_LEADER; the same for every id"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the listing does not exist, its id or the revision number is malformed, the caller does not hold the agreement's basis lead now, or the listing has no such revision: one answer for all"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT or PHOTO_LIST_CHANGED (the list is not exactly the photos the Draft holds now; nothing was changed)"
+          }
+        },
+        "summary" : "Set the order and the cover of a Draft's photos",
+        "tags" : [ "Listing" ]
+      }
+    },
     "/api/v1/staff/listings/{listingId}/revisions/{revisionNo}/photos/{photoId}" : {
       "delete" : {
+        "description" : "With breaksRules=true a photo whose bytes arrived is also marked: no copy of a revision takes it over, and its bytes are refused in every listing.",
         "operationId" : "removeListingPhoto",
         "parameters" : [ {
           "in" : "path",
@@ -7092,10 +7342,30 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "description" : "Whether the photo breaks the photo rules, so it is never used again",
+          "in" : "query",
+          "name" : "breaksRules",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false,
+            "pattern" : "true|false"
+          }
         } ],
         "responses" : {
           "204" : {
             "description" : "The photo is no longer in the revision"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: field breaksRules (neither true nor false); answered before the role"
           },
           "401" : {
             "content" : {
@@ -22754,7 +23024,7 @@
         "properties" : {
           "action" : {
             "type" : "string",
-            "enum" : [ "CREATED", "REVISION_STARTED", "REVISION_SAVED", "TERMS_CAPTURED", "REVISION_SUBMITTED", "REVISION_WITHDRAWN", "FRESHNESS_RECORDED", "REVISION_APPROVED", "REVISION_RETURNED", "REVISION_REJECTED", "APPROVAL_CANCELLED", "REVISION_COPIED", "REVISION_PUT_LIVE", "REVISION_PUT_LIVE_ON_APPROVAL", "REVISION_PUT_LIVE_ON_CONFIRMATION", "REVISION_REPLACED", "LISTING_PAUSED", "LISTING_RESUMED", "LISTING_TAKEN_DOWN", "LISTING_REINSTATED", "REVISION_PUT_LIVE_ON_RESUME", "REVISION_PUT_LIVE_ON_REINSTATEMENT", "LISTING_ARCHIVED", "REVISION_CANCELLED_ON_ARCHIVE", "TAKEDOWN_MARKS_HANDLED", "PHOTO_ADDED", "PHOTO_REMOVED" ]
+            "enum" : [ "CREATED", "REVISION_STARTED", "REVISION_SAVED", "TERMS_CAPTURED", "REVISION_SUBMITTED", "REVISION_WITHDRAWN", "FRESHNESS_RECORDED", "REVISION_APPROVED", "REVISION_RETURNED", "REVISION_REJECTED", "APPROVAL_CANCELLED", "REVISION_COPIED", "REVISION_PUT_LIVE", "REVISION_PUT_LIVE_ON_APPROVAL", "REVISION_PUT_LIVE_ON_CONFIRMATION", "REVISION_REPLACED", "LISTING_PAUSED", "LISTING_RESUMED", "LISTING_TAKEN_DOWN", "LISTING_REINSTATED", "REVISION_PUT_LIVE_ON_RESUME", "REVISION_PUT_LIVE_ON_REINSTATEMENT", "LISTING_ARCHIVED", "REVISION_CANCELLED_ON_ARCHIVE", "TAKEDOWN_MARKS_HANDLED", "PHOTO_ADDED", "PHOTO_REMOVED", "PHOTOS_ARRANGED" ]
           },
           "actorName" : {
             "type" : [ "string", "null" ],
@@ -22884,10 +23154,10 @@
         "properties" : {
           "changedParts" : {
             "type" : "array",
-            "description" : "The parts of the asked revision that differ from the live one by value, in this order; TERMS when the values of the two snapshots differ, not their source or capture time; empty unless comparison is COMPARED",
+            "description" : "The parts of the asked revision that differ from the live one by value, in this order; TERMS when the values of the two snapshots differ, not their source or capture time; PHOTOS when a photo was added or taken out, or the cover or the order changed; empty unless comparison is COMPARED",
             "items" : {
               "type" : "string",
-              "enum" : [ "TITLE", "DESCRIPTION", "FEATURES", "TERMS" ]
+              "enum" : [ "TITLE", "DESCRIPTION", "FEATURES", "TERMS", "PHOTOS" ]
             }
           },
           "comparison" : {
@@ -22903,13 +23173,21 @@
             } ],
             "description" : "The live revision; null unless comparison is COMPARED"
           },
+          "photos" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ListingPhotoDifference"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What differs in the photos the two revisions show; empty lists and false when nothing does; null unless comparison is COMPARED"
+          },
           "revisionNo" : {
             "type" : "integer",
             "format" : "int32",
             "description" : "The revision asked"
           }
         },
-        "required" : [ "changedParts", "comparison", "live", "revisionNo" ]
+        "required" : [ "changedParts", "comparison", "live", "photos", "revisionNo" ]
       },
       "ListingLiveRevision" : {
         "type" : "object",
@@ -22973,9 +23251,33 @@
         },
         "required" : [ "startDate", "terms" ]
       },
+      "ListingPhotoArrangementRequest" : {
+        "type" : "object",
+        "properties" : {
+          "coverPhotoId" : {
+            "type" : [ "string", "null" ],
+            "description" : "The cover, one of photoIds; null for no cover yet",
+            "pattern" : "[0-9A-Z]{26}"
+          },
+          "photoIds" : {
+            "type" : "array",
+            "description" : "Every photo the Draft holds now, each once, in the order they are shown",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 20,
+            "minItems" : 1
+          }
+        },
+        "required" : [ "coverPhotoId", "photoIds" ]
+      },
       "ListingPhotoConsent" : {
         "type" : "object",
         "properties" : {
+          "advertisingAllowed" : {
+            "type" : "boolean",
+            "description" : "The unit may be advertised now at all; when false, interior and exterior are false too, whatever the photo consent says"
+          },
           "exterior" : {
             "type" : "boolean",
             "description" : "Photos of the outside are allowed too"
@@ -22985,7 +23287,7 @@
             "description" : "Listing photos of the unit are allowed"
           }
         },
-        "required" : [ "exterior", "interior" ]
+        "required" : [ "advertisingAllowed", "exterior", "interior" ]
       },
       "ListingPhotoCreateRequest" : {
         "type" : "object",
@@ -23042,6 +23344,34 @@
         },
         "required" : [ "caption", "capturedOn", "contentSha256", "photographerId", "sizeBytes", "spaceLabel", "takenAtUnit", "takenWhilePermitted", "unitUnoccupied", "uploadKey" ]
       },
+      "ListingPhotoDifference" : {
+        "type" : "object",
+        "properties" : {
+          "addedPhotoIds" : {
+            "type" : "array",
+            "description" : "The photos of the asked revision that the live one does not have, in the asked revision's order",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "coverChanged" : {
+            "type" : "boolean",
+            "description" : "Another cover, or a cover on one side only"
+          },
+          "orderChanged" : {
+            "type" : "boolean",
+            "description" : "The photos both revisions have stand in another order"
+          },
+          "removedPhotoIds" : {
+            "type" : "array",
+            "description" : "The photos of the live revision that the asked one does not have, in the live revision's order",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "addedPhotoIds", "coverChanged", "orderChanged", "removedPhotoIds" ]
+      },
       "ListingPhotoItem" : {
         "type" : "object",
         "properties" : {
@@ -23057,6 +23387,10 @@
             "type" : "string",
             "format" : "date",
             "description" : "The day the photo was taken, Vietnam time"
+          },
+          "cover" : {
+            "type" : "boolean",
+            "description" : "The photo is this revision's cover"
           },
           "photoId" : {
             "type" : "string"
@@ -23096,7 +23430,7 @@
             "description" : "Until when the upload of the bytes may start; null once they were received"
           }
         },
-        "required" : [ "addedAt", "caption", "capturedOn", "photoId", "photographerId", "photographerName", "processingDelayed", "rejectionReason", "sizeBytes", "spaceLabel", "status", "uploadDeadline" ]
+        "required" : [ "addedAt", "caption", "capturedOn", "cover", "photoId", "photographerId", "photographerName", "processingDelayed", "rejectionReason", "sizeBytes", "spaceLabel", "status", "uploadDeadline" ]
       },
       "ListingPhotographer" : {
         "type" : "object",
@@ -23795,17 +24129,24 @@
             "description" : "Empty unless NEEDS_CHANGES",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MISMATCH", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ]
+              "enum" : [ "CONTENT_MISMATCH", "PHOTO_NOT_ACCEPTED", "PHOTO_OUTSIDE_CONSENT", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ]
             }
           },
           "checklistVersion" : {
             "type" : [ "integer", "null" ],
             "format" : "int32",
-            "description" : "The checklist version; set for APPROVED"
+            "description" : "The checklist version the approval confirmed, 1 or 2; set for APPROVED"
           },
           "decidedAt" : {
             "type" : "string",
             "format" : "date-time"
+          },
+          "notAcceptedPhotoIds" : {
+            "type" : "array",
+            "description" : "The photos the return named as not accepted, in the revision's photo order; empty unless PHOTO_NOT_ACCEPTED",
+            "items" : {
+              "type" : "string"
+            }
           },
           "note" : {
             "type" : [ "string", "null" ],
@@ -23821,30 +24162,30 @@
             "enum" : [ "SUSPECTED_FRAUD", "WRONG_UNIT", "SERIOUS_VIOLATION", "OTHER", null ]
           }
         },
-        "required" : [ "changeReasons", "checklistVersion", "decidedAt", "note", "outcome", "rejectionGroup" ]
+        "required" : [ "changeReasons", "checklistVersion", "decidedAt", "notAcceptedPhotoIds", "note", "outcome", "rejectionGroup" ]
       },
       "ListingRevisionDecisionRequest" : {
         "type" : "object",
         "properties" : {
           "changeReasons" : {
             "type" : [ "array", "null" ],
-            "description" : "NEEDS_CHANGES: 1 to 5 distinct reasons; otherwise absent",
+            "description" : "NEEDS_CHANGES: 1 to 7 distinct reasons; otherwise absent",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MISMATCH", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ],
-              "pattern" : "CONTENT_MISMATCH|TEXT_RULE_VIOLATION|MISSING_INFORMATION|TERMS_MISMATCH|OTHER"
+              "enum" : [ "CONTENT_MISMATCH", "PHOTO_NOT_ACCEPTED", "PHOTO_OUTSIDE_CONSENT", "TEXT_RULE_VIOLATION", "MISSING_INFORMATION", "TERMS_MISMATCH", "OTHER" ],
+              "pattern" : "CONTENT_MISMATCH|PHOTO_NOT_ACCEPTED|PHOTO_OUTSIDE_CONSENT|TEXT_RULE_VIOLATION|MISSING_INFORMATION|TERMS_MISMATCH|OTHER"
             },
-            "maxItems" : 5
+            "maxItems" : 7
           },
           "checks" : {
             "type" : [ "array", "null" ],
-            "description" : "APPROVED: each of the five checklist codes once, in any order; otherwise absent",
+            "description" : "APPROVED: each of the seven checklist codes once, in any order; otherwise absent",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT" ],
-              "pattern" : "CONTENT_MATCHES_UNIT|TEXT_FOLLOWS_RULES|TERMS_MATCH_AGREEMENT|NO_FRAUD_SIGNS|AGREEMENT_END_AND_RIGHT"
+              "enum" : [ "CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT", "EARLIER_LISTINGS_CHECKED" ],
+              "pattern" : "CONTENT_MATCHES_UNIT|PHOTOS_FOLLOW_RULES|TEXT_FOLLOWS_RULES|TERMS_MATCH_AGREEMENT|NO_FRAUD_SIGNS|AGREEMENT_END_AND_RIGHT|EARLIER_LISTINGS_CHECKED"
             },
-            "maxItems" : 5
+            "maxItems" : 7
           },
           "dataVersion" : {
             "type" : "integer",
@@ -23857,6 +24198,14 @@
             "description" : "Private. APPROVED of a listing whose unit and mode hold an open takedown mark: 1 to 1,000 characters (code points after NFC, trimmed), line feeds allowed; otherwise absent; blank is none",
             "maxLength" : 4000,
             "minLength" : 0
+          },
+          "notAcceptedPhotoIds" : {
+            "type" : [ "array", "null" ],
+            "description" : "NEEDS_CHANGES with PHOTO_NOT_ACCEPTED: 1 to 20 distinct ids of the revision's photos, each then not used again; otherwise absent",
+            "items" : {
+              "type" : "string"
+            },
+            "maxItems" : 20
           },
           "note" : {
             "type" : [ "string", "null" ],
@@ -23972,6 +24321,10 @@
           "consent" : {
             "$ref" : "#/components/schemas/ListingPhotoConsent"
           },
+          "intakePaused" : {
+            "type" : "boolean",
+            "description" : "Uploads are switched on and paused for everybody now; then mayUpload is false"
+          },
           "limit" : {
             "type" : "integer",
             "format" : "int32",
@@ -23979,11 +24332,11 @@
           },
           "mayUpload" : {
             "type" : "boolean",
-            "description" : "The caller is the assigned Sale, the revision is a Draft below the limit, uploads are switched on and the permission allows photos; the create decides again"
+            "description" : "The caller is the assigned Sale, the revision is a Draft below the limit, uploads are switched on and not paused, and the permission allows photos; the create decides again"
           },
           "photos" : {
             "type" : "array",
-            "description" : "Of a Draft, the photos it holds now, the ones still waiting for their bytes included; of any other revision, the received ones; in the order they were added, at most 20",
+            "description" : "Of a Draft, the photos it holds now, the ones still waiting for their bytes included; of any other revision, the received ones; at most 20, in the Sale's order: a photo without a place comes last, by the time it was added",
             "items" : {
               "$ref" : "#/components/schemas/ListingPhotoItem"
             }
@@ -23991,16 +24344,20 @@
           "revisionNo" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "servingEnabled" : {
+            "type" : "boolean",
+            "description" : "Whether the images of the photos are served now (readListingPhotoContent); while false ask for none"
           }
         },
-        "required" : [ "consent", "limit", "mayUpload", "photos", "revisionNo" ]
+        "required" : [ "consent", "intakePaused", "limit", "mayUpload", "photos", "revisionNo", "servingEnabled" ]
       },
       "ListingRevisionProblem" : {
         "type" : "object",
         "properties" : {
           "part" : {
             "type" : "string",
-            "enum" : [ "TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER", "PHOTO_CAPTION" ]
+            "enum" : [ "TITLE", "DESCRIPTION", "TERMS", "FEE_NAME", "PHOTO_COVER", "PHOTO_FILE", "PHOTO_CAPTION" ]
           },
           "position" : {
             "type" : [ "integer", "null" ],
@@ -24009,7 +24366,7 @@
           },
           "rule" : {
             "type" : "string",
-            "enum" : [ "REQUIRED", "TOO_SHORT", "TOO_LONG", "PHONE_NUMBER", "EMAIL", "LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD" ]
+            "enum" : [ "REQUIRED", "TOO_SHORT", "TOO_LONG", "PHONE_NUMBER", "EMAIL", "LINK", "SOCIAL_HANDLE", "FORBIDDEN_WORD", "NOT_READY" ]
           }
         },
         "required" : [ "part", "position", "rule" ]
@@ -24027,10 +24384,10 @@
           },
           "checklist" : {
             "type" : "array",
-            "description" : "The checklist, version 1, in this order",
+            "description" : "The checklist, version 2, in this order",
             "items" : {
               "type" : "string",
-              "enum" : [ "CONTENT_MATCHES_UNIT", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT" ]
+              "enum" : [ "CONTENT_MATCHES_UNIT", "PHOTOS_FOLLOW_RULES", "TEXT_FOLLOWS_RULES", "TERMS_MATCH_AGREEMENT", "NO_FRAUD_SIGNS", "AGREEMENT_END_AND_RIGHT", "EARLIER_LISTINGS_CHECKED" ]
             }
           },
           "code" : {

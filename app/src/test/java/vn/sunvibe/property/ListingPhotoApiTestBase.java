@@ -1,17 +1,22 @@
 package vn.sunvibe.property;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -27,6 +32,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Queue;
 import java.util.Random;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -37,12 +43,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -53,9 +61,12 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.shared.external.media.ListingPhotoStorePort;
+import vn.sunvibe.listing.core.application.shared.external.media.OpenedPhotoVariant;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
+import vn.sunvibe.media.common.VariantKind;
 import vn.sunvibe.survey.MediaTestStoreReset;
 
 /**
@@ -93,6 +104,12 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		registry.add("app.listing.media.bodies-per-instance", () -> BODY_SLOTS);
 	}
 
+	/** The migration leaves the intake paused, and a test may have paused it. */
+	@BeforeEach
+	void openPhotoIntake() {
+		ListingPhotoHealthFixture.open(jdbc);
+	}
+
 	/** Lets every held put go, so no upload of one test runs in the next. */
 	@AfterEach
 	void resetPhotoStore() {
@@ -120,6 +137,37 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		return LISTINGS + "/" + listingId + "/photos/" + photoId + "/content";
 	}
 
+	static String imagePath(String listingId, String photoId, String variant) {
+		return contentPath(listingId, photoId) + "/" + variant;
+	}
+
+	/** The answer to the read of an image, its bytes as they came; with these headers beside the token. */
+	HttpResponse<byte[]> image(TestUser caller, String imagePath, String... headers) throws Exception {
+		HttpRequest.Builder request = api.request(caller, imagePath).GET();
+		if (headers.length > 0) {
+			request.headers(headers);
+		}
+		return api.http().send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
+	}
+
+	/** The caller reads the image of a {@link #readyPhoto}: 200 and exactly its bytes; the answer. */
+	HttpResponse<byte[]> assertImage(TestUser caller, String listingId, String photoId, VariantKind kind)
+			throws Exception {
+		HttpResponse<byte[]> answer = image(caller, imagePath(listingId, photoId, kind.name().toLowerCase(Locale.ROOT)));
+		assertEquals(200, answer.statusCode(), caller + " " + kind);
+		assertArrayEquals(variantBytes(photoId, kind), answer.body(), caller + " " + kind);
+		return answer;
+	}
+
+	/** A refused read of an image on a connection of its own, which shows whether the server closes it. */
+	RawAnswer refusedImage(TestUser caller, String imagePath) throws IOException {
+		String token = caller == null ? "" : "Authorization: Bearer " + caller.secret() + "\r\n";
+		try (RawPhotoUpload read = new RawPhotoUpload(new Socket("localhost", port()))) {
+			return read.send(("GET " + imagePath + " HTTP/1.1\r\nHost: localhost\r\n" + token + "\r\n")
+					.getBytes(StandardCharsets.US_ASCII)).answer(30_000);
+		}
+	}
+
 	Result createPhoto(TestUser caller, String listingId, String revisionNo, Object body) throws Exception {
 		return api.post(caller, photosPath(listingId, revisionNo), body);
 	}
@@ -134,6 +182,56 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 
 	Result photographers(TestUser caller, String listingId) throws Exception {
 		return api.get(caller, LISTINGS + "/" + listingId + "/photographers");
+	}
+
+	Result arrangePhotos(TestUser caller, String listingId, String revisionNo, Object body) throws Exception {
+		return api.put(caller, photosPath(listingId, revisionNo) + "/arrangement", body);
+	}
+
+	/** Both properties of an arrangement; a null cover is none yet. */
+	static Map<String, Object> arrangementBody(List<String> photoIds, String coverPhotoIdOrNull) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("photoIds", photoIds);
+		body.put("coverPhotoId", coverPhotoIdOrNull);
+		return body;
+	}
+
+	/** The arrangement of revision 1 by the assigned Sale, which must answer 204. */
+	void arranged(String listingId, List<String> photoIds, String coverPhotoIdOrNull) throws Exception {
+		Result answer = arrangePhotos(sale, listingId, "1", arrangementBody(photoIds, coverPhotoIdOrNull));
+		assertEquals(204, answer.status(), answer.rawBody());
+	}
+
+	/** The copy of the revision into a new Draft by the assigned Sale, on the data version stored now. */
+	Result copyRevision(String listingId, String revisionNo) throws Exception {
+		return api.post(sale, LISTINGS + "/" + listingId + "/revisions/" + revisionNo + "/copies",
+				Map.of("dataVersion", dataVersion(listingId)));
+	}
+
+	/** {@link #copyRevision} of revision 1, which must answer 201 with Draft 2. */
+	void copied(String listingId) throws Exception {
+		Result answer = copyRevision(listingId, "1");
+		assertEquals(201, answer.status(), answer.rawBody());
+		assertEquals("2 DRAFT", answer.body().path("revisionNo").asString() + " " + answer.body().path("status").asString());
+	}
+
+	/** {@link #shownPhotos(String, String)} of revision 1. */
+	List<String> shownPhotos(String listingId) throws Exception {
+		return shownPhotos(listingId, "1");
+	}
+
+	/** The photos of the revision as the assigned Sale's list shows them, in its order: "id", or "id cover". */
+	List<String> shownPhotos(String listingId, String revisionNo) throws Exception {
+		Result answer = readPhotos(sale, listingId, revisionNo);
+		assertEquals(200, answer.status(), answer.rawBody());
+		List<String> shown = new ArrayList<>();
+		answer.body().path("photos").forEach(photo -> shown.add(photo.path("photoId").asString()
+				+ (photo.path("cover").asBoolean() ? " cover" : "")));
+		return shown;
+	}
+
+	Result decide(TestUser caller, String listingId, String revisionNo, Object body) throws Exception {
+		return api.post(caller, LISTINGS + "/" + listingId + "/revisions/" + revisionNo + "/decision", body);
 	}
 
 	/** Every property of a valid create: a bedroom photo taken today by the photographer, with these bytes to come. */
@@ -471,6 +569,39 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		return photoId;
 	}
 
+	/** {@link #finishedPhoto} READY with its three stored variants, {@link #variantBytes} each, and their rows; its id. */
+	String readyPhoto(String listingId) throws IOException {
+		String photoId = finishedPhoto(listingId, "READY", null);
+		for (VariantKind kind : VariantKind.values()) {
+			byte[] bytes = variantBytes(photoId, kind);
+			Path object = FOLDER.resolve("store").resolve("media-bucket").resolve(PhotoObjectKeys.variant(photoId, 1, kind));
+			Files.createDirectories(object.getParent());
+			Files.write(object, bytes, StandardOpenOption.CREATE_NEW);
+			jdbc.update("insert into listing_photo_variants (photo_id, variant, attempt, sha256, size_bytes, width, height,"
+					+ " processor_version, created_at) values (?, ?, 1, ?, ?, 40, 30, 'fixture-1', ?)", photoId, kind.name(),
+					sha256(bytes), bytes.length, Timestamp.from(now()));
+		}
+		return photoId;
+	}
+
+	/** What {@link #readyPhoto} stores of the photo as that variant: other bytes for each photo and each variant. */
+	static byte[] variantBytes(String photoId, VariantKind kind) {
+		return bytes(3_000 - 1_000 * kind.ordinal(), (photoId + kind).hashCode());
+	}
+
+	/** The photo becomes the only cover of the revision, as an arrangement would leave it. */
+	void chooseCover(String listingId, int revisionNo, String photoId) {
+		jdbc.update("update listing_revision_photos set is_cover = false where listing_id = ? and revision_no = ?"
+				+ " and is_cover and removed_at is null", listingId, revisionNo);
+		assertEquals(1, jdbc.update("update listing_revision_photos set is_cover = true where listing_id = ?"
+				+ " and revision_no = ? and photo_id = ? and removed_at is null", listingId, revisionNo, photoId));
+	}
+
+	/** The user marked the photo a minute ago: it may not be used again (listing-publish BR-5). */
+	void bar(String photoId, String userId) {
+		setPhoto(photoId, "barred_at = ?, barred_by = ?", Timestamp.from(now().minusSeconds(60)), userId);
+	}
+
 	/** The photo's bytes arrived at that time. */
 	void setReceivedAt(String photoId, Instant at) {
 		setPhoto(photoId, "received_at = ?", Timestamp.from(at));
@@ -592,8 +723,9 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 	}
 
 	/**
-	 * The listing's real store, whose puts a test may hold after their object is written, or fail before it. It records
-	 * for each put whether a transaction was active on its thread.
+	 * The listing's real store, whose puts a test may hold after their object is written, or fail before it, and whose
+	 * opened images it may hold before their first byte, or fail to open. It records for each put whether a transaction was
+	 * active on its thread, and for each image what was bound to the thread that opened it and that read its first byte.
 	 */
 	static final class GatedPhotoStore implements ListingPhotoStorePort {
 
@@ -602,6 +734,10 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		private final List<PutGate> gates = new CopyOnWriteArrayList<>();
 		private final List<Boolean> transactions = new CopyOnWriteArrayList<>();
 		private final AtomicBoolean failNext = new AtomicBoolean();
+		private final Queue<ReadGate> freeReads = new ConcurrentLinkedQueue<>();
+		private final List<ReadGate> readGates = new CopyOnWriteArrayList<>();
+		private final List<BoundToThread> imageReads = new CopyOnWriteArrayList<>();
+		private final AtomicBoolean failNextOpen = new AtomicBoolean();
 
 		private GatedPhotoStore(ListingPhotoStorePort real) {
 			this.real = real;
@@ -625,12 +761,37 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 			return List.copyOf(transactions);
 		}
 
+		/** The gate of the next images opened, so many of them: each waits there before its first byte. */
+		ReadGate holdNextReads(int count) {
+			ReadGate gate = new ReadGate(count);
+			readGates.add(gate);
+			for (int number = 0; number < count; number++) {
+				freeReads.add(gate);
+			}
+			return gate;
+		}
+
+		/** The next image does not open, as from a store that is down. */
+		void failNextOpen() {
+			failNextOpen.set(true);
+		}
+
+		/** Per image since the last reset, what its thread had bound at the open and at the first byte. */
+		List<BoundToThread> imageReads() {
+			return List.copyOf(imageReads);
+		}
+
 		void reset() {
 			free.clear();
 			gates.forEach(PutGate::release);
 			gates.clear();
 			failNext.set(false);
 			transactions.clear();
+			freeReads.clear();
+			readGates.forEach(ReadGate::release);
+			readGates.clear();
+			failNextOpen.set(false);
+			imageReads.clear();
 		}
 
 		@Override
@@ -650,6 +811,90 @@ abstract class ListingPhotoApiTestBase extends ListingApiTestBase {
 		@Override
 		public void delete(String key) {
 			real.delete(key);
+		}
+
+		@Override
+		public Optional<OpenedPhotoVariant> openVariant(String key) {
+			imageReads.add(BoundToThread.now("open"));
+			if (failNextOpen.getAndSet(false)) {
+				throw new PhotoStoreUnavailableException(null);
+			}
+			return real.openVariant(key).map(image -> new OpenedPhotoVariant(
+					new WatchedStream(image.content(), freeReads.poll()), image.length(), image.abort()));
+		}
+
+		/** Records the first byte's thread, and waits for the gate before it when there is one. */
+		private final class WatchedStream extends FilterInputStream {
+
+			private final ReadGate gateOrNull;
+			private boolean started;
+
+			private WatchedStream(InputStream content, ReadGate gateOrNull) {
+				super(content);
+				this.gateOrNull = gateOrNull;
+			}
+
+			@Override
+			public int read() throws IOException {
+				start();
+				return super.read();
+			}
+
+			@Override
+			public int read(byte[] buffer, int offset, int length) throws IOException {
+				start();
+				return super.read(buffer, offset, length);
+			}
+
+			private void start() {
+				if (started) {
+					return;
+				}
+				started = true;
+				imageReads.add(BoundToThread.now("first byte"));
+				if (gateOrNull != null) {
+					gateOrNull.hold();
+				}
+			}
+		}
+	}
+
+	/** Whether the thread had a transaction or an entity manager bound at that moment of an image's read. */
+	record BoundToThread(String at, boolean transaction, boolean entityManager) {
+
+		private static BoundToThread now(String at) {
+			return new BoundToThread(at, TransactionSynchronizationManager.isActualTransactionActive(),
+					TransactionSynchronizationManager.getResourceMap().values().stream()
+							.anyMatch(EntityManagerHolder.class::isInstance));
+		}
+	}
+
+	/** Holds opened images before their first byte. */
+	static final class ReadGate {
+
+		private final CountDownLatch held;
+		private final CountDownLatch released = new CountDownLatch(1);
+
+		private ReadGate(int count) {
+			this.held = new CountDownLatch(count);
+		}
+
+		private void hold() {
+			held.countDown();
+			try {
+				released.await(120, TimeUnit.SECONDS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
+
+		/** Until every image of the gate waits in it. */
+		void awaitAllHeld() throws InterruptedException {
+			assertTrue(held.await(20, TimeUnit.SECONDS), "not every image reached the gate");
+		}
+
+		void release() {
+			released.countDown();
 		}
 	}
 

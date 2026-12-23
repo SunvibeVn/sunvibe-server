@@ -70,7 +70,7 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 				assertReceived(upload.answer(ANSWER));
 				Result refused = answerOf(submission);
 				assertCode(422, "REVISION_NOT_SUBMITTABLE", refused);
-				assertEntries(List.of("photoCover.REQUIRED"), refused);
+				assertEntries(List.of("photoCover.REQUIRED", "photoFile.NOT_READY"), refused);
 			}
 			assertEquals("DRAFT", revisionStatus(listingId));
 			assertEquals(1, storedKeys(photoId).size());
@@ -208,7 +208,7 @@ class ListingPhotoConcurrencyPostgresTest extends ListingPhotoApiTestBase {
 		assertEquals(201, answerOf(create).status());
 		Result refused = answerOf(submission);
 		assertCode(422, "REVISION_NOT_SUBMITTABLE", refused);
-		assertEntries(List.of("photoCover.REQUIRED"), refused);
+		assertEntries(List.of("photoCover.REQUIRED", "photoFile.NOT_READY"), refused);
 		assertEquals("DRAFT", revisionStatus(createdFirst));
 
 		String submittedFirst = photoDraft().listingId();

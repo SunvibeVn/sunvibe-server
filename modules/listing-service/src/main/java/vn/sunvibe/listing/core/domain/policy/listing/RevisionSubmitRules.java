@@ -54,15 +54,19 @@ public final class RevisionSubmitRules {
     }
 
     /**
-     * The rules of a revision with its photos (listing-publish US-2 AC-4, BR-2; E06-S11 spec 5.2, E06S11-D17): the
-     * violations above, then the missing cover once while any photo is live, since no cover can be chosen yet, then each
-     * machine rule a received caption breaks, once over all captions, in {@link RevisionRule} order, naming no photo.
+     * The rules of a revision with its photos (listing-publish US-2 AC-4, BR-2; E06-S11 spec 5.2, E06S11-D17; E06-S13
+     * spec 3.3): the violations above, then the missing cover once when photos are live and none of them is it, then once
+     * that a live photo is not READY, whatever their number, then each machine rule a received caption breaks, once over
+     * all captions, in {@link RevisionRule} order. No entry names a photo; a revision without photos is asked for none.
      */
     public static List<RevisionViolation> violations(RevisionContent content, RevisionTerms termsOrNull,
                                                      DraftPhotos photos) {
         List<RevisionViolation> violations = new ArrayList<>(violations(content, termsOrNull));
-        if (photos.liveCount() > 0) {
+        if (photos.liveCount() > 0 && !photos.coverChosen()) {
             violations.add(new RevisionViolation(RevisionPart.PHOTO_COVER, RevisionRule.REQUIRED));
+        }
+        if (photos.notReadyCount() > 0) {
+            violations.add(new RevisionViolation(RevisionPart.PHOTO_FILE, RevisionRule.NOT_READY));
         }
         Set<RevisionRule> broken = EnumSet.noneOf(RevisionRule.class);
         photos.receivedCaptions().forEach(caption -> broken.addAll(ListingTextRules.broken(caption)));

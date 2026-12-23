@@ -18,8 +18,8 @@ import java.util.Set;
  * The listing photos' own scheduler (listing-publish E06-S12 spec 5.9): two threads ({@code listing-photo-}), so a long
  * sweep keeps no photo waiting. It is no bean of a scheduler type: such a bean would switch off Boot's default scheduler,
  * which runs the modules' {@code @Scheduled} jobs. The run is registered only while processing is on, the sweep whenever
- * there is a store. At shutdown a step that runs gets {@value #SHUTDOWN_SECONDS} seconds to end; a photo whose run is cut
- * off comes back with its lease.
+ * there is a store. At shutdown no further photo is begun, and a step that runs gets {@value #SHUTDOWN_SECONDS} seconds to
+ * end; a photo whose run is cut off comes back with its lease.
  */
 public class ListingPhotoScheduling implements DisposableBean {
 
@@ -29,9 +29,11 @@ public class ListingPhotoScheduling implements DisposableBean {
 
     private final ThreadPoolTaskScheduler scheduler = new ThreadPoolTaskScheduler();
     private final Set<String> registered = new LinkedHashSet<>();
+    private final ListingPhotoProcessingJob run;
 
     public ListingPhotoScheduling(ListingPhotoSettings uploads, ListingPhotoProcessingSettings settings,
                                   ListingPhotoProcessingJob run, ListingPhotoSweepJob sweep) {
+        this.run = run;
         scheduler.setPoolSize(2);
         scheduler.setThreadNamePrefix("listing-photo-");
         scheduler.setWaitForTasksToCompleteOnShutdown(true);
@@ -55,6 +57,8 @@ public class ListingPhotoScheduling implements DisposableBean {
 
     @Override
     public void destroy() {
+        // before the wait: a turn over a long queue would else begin photo after photo while the wait runs out
+        run.stop();
         scheduler.shutdown();
         // whatever the wait did not see end
         scheduler.getScheduledExecutor().shutdownNow();

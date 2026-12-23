@@ -17,6 +17,7 @@ import vn.sunvibe.listing.core.application.shared.PhotoProcessingReadiness;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoJobErrorCode;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
@@ -27,6 +28,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryMediaStore;
 import vn.sunvibe.listing.core.testsupport.NoDatabaseTransactions;
 import vn.sunvibe.listing.core.testsupport.PhotoFixtures;
+import vn.sunvibe.listing.core.testsupport.ProbedIntake;
 import vn.sunvibe.listing.core.testsupport.ScriptedNormalizer;
 import vn.sunvibe.listing.core.testsupport.ScriptedScanner;
 import vn.sunvibe.media.common.MediaStatusReason;
@@ -579,6 +581,100 @@ class ListingPhotoProcessingServiceTest {
         }
     }
 
+    /** E06-S13 spec 5.5: a probe somebody asked for, the sign of the worker, and from there on as before. */
+    @Test
+    void processNext_order_pollBeatDueGateClaim() {
+        World world = new World(true);
+        world.probed.probes.failed(PhotoPauseReason.STORE, NOW);
+        world.calls.clear();
+
+        assertTrue(world.service.processNext());
+
+        String inTransaction = InMemoryMediaStore.IN_TRANSACTION;
+        assertEquals(List.of("store.probe QUARANTINE", "store.probe MEDIA", "health.recordProbePassed" + inTransaction,
+                "health.recordBeat" + inTransaction, "existsDue", "scanner.probe", "processor.probe", "claimNext"),
+                world.calls.subList(0, 8));
+        assertEquals(NOW, world.probed.health.row().lastWorkerBeatAtOrNull());
+    }
+
+    /** A paused intake takes no photo, so an empty queue must not keep its probe from running. */
+    @Test
+    void processNext_emptyQueue_askedProbeStillRuns() {
+        World world = new World();
+        world.now = RECEIVED.minusMillis(1);
+        world.probed.probes.failed(PhotoPauseReason.SCANNER, world.now);
+
+        assertFalse(world.service.processNext());
+
+        assertEquals(List.of("scanner.probe"), world.probed.probedAndClear());
+        assertEquals(world.now, world.probed.health.row().lastWorkerBeatAtOrNull());
+        assertEquals(List.of("existsDue"), world.calls);
+    }
+
+    /** Also after the last attempt, which ends the photo: the client is as silent as before it. */
+    @Test
+    void processNext_eachRetryCode_asksItsProbe() {
+        List<String> store = List.of("store.probe QUARANTINE", "store.probe MEDIA");
+        Map<Consumer<World>, List<String>> probes = new LinkedHashMap<>();
+        probes.put(world -> world.store.onCall = failingAt("store.get"), store);
+        probes.put(world -> world.store.readBreaks = true, store);
+        probes.put(world -> world.store.onCall = failingAt("store.put MEDIA"), store);
+        probes.put(world -> {
+            world.attemptsBefore(5, 0);
+            world.store.onCall = failingAt("store.get");
+        }, store);
+        probes.put(world -> world.scanner.verdict = () -> {
+            throw new ScannerSilentException();
+        }, List.of("scanner.probe"));
+        probes.put(world -> world.normalizer.format = () -> {
+            throw new ProcessorUnavailableException("CONNECTION");
+        }, List.of("processor.probe"));
+        probes.put(world -> world.normalizer.result = () -> {
+            throw new ProcessorUnavailableException("CONNECTION");
+        }, List.of("processor.probe"));
+
+        probes.forEach((failure, asked) -> {
+            World world = new World();
+            failure.accept(world);
+
+            assertTrue(world.service.processNext());
+
+            assertEquals(1, world.probed.health.row().failureSeq(), asked.toString());
+            assertEquals(NOW, world.probed.health.row().lastFailureAtOrNull());
+            assertEquals(List.of(), world.probed.probedAndClear(), "the run itself does not wait for the probe");
+
+            world.now = NOW.plusSeconds(5);
+            assertFalse(world.service.processNext());
+            assertEquals(asked, world.probed.probedAndClear());
+        });
+    }
+
+    /** A bad file pauses nothing, and a source that is not there says nothing about the store. */
+    @Test
+    void processNext_refusedFile_asksNothing() {
+        List<Consumer<World>> files = List.of(
+                world -> world.normalizer.format = Optional::empty,
+                world -> world.scanner.verdict = () -> ScanVerdict.FOUND,
+                world -> world.scanner.verdict = () -> ScanVerdict.perFileCondition("LIMIT"),
+                world -> world.normalizer.result = NormalizeResult.LimitHit::new,
+                world -> world.normalizer.result = () -> new NormalizeResult.Rejected(MediaStatusReason.ANIMATED),
+                world -> world.normalizer.result = () -> new NormalizeResult.Failed("OUTPUT_TOO_LARGE"),
+                world -> world.source("another file".getBytes(StandardCharsets.UTF_8)),
+                world -> world.store.delete(Bucket.QUARANTINE, KEY));
+
+        for (int file = 0; file < files.size(); file++) {
+            World world = new World();
+            files.get(file).accept(world);
+
+            assertTrue(world.service.processNext());
+            world.now = NOW.plusSeconds(5);
+            assertFalse(world.service.processNext());
+
+            assertEquals(0, world.probed.health.row().failureSeq(), "file " + file);
+            assertEquals(List.of(), world.probed.probedAndClear(), "file " + file);
+        }
+    }
+
     private static void assertDone(World world, PhotoJobErrorCode codeOrNull) {
         assertFalse(world.job().pending());
         assertEquals(codeOrNull, world.job().codeOrNull());
@@ -677,11 +773,19 @@ class ListingPhotoProcessingServiceTest {
         private final ScriptedScanner scanner = new ScriptedScanner(calls);
         private final ScriptedNormalizer normalizer = new ScriptedNormalizer(calls);
         private final UnclearTransactions transactions = new UnclearTransactions(calls);
+        /** The probes' clients, repositories and transactions are none of the fields above. */
+        private final ProbedIntake probed;
         private Instant now = NOW;
         private int tokens;
         private final ListingPhotoProcessingService service;
 
         private World() {
+            this(false);
+        }
+
+        /** With one list, what the probes ask and write stands between the calls of the run. */
+        private World(boolean oneList) {
+            probed = new ProbedIntake(true, oneList ? calls : new ArrayList<>());
             ListingPhoto photo = ListingPhoto.load(PHOTO, PhotoFixtures.LISTING, PhotoFixtures.SALE,
                     PhotoFixtures.uploadKey(1), PhotoFixtures.SALE, PhotoFixtures.CAPTURED_ON, SpaceLabel.BEDROOM,
                     CAPTION, true, true, true, SOURCE.length, sha256(SOURCE), PhotoStatus.RECEIVED,
@@ -692,7 +796,8 @@ class ListingPhotoProcessingServiceTest {
             source(SOURCE);
             ListingPhotoClients clients = new ListingPhotoClients(store, scanner, normalizer);
             service = new ListingPhotoProcessingService(photos, jobs, clients, new PhotoProcessingReadiness(clients),
-                    () -> "01JRUN" + String.format("%020d", ++tokens), new TransactionTemplate(transactions), () -> now);
+                    probed.probes, () -> "01JRUN" + String.format("%020d", ++tokens),
+                    new TransactionTemplate(transactions), () -> now);
         }
 
         /** The job as so many earlier runs left it, due since the receipt. */

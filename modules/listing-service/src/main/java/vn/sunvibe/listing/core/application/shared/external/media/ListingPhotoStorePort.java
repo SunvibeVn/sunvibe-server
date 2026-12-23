@@ -1,10 +1,12 @@
 package vn.sunvibe.listing.core.application.shared.external.media;
 
 import java.io.InputStream;
+import java.util.Optional;
 
 /**
- * The listing's private quarantine (listing-publish E06-S11 spec 5.6; ADR-013 decision 2: listing has its own buckets
- * and tokens). Each attempt writes one object of its own; its key names no listing, unit, person or place.
+ * The listing's private store as the requests use it (listing-publish E06-S11 spec 5.6, E06-S13 spec 5.6; ADR-013
+ * decision 2: listing has its own buckets and tokens): an upload writes one object per attempt to the quarantine, a
+ * staff read opens a processed copy. A key names no listing, unit, person or place.
  */
 public interface ListingPhotoStorePort {
 
@@ -22,4 +24,11 @@ public interface ListingPhotoStorePort {
      * @throws PhotoStoreUnavailableException the store failed or did not answer in time
      */
     void delete(String key);
+
+    /**
+     * Opens the processed copy behind the key; empty when the store has no such object.
+     *
+     * @throws PhotoStoreUnavailableException the store failed, did not answer in time or had no connection free
+     */
+    Optional<OpenedPhotoVariant> openVariant(String key);
 }

@@ -13,6 +13,7 @@ import vn.sunvibe.listing.core.application.shared.ListingPhotoSettings;
 import vn.sunvibe.listing.core.application.shared.PhotoBodySlots;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
+import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.shared.external.media.ListingPhotoStorePort;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoBodySpoolPort;
@@ -22,6 +23,7 @@ import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase.ContentClaim;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoContentUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.io.IOException;
@@ -38,7 +40,8 @@ import java.time.temporal.ChronoUnit;
  * transactions of the command use case, and none is open while bytes come or go. Whatever fails after the claim gives the
  * photo back. The attempt's own object goes when the store did not answer its write, and after a commit without a result
  * once the database says that the photo does not hold it (E06-S12 spec 5.5). Each of these steps is logged when it fails,
- * and the caller gets the first failure; the slot is given back on every way out.
+ * and the caller gets the first failure; the slot is given back on every way out. A store that did not answer is told to
+ * the health of the intake, which asks it again without this caller (E06-S13 spec 5.5).
  */
 @Service
 @RequiredArgsConstructor
@@ -50,6 +53,7 @@ public class ListingPhotoContentService implements ListingPhotoContentUseCase {
     private final PhotoBodySpoolPort spool;
     private final ListingPhotoStorePort store;
     private final ListingPhotoSettings settings;
+    private final PhotoHealthProbes probes;
 
     @Override
     public PhotoContentResult upload(PhotoContentCommand command, PhotoBodyInput body, ListingViewer viewer) {
@@ -86,6 +90,7 @@ public class ListingPhotoContentService implements ListingPhotoContentUseCase {
             return receive(body, declared, claim);
         } catch (PhotoStoreUnavailableException e) {
             release(claim);
+            probes.failed(PhotoPauseReason.STORE, AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS));
             // the store may hold the bytes although its answer was lost
             delete(claim, PhotoObjectKeys.source(claim.photoId(), claim.token()));
             throw e;

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import vn.sunvibe.listing.core.application.command.PhotoBodyInput;
+import vn.sunvibe.listing.core.application.command.PhotoArrangeCommand;
 import vn.sunvibe.listing.core.application.command.PhotoContentCommand;
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
 import vn.sunvibe.listing.core.application.command.PhotoRemoveCommand;
@@ -18,6 +19,7 @@ import vn.sunvibe.listing.core.application.query.PhotoCreateResult;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoDuplicates;
 import vn.sunvibe.listing.core.application.shared.PhotoBodySlots;
 import vn.sunvibe.listing.core.application.shared.PhotoContentHeaders.ContentHeaders;
+import vn.sunvibe.listing.core.application.shared.PhotoIntakeGate;
 import vn.sunvibe.listing.core.application.shared.external.media.PhotoStoreUnavailableException;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoCommandUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
@@ -31,6 +33,8 @@ import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.InMemoryPhotoIntakeHealthRepository;
+import vn.sunvibe.listing.core.testsupport.ProbedIntake;
 import vn.sunvibe.listing.core.testsupport.RecordingListingPhotoStorePort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotoBodySpoolPort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
@@ -38,6 +42,7 @@ import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -95,6 +100,8 @@ class ListingPhotoContentServiceTest {
     private final StoreThenEvent store = new StoreThenEvent(order);
     private final PhotoBodySlots slots = new PhotoBodySlots(settings(true));
     private final AtomicInteger nextId = new AtomicInteger();
+    /** The probes' clients, repositories and transactions are none of the fields above. */
+    private final ProbedIntake probed = new ProbedIntake(true);
     private final UnclearCommands commands = new UnclearCommands(realCommands());
     private final ListingPhotoContentService service = serviceWith(true);
 
@@ -392,15 +399,59 @@ class ListingPhotoContentServiceTest {
         assertEquals(1, photos.writtenHistory().size());
     }
 
+    /** E06-S13 spec 5.5: the next run or sweep asks the store; the upload's answer is the one it always gave. */
+    @Test
+    void upload_storeDown_probeAskedAnswerStays503() {
+        store.putDown();
+
+        assertThrows(PhotoStoreUnavailableException.class, () -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        Instant failedAt = probed.health.row().lastFailureAtOrNull();
+        assertEquals(1, probed.health.row().failureSeq());
+        assertFalse(failedAt.isBefore(now));
+        assertEquals(failedAt.truncatedTo(ChronoUnit.MICROS), failedAt);
+        assertEquals(List.of(), probed.probedAndClear(), "the upload does not wait for the probe");
+        probed.probes.poll(failedAt);
+        assertEquals(List.of("store.probe QUARANTINE", "store.probe MEDIA"), probed.probedAndClear());
+
+        probed.health.onCall = call -> {
+            throw new IllegalStateException("the row is away");
+        };
+        assertThrows(PhotoStoreUnavailableException.class, () -> service.upload(CONTENT, valid(), SALE_VIEWER));
+        assertAwaitingUnclaimed();
+    }
+
+    /** What a caller did, or what became of the photo meanwhile, says nothing about the store. */
+    @Test
+    void upload_clientGone_asksNothing() {
+        InputStream gone = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the client went away");
+            }
+        };
+        assertThrows(RuntimeException.class, () -> service.upload(CONTENT,
+                new PhotoBodyInput(gone, OCTET_STREAM, BYTES.length, digestOf(BYTES)), SALE_VIEWER));
+        malformed("body", false, new PhotoBodyInput(new ByteArrayInputStream(BYTES, 0, BYTES.length - 1), OCTET_STREAM,
+                BYTES.length, digestOf(BYTES)));
+        assertThrows(ListingNotFoundException.class, () -> service.upload(CONTENT, valid(), OTHER_SALE));
+        store.thenRun(() -> rights.review(review(false, false)));
+        assertThrows(ListingPhotoRefusedException.class, () -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        assertEquals(0, probed.health.row().failureSeq());
+        probed.probes.poll(now.plusSeconds(3600));
+        assertEquals(List.of(), probed.probedAndClear());
+    }
+
     private ListingPhotoContentService serviceWith(boolean uploadEnabled) {
-        return new ListingPhotoContentService(commands, slots, spool, store, settings(uploadEnabled));
+        return new ListingPhotoContentService(commands, slots, spool, store, settings(uploadEnabled), probed.probes);
     }
 
     private ListingPhotoCommandService realCommands() {
         return new ListingPhotoCommandService(listings, photos, new InMemoryListingPhotoJobRepository(),
                 new ListingPhotoDuplicates(photos, sha256 -> false, new StubUnitInventoryPort()), rights,
                 new RecordingPhotographerDirectoryPort(), ids -> Map.of(), () -> "01ID" + nextId.incrementAndGet(),
-                settings(true));
+                settings(true), new PhotoIntakeGate(new InMemoryPhotoIntakeHealthRepository()));
     }
 
     /** The keys the upload asked the store to delete, each as the call it was. */
@@ -500,6 +551,11 @@ class ListingPhotoContentServiceTest {
         @Override
         public void remove(PhotoRemoveCommand command, ListingViewer viewer) {
             real.remove(command, viewer);
+        }
+
+        @Override
+        public void arrange(PhotoArrangeCommand command, ListingViewer viewer) {
+            real.arrange(command, viewer);
         }
 
         @Override
