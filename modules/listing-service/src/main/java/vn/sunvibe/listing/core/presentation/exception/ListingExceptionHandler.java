@@ -343,9 +343,10 @@ public class ListingExceptionHandler {
 
     /**
      * Spring Security exceptions are rethrown so the 401 and 403 keep their own bodies; a Spring MVC error with a client
-     * status keeps its status and headers. A client that went away while an image or a JSON answer was sent to it reads no
-     * answer and is no error (E06-S13 spec 5.6, SV-285). Anything else, an unknown reason code of E05 included, is a server error whose details
-     * stay out of the response; its log line has the exception class and the correlation id only.
+     * status keeps its status and headers. A client that went away while an image or a JSON answer was sent to it reads
+     * no answer and is no error (E06-S13 spec 5.6, SV-285). Anything else, an unknown reason code of E05 included, is a
+     * server error whose details stay out of the response; its log line has the exception class and the correlation id
+     * only.
      */
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleUnexpected(Exception e) throws Exception {

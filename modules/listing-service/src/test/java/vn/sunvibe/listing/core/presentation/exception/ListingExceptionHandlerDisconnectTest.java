@@ -29,8 +29,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * SV-285: a client that closed the connection is no server error on the listing endpoints either. What counts as
- * that is held by {@code ApiErrorSupportClientDisconnectTest}; here, that this handler asks it.
+ * SV-285: a client that closed the connection is no server error on the listing endpoints either.
+ * {@code ApiErrorSupportClientDisconnectTest} holds what counts as that; here, that this handler asks it.
  */
 class ListingExceptionHandlerDisconnectTest {
 
