@@ -45,6 +45,7 @@ import org.springframework.web.servlet.handler.AbstractUrlHandlerMapping;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
+import org.springframework.web.util.ServletRequestPathUtils;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaModifier;
@@ -196,12 +197,12 @@ class StaffRouteRoleTest {
 	 * application do, all behind one servlet.
 	 */
 	@Test
-	void otherMappings_servePackagedFilesOnly() {
-		assertThat(context.getBeansOfType(AbstractUrlHandlerMapping.class).values().stream()
-				.flatMap(mapping -> handlers(mapping).entrySet().stream())
-				.filter(entry -> !servesPackagedFiles(entry.getValue())))
-				.as("paths answered by something else than a controller or a packaged file, which no role rule reads")
-				.isEmpty();
+	void otherMappings_servePackagedFilesOnly() throws Exception {
+		for (AbstractUrlHandlerMapping mapping : context.getBeansOfType(AbstractUrlHandlerMapping.class).values()) {
+			assertThat(handlers(mapping).entrySet().stream().filter(entry -> !servesPackagedFiles(entry.getValue())))
+					.as("paths answered by something else than a controller or a packaged file, which no role rule reads")
+					.isEmpty();
+		}
 		assertThat(((WebApplicationContext) context).getServletContext().getServletRegistrations())
 				.as("servlets beside Spring's own, which no role rule reads").containsOnlyKeys("dispatcherServlet");
 	}
@@ -295,11 +296,16 @@ class StaffRouteRoleTest {
 				.map(entry -> new Route(entry.getKey(), entry.getValue())).toList();
 	}
 
-	/** The handlers by path; Spring keeps those of {@code /} and {@code /*} outside the map. */
-	private static Map<String, Object> handlers(AbstractUrlHandlerMapping mapping) {
+	/**
+	 * The handlers by path. Spring keeps those of {@code /} and {@code /*} outside the map, the second one without a
+	 * getter, so the mapping is asked who answers a path that nothing names.
+	 */
+	private static Map<String, Object> handlers(AbstractUrlHandlerMapping mapping) throws Exception {
 		Map<String, Object> handlers = new HashMap<>(mapping.getHandlerMap());
 		Optional.ofNullable(mapping.getRootHandler()).ifPresent(handler -> handlers.put("/", handler));
-		Optional.ofNullable(mapping.getDefaultHandler()).ifPresent(handler -> handlers.put("/*", handler));
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/a-path-that-nothing-names");
+		ServletRequestPathUtils.parseAndCache(request);
+		Optional.ofNullable(mapping.getHandler(request)).ifPresent(answer -> handlers.put("/*", answer.getHandler()));
 		return handlers;
 	}
 
