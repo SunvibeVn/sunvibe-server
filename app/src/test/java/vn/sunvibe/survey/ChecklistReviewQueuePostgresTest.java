@@ -10,8 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -22,8 +20,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
+import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import tools.jackson.databind.JsonNode;
+import vn.sunvibe.StatementCounter;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -40,6 +40,7 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 class ChecklistReviewQueuePostgresTest extends MediaApiTestBase {
 
 	private static final String QUEUE = ChecklistReviewApiSupport.CHECKLISTS + "/review-queue";
+	private static final String OTHER_THREAD = "queue-test-other-thread";
 
 	@Value("${local.server.port}")
 	private int port;
@@ -301,30 +302,46 @@ class ChecklistReviewQueuePostgresTest extends MediaApiTestBase {
 		}
 	}
 
-	/** S-18: the number of statements does not grow with the rows of the page. */
+	/**
+	 * S-18: the number of statements does not grow with the rows of the page. Only the request's own statements count:
+	 * the scheduled jobs of the application run on their own threads meanwhile, as the two statements of another thread
+	 * do here during the measured request.
+	 */
 	@Test
 	void queue_batchedExclusion_fixedQueryCount() throws Exception {
 		TestUser reviewerOfOne = survey.user("Queue Counted Leader", "SALE_LEADER");
 		submitted(sale);
-		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-		boolean enabled = statistics.isStatisticsEnabled();
-		statistics.setStatisticsEnabled(true);
-		try {
-			queue(reviewerOfOne, 0, 1);
-			statistics.clear();
-			queue(reviewerOfOne, 0, 1);
-			long forOne = statistics.getPrepareStatementCount();
+		queue(reviewerOfOne, 0, 1);
+		long forOne = StatementCounter.ofRequests(() -> queue(reviewerOfOne, 0, 1)).statements();
 
-			submitted(sale);
-			submitted(sale);
-			submitted(sale);
-			statistics.clear();
-			JsonNode page = queue(reviewerOfOne, 0, 4);
+		submitted(sale);
+		submitted(sale);
+		submitted(sale);
+		List<JsonNode> page = new java.util.ArrayList<>();
+		StatementCounter.Measured forFour = StatementCounter.ofRequests(() -> {
+			statementsOnAnotherThread(2);
+			page.add(queue(reviewerOfOne, 0, 4));
+		});
 
-			assertEquals(4, page.path("items").size());
-			assertEquals(forOne, statistics.getPrepareStatementCount());
-		} finally {
-			statistics.setStatisticsEnabled(enabled);
-		}
+		assertEquals(4, page.get(0).path("items").size());
+		assertEquals(forOne, forFour.statements(), () -> "other threads meanwhile: " + forFour.others());
+		assertEquals(2, forFour.others().stream().filter(line -> line.startsWith(OTHER_THREAD)).count(),
+				"the other thread's statements ran during the measurement and were left out");
+	}
+
+	/** Statements of a thread outside any request, as a scheduled job prepares them. */
+	private void statementsOnAnotherThread(int count) throws InterruptedException {
+		Thread other = new Thread(() -> {
+			EntityManager entityManager = entityManagerFactory.createEntityManager();
+			try {
+				for (int i = 0; i < count; i++) {
+					entityManager.createNativeQuery("SELECT 1").getSingleResult();
+				}
+			} finally {
+				entityManager.close();
+			}
+		}, OTHER_THREAD);
+		other.start();
+		other.join();
 	}
 }

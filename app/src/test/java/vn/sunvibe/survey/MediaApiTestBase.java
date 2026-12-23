@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 
 import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.StatementCounter;
 
 /**
  * The one test configuration of the survey-media API and persistence tests (plan Global Constraints): the property set
@@ -29,7 +30,7 @@ import vn.sunvibe.PostgresContainerConfig;
 			"app.property.intake.enabled=true",
 			"app.property.direct-create.enabled=false" })
 @ActiveProfiles("test")
-@Import({PostgresContainerConfig.class, MediaTestSwitches.Config.class})
+@Import({PostgresContainerConfig.class, MediaTestSwitches.Config.class, StatementCounter.Config.class})
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 public abstract class MediaApiTestBase {
 

@@ -32,6 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import jakarta.persistence.EntityManagerFactory;
 
 import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.StatementCounter;
 import vn.sunvibe.acquisition.core.application.shared.lock.IntakeLockPort;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
@@ -71,7 +72,7 @@ import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainReposito
 		"spring.flyway.enabled=true",
 		"spring.jpa.hibernate.ddl-auto=validate" })
 @ActiveProfiles("test")
-@Import(PostgresContainerConfig.class)
+@Import({PostgresContainerConfig.class, StatementCounter.Config.class})
 class AcquisitionPersistencePostgresTest {
 
 	/** Whole microseconds: PostgreSQL keeps no more, so a stored instant can be compared with the one saved. */
@@ -438,15 +439,15 @@ class AcquisitionPersistencePostgresTest {
 	}
 
 	@Test
-	void saveAll_candidates_insertsEachRowWithoutReadingItFirst() {
+	void saveAll_candidates_insertsEachRowWithoutReadingItFirst() throws Exception {
 		OwnerLead lead = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.NEW, T0));
 		OwnerLead first = saveLead(plainLead("0901234567", "b", OwnerLeadStatus.NEW, T0));
 		OwnerLead second = saveLead(plainLead("0901234567", "c", OwnerLeadStatus.ON_HOLD, T0));
-		Statistics statistics = statistics();
+		StatementCounter.Measured measured = StatementCounter.onThisThread(
+				() -> candidates.saveAll(lead.getId(), List.of(first.getId(), second.getId()), T1));
 
-		candidates.saveAll(lead.getId(), List.of(first.getId(), second.getId()), T1);
-
-		assertEquals(2, statistics.getPrepareStatementCount(), "one INSERT per candidate, no SELECT before it");
+		assertEquals(2, measured.statements(),
+				() -> "one INSERT per candidate, no SELECT before it; other threads meanwhile: " + measured.others());
 		assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM owner_lead_duplicate_candidates WHERE lead_id = ?",
 				Integer.class, lead.getId().getValue()));
 	}

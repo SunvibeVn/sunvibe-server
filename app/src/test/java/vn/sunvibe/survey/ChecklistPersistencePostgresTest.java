@@ -18,8 +18,6 @@ import java.util.function.Consumer;
 
 import javax.sql.DataSource;
 
-import org.hibernate.SessionFactory;
-import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,8 +31,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import jakarta.persistence.EntityManagerFactory;
 import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.StatementCounter;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistAlreadyStartedException;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentDetails;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentKind;
@@ -88,10 +86,9 @@ import vn.sunvibe.survey.core.domain.repository.common.SurveySecurityEventDomain
  */
 @SpringBootTest(properties = {
 		"spring.flyway.enabled=true",
-		"spring.jpa.hibernate.ddl-auto=validate",
-		"spring.jpa.properties.hibernate.generate_statistics=true" })
+		"spring.jpa.hibernate.ddl-auto=validate" })
 @ActiveProfiles("test")
-@Import(PostgresContainerConfig.class)
+@Import({PostgresContainerConfig.class, StatementCounter.Config.class})
 class ChecklistPersistencePostgresTest {
 
 	private static final String LEAD = "01JLEADCHECK1AAAAAAAAAAAAA";
@@ -139,9 +136,6 @@ class ChecklistPersistencePostgresTest {
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
-
-	@Autowired
-	private EntityManagerFactory entityManagerFactory;
 
 	@BeforeEach
 	@AfterEach
@@ -420,15 +414,15 @@ class ChecklistPersistencePostgresTest {
 
 	/** spec 5.5: a read loads all group rows in one statement, so a GET never shows half of a cascade. */
 	@Test
-	void findAll_readsSevenGroupsInOneStatement() {
+	void findAll_readsSevenGroupsInOneStatement() throws Exception {
 		SurveyChecklist checklist = started(visited(LEAD, 1), 1);
-		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
-		statistics.clear();
+		List<Map<ChecklistGroup, GroupState>> read = new java.util.ArrayList<>();
 
-		Map<ChecklistGroup, GroupState> all = groups.findAll(checklist.getId());
+		StatementCounter.Measured measured = StatementCounter.onThisThread(
+				() -> read.add(groups.findAll(checklist.getId())));
 
-		assertEquals(7, all.size());
-		assertEquals(1, statistics.getPrepareStatementCount());
+		assertEquals(7, read.get(0).size());
+		assertEquals(1, measured.statements(), () -> "other threads meanwhile: " + measured.others());
 	}
 
 	@Test
