@@ -14,6 +14,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
@@ -59,6 +60,25 @@ class NotAcceptableExceptionHandlerTest {
 		assertEquals(200, response.getStatus());
 	}
 
+	/** An operation that names its forms fails this way when the caller takes them only in a character set it does not write. */
+	@Test
+	void characterSetTheAnswerIsNotWrittenIn_is406(CapturedOutput output) {
+		assertNotNull(resolve(response, "application/json;Charset=" + QUOTED, new HttpMessageNotWritableException(QUOTED)));
+
+		assertEquals(406, response.getStatus());
+		assertThat(output.toString()).contains("HttpMessageNotWritableException (406)").doesNotContain(QUOTED);
+	}
+
+	/** A fault of the server: no character set was asked for, or the writing itself failed. */
+	@Test
+	void answerThatCannotBeWritten_goesToTheOtherHandlers() {
+		assertNull(resolve(response, null, new HttpMessageNotWritableException("no converter")));
+		assertNull(resolve(response, "application/json", new HttpMessageNotWritableException("no converter")));
+		assertNull(resolve(response, "application/json;charset=utf-8",
+				new HttpMessageNotWritableException("a getter failed", new IllegalStateException())));
+		assertEquals(200, response.getStatus());
+	}
+
 	@Test
 	void anyOtherException_goesToTheOtherHandlers() {
 		for (Exception other : List.of(new IllegalStateException(),
@@ -71,6 +91,14 @@ class NotAcceptableExceptionHandlerTest {
 	}
 
 	private ModelAndView resolve(MockHttpServletResponse answer, Exception e) {
-		return handler.resolveException(new MockHttpServletRequest(), answer, null, e);
+		return resolve(answer, null, e);
+	}
+
+	private ModelAndView resolve(MockHttpServletResponse answer, String accept, Exception e) {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		if (accept != null) {
+			request.addHeader("Accept", accept);
+		}
+		return handler.resolveException(request, answer, null, e);
 	}
 }

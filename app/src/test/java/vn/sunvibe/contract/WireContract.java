@@ -32,7 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
  * The committed contract as a check of one answer (contract-wire spec 4.3). It finds the operation by method and path, the
  * response by status under {@code application/json} or a wildcard, and validates the body with the OpenAPI 3.1 dialect,
  * format assertions on. A fault names where and which rule, never a message or a value, because a message can quote the
- * body. The exceptions of the spec run in its order; there are no others.
+ * body. The exceptions of the spec run in its order; the one since is 406 beside 405 and 415
+ * ([DEL-5], 2026-12-24).
  */
 final class WireContract {
 

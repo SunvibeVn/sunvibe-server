@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterAll;
@@ -47,11 +49,19 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 	private static final String MISSING = "01JNOSUCHROW00000000000000";
 	private static final String FAULT = "/api/v1/zq-fault";
 
+	/** As many entries as Spring reads. */
+	private static final String LONGEST_LIST = IntStream.range(0, 50).mapToObj(i -> "application/json;a=" + i)
+			.collect(Collectors.joining(","));
+
 	/** What a browser, a client library and our web app send, and no header at all. */
 	private static final List<String> WITH_JSON = List.of("", "application/json", "*/*", "application/json, text/plain, */*",
-			"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+			"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", LONGEST_LIST);
 
-	private static final List<String> WITHOUT_JSON = List.of("text/html", "image/png, text/*;q=0.5", MARKER + "/" + MARKER);
+	/** JSON in a character set the answer is not written in. */
+	private static final String OTHER_CHARSET = "application/json;charset=ISO-8859-1";
+
+	private static final List<String> WITHOUT_JSON = List.of("text/html", "image/png, text/*;q=0.5", MARKER + "/" + MARKER,
+			OTHER_CHARSET);
 
 	private static final List<String> UNREADABLE = List.of(MARKER, "text/html;" + MARKER);
 
@@ -120,7 +130,10 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 				new Call("property 404", Caller.ADMIN, "GET", "/api/v1/staff/inventory-cases/" + MISSING, 404, "NOT_FOUND"),
 				new Call("administrative areas 404", Caller.NOBODY, "GET", "/api/v1/public/provinces/99/wards", 404,
 						"NOT_FOUND"),
-				new Call("listing photo 404", Caller.ADMIN, "GET", "/api/v1/staff/survey-media/" + MISSING
+				new Call("brokerage 404", Caller.ADMIN, "GET", "/api/v1/staff/brokerage-agreements/" + MISSING, 404,
+						"NOT_FOUND"),
+				new Call("listing 404", Caller.ADMIN, "GET", "/api/v1/staff/listings/" + MISSING, 404, "NOT_FOUND"),
+				new Call("survey photo 404", Caller.ADMIN, "GET", "/api/v1/staff/survey-media/" + MISSING
 						+ "/content/full", 404, "NOT_FOUND"),
 				new Call("listing filter 404", Caller.NOBODY, "GET", "/api/v1/public/listings/zz", 404, "NOT_FOUND"),
 				new Call("unknown path", Caller.ADMIN, "GET", "/api/v1/no-such", 404, "RESOURCE_NOT_FOUND"),
@@ -167,6 +180,7 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 	@ParameterizedTest(name = "{0}")
 	@MethodSource("reads")
 	void read_noJsonAccepted_answers406InOneLine(Call call, CapturedOutput output) throws Exception {
+		Exchange plain = send(call, "", output);
 		for (String accept : Stream.concat(WITHOUT_JSON.stream(), UNREADABLE.stream()).toList()) {
 			Exchange exchange = send(call, accept, output);
 
@@ -174,8 +188,8 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 			assertEquals("application/json", exchange.contentType(), accept);
 			assertThat(exchange.body()).as(accept).isEqualTo(
 					"{\"code\":\"MALFORMED_REQUEST\",\"message\":\"The request was refused.\",\"errors\":[],\"correlationId\":\"\"}");
-			assertThat(exchange.lines()).as(accept).filteredOn(line -> line.contains("HttpMediaTypeNotAcceptableException"))
-					.singleElement().asString().contains("(406)");
+			assertThat(exchange.lines()).as(accept).hasSize(plain.lines().size() + 1)
+					.filteredOn(line -> line.contains("Request refused by the framework") && line.contains("(406)")).hasSize(1);
 			assertNoTraceAndNoTextOfTheRequest(exchange, accept);
 		}
 	}
@@ -184,15 +198,14 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 	@MethodSource("refusals")
 	void refusal_noJsonAccepted_keepsItsAnswer(Call call, CapturedOutput output) throws Exception {
 		Exchange plain = send(call, "", output);
-		for (String accept : Stream.concat(WITHOUT_JSON.stream(), UNREADABLE.stream()).toList()) {
+		for (String accept : Stream.of(WITHOUT_JSON, UNREADABLE, List.of(OTHER_CHARSET + ", */*", LONGEST_LIST))
+				.flatMap(List::stream).toList()) {
 			Exchange exchange = send(call, accept, output);
 
 			assertEquals(call.status(), exchange.status(), accept);
 			assertEquals(plain.body(), exchange.body(), accept);
 			assertEquals(plain.contentType(), exchange.contentType(), accept);
-			// Spring's welcome page looks at every path nothing answers, and says so of a header it cannot read
-			assertThat(exchange.lines().stream().filter(line -> !line.contains("WelcomePageHandlerMapping")).toList())
-					.as(accept).hasSameSizeAs(plain.lines());
+			assertThat(exchange.lines()).as(accept).hasSameSizeAs(plain.lines());
 			assertNoTraceAndNoTextOfTheRequest(exchange, accept);
 		}
 	}
@@ -208,7 +221,7 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 			Call call = new Call("fault", Caller.ADMIN, "GET", FAULT, 500, "INTERNAL_ERROR");
 			Exchange plain = send(call, "", output);
 			assertThat(plain.body()).contains(call.text());
-			for (String accept : List.of("", "text/html", MARKER)) {
+			for (String accept : List.of("", "text/html", OTHER_CHARSET, MARKER)) {
 				Exchange exchange = send(call, accept, output);
 
 				assertEquals(500, exchange.status(), accept);
