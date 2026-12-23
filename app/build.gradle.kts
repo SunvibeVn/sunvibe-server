@@ -84,7 +84,8 @@ tasks.named<Test>("test") {
     inputs.files(
         rootProject.fileTree("docker"),
         rootProject.fileTree("scripts/dev"),
-        rootProject.fileTree("scripts/ops"),
+        // A filled env file there is local and secret (.gitignore): no test reads it
+        rootProject.fileTree("scripts/ops") { exclude("env/*.env") },
         rootProject.file("modules/auth-service/src/test/resources/auth/identifier-corpus.json"),
     ).withPropertyName("repositoryFiles").withPathSensitivity(PathSensitivity.RELATIVE)
     // MediaTestStoreReset empties the media test store before the run (SV-264). This task only: exportOpenApi and the

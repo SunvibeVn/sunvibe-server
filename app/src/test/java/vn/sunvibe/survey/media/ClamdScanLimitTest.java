@@ -25,7 +25,8 @@ import vn.sunvibe.media.scan.MalwareScanner.ScanVerdict;
 /**
  * What a real {@code clamd} with docker/clamav/clamd.conf answers for a file it may not scan to its end (survey-media
  * spec 4.5 scan row, A-7; SV-395): {@code AlertExceedsMax yes} makes it name the limit, and the adapter reads that name
- * as a per-file condition, neither clean nor malware. Without the setting the engine answers OK for the same file.
+ * as a per-file condition, neither clean nor malware. Without the setting the engine answers OK for the same file. The
+ * limit reached here is MaxFileSize; MaxScanSize and MaxScanTime are not covered.
  */
 @Tag("real-clamd")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
