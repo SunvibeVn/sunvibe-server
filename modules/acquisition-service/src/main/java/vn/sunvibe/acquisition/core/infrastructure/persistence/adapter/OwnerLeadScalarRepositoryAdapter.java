@@ -20,4 +20,9 @@ public class OwnerLeadScalarRepositoryAdapter implements OwnerLeadScalarReposito
     public Optional<LeadAssigneeRow> findAssignee(OwnerLeadId id) {
         return jpaRepository.findAssigneeRowById(id.getValue());
     }
+
+    @Override
+    public Optional<String> findPhone(OwnerLeadId id) {
+        return jpaRepository.findPhoneNormalizedById(id.getValue());
+    }
 }

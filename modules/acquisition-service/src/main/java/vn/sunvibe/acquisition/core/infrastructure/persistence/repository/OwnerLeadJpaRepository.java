@@ -63,6 +63,10 @@ public interface OwnerLeadJpaRepository
             + " from OwnerLeadEntity l where l.id = :id")
     Optional<LeadAssigneeRow> findAssigneeRowById(@Param("id") String id);
 
+    /** The phone of a lead without loading it; the column is NOT NULL. */
+    @Query("select l.phoneNormalized from OwnerLeadEntity l where l.id = :id")
+    Optional<String> findPhoneNormalizedById(@Param("id") String id);
+
     /** The id and intent cycle of a lead, without loading it (survey-checklist submission plan PD-4). */
     interface CycleRow {
         String getId();

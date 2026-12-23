@@ -13,4 +13,7 @@ public interface OwnerLeadScalarRepository {
 
     /** Empty: no such lead. A lead without an assignee is a row that holds null. */
     Optional<LeadAssigneeRow> findAssignee(OwnerLeadId id);
+
+    /** The stored phone; the column is NOT NULL, so empty means no such lead. Personal data: never logged or printed. */
+    Optional<String> findPhone(OwnerLeadId id);
 }

@@ -27,6 +27,8 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.acquisition.core.application.usecase.inventory.LeadAssigneeView;
 import vn.sunvibe.acquisition.core.application.usecase.inventory.LeadIntakeFacts;
 import vn.sunvibe.acquisition.core.application.usecase.inventory.LeadIntakeUseCase;
+import vn.sunvibe.acquisition.core.application.usecase.inventory.LeadPhoneUseCase;
+import vn.sunvibe.acquisition.core.application.usecase.inventory.LeadPhoneView;
 import vn.sunvibe.acquisition.core.application.usecase.inventory.LeadVisibilityUseCase;
 import vn.sunvibe.acquisition.core.application.usecase.survey.SurveyLeadViewer;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
@@ -65,6 +67,9 @@ class LeadScalarReadPostgresTest extends MediaApiTestBase {
 
 	@Autowired
 	private LeadIntakeUseCase leads;
+
+	@Autowired
+	private LeadPhoneUseCase leadPhones;
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
@@ -165,6 +170,33 @@ class LeadScalarReadPostgresTest extends MediaApiTestBase {
 			release.countDown();
 			holder.get(30, TimeUnit.SECONDS);
 		}
+	}
+
+	@Test
+	void phoneOf_realLead_isTheStoredPhone() throws Exception {
+		String lead = survey.lead(leader, sale, "CONTACTED");
+
+		assertEquals(Optional.of(new LeadPhoneView("+84" + survey.phone(lead).substring(1))), leadPhones.phoneOf(lead));
+	}
+
+	@Test
+	void phoneOf_unknownOrMalformedId_isEmpty() {
+		assertEquals(Optional.empty(), leadPhones.phoneOf(UNKNOWN_LEAD));
+		assertEquals(Optional.empty(), leadPhones.phoneOf("not a lead id"));
+		assertEquals(Optional.empty(), leadPhones.phoneOf(null));
+	}
+
+	/** The column has no CHECK of its form: an odd value has no answer instead of failing the caller's whole command. */
+	@Test
+	void phoneOf_storedValueOfAnotherForm_isEmpty() throws Exception {
+		String lead = survey.lead(leader, sale, "CONTACTED");
+		String stored = jdbc.queryForObject("select phone_normalized from owner_leads where id = ?", String.class, lead);
+
+		for (String odd : List.of(survey.phone(lead), stored + "1", "none")) {
+			jdbc.update("update owner_leads set phone_normalized = ? where id = ?", odd, lead);
+			assertEquals(Optional.empty(), leadPhones.phoneOf(lead));
+		}
+		jdbc.update("update owner_leads set phone_normalized = ? where id = ?", stored, lead);
 	}
 
 	/** Over HTTP, so in another transaction, committed when it returns. */
