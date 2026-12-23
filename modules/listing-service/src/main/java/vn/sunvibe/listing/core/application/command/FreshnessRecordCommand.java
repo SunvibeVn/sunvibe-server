@@ -8,7 +8,7 @@ import vn.sunvibe.listing.core.domain.model.listing.FreshnessOutcome;
  * 3.1, E06S3-D4). No date: the server sets the Vietnam date; no actor: it is the principal.
  *
  * @param dataVersion the listing's row version the caller read (listing BR-3)
- * @param noteOrNull  the private note as typed (BR-17); the command stores it normalized
+ * @param noteOrNull  the private note as typed (listing-publish BR-17); the command stores it normalized
  */
 public record FreshnessRecordCommand(String listingId, long dataVersion, FreshnessChannel channel,
                                      FreshnessOutcome outcome, Boolean termsStillApplyOrNull,
