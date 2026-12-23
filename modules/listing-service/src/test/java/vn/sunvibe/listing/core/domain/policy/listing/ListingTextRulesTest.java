@@ -5,9 +5,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 
+import java.text.Normalizer;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -263,6 +266,161 @@ class ListingTextRulesTest {
     void broken_accentedLookalike_noForbiddenWord() {
         for (String text : List.of("ăn toàn", "bảo đảm", "Phòng 1000% đẹp")) {
             assertFalse(ListingTextRules.broken(text).contains(RevisionRule.FORBIDDEN_WORD), text);
+        }
+    }
+
+    /** An emoji written with its variation selector is ordinary text. */
+    @Test
+    void broken_emojiWithVariationSelector_verdictOfTheText() {
+        for (String text : List.of("Phòng đẹp \u2764\uFE0F gần chợ", "\u2600\uFE0F Có cửa sổ, 2\uFE0F\u20E3 phòng ngủ",
+                "\u2714\uFE0F Giá 8.500.000 đồng\u2764\uFE0F", "Giờ giấc tự do\u2764\uFE0F.Gần chợ")) {
+            assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken(text), text);
+        }
+        assertEquals(EnumSet.of(RevisionRule.PHONE_NUMBER), ListingTextRules.broken("\u260E\uFE0F 0905 123 456"));
+        assertEquals(EnumSet.of(RevisionRule.EMAIL), ListingTextRules.broken("\u2709\uFE0F nhatro@gmail.com"));
+        assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("\u2764\uFE0Fzalo\u2764\uFE0F"));
+    }
+
+    /** Vietnamese written with combining marks reads as the same words written with composed letters. */
+    @Test
+    void broken_decomposedVietnamese_sameVerdict() {
+        Stream.concat(forbiddenPhrases(), Stream.of("ăn toàn", "bảo đảm", "Phòng trọ mới, sạch sẽ, gần chợ.",
+                "Đường Nguyễn Hữu Thọ, có thang máy", "phòng-đẹp.vn", "hộp thư: nhà@trọ.vn")).forEach(text -> {
+            String decomposed = Normalizer.normalize(text, Normalizer.Form.NFD);
+            assertEquals(ListingTextRules.broken(text), ListingTextRules.broken(decomposed), text);
+        });
+    }
+
+    /** The emoji that become letters in NFKC, such as U+2139 and U+2122, from the character data. */
+    static Stream<String> emojiThatBecomeLetters() {
+        return IntStream.rangeClosed(0x80, Character.MAX_CODE_POINT)
+                .filter(Character::isEmoji)
+                .mapToObj(Character::toString)
+                .filter(emoji -> {
+                    String compatible = Normalizer.normalize(emoji, Normalizer.Form.NFKC);
+                    return !compatible.equals(emoji) && compatible.codePoints().anyMatch(Character::isLetterOrDigit);
+                });
+    }
+
+    @Test
+    void emojiThatBecomeLetters_holdsTheKnownOnes() {
+        assertTrue(emojiThatBecomeLetters().toList().containsAll(List.of("\u2139", "\u2122", "\u24C2", "\u3297")));
+    }
+
+    /** A word behind such an emoji and its variation selector is a word of its own; behind the bare sign it is not. */
+    @ParameterizedTest
+    @MethodSource("emojiThatBecomeLetters")
+    void broken_wordBehindAnEmojiThatBecomesALetter_verdictOfTheWord(String emoji) {
+        for (String text : List.of(emoji + "\uFE0Fzalo", emoji + "\uFE0F zalo", emoji + "\uFE0F@nhatro",
+                emoji + "\uFE0F @nhatro", emoji + " zalo")) {
+            assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken(text), text);
+        }
+        assertEquals(EnumSet.of(RevisionRule.FORBIDDEN_WORD), ListingTextRules.broken(emoji + "\uFE0Fan toan"));
+        assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken(emoji + "zalo"));
+    }
+
+    /** The same for every other sign that becomes a letter or a digit in NFKC, such as U+24D8 and U+2460. */
+    @Test
+    void broken_wordBehindASignThatBecomesALetter_verdictOfTheWord() {
+        List<String> signs = IntStream.rangeClosed(0x80, Character.MAX_CODE_POINT)
+                .filter(codePoint -> !Character.isLetterOrDigit(codePoint))
+                .mapToObj(Character::toString)
+                .filter(sign -> !Normalizer.normalize(sign, Normalizer.Form.NFKC).equals(sign))
+                .filter(sign -> Normalizer.normalize(sign, Normalizer.Form.NFKC).codePoints()
+                        .anyMatch(Character::isLetterOrDigit))
+                .toList();
+
+        assertTrue(signs.containsAll(List.of("\u24D8", "\u2460", "\u00B2", "\u33C2")));
+        for (String sign : signs) {
+            assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken(sign + "\uFE0Fzalo"),
+                    Integer.toHexString(sign.codePointAt(0)));
+        }
+    }
+
+    @Test
+    void broken_brailleBlankBetweenWords_verdictOfTheWords() {
+        assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("xin\u2800zalo\u2800nha"));
+        assertEquals(EnumSet.of(RevisionRule.PHONE_NUMBER), ListingTextRules.broken("0905\u2800123\u2800456"));
+    }
+
+    /** Letters, marks and signs next to the ones the copy leaves out or reads as a space. */
+    @Test
+    void broken_otherCharactersInsideAWord_noSocialHandle() {
+        for (String other : List.of("\u034E", "\u0350", "\u115E", "\u1161", "\u17B3", "\u17B6", "\u180A", "\u1810",
+                "\u27FF", "\u2801", "\u3163", "\u3165", "\uFF9F", "\uFFA1", "\uFFEF", "\uD807\uDD44", "\uD807\uDD46",
+                "\uD807\uDD96", "\uD807\uDD98", "\uDB44\uDC00")) {
+            assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken("za" + other + "lo"),
+                    Integer.toHexString(other.codePointAt(0)));
+        }
+    }
+
+    /** An accented or a full width letter is a letter already: what shows nothing goes out behind it as well. */
+    @Test
+    void broken_markBehindAnyLetterOfAPhrase_forbiddenWord() {
+        List<String> phrases = Stream.concat(forbiddenPhrases(), Stream.of("ｕｙ ｔíｎ", "ＣＨÍＮＨ ＣＨỦ")).toList();
+        for (String phrase : phrases) {
+            for (Normalizer.Form form : List.of(Normalizer.Form.NFC, Normalizer.Form.NFD)) {
+                String marked = Normalizer.normalize(phrase, form).codePoints()
+                        .mapToObj(codePoint -> Character.toString(codePoint) + "\uFE0F")
+                        .collect(Collectors.joining());
+                assertEquals(EnumSet.of(RevisionRule.FORBIDDEN_WORD), ListingTextRules.broken(marked), phrase + form);
+            }
+        }
+    }
+
+    /** The braille blank and the Hangul fillers read as the space they look like. */
+    @Test
+    void broken_characterThatLooksLikeASpace_verdictOfTheTextWithASpace() {
+        for (String text : List.of("nhatro@gmail.com", "nha-tro.vn", "xin zalo", "chính chủ", "100%", "0905123456",
+                "Phòng trọ mới, gần chợ.")) {
+            for (String blank : List.of("\u2800", "\u3164", "\uFFA0", "\u115F", "\u1160")) {
+                for (int index = 0; index <= text.length(); index++) {
+                    assertEquals(ListingTextRules.broken(new StringBuilder(text).insert(index, ' ').toString()),
+                            ListingTextRules.broken(new StringBuilder(text).insert(index, blank).toString()),
+                            text + " with " + Integer.toHexString(blank.charAt(0)) + " at " + index);
+                }
+            }
+        }
+        for (String blank : List.of("\u2800", "\u3164", "\uFFA0", "\u115F", "\u1160")) {
+            assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("xin" + blank + "zalo"));
+            assertEquals(EnumSet.of(RevisionRule.PHONE_NUMBER), ListingTextRules.broken("0905" + blank + "123456"));
+            assertEquals(ListingTextRules.broken("za lo"), ListingTextRules.broken("za" + blank + "lo"));
+            assertEquals(ListingTextRules.broken("abc .vn"), ListingTextRules.broken("abc" + blank + ".vn"));
+        }
+    }
+
+    /** Characters next to the ones the copy leaves out or reads as a dot. */
+    @Test
+    void broken_otherMarksAndPunctuation_noLink() {
+        for (String text : List.of("abc\u034E.vn", "abc\u0350.vn", "abc\uFE10.vn", "abc\uFDFF.vn", "abc\uFE20.vn",
+                "abc\u3001vn", "abc\u3003vn", "Phòng đẹp\u3002Gần chợ\u3002")) {
+            assertFalse(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
+        }
+    }
+
+    /** The characters that show nothing of their own do not change a verdict, wherever they stand in the text. */
+    @Test
+    void broken_markInsideAText_verdictOfTheTextWithoutIt() {
+        for (String text : List.of("nhatro@gmail.com", "nha-tro.vn", "www.abc", "https://x", "@nhatro.abc", "zalo",
+                "chính chủ", Normalizer.normalize("chính chủ", Normalizer.Form.NFD), "100%", "0905 123 456",
+                "Phòng trọ mới, gần chợ.")) {
+            for (int mark : new int[]{0x034F, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180E, 0x180F,
+                    0x2065, 0xFE00, 0xFE0F, 0xFFF0, 0xFFF8, 0x11D45, 0x11D97, 0xE0000, 0xE0100, 0xE01EF, 0xE0FFF}) {
+                for (int index = 0; index <= text.length(); index++) {
+                    String marked = new StringBuilder(text).insert(index, Character.toString(mark)).toString();
+                    assertEquals(ListingTextRules.broken(text), ListingTextRules.broken(marked),
+                            text + " with " + Integer.toHexString(mark) + " at " + index);
+                }
+            }
+        }
+    }
+
+    /** The ideographic full stop reads as a dot, in its half width and its vertical form too. */
+    @Test
+    void broken_ideographicFullStop_readsAsADot() {
+        for (String stop : List.of("\u3002", "\uFF61", "\uFE12")) {
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken("nha-tro" + stop + "vn"));
+            assertEquals(EnumSet.of(RevisionRule.EMAIL), ListingTextRules.broken("nhatro@gmail" + stop + "com"));
         }
     }
 

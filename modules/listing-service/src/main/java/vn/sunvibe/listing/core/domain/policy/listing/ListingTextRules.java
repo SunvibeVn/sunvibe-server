@@ -13,8 +13,8 @@ import java.util.stream.Collectors;
 /**
  * The machine check of a listing's public text (listing-publish BR-2, E-4; listing BR-10, BR-11; E06-S2 spec E06S2-D8,
  * plan E06S2-P9): the rules a text breaks, never the text that broke them. It reads a copy of the text in NFKC (full
- * width digits and letters become ASCII), without the invisible characters, with every run of white space as one space,
- * lower-cased for the word rules.
+ * width digits and letters become ASCII), without the characters that show nothing of their own, with the
+ * ideographic full stop as a dot and every run of white space or blanks as one space, lower-cased for the word rules.
  *
  * <p>The phone rule (listing-publish BR-2: "số điện thoại dưới mọi cách viết bằng số") joins digit groups across any
  * gap of separators: a run of digits reads as a phone number when it holds a 0 with at least nine digits after it, or 84
@@ -26,6 +26,8 @@ import java.util.stream.Collectors;
  * phone detector, which masks dates for staff notes (E06S2-D9).
  */
 public final class ListingTextRules {
+
+    private static final int IDEOGRAPHIC_FULL_STOP = 0x3002;
 
     private static final Pattern PHONE_DIGITS = Pattern.compile("0\\d{9}|84\\d{9}");
 
@@ -92,9 +94,13 @@ public final class ListingTextRules {
         return broken;
     }
 
-    /** NFKC, without U+200B to U+200D, U+2060 and U+FEFF, every run of white space as one space. */
+    /**
+     * NFKC, without U+200B to U+200D, U+2060 and U+FEFF, every run of white space as one space, U+3002 as a dot. The
+     * characters of {@link #isUnseen} go first and the ones of {@link #looksLikeASpace} become a space first, so that a
+     * letter and the accent behind an unseen character are composed.
+     */
     private static String copyOf(String text) {
-        String compatible = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        String compatible = Normalizer.normalize(withoutUnseen(text), Normalizer.Form.NFKC);
         StringBuilder copy = new StringBuilder(compatible.length());
         boolean inSpace = false;
         for (int index = 0; index < compatible.length(); ) {
@@ -111,9 +117,43 @@ public final class ListingTextRules {
                 continue;
             }
             inSpace = false;
-            copy.appendCodePoint(codePoint);
+            copy.appendCodePoint(codePoint == IDEOGRAPHIC_FULL_STOP ? '.' : codePoint);
         }
         return copy.toString();
+    }
+
+    /**
+     * The text without the characters of {@link #isUnseen} and with a space for the ones of {@link #looksLikeASpace}. A
+     * character directly behind a sign that becomes a letter or a digit in NFKC stays: it keeps that letter apart from
+     * the next word.
+     */
+    private static String withoutUnseen(String text) {
+        StringBuilder seen = new StringBuilder(text.length());
+        boolean behindLetterSign = false;
+        for (int index = 0; index < text.length(); ) {
+            int codePoint = text.codePointAt(index);
+            index += Character.charCount(codePoint);
+            if (looksLikeASpace(codePoint)) {
+                seen.append(' ');
+            } else if (behindLetterSign || !isUnseen(codePoint)) {
+                seen.appendCodePoint(codePoint);
+            }
+            behindLetterSign = becomesALetter(codePoint);
+        }
+        return seen.toString();
+    }
+
+    /**
+     * A sign such as U+2122 or U+2460, which NFKC writes with letters or digits. A letter in another form, accented or
+     * of full width, is no sign; the emoji U+2139 is one, though its category is a letter.
+     */
+    private static boolean becomesALetter(int codePoint) {
+        if (codePoint < 0x80 || (Character.isLetterOrDigit(codePoint) && !Character.isEmoji(codePoint))) {
+            return false;
+        }
+        String sign = Character.toString(codePoint);
+        String compatible = Normalizer.normalize(sign, Normalizer.Form.NFKC);
+        return !compatible.equals(sign) && compatible.codePoints().anyMatch(Character::isLetterOrDigit);
     }
 
     /**
@@ -143,6 +183,28 @@ public final class ListingTextRules {
 
     private static boolean isInvisible(int codePoint) {
         return (codePoint >= 0x200B && codePoint <= 0x200D) || codePoint == 0x2060 || codePoint == 0xFEFF;
+    }
+
+    /**
+     * Characters that show nothing of their own: the combining grapheme joiner, two Khmer vowels, the Mongolian
+     * selectors and vowel separator, the variation selectors, two Gondi signs and the code points that Unicode reserves
+     * for such characters (U+2065, U+FFF0 to U+FFF8, U+E0000 to U+E0FFF).
+     */
+    private static boolean isUnseen(int codePoint) {
+        return codePoint == 0x034F
+                || codePoint == 0x17B4 || codePoint == 0x17B5
+                || (codePoint >= 0x180B && codePoint <= 0x180F)
+                || codePoint == 0x2065
+                || (codePoint >= 0xFE00 && codePoint <= 0xFE0F)
+                || (codePoint >= 0xFFF0 && codePoint <= 0xFFF8)
+                || codePoint == 0x11D45 || codePoint == 0x11D97
+                || (codePoint >= 0xE0000 && codePoint <= 0xE0FFF);
+    }
+
+    /** The braille blank and the Hangul fillers: no white space, but drawn as a blank. */
+    private static boolean looksLikeASpace(int codePoint) {
+        return codePoint == 0x2800 || codePoint == 0x115F || codePoint == 0x1160 || codePoint == 0x3164
+                || codePoint == 0xFFA0;
     }
 
     /** The words or phrases, each literally, as a whole between characters that are neither letters nor digits. */
