@@ -130,6 +130,12 @@ class GeoPointTest {
         assertEquals(d("16.000000"), point.getLatitude());
     }
 
+    /** Owner decision 2026-12-13, spelling 2026-12-19 (register SV-369): a text a person reads names the product 43space. */
+    @Test
+    void of_outsideTheBox_messageNamesTheProduct43space() {
+        assertEquals("Coordinates are outside the area 43space serves.", rejected("21.0285", "105.8542", false).getMessage());
+    }
+
     @Test
     void of_outOfRange_messageDoesNotContainTheValue() {
         InvalidIntakeValueException ex = rejected("21.0285", "105.8542", false);
