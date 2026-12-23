@@ -3,7 +3,9 @@ package vn.sunvibe.brokerage.core.application.shared.external.property;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.brokerage.core.domain.policy.advertising.AdvertisingRightPolicy;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
+import vn.sunvibe.brokerage.core.domain.repository.AgreementHistoryRow;
 
+import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -24,7 +26,8 @@ class OwnerFactsTextTest {
         for (Object facts : List.of(holding, policyHolding, owner,
                 new IntakeBasisFacts("01JINTAKE", "01JPROPERTY", "USABLE", List.of(), DECLARED, List.of(holding)),
                 new PropertyOwnerFacts("01JPROPERTY", DECLARED, List.of(holding)),
-                new AdvertisingRightPolicy.ConditionFacts(basis, owner, DECLARED))) {
+                new AdvertisingRightPolicy.ConditionFacts(basis, owner, DECLARED),
+                new AgreementHistoryRow("OWNER_CONFIRMED", 1, DECLARED, Instant.EPOCH))) {
             String text = facts.toString();
             assertFalse(text.contains(DECLARED), text);
             assertFalse(text.contains(HOLDER), text);

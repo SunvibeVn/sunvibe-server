@@ -23,8 +23,8 @@ public record IntakeBasisFacts(String intakeId, String propertyId, String state,
     /** brokerage-agreement BR-17: the text names the property, not its owner or a holding. */
     @Override
     public String toString() {
-        return "IntakeBasisFacts[" + intakeId + ", " + propertyId + ", " + state + ", units=" + units.size() + ", holdings="
-                + holdings.size() + "]";
+        return "IntakeBasisFacts[" + intakeId + ", " + propertyId + ", " + state + ", units=" + units.size()
+                + ", holdings=" + holdings.size() + "]";
     }
 
     /**
