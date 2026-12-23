@@ -25,7 +25,7 @@ import jakarta.servlet.http.HttpServletResponse;
  * {@code Content-Type} of the answer. A header that cannot be read becomes a fixed text that cannot be read either: an
  * operation answers it 406, and whatever does not ask for the header answers as before.
  * <p>
- * Runs before Spring Security, whose path rules look for the operation too.
+ * Runs after {@link RequestHeaderCleaningFilter} and before everything that could read the header.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 7)
@@ -58,8 +58,9 @@ public class AcceptHeaderFilter extends OncePerRequestFilter {
 
     private static String entry(MediaType type) {
         String charset = type.getCharset() == null ? "" : ";charset=" + type.getCharset().name();
-        String quality = type.getQualityValue() == 1 ? "" : ";q=" + type.getQualityValue();
-        return type.getType() + "/" + type.getSubtype() + charset + quality;
+        // Spring refuses a "q" outside 0 to 1 while it reads the header, but not a "Q"
+        double quality = Math.clamp(type.getQualityValue(), 0.0, 1.0);
+        return type.getType() + "/" + type.getSubtype() + charset + (quality == 1 ? "" : ";q=" + quality);
     }
 
     private static final class WithAccept extends HttpServletRequestWrapper {
