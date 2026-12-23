@@ -323,6 +323,35 @@ class IntakeConcurrencyPostgresTest extends IntakeApiTestBase {
 		}
 	}
 
+	// ==================== a lead of someone else (SV-397) ====================
+
+	/**
+	 * The commands of a lead's assignee, sent by another Sale while a transaction holds the lead's row: each is the 404 of
+	 * an unknown lead without a wait, which would tell that the lead exists.
+	 */
+	@Test
+	void assigneeCommands_onAnotherSalesLeadThatIsBeingChanged_notFoundWithoutWaiting() throws Exception {
+		Passed passed = house(unique("Someone Else"));
+		String lead = passed.leadId();
+		Map<String, Callable<Result>> commands = new LinkedHashMap<>();
+		commands.put("selection", () -> select(otherSale, lead, passed.spaceIds(), null));
+		commands.put("owner confirmation", () -> requestOwner(otherSale, lead, "x@example.com", null));
+		commands.put("target", () -> api.put(otherSale, base(lead) + "/target", Map.of("mode", "CREATE")));
+		commands.put("availability", () -> api.put(otherSale, base(lead) + "/availability",
+				Map.of("items", List.of(availabilityItem(passed.spaceIds().getFirst(), "VACANT", today(), "A note")))));
+		commands.put("completion", () -> complete(otherSale, lead, 1L, "x"));
+		commands.put("restoration", () -> api.post(otherSale, base(lead) + "/restoration", Map.of("expectedVersion", 1)));
+
+		try (Hold hold = lead(lead)) {
+			for (Map.Entry<String, Callable<Result>> command : commands.entrySet()) {
+				Result answer = executor.submit(command.getValue()).get(60, TimeUnit.SECONDS);
+
+				assertEquals(404, answer.status(), command.getKey() + ": " + answer.rawBody());
+				assertEquals("NOT_FOUND", answer.body().path("code").asString(), command.getKey() + ": " + answer.rawBody());
+			}
+		}
+	}
+
 	// ==================== the same room from two leads (S-20) ====================
 
 	/** Review focus 1: the second reaches the signal after the first commit, and its case outlives its 409. */

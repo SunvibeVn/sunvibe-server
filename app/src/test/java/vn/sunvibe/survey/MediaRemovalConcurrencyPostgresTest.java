@@ -14,8 +14,8 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -36,8 +36,9 @@ import vn.sunvibe.survey.MediaApiTestSupport.RawUpload;
 import vn.sunvibe.survey.MediaApiTestSupport.Row;
 
 /**
- * Removal against the content commit and the G1 cascade (survey-media spec 5.4, 4.7; SM-11 race; plan Task A19): in
- * both orders, in a loop, one consistent outcome and no deadlock. Needs Docker.
+ * Removal against the content commit and other media commands (survey-media spec 5.4, 4.7; SM-11 race; plan Task A19):
+ * in both orders one consistent outcome and no deadlock. Each order is forced: the commands queue behind the media-set
+ * row the test holds ({@link MediaApiTestSupport#race}). Needs Docker.
  */
 class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 
@@ -55,6 +56,9 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private DataSource dataSource;
 
 	private SurveyApiTestSupport survey;
 	private ChecklistApiTestSupport checklists;
@@ -89,7 +93,7 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 	@Test
 	void removalRacingCommit_bothOrdersInLoop_oneOutcomeNoDeadlock() throws Exception {
 		String checklistId = draft();
-		for (int round = 0; round < 8; round++) {
+		for (int round = 0; round < 4; round++) {
 			byte[] bytes = MediaApiTestSupport.bytes(4000, 100 + round);
 			String id = media.created(sale, checklistId, bytes);
 			try (RawUpload upload = media.openUpload(sale, id, bytes.length, MediaApiTestSupport.digest(bytes))) {
@@ -100,15 +104,18 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 					return upload.answer(20_000).get(":status");
 				};
 				Callable<String> remove = () -> String.valueOf(media.remove(sale, id, null).status());
-				List<Future<String>> futures = round % 2 == 0 ? List.of(pool.submit(commit), pool.submit(remove))
-						: List.of(pool.submit(remove), pool.submit(commit));
-				String first = futures.get(0).get(30, TimeUnit.SECONDS);
-				String second = futures.get(1).get(30, TimeUnit.SECONDS);
-				String commitStatus = round % 2 == 0 ? first : second;
-				String removeStatus = round % 2 == 0 ? second : first;
+				boolean commitFirst = round % 2 == 0;
+				long versionBefore = media.setVersion(checklistId);
+				List<String> answers = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId),
+						pool, commitFirst ? List.of(commit, remove) : List.of(remove, commit), 2);
+				String commitStatus = answers.get(commitFirst ? 0 : 1);
+				String removeStatus = answers.get(commitFirst ? 1 : 0);
 
 				assertEquals("200", removeStatus, "round " + round);
-				assertTrue(List.of("202", "409").contains(commitStatus), "round " + round + ": " + commitStatus);
+				assertEquals(commitFirst ? "202" : "409", commitStatus, "round " + round);
+				if (commitFirst) {
+					assertEquals(versionBefore + 2, media.setVersion(checklistId), "one step per accepted command");
+				}
 			}
 			Map<String, Object> row = media.row(id);
 			assertNotNull(row.get("removed_at"), "round " + round);
@@ -120,7 +127,10 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 	void pgStatDeadlocks_unchanged() throws Exception {
 		long before = deadlocks();
 		String checklistId = draft();
+		String secondSpace = media.withTwoSpaces(sale, checklistId);
 		List<String> ids = new ArrayList<>();
+		ids.add(media.insertPhoto(checklistId, sale.userId(), Row.READY, Instant.now().minus(Duration.ofMinutes(5)),
+				MediaApiTestSupport.sha(MediaApiTestSupport.newKey()), secondSpace, "P102", "KITCHEN"));
 		for (int i = 0; i < 12; i++) {
 			ids.add(media.insertPhoto(checklistId, sale.userId(), i % 2 == 0 ? Row.READY : Row.PROCESSING,
 					Instant.now().minus(Duration.ofMinutes(5)), MediaApiTestSupport.sha(MediaApiTestSupport.newKey())));
@@ -129,13 +139,23 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 		for (String id : ids) {
 			calls.add(() -> media.remove(sale, id, null));
 		}
-		calls.add(() -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
+		// first: the save gets the set row and then wants the photo of its space, which the removal after it removes too
+		calls.add(0, media.takingOutTheSecondSpace(sale, checklistId));
+		calls.add(2, () -> media.create(sale, checklistId, MediaApiTestSupport.exterior(
 				MediaApiTestSupport.sha(MediaApiTestSupport.newKey()))));
 		calls.add(() -> media.list(sale, checklistId, null));
 
-		for (Future<Result> future : pool.invokeAll(calls, 60, TimeUnit.SECONDS)) {
-			assertTrue(future.get().status() < 500, future.get().rawBody());
+		long versionBefore = media.setVersion(checklistId);
+		List<Result> results = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool,
+				calls, 8);
+		for (Result result : results) {
+			assertTrue(result.status() < 500, result.rawBody());
 		}
+		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		assertEquals(201, results.get(2).status(), results.get(2).rawBody());
+		// one step each: the save (its photo), the create and the other twelve removals; the removal of the photo the
+		// save took out finds it gone, whichever of the two comes first
+		assertEquals(versionBefore + 14, media.setVersion(checklistId), "no lost update of the set");
 		Thread.sleep(1500);
 		assertEquals(before, deadlocks(), "no deadlock in PostgreSQL");
 	}

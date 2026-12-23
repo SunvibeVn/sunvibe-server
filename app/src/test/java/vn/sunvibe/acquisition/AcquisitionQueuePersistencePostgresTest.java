@@ -2,6 +2,7 @@ package vn.sunvibe.acquisition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Field;
@@ -34,6 +35,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 
 import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.acquisition.core.application.shared.lock.TerritoryLockPort;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
 import vn.sunvibe.acquisition.core.domain.model.consent.ConsentChannel;
@@ -119,6 +121,9 @@ class AcquisitionQueuePersistencePostgresTest {
 
 	@Autowired
 	private SaleTerritoryChangeDomainRepository territoryChanges;
+
+	@Autowired
+	private TerritoryLockPort territoryLock;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -389,6 +394,31 @@ class AcquisitionQueuePersistencePostgresTest {
 		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM sale_territories WHERE ward_code = ?",
 				Integer.class, WARD_2));
 		assertTrue(Set.of(SALE_A, SALE_B).contains(territories.findByWard(WARD_2).orElseThrow().getUserId()));
+	}
+
+	/** SV-104 ACQ-08: without a transaction the database would release the lock at once. */
+	@Test
+	void lockWard_outsideATransaction_throws() {
+		assertThrows(IllegalStateException.class, () -> territoryLock.lockWard(WARD_1));
+	}
+
+	@Test
+	void lockWard_insideATransaction_holdsOneLockPerWardUntilTheEnd() {
+		Integer held = new TransactionTemplate(transactionManager).execute(status -> {
+			territoryLock.lockWard(WARD_1);
+			territoryLock.lockWard(WARD_1);
+			territoryLock.lockWard(WARD_2);
+			return ownAdvisoryLocks();
+		});
+
+		assertEquals(2, held);
+		Integer afterwards = new TransactionTemplate(transactionManager).execute(status -> ownAdvisoryLocks());
+		assertEquals(0, afterwards);
+	}
+
+	private Integer ownAdvisoryLocks() {
+		return jdbc.queryForObject("select count(*) from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()",
+				Integer.class);
 	}
 
 	@Test

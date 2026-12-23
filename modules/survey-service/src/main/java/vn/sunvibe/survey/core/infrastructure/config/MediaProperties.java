@@ -121,7 +121,7 @@ public class MediaProperties {
     @Getter
     @Setter
     public static class Housekeeping {
-        /** The sweep runs every 5 minutes (the stale-sweep pause comes after 10). */
+        /** The sweep runs every 5 minutes (the stale-sweep pause comes after 10); so does the spool's own clean-up. */
         private Duration sweepInterval = Duration.ofMinutes(5);
         /** The first sweep runs at start-up: intake opens only after it. */
         private Duration sweepStartDelay = Duration.ZERO;

@@ -87,6 +87,8 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 class ChecklistConcurrencyPostgresTest {
 
 	private static final int ROUNDS = 5;
+	/** The text the parts save of a {@link Setup} adds. */
+	private static final String ACCESS_ROUTE = "Alley next to the market";
 	/** After the lead share lock of a checklist command, before any group lock. */
 	static final String SHARE = "findVisibleForShare";
 	/** The History insert, the last call of a checklist command: every lock and write of it is held. */
@@ -472,6 +474,57 @@ class ChecklistConcurrencyPostgresTest {
 		}
 	}
 
+	/**
+	 * SV-105, CHK-09: the new assignee's save, sent while their takeover still runs, waits for the checklist row and is
+	 * then the holder's: it is stored, and the checkpoint of the takeover does not hold it.
+	 */
+	@Test
+	void takeover_vsSaveOfTheNewHolder_takeoverFirst_theSaveComesAfterTheCheckpoint() throws Exception {
+		Setup setup = setup(ChecklistCommand.TAKEOVER, LeadCommand.HOLD);
+		Pause pause = arm(ACTIVITY, setup.visit().leadId());
+		Future<Result> takeover = async(() -> send(ChecklistCommand.TAKEOVER, setup));
+		awaitReached(pause, "takeover");
+		Future<Result> save = async(() -> checklists.put(saleB, setup.checklistId(), "parts", setup.partsVersion(),
+				setup.parts(), null, null));
+		awaitLockWaiter("save");
+		pause.release.countDown();
+
+		assertEquals(201, takeover.get(60, TimeUnit.SECONDS).status());
+		Result saved = save.get(60, TimeUnit.SECONDS);
+		assertEquals(200, saved.status(), saved.rawBody());
+		assertEquals(setup.partsVersion() + 1, groupVersion(setup.checklistId(), "PARTS"));
+		assertFalse(checkpoint(setup.checklistId()).contains(ACCESS_ROUTE));
+	}
+
+	/**
+	 * SV-105, CHK-09: a takeover needs the lead reassigned first, and the reassignment waits for the running save of the
+	 * old holder, so the checkpoint always holds that save.
+	 */
+	@Test
+	void takeover_vsRunningSaveOfTheOldHolder_saveFirst_theCheckpointHoldsTheSave() throws Exception {
+		Setup setup = setup(ChecklistCommand.SAVE, LeadCommand.HOLD);
+		String leadId = setup.visit().leadId();
+		Pause pause = arm(ACTIVITY, leadId);
+		Future<Result> save = async(() -> send(ChecklistCommand.SAVE, setup));
+		awaitReached(pause, "save");
+		Future<Result> reassignment = async(() -> api.post(leader, SurveyApiTestSupport.LEADS + "/" + leadId + "/assign",
+				Map.of("assigneeUserId", saleB.userId(), "expectedVersion", survey.version(leadId))));
+		awaitLockWaiter("reassignment");
+		pause.release.countDown();
+
+		assertEquals(200, save.get(60, TimeUnit.SECONDS).status());
+		assertEquals(200, reassignment.get(60, TimeUnit.SECONDS).status());
+		Result takeover = send(ChecklistCommand.TAKEOVER, setup);
+		assertEquals(201, takeover.status(), takeover.rawBody());
+		assertTrue(checkpoint(setup.checklistId()).contains(ACCESS_ROUTE));
+	}
+
+	/** The stored groups of the only takeover, as JSON. */
+	private String checkpoint(String checklistId) {
+		return jdbc.queryForObject("select snapshot from survey_checklist_takeovers where checklist_id = ?", String.class,
+				checklistId);
+	}
+
 	// ==================== bulk assignment (acquisition-owner-lead-bulk-assign AC-10 (a)) ====================
 
 	/**
@@ -580,7 +633,7 @@ class ChecklistConcurrencyPostgresTest {
 			JsonNode saved = checklists.saved(saleA, id, "identification", c -> c.setAll(
 					checklists.identification("WHOLE", checklists.space(spaceId, "P101"))));
 			parts = ChecklistApiTestSupport.input(saved, "parts");
-			set(parts, "accessRoute", checklists.value("Alley next to the market"));
+			set(parts, "accessRoute", checklists.value(ACCESS_ROUTE));
 			partsVersion = ChecklistApiTestSupport.version(saved, "parts");
 		}
 		// The takeover's new assignee books the re-survey, so they held it at the arrival they record

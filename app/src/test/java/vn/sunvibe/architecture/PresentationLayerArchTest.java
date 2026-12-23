@@ -28,7 +28,8 @@ import com.tngtech.archunit.lang.SimpleConditionEvent;
 /**
  * Rules of the presentation layer that hold for more than one module: no feature core lets it reach infrastructure
  * (SV-107 INF-13; the {@code *LayerArchTest} of each module holds the other directions), and the role expressions of the
- * staff controllers name known roles only (SV-283).
+ * staff controllers name known roles only (SV-283). {@link StaffRouteRoleTest} holds the rule that every staff handler
+ * has such an expression at all (SV-207).
  */
 class PresentationLayerArchTest {
 
@@ -132,7 +133,7 @@ class PresentationLayerArchTest {
 	}
 
 	/** The roles of a plain {@code hasRole} or {@code hasAnyRole}; empty for any other expression. */
-	private static Optional<Set<String>> rolesOf(String expression) {
+	static Optional<Set<String>> rolesOf(String expression) {
 		if (!ROLE_EXPRESSION.matcher(expression.strip()).matches()) {
 			return Optional.empty();
 		}

@@ -13,6 +13,7 @@ No business entities and no repositories here.
 | `constant`, `constant.error` | `Status`, `SystemErrorMessage` string constants |
 | `crypto` | `CryptoService` (field encryption + blind index), `AesGcmCryptoService` (AES-256-GCM, HMAC-SHA256; every stored value names its key, retired keys still read: `scripts/ops/README.md` section 15) |
 | `generator.id` | `IdGenerator` with `SnowflakeIdGenerator`, `UlidGenerator`, `UuidGenerator` (`@Qualifier` `Snowflake`, `Ulid`, `Uuid`) |
+| `logging` | `CorrelationId`, `RequestId`; `LogText` (cuts and cleans a value the client chose before it is logged) |
 | `security` | `AuthenticatedUser` (caller's user id for any module) |
 | `time` | `AppClock` (`currentUTC()` Instant; `currentLocalTime()` LocalDateTime in the JVM default zone) |
 

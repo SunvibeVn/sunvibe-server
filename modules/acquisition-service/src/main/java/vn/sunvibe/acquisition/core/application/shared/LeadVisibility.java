@@ -59,13 +59,16 @@ public class LeadVisibility {
     /**
      * The same as {@link #findVisible}, read with a {@code FOR NO KEY UPDATE} row lock that lasts until the caller's
      * transaction ends (survey-checklist submission spec 5.4), as the first load of the row. An id that is not a ULID
-     * is neither looked up nor locked.
+     * is neither looked up nor locked, and a lead the viewer may not see is neither locked nor waited for, as in
+     * {@link #findVisibleForShare}.
      */
     public Optional<OwnerLead> findVisibleForUpdate(LeadViewer viewer, String leadId) {
         if (leadId == null || !Ulid.isValid(leadId)) {
             return Optional.empty();
         }
-        return leads.findByIdForUpdate(OwnerLeadId.of(leadId)).filter(viewer::canSee);
+        OwnerLeadId id = OwnerLeadId.of(leadId);
+        return candidateViewer(viewer).map(assignee -> leads.findAssignedByIdForUpdate(id, assignee))
+                .orElseGet(() -> leads.findByIdForUpdate(id)).filter(viewer::canSee);
     }
 
     /**

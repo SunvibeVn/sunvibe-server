@@ -156,7 +156,7 @@ public class ChecklistRevisionStarter {
             selections.insertAll(carried);
         }
         ChecklistActivityResult activity = steps.finish(viewer, lead, next,
-                ChecklistActivityType.CHECKLIST_REVISION_STARTED, now);
+                ChecklistActivityType.CHECKLIST_REVISION_STARTED, null, now);
         return new ChecklistRevisionResult(views.assemble(viewer, lead, locked.ofLead(), next), activity.entry());
     }
 

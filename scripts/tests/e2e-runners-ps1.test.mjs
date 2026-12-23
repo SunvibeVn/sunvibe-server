@@ -1,0 +1,96 @@
+// Behavior of the PowerShell E2E runners (scripts/dev/run-e2e-auth-api.ps1 and run-e2e-media-api.ps1) on Windows
+// PowerShell 5.1 (SV-137), where a line on stderr of a native program that is redirected stops a script that runs with
+// $ErrorActionPreference = 'Stop': a missing container, Docker's progress lines and a warning of Gradle must not stop
+// them, and the log the phone suites read (sunvibe-ui e2e/support/sms-log.ts) is UTF-8.
+// The runners run from a copy in a temporary folder, with a stub docker first on PATH and a stub gradlew.bat: no
+// container, port or build. Windows only: elsewhere the .sh runners are used.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { REPO_DIR, writeFile } from "./helpers.mjs";
+
+const skip = process.platform === "win32" ? false : "Windows PowerShell 5.1 exists on Windows only";
+
+/** Every call is logged; removing a container that does not exist fails on stderr, compose reports on stderr. */
+const DOCKER = `@echo off
+echo %*>> "%STUB_DOCKER_LOG%"
+if "%1"=="rm" goto rm
+if "%1"=="compose" goto compose
+echo 0123456789ab
+exit /b 0
+:rm
+echo Error response from daemon: No such container: %3 1>&2
+exit /b 1
+:compose
+echo  Container media-processor  Working 1>&2
+exit /b 0
+`;
+
+const GRADLEW = `@echo off
+echo first line of the API
+echo WARNING: a warning of the build 1>&2
+echo SMS code 123456
+exit /b 0
+`;
+
+function run(runner, args = []) {
+  const dir = mkdtempSync(join(tmpdir(), "sv-e2e-runner-"));
+  try {
+    const temp = join(dir, "temp");
+    mkdirSync(temp);
+    mkdirSync(join(dir, "repo", "scripts", "dev"), { recursive: true });
+    copyFileSync(join(REPO_DIR, "scripts", "dev", runner), join(dir, "repo", "scripts", "dev", runner));
+    writeFile(dir, "bin/docker.cmd", DOCKER.replaceAll("\n", "\r\n"));
+    writeFile(dir, "repo/gradlew.bat", GRADLEW.replaceAll("\n", "\r\n"));
+    const dockerLog = join(dir, "docker.log");
+    // Windows names the variable Path: one key only, or the child sees either of the two
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH"));
+    const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+      join(dir, "repo", "scripts", "dev", runner), ...args], {
+      encoding: "utf8",
+      env: { ...env, PATH: join(dir, "bin") + delimiter + process.env.PATH, STUB_DOCKER_LOG: dockerLog, TEMP: temp,
+        TMP: temp },
+    });
+    if (result.error) throw result.error;
+    const apiLog = join(dir, "repo", "build", "e2e-auth-api.log");
+    return {
+      status: result.status,
+      output: result.stdout + result.stderr,
+      docker: existsSync(dockerLog) ? readFileSync(dockerLog, "utf8").trim().split(/\r?\n/) : [],
+      apiLog: existsSync(apiLog) ? readFileSync(apiLog) : null,
+      leftInTemp: readdirSync(temp).filter((name) => name.startsWith("sunvibe-e2e-media")),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("authRunner_noMailpitContainerYet_startsItRunsTheApiAndRemovesIt", { skip }, () => {
+  const result = run("run-e2e-auth-api.ps1", ["on"]);
+
+  assert.equal(result.status, 0, result.output);
+  assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["rm", "run", "rm"], result.output);
+  assert.match(result.output, /SMS code 123456/, "what the API prints stays visible");
+  assert.match(result.output, /stopped; Mailpit removed/);
+});
+
+test("authRunner_apiLog_isUtf8AndHoldsBothStreams", { skip }, () => {
+  const { apiLog, output } = run("run-e2e-auth-api.ps1");
+
+  assert.ok(apiLog, output);
+  assert.deepEqual(apiLog.toString("utf8").trim().split(/\r?\n/).map((line) => line.trim()),
+    ["first line of the API", "WARNING: a warning of the build", "SMS code 123456"]);
+});
+
+test("mediaRunner_composeReportsOnStderr_stillCleansUp", { skip }, () => {
+  const result = run("run-e2e-media-api.ps1");
+
+  assert.equal(result.status, 0, result.output);
+  assert.equal(result.docker.length, 2, result.docker.join("\n"));
+  assert.match(result.docker[1], / down$/);
+  assert.deepEqual(result.leftInTemp, [], "the store root is deleted");
+  assert.match(result.output, /survey-media e2e: stopped/);
+});

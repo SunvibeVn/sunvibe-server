@@ -73,6 +73,7 @@ import vn.sunvibe.survey.core.application.exception.common.SurveyorIneligibleExc
 import vn.sunvibe.survey.core.domain.exception.appointment.AppointmentAlreadyScheduledException;
 import vn.sunvibe.survey.core.domain.exception.appointment.AppointmentStateException;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistAlreadyStartedException;
+import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistSubmittedConflictException;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistValidationException;
 import vn.sunvibe.survey.core.domain.exception.common.InvalidSurveyValueException;
 import vn.sunvibe.survey.core.domain.exception.appointment.PerformerMismatchException;
@@ -249,6 +250,13 @@ class SurveyExceptionHandlerTest {
         assertCode(handle(new ChecklistAlreadyStartedException(null)), 409, "CHECKLIST_ALREADY_STARTED", null);
         assertCode(handle(new ChecklistReadOnlyException()), 409, "CHECKLIST_READ_ONLY", null);
         assertCode(handle(new ChecklistTakeoverRequiredException()), 409, "CHECKLIST_TAKEOVER_REQUIRED", null);
+    }
+
+    /** SV-105 (CHK-09): the unique index is the last guard of one SUBMITTED revision per cycle; it answers like a stale version. */
+    @Test
+    void secondSubmittedRevisionOfACycle_isAStaleVersion() throws Exception {
+        assertCode(handle(new ChecklistSubmittedConflictException(null)), 409, "CONCURRENT_MODIFICATION",
+                "expectedVersion");
     }
 
     @Test

@@ -80,10 +80,18 @@ class IntakeRoleMatrixApiPostgresTest extends IntakeApiTestBase {
 	@Test
 	void otherSale_404_onEveryLeadPath() throws Exception {
 		Passed passed = house(unique("Hùng Vương"));
+		String lead = passed.leadId();
 
-		assertEquals(404, block(otherSale, passed.leadId()).status());
-		assertEquals(404, select(otherSale, passed.leadId(), passed.spaceIds(), null).status());
-		assertEquals(404, preview(otherSale, passed.leadId()).status());
+		assertRefused(404, "NOT_FOUND", block(otherSale, lead));
+		assertRefused(404, "NOT_FOUND", select(otherSale, lead, passed.spaceIds(), null));
+		assertRefused(404, "NOT_FOUND", requestOwner(otherSale, lead, "x@example.com", null));
+		assertRefused(404, "NOT_FOUND", search(otherSale, lead, "q=abc"));
+		assertRefused(404, "NOT_FOUND", api.put(otherSale, base(lead) + "/target", Map.of("mode", "CREATE")));
+		assertRefused(404, "NOT_FOUND", api.put(otherSale, base(lead) + "/availability",
+				Map.of("items", List.of(availabilityItem(passed.spaceIds().getFirst(), "VACANT", today(), "A note")))));
+		assertRefused(404, "NOT_FOUND", preview(otherSale, lead));
+		assertRefused(404, "NOT_FOUND", complete(otherSale, lead, 1L, "x"));
+		assertRefused(404, "NOT_FOUND", api.post(otherSale, base(lead) + "/restoration", version()));
 	}
 
 	/** I-4: each assignee command writes one row, and a manager's commands make nobody an actor. */

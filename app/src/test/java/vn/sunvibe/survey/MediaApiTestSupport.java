@@ -13,6 +13,10 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
@@ -20,6 +24,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.github.f4b6a3.ulid.UlidCreator;
 
+import tools.jackson.databind.node.ArrayNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.media.store.MediaObjectStore;
@@ -498,6 +503,66 @@ public final class MediaApiTestSupport {
 		return new HeldLock(connection, jdbc);
 	}
 
+	/**
+	 * The checklist's media-set row (spec 5.4: every media command locks it) held by the test on its own connection, so
+	 * commands take every lock before it and then queue behind it. The row must exist.
+	 */
+	public static HeldLock holdSet(DataSource dataSource, JdbcTemplate jdbc, String checklistId) throws SQLException {
+		Connection connection = dataSource.getConnection();
+		connection.setAutoCommit(false);
+		try (PreparedStatement lock = connection.prepareStatement(
+				"select 1 from survey_media_sets where checklist_id = ? for update")) {
+			lock.setString(1, checklistId);
+			if (!lock.executeQuery().next()) {
+				connection.close();
+				throw new AssertionError("The checklist has no media set row to hold.");
+			}
+		}
+		return new HeldLock(connection, jdbc);
+	}
+
+	/**
+	 * Forces a race (SV-106, MED-03): starts the first {@code behindLock} calls one after another, each only once the one
+	 * before it is seen waiting for a lock, then hands in the other calls and lets the held lock go. PostgreSQL gives a
+	 * row to its first waiter first, so for two calls their order is the order of the race; with more, only the first is
+	 * sure to be first. A command that no longer waits for anything fails here. Answers in the order of the calls.
+	 */
+	public static <T> List<T> race(HeldLock held, ExecutorService pool, List<? extends Callable<T>> calls, int behindLock)
+			throws Exception {
+		List<Future<T>> futures = new ArrayList<>();
+		try (held) {
+			for (Callable<T> call : calls) {
+				futures.add(pool.submit(call));
+				if (futures.size() <= behindLock) {
+					held.awaitBlocked(futures.size());
+				}
+			}
+		}
+		List<T> answers = new ArrayList<>();
+		for (Future<T> future : futures) {
+			answers.add(future.get(60, TimeUnit.SECONDS));
+		}
+		return answers;
+	}
+
+	/** Gives the checklist two spaces to let in parts; the id of the second, code {@code P102}. */
+	public String withTwoSpaces(TestUser holder, String checklistId) throws Exception {
+		String second = checklists.newId();
+		checklists.saved(holder, checklistId, "identification", c -> c.setAll(checklists.identification("PARTS",
+				checklists.space(checklists.newId(), "P101"), checklists.space(second, "P102"))));
+		return second;
+	}
+
+	/**
+	 * A save that takes the second space of {@link #withTwoSpaces} out: it locks the G1 row {@code FOR UPDATE}, then the
+	 * set row and the photos of that space (spec 5.4). It closes a cycle with a media command that takes them in another
+	 * order.
+	 */
+	public Callable<Result> takingOutTheSecondSpace(TestUser holder, String checklistId) {
+		return () -> checklists.save(holder, checklistId, "identification",
+				c -> ((ArrayNode) c.path("spaces")).remove(1));
+	}
+
 	/** Releases the lock by ending its transaction. */
 	public record HeldLock(Connection connection, JdbcTemplate jdbc) implements AutoCloseable {
 
@@ -515,6 +580,20 @@ public final class MediaApiTestSupport {
 				Thread.sleep(20);
 			}
 			throw new AssertionError(n + " requests never waited for the advisory lock");
+		}
+
+		/** Waits until {@code n} sessions of this database wait for a lock of any kind (a row, or an advisory lock). */
+		public void awaitBlocked(int n) throws InterruptedException {
+			long deadline = System.nanoTime() + java.time.Duration.ofSeconds(30).toNanos();
+			while (System.nanoTime() < deadline) {
+				Integer waiting = jdbc.queryForObject("select count(*) from pg_stat_activity where wait_event_type = 'Lock'"
+						+ " and datname = current_database()", Integer.class);
+				if (waiting != null && waiting >= n) {
+					return;
+				}
+				Thread.sleep(20);
+			}
+			throw new AssertionError(n + " commands never waited for a lock at the same time");
 		}
 
 		@Override

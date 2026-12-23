@@ -17,8 +17,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * The media scheduler pool (survey-media plan PD-4): a {@code ThreadPoolTaskScheduler} of 4 threads ({@code media-})
  * and a bounded worker executor (core = max = worker concurrency), both owned here and never beans of a scheduler or
  * executor type, so Boot's default scheduler keeps the modules' {@code @Scheduled} jobs. With every adapter
- * {@code none} nothing is scheduled; the worker only while processing is on; the sweeper, probes, deletion job and
- * full listing whatever processing says, so clean-up goes on while processing is off.
+ * {@code none} nothing is scheduled; the worker only while processing is on; the sweeper, probes, deletion job,
+ * full listing and spool clean-up whatever processing says, so clean-up goes on while processing is off.
  */
 public class MediaScheduling implements DisposableBean {
 
@@ -44,7 +44,7 @@ public class MediaScheduling implements DisposableBean {
                 new ArrayBlockingQueue<>(1), factory, new ThreadPoolExecutor.AbortPolicy());
     }
 
-    /** The sweeper, probes, deletion job and full listing: scheduled unless every adapter is {@code none}. */
+    /** The sweeper, probes, deletion job, full listing, spool clean-up: scheduled unless every adapter is {@code none}. */
     public synchronized void scheduleUnlessEveryAdapterNone(String name, Runnable task, Duration delay) {
         if (mode.everyAdapterNone()) {
             return;
