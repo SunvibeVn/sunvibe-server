@@ -11,6 +11,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +28,8 @@ class PostgresLogTest {
 	private static final Path COMPOSE = Path.of("..", "docker", "test-env", "compose.yaml");
 	private static final String VALUE = "zqvalue";
 	private static final String INSERT = "INSERT INTO people (phone, name, age) VALUES ";
+	private static final String LAST_ERROR = "division by zero";
+	private static final Duration LOG_WAIT = Duration.ofSeconds(30);
 
 	@Test
 	void refusedWrite_leavesTheConstraintAndNoValue() throws Exception {
@@ -45,11 +48,25 @@ class PostgresLogTest {
 				// As a script writes it: the values stand in the statement
 				assertThrows(SQLException.class,
 						() -> statement.execute(INSERT + "('" + VALUE + "-1', '" + VALUE + "', 1)"));
+				// An error without a value ends the log that is read
+				assertThrows(SQLException.class, () -> statement.execute("SELECT 1 / 0"));
 			}
 
-			assertThat(postgres.getLogs()).contains("people_phone_once", "people_age_positive", "\"name\"")
+			assertThat(logUpTo(LAST_ERROR, postgres))
+					.contains(LAST_ERROR, "people_phone_once", "people_age_positive", "\"name\"")
 					.doesNotContain(VALUE);
 		}
+	}
+
+	/** The log once it holds the text, or as it is after the wait: Docker copies what the server writes a little later. */
+	private static String logUpTo(String text, PostgreSQLContainer postgres) throws InterruptedException {
+		long deadline = System.nanoTime() + LOG_WAIT.toNanos();
+		String log = postgres.getLogs();
+		while (!log.contains(text) && System.nanoTime() < deadline) {
+			Thread.sleep(100);
+			log = postgres.getLogs();
+		}
+		return log;
 	}
 
 	private static void insert(Connection connection, String phone, String name, int age) throws SQLException {
@@ -61,7 +78,7 @@ class PostgresLogTest {
 		}
 	}
 
-	/** Empty when the file starts the image with its own command. */
+	/** The command of the compose file; the image's own when the file names none. */
 	@SuppressWarnings("unchecked")
 	private static List<String> composeCommand() throws IOException {
 		Map<String, Object> compose = new Yaml().load(Files.readString(COMPOSE));
