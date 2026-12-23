@@ -3,7 +3,10 @@ package vn.sunvibe.survey.core.application.service.checklist;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
@@ -16,6 +19,7 @@ import vn.sunvibe.survey.core.application.query.checklist.ChecklistStartResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistTakeoverResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistView;
 import vn.sunvibe.survey.core.application.query.common.LeadState;
+import vn.sunvibe.survey.core.application.service.checklist.ChecklistGroupWriter.CheckedBody;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
@@ -62,8 +66,8 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Use Case Implementation - checklist commands (survey-checklist spec 4.5, 4.8, 5.5). Each command is one transaction:
- * the body is checked first, then the lead id by a scalar query and the lead row under a share lock, the caller and the
+ * Use Case Implementation - checklist commands (survey-checklist spec 4.5, 4.8, 5.5). Each command is one transaction,
+ * which for a save begins after the check of its body: the body is checked first, then the lead id by a scalar query and the lead row under a share lock, the caller and the
  * states in the order of survey-checklist spec 5.5, then the survey rows, the access log and, last, the lead History entry, which is an
  * activity row only: the lead's version and status never change. The answer is assembled after the writes. A save
  * runs through {@link ChecklistGroupWriter}, and its checks through {@link ChecklistGroupChecks}.
@@ -84,6 +88,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistReviewSteps steps;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
+    private final TransactionTemplate saveTransaction;
 
     public SurveyChecklistCommandService(SurveyChecklistDomainRepository checklists,
                                          SurveyChecklistGroupDomainRepository groups,
@@ -93,7 +98,8 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
-                                         @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
+                                         @Qualifier("Snowflake") IdGenerator<Long> snowflakes,
+                                         PlatformTransactionManager transactionManager) {
         this.checklists = checklists;
         this.groups = groups;
         this.takeovers = takeovers;
@@ -106,6 +112,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.steps = steps;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
+        this.saveTransaction = new TransactionTemplate(transactionManager);
     }
 
     /**
@@ -230,13 +237,24 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     }
 
     /**
-     * Saves one group through {@link ChecklistGroupWriter#save}, which holds the check order of spec 5.5; then the
-     * access-log row of the answer and, when a group was written, the History entry, the last write (spec A-10).
+     * Saves one group: the body is checked first, which needs no connection; then one transaction for the save and its
+     * answer.
      */
     @Override
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistView save(SurveyViewer viewer, SaveChecklistGroupCommand command) {
         Instant now = now();
-        ChecklistGroupWriter.Saved saved = writer.save(viewer, command, now);
+        CheckedBody checked = ChecklistGroupWriter.checkBody(command, now);
+        return saveTransaction.execute(status -> saveInTransaction(viewer, command, checked, now));
+    }
+
+    /**
+     * {@link ChecklistGroupWriter#save}, which holds the check order of spec 5.5; then the access-log row of the answer
+     * and, when a group was written, the History entry, the last write (spec A-10).
+     */
+    private ChecklistView saveInTransaction(SurveyViewer viewer, SaveChecklistGroupCommand command,
+                                            CheckedBody checked, Instant now) {
+        ChecklistGroupWriter.Saved saved = writer.save(viewer, command, checked, now);
         CommandContext context = saved.context();
         SurveyChecklist checklist = context.checklist();
         if (saved.written()) {

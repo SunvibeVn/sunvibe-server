@@ -103,16 +103,18 @@ public class ChecklistGroupWriter {
     }
 
     /**
-     * Save check order (spec 5.5): (1) body, correction shape and the G1 catalog and pin, before any lookup → (2)..(5)
-     * checklist, visible lead, assignee, read-only, eligible → (6) holder → locks, no group row read before its lock:
-     * a G2..G8 save shares the G1 row then locks its own; a G1 save locks G1, reads the others, cascades and locks each
-     * group it changes in group order → (7) the canonical content equal to the stored one and no cascade: a no-op →
-     * (8) versions → (9) rules that need stored data, on changed units → (10) a correction where the rule asks for one.
-     * Then one save-log row per written group and the correction on the named group's row; the access log and the
-     * History entry, the last writes, are the service's.
+     * What the body alone tells (spec 5.5, step 1): the content and the correction, cleaned, and the refusals found so
+     * far, which only a G1 body still carries on, to the catalog's.
      */
-    Saved save(SurveyViewer viewer, SaveChecklistGroupCommand command, Instant now) {
-        LocalDate today = SurveyTimeRules.vietnamDate(now);
+    record CheckedBody(GroupContent content, ReasonBasis correctionOrNull, List<Violation> violations) {
+    }
+
+    /**
+     * The part of step 1 that needs no database; the service runs it before its transaction.
+     *
+     * @throws ChecklistValidationException when the body is refused and the catalog has nothing to add
+     */
+    static CheckedBody checkBody(SaveChecklistGroupCommand command, Instant now) {
         List<Violation> violations = new ArrayList<>();
         if (command.expectedVersion() == null) {
             violations.add(new Violation("expectedVersion", "expectedVersion is required."));
@@ -121,9 +123,31 @@ public class ChecklistGroupWriter {
             violations.add(new Violation("content", "content is required."));
             ChecklistInputs.throwIfAny(violations);
         }
-        GroupContent body = ChecklistGroupChecks.normalised(command.content(), today, violations);
+        GroupContent content = ChecklistGroupChecks.normalised(command.content(), SurveyTimeRules.vietnamDate(now),
+                violations);
         ReasonBasis correction = command.correctionOrNull() == null ? null : ChecklistInputs.reasonAndBasis(
                 "correction.", command.correctionOrNull().reason(), command.correctionOrNull().basis(), violations);
+        if (command.group() != ChecklistGroup.IDENTIFICATION) {
+            ChecklistInputs.throwIfAny(violations);
+        }
+        return new CheckedBody(content, correction, violations);
+    }
+
+    /**
+     * Save check order (spec 5.5): (1) the body, checked before ({@link #checkBody}), and the G1 catalog and pin, before
+     * any lookup → (2)..(5)
+     * checklist, visible lead, assignee, read-only, eligible → (6) holder → locks, no group row read before its lock:
+     * a G2..G8 save shares the G1 row then locks its own; a G1 save locks G1, reads the others, cascades and locks each
+     * group it changes in group order → (7) the canonical content equal to the stored one and no cascade: a no-op →
+     * (8) versions → (9) rules that need stored data, on changed units → (10) a correction where the rule asks for one.
+     * Then one save-log row per written group and the correction on the named group's row; the access log and the
+     * History entry, the last writes, are the service's.
+     */
+    Saved save(SurveyViewer viewer, SaveChecklistGroupCommand command, CheckedBody checked, Instant now) {
+        LocalDate today = SurveyTimeRules.vietnamDate(now);
+        List<Violation> violations = new ArrayList<>(checked.violations());
+        GroupContent body = checked.content();
+        ReasonBasis correction = checked.correctionOrNull();
         ObservedPlaceNames placeNames = null;
         if (body instanceof IdentificationContent g1) {
             PlacedAddress placed = checks.placeAddress(g1, violations);

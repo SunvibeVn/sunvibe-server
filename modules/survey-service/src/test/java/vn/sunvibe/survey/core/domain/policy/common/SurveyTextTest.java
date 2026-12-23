@@ -1,16 +1,20 @@
 package vn.sunvibe.survey.core.domain.policy.common;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.shared.text.PhoneNumberDetector;
 import vn.sunvibe.survey.core.domain.exception.common.InvalidSurveyValueException;
 
 import java.text.Normalizer;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Free text of survey commands (survey-schedule BR-4, spec A-14, A-24). */
 class SurveyTextTest {
@@ -86,6 +90,95 @@ class SurveyTextTest {
 
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(
                 "reason must be between 1 and 500 characters.", refusal(text)));
+    }
+
+    /**
+     * What the early answer to a too long text rests on, for every code point: NFC takes at most three combining marks
+     * into the letter before them, and leaves every other one as it is.
+     */
+    @Test
+    void nfc_takesAtMostThreeMarksIntoALetter() {
+        for (int point = 0; point <= Character.MAX_CODE_POINT; point++) {
+            String one = Character.toString(point);
+            boolean combining = SurveyText.isCombining(point);
+            int[] parts = Normalizer.normalize(one, Normalizer.Form.NFD).codePoints().toArray();
+            long marks = Arrays.stream(parts).filter(SurveyText::isCombining).count();
+            String name = Integer.toHexString(point);
+
+            // a mark stands for marks only; anything else starts a new letter, so no mark moves across it
+            assertEquals(combining, SurveyText.isCombining(parts[0]), name);
+            if (combining) {
+                assertEquals(parts.length, marks, name);
+            } else {
+                assertEquals("\u0345" + Normalizer.normalize(one + "\u0334", Normalizer.Form.NFD),
+                        Normalizer.normalize("\u0345" + one + "\u0334", Normalizer.Form.NFD), name);
+            }
+            // what NFC can leave in a text
+            if (Normalizer.isNormalized(one, Normalizer.Form.NFC)) {
+                assertTrue(marks <= (combining ? 1 : 3), name);
+            }
+        }
+    }
+
+    /** The rule as it was, without the early answer: the same value or the same refusal for every text. */
+    @Test
+    void requireOptionalAndSystem_answerAsTheRuleWithoutTheEarlyAnswer() {
+        Random random = new Random(444);
+        int[][] alphabets = {{'a', 0x0301, 0x0323}, {'a', 'o', 0x0302, 0x0301, 0x0323, 0x031B, ' '},
+                {0x0345, 0x0F73, 0x0F71, 0x0F72, 0x0344, 'x'}, {0x1100, 0x1161, 0x11A8, 0x302E, 0x3099, 0x304B},
+                {0x09C7, 0x09BE, 0x09D7, 0x0334}, {0x1D157, 0x1D165, 0x1D16E, 0x1F82, 0x03B1, 0x0313, 0x0300, 0x0345},
+                {0xD800, 0x0301, 0xDC00, 'a', '\n'}, {'0', '9', 0x0301, ' ', '.'}};
+        int refused = 0;
+        for (int round = 0; round < 200_000; round++) {
+            int[] alphabet = alphabets[round % alphabets.length];
+            int max = 1 + random.nextInt(12);
+            StringBuilder built = new StringBuilder();
+            int length = random.nextInt(5 * max + 2);
+            int run = 1 + random.nextInt(6);
+            while (built.length() < length) {
+                int point = alphabet[random.nextInt(alphabet.length)];
+                built.append(Character.toString(point).repeat(1 + random.nextInt(run)));
+            }
+            String text = built.toString();
+            String whole = Normalizer.normalize(text.strip(), Normalizer.Form.NFC).strip();
+            boolean tooLong = whole.length() > max;
+            boolean phone = !tooLong && PhoneNumberDetector.containsVietnamesePhoneNumber(whole);
+            String seen = "max " + max + ": " + text.codePoints().mapToObj(Integer::toHexString).toList();
+
+            if (tooLong || phone) {
+                refused++;
+                String message = tooLong ? "f must be between 1 and " + max + " characters."
+                        : "f must not contain a phone number.";
+                assertEquals(message, assertThrows(InvalidSurveyValueException.class,
+                        () -> SurveyText.require("f", text, max), seen).getMessage(), seen);
+                assertEquals(message, assertThrows(InvalidSurveyValueException.class,
+                        () -> SurveyText.optional("f", text, max), seen).getMessage(), seen);
+            } else if (!whole.isEmpty()) {
+                assertEquals(whole, SurveyText.require("f", text, max), seen);
+                assertEquals(whole, SurveyText.optional("f", text, max), seen);
+            } else {
+                assertNull(SurveyText.optional("f", text, max), seen);
+            }
+            if (tooLong) {
+                assertTrue(SurveyText.clean(text, max).length() > max, seen);
+                assertThrows(IllegalArgumentException.class, () -> SurveyText.system(text, max), seen);
+            } else {
+                assertEquals(whole, SurveyText.clean(text, max), seen);
+            }
+        }
+        assertTrue(refused > 20_000, "refused " + refused);
+    }
+
+    /** Many texts of one request that are too long in any form; the limit is generous for a slow machine. */
+    @Test
+    void require_manyTextsTooLongInAnyForm_areRefusedInTime() {
+        String text = "a" + "\u0301".repeat(3_999) + "\u0323".repeat(4_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            for (int i = 0; i < 2_000; i++) {
+                assertThrows(InvalidSurveyValueException.class, () -> SurveyText.require("reason", text, 2000));
+            }
+        });
     }
 
     private static String refusal(String text) {

@@ -2,7 +2,14 @@ package vn.sunvibe.shared.text;
 
 import org.junit.jupiter.api.Test;
 
+import java.text.Normalizer;
+import java.time.Duration;
+import java.util.Random;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Vietnamese phone numbers in staff free text (survey-schedule spec A-14, W15-7 vectors). */
@@ -95,4 +102,77 @@ class PhoneNumberDetectorTest {
             assertTrue(PhoneNumberDetector.containsVietnamesePhoneNumber(text), text);
         }
     }
+
+    /**
+     * What the early "no" rests on, for every code point: the form the patterns read holds no more digits than the count
+     * says, and no digit joins with a mark, so the digits of a text are those of its characters.
+     */
+    @Test
+    void digits_noCharacterGivesMoreThanCounted() {
+        for (int point = 0; point <= Character.MAX_CODE_POINT; point++) {
+            String one = Character.toString(point);
+            long digits = digits(Normalizer.normalize(one, Normalizer.Form.NFKC));
+            String name = Integer.toHexString(point);
+
+            assertEquals(digits, digits(Normalizer.normalize(one, Normalizer.Form.NFKD)), name);
+            assertTrue(digits <= PhoneNumberDetector.mostDigits(point), name);
+            if (digits(Normalizer.normalize(one, Normalizer.Form.NFD)) > 0) {
+                assertTrue(point >= '0' && point <= '9', name);
+            }
+        }
+    }
+
+    /** The patterns alone, without the early "no", give the same answer for every text. */
+    @Test
+    void containsVietnamesePhoneNumber_answersAsThePatternsAlone() {
+        Random random = new Random(444);
+        String[] pieces = {"0", "9", "84", "+", " ", ".", "-", "(", ")", ":", "\u00A0", "\u2013", "\u200B", "\uFF10",
+                "\uFF19", "\u2460", "\u2469", "\u2152", "\u33FE", "\u3358", "\u2079", "\uFDFA", "\u0301", "\u0660",
+                "a", "\uD83D\uDE00", "\uD835\uDFCE", "\uD800", "06.11.2026", "09:00", "0905", "123"};
+        int found = 0;
+        for (int round = 0; round < 300_000; round++) {
+            StringBuilder built = new StringBuilder();
+            int kinds = 1 + random.nextInt(4);
+            int[] kind = random.ints(kinds, 0, pieces.length).toArray();
+            for (int i = random.nextInt(20); i >= 0; i--) {
+                built.append(pieces[random.nextInt(3) == 0 ? random.nextInt(10) : kind[random.nextInt(kinds)]]);
+            }
+            String text = built.toString();
+            boolean expected = patternsAlone(text);
+            found += expected ? 1 : 0;
+
+            assertEquals(expected, PhoneNumberDetector.containsVietnamesePhoneNumber(text),
+                    () -> text.codePoints().mapToObj(Integer::toHexString).toList().toString());
+        }
+        assertTrue(found > 3_000 && found < 297_000, "found " + found);
+    }
+
+    /** Many texts without a digit; the limit is generous for a slow machine. */
+    @Test
+    void containsVietnamesePhoneNumber_manyTextsWithoutDigits_areReadInTime() {
+        String text = "\uFDFA".repeat(2_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            for (int i = 0; i < 10_000; i++) {
+                assertFalse(PhoneNumberDetector.containsVietnamesePhoneNumber(text));
+            }
+        });
+    }
+
+    private static long digits(String text) {
+        return text.chars().filter(c -> c >= '0' && c <= '9').count();
+    }
+
+    /** The patterns of the detector as they stood before the early "no" (SV-212). */
+    private static boolean patternsAlone(String text) {
+        String compatible = Normalizer.normalize(text, Normalizer.Form.NFKC).replaceAll("\\p{Cf}", "");
+        String masked = compatible.replaceAll("(?<!\\d)(?:0?[1-9]|[12]\\d|3[01])([.\\p{Pd}\\u2212])(?:0?[1-9]|1[0-2])\\1"
+                + "(?:19|20)\\d{2}(?!\\d)", "_").replaceAll("(?<![\\d:])(?:[01]?\\d|2[0-3]):[0-5]\\d(?![\\d:])", "_");
+        return PHONE.matcher(masked).find();
+    }
+
+    private static final Pattern PHONE = Pattern.compile(
+            "(?<!\\d)(?<!\\d[\\p{Pd}\\u2212.])(?:\\+[\\s\\p{Z}\\p{Pd}\\u2212.()]*)?"
+                    + "(?:8[\\s\\p{Z}\\p{Pd}\\u2212.()]*4|0)(?:[\\s\\p{Z}\\p{Pd}\\u2212.()]*\\d){9,10}"
+                    + "(?!\\d)(?![\\p{Pd}\\u2212.]\\d)");
 }
