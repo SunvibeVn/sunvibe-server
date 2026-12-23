@@ -74,6 +74,27 @@ Each line has to be true, with its evidence in the record:
 
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
 
+8. **PostgreSQL logs errors without row values.** `docker/test-env/compose.yaml` starts it with
+   `log_error_verbosity=terse`, `log_min_error_statement=panic` and `log_parameter_max_length_on_error=0`: an error leaves
+   its message, with the name of the constraint, and no detail line, statement or parameter. A database run elsewhere
+   gets the same three for the whole server, not for one role, and logs no statement for another reason either. The
+   check, as the user of the API, answers exactly these lines:
+
+   ```sql
+   SELECT name || '=' || setting FROM pg_settings WHERE name IN ('log_error_verbosity', 'log_min_error_statement',
+     'log_parameter_max_length_on_error', 'log_statement', 'log_min_duration_statement') ORDER BY name;
+   -- log_error_verbosity=terse
+   -- log_min_duration_statement=-1
+   -- log_min_error_statement=panic
+   -- log_parameter_max_length_on_error=0
+   -- log_statement=none
+   ```
+
+   The price: no statement stands beside an error, so its time has to lead to the line of the API's log, which carries
+   the correlation id. A running server takes the three with a reload when they stand in its configuration (`ALTER
+   SYSTEM SET ...`, then `SELECT pg_reload_conf();`), open connections included; the ones of the compose file are on the
+   command line, so they need a new container.
+
 ### A2. The day
 
 1. **The database is new and empty**: `SELECT count(*) FROM pg_tables WHERE schemaname = 'public';` answers 0. Otherwise
@@ -1100,6 +1121,9 @@ incremental backups are used; `backup-db.sh` makes none. The notes count btree o
 17.12 answers "metapage incorrectly indicates that deduplication is safe" for such an index made by an earlier release
 (three of the listing photo tables: `uq_listing_photos_upload_key`, `idx_listing_photos_content_sha256`,
 `idx_listing_photo_variants_sha256`). `REINDEX INDEX <name>` ends the message.
+
+**When the pull changed the start command of `postgres`** in the same file: the `up` replaces the database container on
+the same volume too, a short outage; no dump is needed for it. The check is line 8 of A1.
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
