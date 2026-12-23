@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.lang.reflect.Modifier;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
@@ -20,6 +22,7 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -35,6 +38,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.context.support.ServletContextResource;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.handler.AbstractUrlHandlerMapping;
@@ -123,13 +127,14 @@ class StaffRouteRoleTest {
 
 	@Test
 	void exemptions_eachIsNeededByAHandler() {
-		List<List<Exempt>> used = routes().stream().filter(route -> problem(route.handler()).isPresent())
-				.map(StaffRouteRoleTest::exemptionsOf).toList();
+		Set<Exempt> needed = routes().stream().filter(route -> problem(route.handler()).isPresent())
+				.flatMap(route -> exemptionsOf(route).stream()).collect(Collectors.toSet());
 
-		assertThat(WITHOUT_STAFF_ROLE.stream().filter(exemption -> used.stream().noneMatch(of -> of.contains(exemption))))
+		assertThat(WITHOUT_STAFF_ROLE.stream().filter(exemption -> !needed.contains(exemption)))
 				.as("lines of WITHOUT_STAFF_ROLE that no handler needs: remove them").isEmpty();
-		assertThat(used.stream().filter(of -> of.size() > 1))
-				.as("lines of WITHOUT_STAFF_ROLE that cover the same handler: keep one").isEmpty();
+		assertThat(routes().stream().flatMap(route -> route.mapping().getPatternValues().stream()).distinct()
+				.filter(path -> WITHOUT_STAFF_ROLE.stream().filter(exemption -> exemption.covers(path)).count() > 1))
+				.as("paths that two lines of WITHOUT_STAFF_ROLE cover: keep one line").isEmpty();
 	}
 
 	/**
@@ -186,13 +191,16 @@ class StaffRouteRoleTest {
 				.isEmpty();
 	}
 
-	/** What answers without a handler method has no annotation to read: static files only, all behind one servlet. */
+	/**
+	 * What answers without a handler method has no annotation to read: only the static files packaged with the
+	 * application do, all behind one servlet.
+	 */
 	@Test
-	void otherMappings_serveStaticFilesOnly() {
+	void otherMappings_servePackagedFilesOnly() {
 		assertThat(context.getBeansOfType(AbstractUrlHandlerMapping.class).values().stream()
-				.flatMap(mapping -> mapping.getHandlerMap().entrySet().stream())
-				.filter(entry -> !(entry.getValue() instanceof ResourceHttpRequestHandler)))
-				.as("paths answered by something else than a controller or a static file, which no role rule reads")
+				.flatMap(mapping -> handlers(mapping).entrySet().stream())
+				.filter(entry -> !servesPackagedFiles(entry.getValue())))
+				.as("paths answered by something else than a controller or a packaged file, which no role rule reads")
 				.isEmpty();
 		assertThat(((WebApplicationContext) context).getServletContext().getServletRegistrations())
 				.as("servlets beside Spring's own, which no role rule reads").containsOnlyKeys("dispatcherServlet");
@@ -285,6 +293,20 @@ class StaffRouteRoleTest {
 		return context.getBeansOfType(RequestMappingHandlerMapping.class).values().stream()
 				.flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream())
 				.map(entry -> new Route(entry.getKey(), entry.getValue())).toList();
+	}
+
+	/** The handlers by path; Spring keeps those of {@code /} and {@code /*} outside the map. */
+	private static Map<String, Object> handlers(AbstractUrlHandlerMapping mapping) {
+		Map<String, Object> handlers = new HashMap<>(mapping.getHandlerMap());
+		Optional.ofNullable(mapping.getRootHandler()).ifPresent(handler -> handlers.put("/", handler));
+		Optional.ofNullable(mapping.getDefaultHandler()).ifPresent(handler -> handlers.put("/*", handler));
+		return handlers;
+	}
+
+	/** Files of the class path or the web application, not a folder of the machine such as a media store. */
+	private static boolean servesPackagedFiles(Object handler) {
+		return handler instanceof ResourceHttpRequestHandler files && files.getLocations().stream()
+				.allMatch(place -> place instanceof ClassPathResource || place instanceof ServletContextResource);
 	}
 
 	private static List<Route> staffRoutes(List<Route> routes) {
