@@ -1,0 +1,130 @@
+package vn.sunvibe.config;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+
+import tools.jackson.databind.JsonNode;
+import vn.sunvibe.RawHttp;
+import vn.sunvibe.RawHttp.Answer;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.auth.core.domain.model.user.enums.UserStatus;
+import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
+import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.survey.MediaApiTestBase;
+
+/**
+ * A request whose parameters cannot be read answers 400 in every module, and neither the answer nor a log line holds a
+ * name or a value of a parameter. Real HTTP: the container reads the parameters. The context of the survey media tests,
+ * where the inventory intake is on.
+ */
+@ExtendWith(OutputCaptureExtension.class)
+class UnreadableParametersApiTest extends MediaApiTestBase {
+
+	private static final String ORIGIN = "http://localhost:3000";
+	private static final String MARKER = "zqmarker";
+	/** More parameters than the container takes, and short enough for its limit of the request line. */
+	private static final String TOO_MANY = "a&".repeat(1001);
+
+	@Value("${local.server.port}")
+	private int port;
+
+	@Autowired
+	private UserDomainRepository userRepository;
+
+	@Autowired
+	private BCryptPasswordEncoder passwordEncoder;
+
+	@Autowired
+	private IdGenerator<String> ulidGenerator;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	private AcquisitionApiTestSupport api;
+	private TestUser sale;
+	private TestUser admin;
+
+	@BeforeAll
+	void users() throws Exception {
+		api = new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ulidGenerator);
+		sale = api.logIn(api.createUser(UserStatus.ACTIVE, "SALE"));
+		admin = api.logIn(api.createUser(UserStatus.ACTIVE, "ADMIN"));
+	}
+
+	@AfterAll
+	void deleteUsers() {
+		AcquisitionApiTestSupport.deleteUsers(jdbc, List.of(sale.userId(), admin.userId()));
+	}
+
+	/** One path per exception handler that an operation with query parameters falls to. */
+	static Stream<Arguments> paths() {
+		return Stream.of(
+				Arguments.of("/api/v1/staff/owner-leads", "acquisition"),
+				Arguments.of("/api/v1/staff/survey-appointments", "survey"),
+				Arguments.of("/api/v1/staff/inventory-cases", "the global handler"),
+				Arguments.of("/api/v1/staff/brokerage-agreements", "brokerage"),
+				Arguments.of("/api/v1/staff/listings", "listing"),
+				Arguments.of("/api/v1/public/listings", "listing, public"));
+	}
+
+	@ParameterizedTest(name = "{1}")
+	@MethodSource("paths")
+	void unreadableParameters_answer400AndAreNotLogged(String path, String handler, CapturedOutput output)
+			throws Exception {
+		assertEquals(200, get(path + "?page=1&" + MARKER + "=a").status(), "readable parameters");
+
+		for (String query : List.of(MARKER + "name=%zz" + MARKER + "value", "%zz" + MARKER + "=1", "page=1%",
+				"=" + MARKER, TOO_MANY)) {
+			Answer answer = get(path + "?" + query);
+			String about = query.substring(0, Math.min(40, query.length()));
+
+			assertEquals(400, answer.status(), about);
+			assertThat(answer.body()).as(about).doesNotContain(MARKER);
+			JsonNode body = api.json().readTree(answer.body());
+			assertEquals("MALFORMED_REQUEST", body.path("code").asString(), about);
+			assertThat(body.path("message").asString()).isNotBlank();
+			assertThat(body.path("errors").isArray()).isTrue();
+			assertEquals("corr-12345678", body.path("correlationId").asString(), about);
+			assertEquals(ORIGIN, answer.header("Access-Control-Allow-Origin"), about);
+		}
+
+		assertThat(output.toString()).doesNotContain(MARKER).doesNotContain("Unexpected error");
+	}
+
+	/** Nothing changes where nothing reads the parameters: an operation without any, and a call without a token. */
+	@Test
+	void parametersNobodyReads_keepTheAnswer() throws Exception {
+		String query = "?" + MARKER + "=%zz";
+
+		assertEquals(200, get("/api/v1/public/provinces" + query).status());
+		assertEquals(401, RawHttp.send(port, "GET", "/api/v1/staff/owner-leads" + query, List.of(), null).status());
+	}
+
+	private Answer get(String path) throws Exception {
+		List<String> headers = new ArrayList<>(List.of("Origin: " + ORIGIN, "X-Correlation-Id: corr-12345678"));
+		if (!path.contains("/public/")) {
+			TestUser caller = path.contains("inventory-cases") ? admin : sale;
+			headers.add("Authorization: Bearer " + caller.secret());
+		}
+		return RawHttp.send(port, "GET", path, headers, null);
+	}
+}
