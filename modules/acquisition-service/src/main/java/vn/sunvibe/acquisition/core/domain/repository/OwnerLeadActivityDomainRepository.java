@@ -50,4 +50,12 @@ public interface OwnerLeadActivityDomainRepository {
 
     /** Every user named as an assignee on the History of each lead; a lead with none is absent (property-create intake spec 4.3). */
     Map<String, Set<String>> findAssigneeIds(Collection<String> leadIds);
+
+    /**
+     * The entries of every lead that can be new work for staff (a lead sent, given to a person or its survey sent for
+     * review), later than {@code after} and not later than {@code upTo}, by time, then id. At most {@code limit}, and then
+     * every further one with the time of the last, so the caller can go on after that time without losing one
+     * (acquisition-owner-lead-queue-ui DS-27).
+     */
+    List<OwnerLeadActivity> findNewWork(Instant after, Instant upTo, int limit);
 }

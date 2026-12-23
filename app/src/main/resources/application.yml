@@ -257,6 +257,14 @@ app:
       # and the consent text has passed legal review (acquisition-owner-intake BR-15, Q-11). While off, the POST
       # answers 404; the ward catalog stays open. Turn on per environment with ACQUISITION_OWNER_INTAKE_ENABLED=true.
       enabled: ${ACQUISITION_OWNER_INTAKE_ENABLED:false}
+    work-notice:
+      # E-mail to staff about new work (acquisition-owner-lead-queue-ui DS-D13): off by default. Before it is turned on in an
+      # environment with ACQUISITION_WORK_NOTICE_ENABLED=true: step 5 of section 9 in scripts/ops/README.md.
+      enabled: ${ACQUISITION_WORK_NOTICE_ENABLED:false}
+      # Notices written per day in Vietnam, for the whole system; half of them at most about leads without an assignee.
+      max-per-day: 120
+      # cron: by default every 15 minutes from 07:00 to 20:45 in Vietnam. A run outside 07:00 to 21:00 writes notices that
+      # are dropped unsent.
   property:
     # The inventory intake (property-create intake A-11, D5-17): off until its turn-on conditions hold (spec section 9).
     # It never runs beside the legacy direct create: both on stops the start-up.

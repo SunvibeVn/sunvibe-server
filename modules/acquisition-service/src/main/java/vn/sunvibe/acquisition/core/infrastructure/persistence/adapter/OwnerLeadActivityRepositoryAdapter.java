@@ -103,4 +103,9 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
         }
         return assignees;
     }
+
+    @Override
+    public List<OwnerLeadActivity> findNewWork(Instant after, Instant upTo, int limit) {
+        return jpaRepository.findNewWork(after, upTo, limit).stream().map(mapper::toDomain).toList();
+    }
 }
