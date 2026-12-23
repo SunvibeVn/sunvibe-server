@@ -179,8 +179,11 @@ public class ListingCommandService implements ListingCommandUseCase {
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
                 viewer);
         int revisionNo = targetOf(listing, command.revisionNoOrNull());
+        // listing-search E07-S9 spec E07S9-D4: read at the data version just checked and written behind the listing's row
+        // version, so the choice kept is never an older one
+        boolean storedFlexibleHours = listing.revision(revisionNo).orElseThrow().content().features().flexibleHours();
         RevisionContent content = new RevisionContent(command.titleOrNull(), command.descriptionOrNull(),
-                featuresOf(command.features()));
+                featuresOf(command.features(), storedFlexibleHours));
         ListingRevision saved = listing.saveContent(revisionNo, content, ids.generateId(), viewer.userId(), now);
         return written(listing, saved);
     }
@@ -506,8 +509,12 @@ public class ListingCommandService implements ListingCommandUseCase {
         return revisionNoOrNull;
     }
 
-    /** The edge checked the codes, so an unknown one here is a defect, never a choice. */
-    private static RevisionFeatures featuresOf(RevisionFeaturesInput input) {
+    /**
+     * The edge checked the codes, so an unknown one here is a defect, never a choice. A save that does not name the free
+     * hours, as a screen loaded before they existed sends it, keeps the stored choice (listing-search E07-S9 spec
+     * E07S9-D4).
+     */
+    private static RevisionFeatures featuresOf(RevisionFeaturesInput input, boolean storedFlexibleHours) {
         return new RevisionFeatures(
                 input.furnishingOrNull() == null ? null : Furnishing.valueOf(input.furnishingOrNull()),
                 input.airConditioner(), input.waterHeater(), input.fridge(),
@@ -515,7 +522,8 @@ public class ListingCommandService implements ListingCommandUseCase {
                 input.kitchenOrNull() == null ? null : ShareMode.valueOf(input.kitchenOrNull()),
                 input.balcony(), input.elevator(), input.motorbikeParking(), input.carParking(), input.internet(),
                 input.petsOrNull() == null ? null : Pets.valueOf(input.petsOrNull()),
-                input.noSharedLandlord(), Boolean.TRUE.equals(input.flexibleHoursOrNull()));
+                input.noSharedLandlord(),
+                input.flexibleHoursOrNull() == null ? storedFlexibleHours : input.flexibleHoursOrNull());
     }
 
     /** Writes the command and answers its revision with the listing's new data version (listing BR-3). */
