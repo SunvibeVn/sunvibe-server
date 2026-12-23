@@ -27,7 +27,7 @@ import java.time.LocalDate;
  * phone format, the ward of the province, the unit for the intent, the consent notice version and the coordinates
  * are checked by the service and reported on the same fields. Messages are English and never repeat the value.
  */
-@Schema(description = "Owner intake form: a property owner asks Sunvibe to call back")
+@Schema(description = "Owner intake form: a property owner asks 43space to call back")
 public record OwnerIntakeRequest(
         // 1 to 100 characters once the spaces around the name are removed; a blank name passes the pattern so it
         // is reported only as missing

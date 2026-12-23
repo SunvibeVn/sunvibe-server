@@ -1,12 +1,11 @@
 {
   "openapi" : "3.1.0",
   "info" : {
-    "title" : "OpenAPI definition",
-    "version" : "v0"
+    "title" : "43space API",
+    "version" : "v1"
   },
   "servers" : [ {
-    "url" : "http://localhost:8081",
-    "description" : "Generated server url"
+    "url" : "/"
   } ],
   "paths" : {
     "/api/v1/auth/login" : {
@@ -21231,7 +21230,9 @@
           },
           "errors" : {
             "type" : "array",
-            "items" : { }
+            "items" : {
+              "$ref" : "#/components/schemas/ValidationError"
+            }
           },
           "message" : {
             "type" : "string"
@@ -25018,7 +25019,7 @@
         "properties" : {
           "reason" : {
             "type" : [ "string", "null" ],
-            "description" : "SECURITY_INCIDENT: a malicious or exploit-suspected file, or one produced under a decoder CVE; CREDENTIAL_EXPOSURE: a Sunvibe system secret in the photo or caption",
+            "description" : "SECURITY_INCIDENT: a malicious or exploit-suspected file, or one produced under a decoder CVE; CREDENTIAL_EXPOSURE: a 43space system secret in the photo or caption",
             "enum" : [ "SECURITY_INCIDENT", "CREDENTIAL_EXPOSURE", null ]
           }
         },
@@ -25332,7 +25333,7 @@
       },
       "OwnerIntakeRequest" : {
         "type" : "object",
-        "description" : "Owner intake form: a property owner asks Sunvibe to call back",
+        "description" : "Owner intake form: a property owner asks 43space to call back",
         "properties" : {
           "addressDetail" : {
             "type" : "string",
@@ -27292,6 +27293,23 @@
           "userId" : {
             "type" : "string",
             "description" : "The account's user id"
+          }
+        }
+      },
+      "ValidationError" : {
+        "type" : "object",
+        "properties" : {
+          "allowedValues" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
           }
         }
       },

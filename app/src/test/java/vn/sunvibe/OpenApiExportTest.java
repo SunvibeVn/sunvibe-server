@@ -1,6 +1,7 @@
 package vn.sunvibe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -30,9 +31,6 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 class OpenApiExportTest {
 
-	/** The random test port would otherwise change the file on every run. */
-	private static final String STABLE_SERVER_URL = "http://localhost:8081";
-
 	@Value("${local.server.port}")
 	private int port;
 
@@ -43,8 +41,9 @@ class OpenApiExportTest {
 				HttpResponse.BodyHandlers.ofString());
 		assertEquals(200, response.statusCode(), response.body());
 
-		String contract = response.body().replace("http://localhost:" + port, STABLE_SERVER_URL);
+		String contract = response.body();
 		assertTrue(contract.contains("\"openapi\""), "Response is not an OpenAPI document");
+		assertFalse(contract.contains("localhost"), "The random port of this run would change the file every time");
 
 		Path output = Path.of(System.getProperty("openapi.output", "../api/openapi.json"));
 		Files.createDirectories(output.toAbsolutePath().getParent());
