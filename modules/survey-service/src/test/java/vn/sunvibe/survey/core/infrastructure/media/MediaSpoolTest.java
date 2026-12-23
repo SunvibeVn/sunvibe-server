@@ -21,6 +21,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -198,6 +199,143 @@ class MediaSpoolTest {
         assertTrue(Files.exists(ownLeft), "a stopped instance no longer owns the directory");
     }
 
+    /**
+     * SV-106, survey-media spec A-17: bodies left in the directory of an instance that has stopped are swept while this
+     * instance runs, once they are older than an hour; the lock file and the directory stay for the start-up sweep.
+     */
+    @Test
+    void sweepLeftBodies_stoppedInstance_bodiesOlderThanAnHourGone_lockAndDirectoryKept() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool running = start(root, B);
+        start(root, A).stop();
+        Path stopped = root.resolve(A);
+        Path old = Files.writeString(stopped.resolve("body-old.part"), "stale");
+        Files.setLastModifiedTime(old, FileTime.from(now.minus(Duration.ofMinutes(61))));
+        Path recent = Files.writeString(stopped.resolve("body-recent.part"), "recent");
+        Files.setLastModifiedTime(recent, FileTime.from(now.minus(Duration.ofMinutes(59))));
+
+        running.sweepLeftBodies();
+
+        assertFalse(Files.exists(old), "gone at most an hour after receipt");
+        assertTrue(Files.exists(recent));
+        assertTrue(Files.exists(stopped.resolve(".lock")));
+    }
+
+    /** SV-106: a body that cannot be deleted does not keep the others; the log names no path. */
+    @Test
+    void sweepLeftBodies_stoppedInstance_oneDeleteFails_theOthersGone() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool running = startRefusing(root, B, Set.of("body-2.part"));
+        start(root, A).stop();
+        Path stopped = root.resolve(A);
+        for (int i = 1; i <= 3; i++) {
+            Files.writeString(stopped.resolve("body-" + i + ".part"), "stale");
+        }
+        age(stopped);
+
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            running.sweepLeftBodies();
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+
+        assertEquals(List.of("body-2.part"), bodyNames(stopped));
+        assertEquals(1, logs.list.size(), logs.list.toString());
+        assertEquals(Level.WARN, logs.list.get(0).getLevel());
+        assertFalse(logs.list.get(0).getFormattedMessage().contains("body-"), logs.list.toString());
+        assertFalse(logs.list.get(0).getFormattedMessage().contains(A), logs.list.toString());
+    }
+
+    /**
+     * SV-106: with a fixed instance id, a left body that cannot be deleted at start does not stop the start or keep the
+     * other bodies; the clean-up deletes it once the disk allows it.
+     */
+    @Test
+    void start_ownLeftBodyCannotBeDeleted_startsAnyway_theOthersGone_sweptLater() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        Path own = root.resolve(A);
+        for (int i = 1; i <= 3; i++) {
+            Files.writeString(own.resolve("body-" + i + ".part"), "stale");
+        }
+        Path earlier = Files.writeString(root.resolve("body-earlier.part"), "stale");
+        Files.setLastModifiedTime(earlier, FileTime.from(now.minus(Duration.ofHours(2))));
+        Set<String> refused = new java.util.HashSet<>(Set.of("body-2.part", "body-earlier.part"));
+
+        MediaSpool spool = startRefusing(root, A, refused);
+
+        assertEquals(List.of("body-2.part"), bodyNames(own));
+        assertTrue(Files.exists(earlier));
+        refused.clear();
+        spool.sweepLeftBodies();
+        assertEquals(0, bodies(own));
+    }
+
+    /**
+     * SV-106: the clean-up of another instance holds that directory's lock for a moment; an instance that starts with
+     * that id meanwhile waits for it instead of failing.
+     */
+    @Test
+    void start_lockHeldForAMomentElsewhere_waitsAndStarts() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(root.resolve(A).resolve(".lock"),
+                java.nio.file.StandardOpenOption.WRITE);
+        channel.lock();
+        Thread releaser = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+                channel.close();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        releaser.start();
+        try {
+            start(root, A);
+        } finally {
+            releaser.join();
+        }
+    }
+
+    /**
+     * SV-106: the start-up sweep of another instance deletes a stopped directory's lock file and the empty directory;
+     * an instance of that id that waited for the lock meanwhile runs on a lock file and a directory that exist.
+     */
+    @Test
+    void start_waitedWhileAnotherStartSweptTheDirectory_runsOnItsOwnLockFileAndDirectory() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        Path dir = root.resolve(A);
+        Path lockFile = dir.resolve(".lock");
+        java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(lockFile,
+                java.nio.file.StandardOpenOption.WRITE);
+        channel.lock();
+        Thread sweeper = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+                Files.delete(lockFile);
+                channel.close();
+                Files.deleteIfExists(dir);
+            } catch (java.nio.file.DirectoryNotEmptyException e) {
+                // the starting instance was quicker and made its own lock file
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        sweeper.start();
+        MediaSpool spool;
+        try {
+            spool = start(root, A);
+        } finally {
+            sweeper.join();
+        }
+
+        assertTrue(Files.isRegularFile(lockFile));
+        spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(60)).close();
+    }
+
     /** SV-106 (MED-06): only a failed read of the client's body is an incomplete body. */
     @Test
     void clientReadFails_bodyIncomplete() throws Exception {
@@ -373,6 +511,11 @@ class MediaSpoolTest {
                 assertEquals("locked", out.readLine());
                 start(root, B).stop();
                 assertEquals(1, bodies(other), "a running instance in another process keeps its bodies");
+                MediaSpool running = start(root, B);
+                age(other);
+                running.sweepLeftBodies();
+                assertEquals(1, bodies(other), "however old they are, while it runs");
+                running.stop();
             }
         } finally {
             process.destroyForcibly().waitFor();
@@ -511,6 +654,22 @@ class MediaSpoolTest {
             @Override
             void delete(Path file) throws IOException {
                 if (refuses.get()) {
+                    throw new AccessDeniedException(file.toString());
+                }
+                super.delete(file);
+            }
+        };
+        spool.start();
+        started.add(spool);
+        return spool;
+    }
+
+    /** A started spool whose disk refuses to delete the files of these names while they are in the set. */
+    private MediaSpool startRefusing(Path root, String instanceId, Set<String> refused) {
+        MediaSpool spool = new MediaSpool(root, instanceId, () -> now) {
+            @Override
+            void delete(Path file) throws IOException {
+                if (refused.contains(file.getFileName().toString())) {
                     throw new AccessDeniedException(file.toString());
                 }
                 super.delete(file);

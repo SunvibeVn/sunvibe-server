@@ -13,6 +13,7 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclEntry;
@@ -56,9 +57,11 @@ import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
  * directory and those of instances whose lock is free (stopped or crashed), never a running instance's bodies (code
  * review M8, SV-069). The bytes are counted and hashed while they are written; the total deadline is checked between
  * reads. A failed read of the request and a failed disk are told apart: the first is an incomplete body, the second is
- * this server's fault. A body that could not be deleted when its upload ended is deleted by the clean-up that runs again
- * and again while the instance runs, so it does not wait for the next start. At start-up a disk smaller than every body
- * this instance may receive at once is warned about (SV-415); it never stops the start.
+ * this server's fault. A body that could not be deleted is deleted by the clean-up that runs again and again while the
+ * instance runs: this instance's bodies not in use, and the bodies older than an hour of instances that have stopped,
+ * so none waits for the next start; one file that cannot be deleted never keeps the others or stops a start. At
+ * start-up a disk smaller than every body this instance may receive at once is warned about (SV-415); it never stops
+ * the start.
  */
 @Component
 public class MediaSpool implements MediaBodySpool {
@@ -76,6 +79,11 @@ public class MediaSpool implements MediaBodySpool {
      * on it, so a lock held here is never opened a second time (several application contexts in one test JVM).
      */
     private static final Set<Path> HELD = ConcurrentHashMap.newKeySet();
+    /**
+     * How long a start waits for its lock: the clean-up of another instance holds a stopped directory's lock while it
+     * deletes that directory's bodies, and the instance of that id may start meanwhile.
+     */
+    static final Duration LOCK_WAIT = Duration.ofSeconds(2);
 
     private final Path root;
     private final Path directory;
@@ -117,23 +125,27 @@ public class MediaSpool implements MediaBodySpool {
         try {
             Files.createDirectories(root);
             restrictToOwner(root);
-            Files.createDirectories(directory);
-            restrictToOwner(directory);
             Path lockFile = lockFile(directory);
-            if (!HELD.add(lockFile)) {
-                throw new IllegalStateException("Another running instance uses this media instance id.");
+            // the clean-up of this JVM opens a lock file only under the same monitor, after it saw it is not held here
+            synchronized (HELD) {
+                if (!HELD.add(lockFile)) {
+                    throw new IllegalStateException("Another running instance uses this media instance id.");
+                }
             }
-            lockChannel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-            lock = tryLock(lockChannel);
+            try {
+                lockOwnDirectory(lockFile);
+            } catch (IOException | RuntimeException e) {
+                HELD.remove(lockFile);
+                throw e;
+            }
             if (lock == null) {
-                lockChannel.close();
-                lockChannel = null;
                 HELD.remove(lockFile);
                 throw new IllegalStateException("Another running instance uses this media instance id.");
             }
-            deleteBodies(directory);
-            sweepStoppedInstances();
-            sweepEarlierLayout();
+            int kept = deleteBodies(directory, null) + sweepStoppedInstances(null) + sweepEarlierLayout();
+            if (kept > 0) {
+                log.warn("{} survey media spool files could not be deleted at start; the clean-up tries again", kept);
+            }
             warnWhenDiskTooSmall();
         } catch (IOException e) {
             // a failed start runs no @PreDestroy: give the lock back here
@@ -190,73 +202,154 @@ public class MediaSpool implements MediaBodySpool {
         }
     }
 
-    private void sweepStoppedInstances() throws IOException {
+    /**
+     * The directories of instances whose lock is free: at start every body ({@code olderThan} null), the lock file and
+     * the directory too; while running only the bodies older than {@code olderThan}. Returns how many stay.
+     */
+    private int sweepStoppedInstances(Instant olderThan) throws IOException {
+        int kept = 0;
         try (DirectoryStream<Path> instances = Files.newDirectoryStream(root,
                 path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))) {
             for (Path other : instances) {
                 Path otherLock = lockFile(other);
-                if (other.equals(directory) || HELD.contains(otherLock) || !Files.isRegularFile(otherLock)) {
-                    // this instance, one running in this JVM, or one still creating its directory (no lock file yet)
+                if (other.equals(directory) || !Files.isRegularFile(otherLock)) {
+                    // this instance, or one still creating its directory (no lock file yet)
                     continue;
                 }
                 try {
-                    sweepStopped(other, otherLock);
+                    kept += sweepStopped(other, otherLock, olderThan);
                 } catch (IOException e) {
-                    // another instance may sweep the same directory at the same time: this start goes on
+                    // another instance may sweep the same directory at the same time: go on with the next one
                     log.warn("A survey media spool directory of another instance could not be swept");
                 }
             }
+        } catch (DirectoryIteratorException e) {
+            throw e.getCause();
         }
+        return kept;
     }
 
     /**
-     * The directory of an instance whose lock is free: its bodies and its lock file go while the lock is held, so an
-     * instance that starts with the same id meanwhile locks a new file of its own; the empty directory goes last.
+     * One directory of an instance whose lock is free, swept while this holds that lock, so an instance that starts
+     * with the same id waits for it ({@link #LOCK_WAIT}). At start-up, once every body is gone, the lock file goes too,
+     * so an instance that starts with that id later locks a new file, and the empty directory goes last; a body left
+     * keeps both for the clean-up. Never a directory whose lock is held, in this JVM or elsewhere.
      */
-    private static void sweepStopped(Path other, Path otherLock) throws IOException {
-        try (FileChannel channel = FileChannel.open(otherLock, StandardOpenOption.WRITE)) {
-            FileLock free = tryLock(channel);
-            if (free == null) {
-                return;
+    private int sweepStopped(Path other, Path otherLock, Instant olderThan) throws IOException {
+        int kept;
+        // under the monitor of the starts of this JVM: closing a channel of a lock file this JVM holds would drop that
+        // lock on Linux, so the check that it is not held here and the open of the file go together
+        synchronized (HELD) {
+            if (HELD.contains(otherLock)) {
+                return 0;
             }
+            try (FileChannel channel = FileChannel.open(otherLock, StandardOpenOption.WRITE)) {
+                FileLock free = tryLock(channel);
+                if (free == null) {
+                    return 0;
+                }
+                try {
+                    kept = deleteBodies(other, olderThan);
+                    if (olderThan == null && kept == 0) {
+                        Files.deleteIfExists(otherLock);
+                    }
+                } finally {
+                    free.release();
+                }
+            }
+        }
+        if (olderThan == null && kept == 0) {
             try {
-                deleteBodies(other);
-                Files.deleteIfExists(otherLock);
-            } finally {
-                free.release();
+                Files.deleteIfExists(other);
+            } catch (IOException e) {
+                // an instance with this id started meanwhile; its own start swept the directory
             }
         }
-        try {
-            Files.deleteIfExists(other);
-        } catch (IOException e) {
-            // an instance with this id started meanwhile; its own start swept the directory
-        }
+        return kept;
     }
 
-    private void sweepEarlierLayout() throws IOException {
-        Instant before = clock.now().minus(ABANDONED_AFTER);
-        try (DirectoryStream<Path> left = Files.newDirectoryStream(root, Files::isRegularFile)) {
-            for (Path file : left) {
-                if (Files.getLastModifiedTime(file).toInstant().isBefore(before)) {
-                    Files.deleteIfExists(file);
-                }
-            }
-        }
+    /** Body files of the earlier layout, directly in the spool directory, older than an hour; how many stay. */
+    private int sweepEarlierLayout() throws IOException {
+        return deleteFiles(root, clock.now().minus(ABANDONED_AFTER), false);
     }
 
-    /** Every body file of one instance's directory; its lock file stays. */
-    private static void deleteBodies(Path instanceDirectory) throws IOException {
-        try (DirectoryStream<Path> left = Files.newDirectoryStream(instanceDirectory, Files::isRegularFile)) {
+    /**
+     * The bodies of one instance's directory: every file but the lock ({@code olderThan} null), or only the body files
+     * older than it. A file that cannot be deleted is counted and the others still go. Returns how many stay.
+     */
+    private int deleteBodies(Path instanceDirectory, Instant olderThan) throws IOException {
+        return deleteFiles(instanceDirectory, olderThan, olderThan != null);
+    }
+
+    private int deleteFiles(Path dir, Instant olderThan, boolean bodiesOnly) throws IOException {
+        int kept = 0;
+        try (DirectoryStream<Path> left = Files.newDirectoryStream(dir, Files::isRegularFile)) {
             for (Path file : left) {
-                if (!file.getFileName().toString().equals(LOCK)) {
-                    Files.deleteIfExists(file);
+                String name = file.getFileName().toString();
+                if (name.equals(LOCK) || bodiesOnly && !name.startsWith(BODY_PREFIX)) {
+                    continue;
+                }
+                try {
+                    if (olderThan != null && !Files.getLastModifiedTime(file).toInstant().isBefore(olderThan)) {
+                        continue;
+                    }
+                } catch (NoSuchFileException e) {
+                    continue;
+                } catch (IOException e) {
+                    kept++;
+                    continue;
+                }
+                if (!deleted(file)) {
+                    kept++;
                 }
             }
+        } catch (DirectoryIteratorException e) {
+            throw e.getCause();
         }
+        return kept;
     }
 
     private static Path lockFile(Path instanceDirectory) {
         return instanceDirectory.resolve(LOCK).toAbsolutePath().normalize();
+    }
+
+    /**
+     * Creates this instance's directory and takes the lock of its lock file, waiting up to {@link #LOCK_WAIT} while
+     * another process holds it. The start-up sweep of another instance may delete that lock file under the lock and then
+     * the empty directory: a lock won on a file no longer there is given back and the directory and the file are made
+     * again. Leaves {@link #lock} null when the lock is still held at the end.
+     */
+    private void lockOwnDirectory(Path lockFile) throws IOException {
+        long started = System.nanoTime();
+        while (true) {
+            FileChannel channel = null;
+            try {
+                Files.createDirectories(directory);
+                restrictToOwner(directory);
+                channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                FileLock won = tryLock(channel);
+                if (won != null && Files.isRegularFile(lockFile, LinkOption.NOFOLLOW_LINKS)) {
+                    lockChannel = channel;
+                    lock = won;
+                    return;
+                }
+                channel.close();
+            } catch (NoSuchFileException e) {
+                // the sweep deleted the empty directory between its creation and the open: make it again
+                if (channel != null) {
+                    channel.close();
+                }
+            }
+            if (System.nanoTime() - started >= LOCK_WAIT.toNanos()) {
+                return;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
     }
 
     /** The lock, or null when another process holds it. */
@@ -346,9 +439,11 @@ public class MediaSpool implements MediaBodySpool {
     }
 
     /**
-     * Deletes the bodies of this instance whose own delete failed (survey-media spec A-17: a body is gone within an hour of
-     * receipt). It skips every body in use, whatever its age, and never looks into another instance's directory; once
-     * this instance has stopped, its directory may be another's, so nothing is swept. Never throws: it runs on a schedule.
+     * Deletes left bodies (survey-media spec A-17: a body is gone within an hour of receipt): this instance's own that
+     * are not in use, whatever their age, and those older than an hour in the directories of instances whose lock is
+     * free, keeping their lock file and directory for the start-up sweep. A running instance's directory is never touched;
+     * once this instance has stopped, its directory may be another's, so nothing is swept. Never throws: it runs on a
+     * schedule.
      */
     public synchronized void sweepLeftBodies() {
         if (lock == null) {
@@ -364,6 +459,12 @@ public class MediaSpool implements MediaBodySpool {
         } catch (IOException | DirectoryIteratorException e) {
             // no path in the log
             log.warn("The survey media spool directory could not be swept ({})", e.getClass().getSimpleName());
+        }
+        try {
+            kept += sweepStoppedInstances(clock.now().minus(ABANDONED_AFTER));
+        } catch (IOException | RuntimeException e) {
+            log.warn("The survey media spool directories of stopped instances could not be swept ({})",
+                    e.getClass().getSimpleName());
         }
         if (kept > 0) {
             log.warn("{} survey media spool files could still not be deleted", kept);
