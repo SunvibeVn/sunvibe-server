@@ -1,7 +1,6 @@
 package vn.sunvibe.config.web;
 
 import java.util.List;
-import java.util.stream.Stream;
 
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -16,8 +15,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * An error keeps its answer whatever the {@code Accept} header says: JSON, as the filters and the container's error page
- * answer. The header chooses among the forms of an operation's own answer. Once an exception is being answered, any form
- * comes last on the caller's list, so the handler of every module can write its body.
+ * answer. The header chooses among the forms of an operation's own answer. Once an exception is being answered it is not
+ * read any more, so the handler of every module can write its body.
  */
 @Configuration(proxyBeanMethods = false)
 public class ErrorAnswerFormatConfig implements WebMvcConfigurer {
@@ -31,7 +30,7 @@ public class ErrorAnswerFormatConfig implements WebMvcConfigurer {
 
     @Override
     public void configureContentNegotiation(ContentNegotiationConfigurer configurer) {
-        // Not a bean of its own: Spring Security would take one for itself
+        // Not a bean of its own: Spring Security looks for one by its type and must find only the one of Spring MVC
         configurer.strategies(List.of(new AcceptHeader()));
     }
 
@@ -40,14 +39,8 @@ public class ErrorAnswerFormatConfig implements WebMvcConfigurer {
 
         @Override
         public List<MediaType> resolveMediaTypes(NativeWebRequest request) throws HttpMediaTypeNotAcceptableException {
-            if (request.getAttribute(ANSWERING_AN_ERROR, RequestAttributes.SCOPE_REQUEST) == null) {
-                return super.resolveMediaTypes(request);
-            }
-            try {
-                return Stream.concat(super.resolveMediaTypes(request).stream(), MEDIA_TYPE_ALL_LIST.stream()).toList();
-            } catch (HttpMediaTypeNotAcceptableException unreadableHeader) {
-                return MEDIA_TYPE_ALL_LIST;
-            }
+            return request.getAttribute(ANSWERING_AN_ERROR, RequestAttributes.SCOPE_REQUEST) == null
+                    ? super.resolveMediaTypes(request) : MEDIA_TYPE_ALL_LIST;
         }
     }
 }

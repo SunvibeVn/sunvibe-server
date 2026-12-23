@@ -47,6 +47,8 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 	private static final String ORIGIN = "http://localhost:3000";
 	private static final String MARKER = "zqmarker";
 	private static final String MISSING = "01JNOSUCHROW00000000000000";
+	/** Values a body is refused for, which no log line holds. */
+	private static final String TYPED = "{\"email\":\"" + MARKER + "\",\"phone\":\"" + MARKER + "\"}";
 	private static final String FAULT = "/api/v1/zq-fault";
 
 	/** As many entries as Spring reads. */
@@ -62,6 +64,12 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 
 	private static final List<String> WITHOUT_JSON = List.of("text/html", "image/png, text/*;q=0.5", MARKER + "/" + MARKER,
 			OTHER_CHARSET);
+
+	/** Lists with more matches than Spring compares. */
+	private static final List<String> TOO_LONG = List.of(
+			IntStream.range(0, 26).mapToObj(i -> "*/*;q=0." + (100 + i)).collect(Collectors.joining(",")),
+			IntStream.range(0, 49).mapToObj(i -> "application/json;n=\"" + MARKER + i + "\"").collect(Collectors.joining(","))
+					+ ",*/*");
 
 	private static final List<String> UNREADABLE = List.of(MARKER, "text/html;" + MARKER);
 
@@ -181,7 +189,7 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 	@MethodSource("reads")
 	void read_noJsonAccepted_answers406InOneLine(Call call, CapturedOutput output) throws Exception {
 		Exchange plain = send(call, "", output);
-		for (String accept : Stream.concat(WITHOUT_JSON.stream(), UNREADABLE.stream()).toList()) {
+		for (String accept : Stream.of(WITHOUT_JSON, UNREADABLE, TOO_LONG).flatMap(List::stream).toList()) {
 			Exchange exchange = send(call, accept, output);
 
 			assertEquals(406, exchange.status(), accept);
@@ -198,7 +206,7 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 	@MethodSource("refusals")
 	void refusal_noJsonAccepted_keepsItsAnswer(Call call, CapturedOutput output) throws Exception {
 		Exchange plain = send(call, "", output);
-		for (String accept : Stream.of(WITHOUT_JSON, UNREADABLE, List.of(OTHER_CHARSET + ", */*", LONGEST_LIST))
+		for (String accept : Stream.of(WITHOUT_JSON, UNREADABLE, TOO_LONG, List.of(OTHER_CHARSET + ", */*", LONGEST_LIST))
 				.flatMap(List::stream).toList()) {
 			Exchange exchange = send(call, accept, output);
 
@@ -262,7 +270,7 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 			headers.add("Content-Type: application/json");
 		}
 		int before = output.toString().length();
-		Answer answer = RawHttp.send(port, call.method(), call.path(), headers, call.method().equals("POST") ? "{}" : null);
+		Answer answer = RawHttp.send(port, call.method(), call.path(), headers, call.method().equals("POST") ? TYPED : null);
 		String log = output.toString().substring(before);
 		assertEquals(ORIGIN, answer.header("Access-Control-Allow-Origin"), accept);
 		return new Exchange(answer.status(), answer.header("Content-Type"),

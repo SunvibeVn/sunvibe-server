@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.util.InvalidMimeTypeException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.ModelAndView;
@@ -67,6 +68,24 @@ class NotAcceptableExceptionHandlerTest {
 
 		assertEquals(406, response.getStatus());
 		assertThat(output.toString()).contains("HttpMessageNotWritableException (406)").doesNotContain(QUOTED);
+	}
+
+	/** Spring compares fifty matches at most, and its message quotes them. */
+	@Test
+	void listTooLongToCompare_is406(CapturedOutput output) {
+		String list = "*/*;q=0.5,".repeat(16) + "*/*";
+		assertNotNull(resolve(response, list, new InvalidMimeTypeException(QUOTED, "Too many elements")));
+
+		assertEquals(406, response.getStatus());
+		assertThat(output.toString()).contains("InvalidMimeTypeException (406)").doesNotContain(QUOTED);
+	}
+
+	/** Sixteen entries never have more than fifty matches, so the type that could not be read is not the caller's. */
+	@Test
+	void typeOfTheServerThatCannotBeRead_goesToTheOtherHandlers() {
+		assertNull(resolve(response, null, new InvalidMimeTypeException("x", "no slash")));
+		assertNull(resolve(response, "*/*;q=0.5,".repeat(15) + "*/*", new InvalidMimeTypeException("x", "no slash")));
+		assertEquals(200, response.getStatus());
 	}
 
 	/** A fault of the server: no character set was asked for, or the writing itself failed. */
