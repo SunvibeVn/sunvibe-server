@@ -210,7 +210,8 @@ class DeployConfigGuardTest {
 	@Test
 	void oneValueInTwoVariables_refused_namesBoth() throws IOException {
 		List<String> variables = new ArrayList<>(keyVariables());
-		variables.add(DB_PASSWORD);
+		variables.addAll(List.of(DB_PASSWORD, "LISTING_READ_SERVICE_KEY", "LISTING_READ_SERVICE_KEY_NEXT", "MAIL_PASSWORD",
+				"ID_CARD_CRYPTO_RETIRED_KEYS", "ID_CARD_CRYPTO_RETIRED_INDEX_KEYS"));
 		for (String first : variables) {
 			for (String second : variables.subList(variables.indexOf(first) + 1, variables.size())) {
 				if (first.equals("ACQUISITION_HASH_KEY") && second.equals("LISTING_REPORT_HASH_KEY")) {
@@ -241,7 +242,47 @@ class DeployConfigGuardTest {
 				.as("a key made of the password").hasMessageContaining("JWT_SECRET (").hasMessageContaining("DB_PASSWORD (");
 	}
 
+	/** A password and a service key are text, so two of them can be equal without being a key of anything. */
+	@Test
+	void oneTextInTwoVariables_refused() throws IOException {
+		String shared = "a text that is no key: " + randomKey(32);
+
+		assertThatThrownBy(() -> check(with(with(generated(), DB_PASSWORD, shared), "LISTING_READ_SERVICE_KEY", shared),
+				"prod")).hasMessageContaining("DB_PASSWORD (").hasMessageContaining("LISTING_READ_SERVICE_KEY (")
+				.hasMessageContaining("the same value");
+	}
+
+	@Test
+	void anyRetiredKeyOfAList_equalToAnotherSecret_refused() throws IOException {
+		String shared = randomKey(32);
+
+		assertThatThrownBy(() -> check(with(with(generated(), "JWT_SECRET", shared), "ID_CARD_CRYPTO_RETIRED_KEYS",
+				randomKey(32) + ", " + shared), "prod")).hasMessageContaining("JWT_SECRET (")
+				.hasMessageContaining("ID_CARD_CRYPTO_RETIRED_KEYS (");
+	}
+
+	/** Each its own: the values of a rotation, the current and the next service key among them. */
+	@Test
+	void ownOptionalValues_pass() throws IOException {
+		Map<String, Object> variables = with(with(generated(), "LISTING_READ_SERVICE_KEY", randomKey(32)),
+				"LISTING_READ_SERVICE_KEY_NEXT", randomKey(32));
+		variables = with(with(variables, "MAIL_PASSWORD", "mail"), "ID_CARD_CRYPTO_RETIRED_KEYS",
+				randomKey(32) + "," + randomKey(32));
+		check(with(variables, "ID_CARD_CRYPTO_RETIRED_INDEX_KEYS", randomKey(32)), "prod");
+		check(with(with(with(generated(), "LISTING_READ_SERVICE_KEY", ""), "LISTING_READ_SERVICE_KEY_NEXT", ""),
+				"MAIL_PASSWORD", ""), "prod");
+	}
+
 	/** One line for one value, whatever the number of variables that hold it. */
+	@Test
+	void oneValueInAKeyAndTwoTexts_isNamedInOneLine() throws IOException {
+		String shared = randomKey(32);
+
+		assertThatThrownBy(() -> check(with(with(with(generated(), "JWT_SECRET", shared), DB_PASSWORD, shared),
+				"LISTING_READ_SERVICE_KEY", shared), "prod")).satisfies(refusal -> assertThat(refusal.getMessage())
+						.contains("JWT_SECRET (", "DB_PASSWORD (", "LISTING_READ_SERVICE_KEY (").containsOnlyOnce("the same value"));
+	}
+
 	@Test
 	void oneValueInThreeVariables_isNamedInOneLine() throws IOException {
 		String shared = randomKey(32);
