@@ -3,8 +3,10 @@ package vn.sunvibe.survey;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static vn.sunvibe.survey.ChecklistApiTestSupport.set;
+import static vn.sunvibe.survey.SurveyApiTestSupport.assertError;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.AfterAll;
@@ -26,13 +28,15 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistReviewApiSupport.Ready;
 
 /**
- * SV-445: a stored space code is read, submitted, reviewed and copied into a new revision as it stands, and another group
- * is saved beside it, whatever a code must hold when it is typed. Needs Docker.
+ * SV-445: a stored space code that the rule of today refuses. Only a save of the group that holds the codes judges
+ * them; reading, saving another group, submitting, reviewing and starting a new revision go on, and nothing rewrites
+ * the code. Needs Docker.
  */
 class ChecklistStoredCodeApiPostgresTest extends MediaApiTestBase {
 
 	/** A code without a letter or digit. */
 	private static final String REFUSED = "-";
+	private static final String CODE = "content.spaces.0.code";
 
 	@Value("${local.server.port}")
 	private int port;
@@ -136,6 +140,40 @@ class ChecklistStoredCodeApiPostgresTest extends MediaApiTestBase {
 	@Test
 	void newRevision_storedCode_isCopiedAsStored() throws Exception {
 		assertEquals(REFUSED, code(checklists.readOk(sale, revisionOf(draft(REFUSED))).body(), 0));
+	}
+
+	// ==================== the save that judges the codes ====================
+
+	/** The next save of the group asks for the code, whatever else it changes; a corrected code is then taken. */
+	@Test
+	void saveOfIdentification_storedCode_isRefusedAtItsFieldUntilCorrected() throws Exception {
+		String revision = revisionOf(draft(REFUSED));
+
+		assertError(checklists.save(sale, revision, "identification", c -> c.put("generalNote", "Seen again")), 400,
+				"VALIDATION_FAILED", CODE);
+		assertEquals(REFUSED, code(checklists.readOk(sale, revision).body(), 0));
+
+		assertEquals("P1", code(checklists.saved(sale, revision, "identification",
+				c -> set(c, "spaces.0.code", checklists.tree("P1"))), 0));
+	}
+
+	/** Two stored codes that count as one now: the second is named, and another group is saved all the same. */
+	@Test
+	void saveOfIdentification_storedCodesThatAreOneNow_isRefusedAtTheSecond() throws Exception {
+		String id = checklists.started(sale, checklists.visited(leader, sale).appointmentId());
+		checklists.saved(sale, id, "identification", c -> {
+			c.setAll(checklists.identification("PARTS", checklists.space(checklists.newId(), "Toà A"),
+					checklists.space(checklists.newId(), "A1")));
+			c.put("differenceNote", "The house number on the form is the old one");
+		});
+		store(id, "Tòa A");
+
+		JsonNode saved = checklists.saved(sale, id, "parts",
+				c -> set(c, "accessRoute", checklists.value("The other alley")));
+		assertEquals(List.of("Toà A", "Tòa A"), List.of(code(saved, 0), code(saved, 1)));
+
+		assertError(checklists.save(sale, id, "identification", c -> c.put("generalNote", "Seen again")), 400,
+				"VALIDATION_FAILED", "content.spaces.1.code");
 	}
 
 	// ==================== helpers ====================
