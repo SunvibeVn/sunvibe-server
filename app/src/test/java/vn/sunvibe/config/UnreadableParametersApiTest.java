@@ -32,8 +32,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.MediaApiTestBase;
 
 /**
- * A request whose parameters cannot be read answers 400 in every module, and neither the answer nor a log line holds a
- * name or a value of a parameter. Real HTTP: the container reads the parameters. The context of the survey media tests,
+ * A request whose parameters cannot be read, in the query or in the path, answers 400 in every module, and neither the
+ * answer nor a log line holds a name or a value of a parameter. Real HTTP: the container reads the parameters. The context of the survey media tests,
  * where the inventory intake is on.
  */
 @ExtendWith(OutputCaptureExtension.class)
@@ -97,17 +97,11 @@ class UnreadableParametersApiTest extends MediaApiTestBase {
 			Answer answer = get(path + "?" + query);
 			String about = query.substring(0, Math.min(40, query.length()));
 
-			assertEquals(400, answer.status(), about);
-			assertThat(answer.body()).as(about).doesNotContain(MARKER);
-			JsonNode body = api.json().readTree(answer.body());
-			assertEquals("MALFORMED_REQUEST", body.path("code").asString(), about);
-			assertThat(body.path("message").asString()).isNotBlank();
-			assertThat(body.path("errors").isArray()).isTrue();
-			assertEquals("corr-12345678", body.path("correlationId").asString(), about);
+			assertRefusal(answer, about);
 			assertEquals(ORIGIN, answer.header("Access-Control-Allow-Origin"), about);
 		}
 
-		assertThat(output.toString()).doesNotContain(MARKER).doesNotContain("Unexpected error");
+		assertNothingLogged(output);
 	}
 
 	/** Nothing changes where nothing reads the parameters: an operation without any, and a call without a token. */
@@ -119,6 +113,38 @@ class UnreadableParametersApiTest extends MediaApiTestBase {
 		assertEquals(401, RawHttp.send(port, "GET", "/api/v1/staff/owner-leads" + query, List.of(), null).status());
 	}
 
+	/**
+	 * The health endpoint reads every parameter, without a token: the container refuses the first query and the firewall
+	 * the second.
+	 */
+	@Test
+	void unreadableParametersOfTheHealthPath_answer400AndAreNotLogged(CapturedOutput output) throws Exception {
+		assertEquals(200, get("/actuator/health?" + MARKER + "=a").status(), "readable parameters");
+
+		for (String query : List.of(MARKER + "=%zz", "a%0A" + MARKER + "=1")) {
+			assertRefusal(get("/actuator/health?" + query), query);
+		}
+
+		assertNothingLogged(output);
+	}
+
+	/** On an operation, on an open path and on a path that does not exist, whatever the token. */
+	@Test
+	void unreadablePathParameter_answers400AndIsNotLogged(CapturedOutput output) throws Exception {
+		for (String path : List.of("/api/v1/staff/owner-leads", "/actuator/health", "/no-such-path")) {
+			for (String parameter : List.of(";%zz" + MARKER, ";" + MARKER + "=%", ";a=1;" + MARKER + "=%f",
+					";" + MARKER.repeat(500) + "%zz")) {
+				String about = path + parameter.substring(0, Math.min(20, parameter.length()));
+
+				assertRefusal(get(path + parameter), about);
+				assertRefusal(RawHttp.send(port, "GET", path + parameter,
+						List.of("X-Correlation-Id: corr-12345678"), null), about);
+			}
+		}
+
+		assertNothingLogged(output);
+	}
+
 	private Answer get(String path) throws Exception {
 		List<String> headers = new ArrayList<>(List.of("Origin: " + ORIGIN, "X-Correlation-Id: corr-12345678"));
 		if (!path.contains("/public/")) {
@@ -126,5 +152,19 @@ class UnreadableParametersApiTest extends MediaApiTestBase {
 			headers.add("Authorization: Bearer " + caller.secret());
 		}
 		return RawHttp.send(port, "GET", path, headers, null);
+	}
+
+	private void assertRefusal(Answer answer, String about) {
+		assertEquals(400, answer.status(), about);
+		assertThat(answer.body()).as(about).doesNotContain(MARKER);
+		JsonNode body = api.json().readTree(answer.body());
+		assertEquals("MALFORMED_REQUEST", body.path("code").asString(), about);
+		assertThat(body.path("message").asString()).isNotBlank();
+		assertThat(body.path("errors").isArray()).isTrue();
+		assertEquals("corr-12345678", body.path("correlationId").asString(), about);
+	}
+
+	private static void assertNothingLogged(CapturedOutput output) {
+		assertThat(output.toString()).doesNotContain(MARKER).doesNotContain("Unexpected error");
 	}
 }

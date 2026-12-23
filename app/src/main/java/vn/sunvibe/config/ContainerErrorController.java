@@ -23,8 +23,8 @@ import vn.sunvibe.shared.logging.CorrelationId;
  * request itself when its body cannot be read (400, or 408 on a read timeout), which drops the application's own answer
  * and dispatches here: the answer is the shared envelope with the request's correlation id, never Spring Boot's default
  * error body with the request path, and never the security chain's 401 for a valid token. A failed body read answers
- * 400 MALFORMED_REQUEST on {@code body}, as survey-media spec 4.4 step 2 asks of a short or timed-out upload. Hidden
- * from the API contract: no client calls it.
+ * 400 MALFORMED_REQUEST on {@code body}, as survey-media spec 4.4 step 2 asks of a short or timed-out upload. It
+ * also writes the 400 of {@link UnreadableRequestExceptionHandler}. Hidden from the API contract: no client calls it.
  */
 @Hidden
 @RestController
