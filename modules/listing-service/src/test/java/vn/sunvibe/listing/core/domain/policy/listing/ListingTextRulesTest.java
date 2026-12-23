@@ -335,6 +335,27 @@ class ListingTextRulesTest {
         }
     }
 
+    /** The braille blank and the Hangul fillers of a full and of a half width read as the space they look like. */
+    @Test
+    void broken_characterThatLooksLikeASpace_verdictOfTheTextWithASpace() {
+        for (String text : List.of("nhatro@gmail.com", "nha-tro.vn", "xin zalo", "chính chủ", "100%", "0905123456",
+                "Phòng trọ mới, gần chợ.")) {
+            for (String blank : List.of("\u2800", "\u3164", "\uFFA0")) {
+                for (int index = 0; index <= text.length(); index++) {
+                    assertEquals(ListingTextRules.broken(new StringBuilder(text).insert(index, ' ').toString()),
+                            ListingTextRules.broken(new StringBuilder(text).insert(index, blank).toString()),
+                            text + " with " + Integer.toHexString(blank.charAt(0)) + " at " + index);
+                }
+            }
+        }
+        for (String blank : List.of("\u2800", "\u3164", "\uFFA0")) {
+            assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("xin" + blank + "zalo"));
+            assertEquals(EnumSet.of(RevisionRule.PHONE_NUMBER), ListingTextRules.broken("0905" + blank + "123456"));
+            assertEquals(ListingTextRules.broken("za lo"), ListingTextRules.broken("za" + blank + "lo"));
+            assertEquals(ListingTextRules.broken("abc .vn"), ListingTextRules.broken("abc" + blank + ".vn"));
+        }
+    }
+
     /** Characters next to the ones the copy leaves out or reads as a dot. */
     @Test
     void broken_otherMarksAndPunctuation_noLink() {
@@ -344,13 +365,14 @@ class ListingTextRulesTest {
         }
     }
 
-    /** The marks that show nothing of their own do not change a verdict, wherever they stand in the text. */
+    /** The characters that show nothing of their own do not change a verdict, wherever they stand in the text. */
     @Test
     void broken_markInsideAText_verdictOfTheTextWithoutIt() {
         for (String text : List.of("nhatro@gmail.com", "nha-tro.vn", "www.abc", "https://x", "@nhatro.abc", "zalo",
                 "chính chủ", Normalizer.normalize("chính chủ", Normalizer.Form.NFD), "100%", "0905 123 456",
                 "Phòng trọ mới, gần chợ.")) {
-            for (int mark : new int[]{0x034F, 0xFE00, 0xFE0F, 0xE0100, 0xE01EF}) {
+            for (int mark : new int[]{0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B, 0x180C, 0x180D, 0x180E, 0x180F,
+                    0x2065, 0xFE00, 0xFE0F, 0xFFF0, 0xFFF8, 0x11D45, 0x11D97, 0xE0000, 0xE0100, 0xE01EF, 0xE0FFF}) {
                 for (int index = 0; index <= text.length(); index++) {
                     String marked = new StringBuilder(text).insert(index, Character.toString(mark)).toString();
                     assertEquals(ListingTextRules.broken(text), ListingTextRules.broken(marked),
