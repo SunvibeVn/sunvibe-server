@@ -32,7 +32,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import vn.sunvibe.PostgresContainerConfig;
-import vn.sunvibe.StatementCounter;
+import vn.sunvibe.HibernateStatementCounter;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistAlreadyStartedException;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentDetails;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentKind;
@@ -88,7 +88,7 @@ import vn.sunvibe.survey.core.domain.repository.common.SurveySecurityEventDomain
 		"spring.flyway.enabled=true",
 		"spring.jpa.hibernate.ddl-auto=validate" })
 @ActiveProfiles("test")
-@Import({PostgresContainerConfig.class, StatementCounter.Config.class})
+@Import({PostgresContainerConfig.class, HibernateStatementCounter.Config.class})
 class ChecklistPersistencePostgresTest {
 
 	private static final String LEAD = "01JLEADCHECK1AAAAAAAAAAAAA";
@@ -418,7 +418,7 @@ class ChecklistPersistencePostgresTest {
 		SurveyChecklist checklist = started(visited(LEAD, 1), 1);
 		List<Map<ChecklistGroup, GroupState>> read = new java.util.ArrayList<>();
 
-		StatementCounter.Measured measured = StatementCounter.onThisThread(
+		HibernateStatementCounter.Measured measured = HibernateStatementCounter.onThisThread(
 				() -> read.add(groups.findAll(checklist.getId())));
 
 		assertEquals(7, read.get(0).size());

@@ -18,14 +18,16 @@ import org.springframework.web.context.request.RequestContextHolder;
  * thread, or those of the HTTP requests served meanwhile. Hibernate's own statistics count every thread of the
  * application, so a scheduled job that runs during a measurement adds its statements to the count. Statements left out
  * are kept, with their thread, so a failed assertion can show what else ran. Tests that use it import {@link Config}.
+ * The listing tests' {@code vn.sunvibe.property.StatementCounter} counts the JDBC executions of the calling thread
+ * through a wrapped DataSource and cannot see a request served on another thread; both may sit in one context.
  */
-public final class StatementCounter implements StatementInspector {
+public final class HibernateStatementCounter implements StatementInspector {
 
-	private static final StatementCounter INSTANCE = new StatementCounter();
+	private static final HibernateStatementCounter INSTANCE = new HibernateStatementCounter();
 
 	private final AtomicReference<Window> window = new AtomicReference<>();
 
-	private StatementCounter() {
+	private HibernateStatementCounter() {
 	}
 
 	/** The statements the calling thread prepares while {@code work} runs. */
@@ -100,7 +102,7 @@ public final class StatementCounter implements StatementInspector {
 	public static class Config {
 
 		@Bean
-		HibernatePropertiesCustomizer statementCounter() {
+		HibernatePropertiesCustomizer hibernateStatementCounter() {
 			return properties -> properties.put(AvailableSettings.STATEMENT_INSPECTOR, INSTANCE);
 		}
 	}

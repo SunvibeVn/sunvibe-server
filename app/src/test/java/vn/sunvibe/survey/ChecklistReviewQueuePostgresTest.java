@@ -23,7 +23,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import tools.jackson.databind.JsonNode;
-import vn.sunvibe.StatementCounter;
+import vn.sunvibe.HibernateStatementCounter;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -312,13 +312,13 @@ class ChecklistReviewQueuePostgresTest extends MediaApiTestBase {
 		TestUser reviewerOfOne = survey.user("Queue Counted Leader", "SALE_LEADER");
 		submitted(sale);
 		queue(reviewerOfOne, 0, 1);
-		long forOne = StatementCounter.ofRequests(() -> queue(reviewerOfOne, 0, 1)).statements();
+		long forOne = HibernateStatementCounter.ofRequests(() -> queue(reviewerOfOne, 0, 1)).statements();
 
 		submitted(sale);
 		submitted(sale);
 		submitted(sale);
 		List<JsonNode> page = new java.util.ArrayList<>();
-		StatementCounter.Measured forFour = StatementCounter.ofRequests(() -> {
+		HibernateStatementCounter.Measured forFour = HibernateStatementCounter.ofRequests(() -> {
 			statementsOnAnotherThread(2);
 			page.add(queue(reviewerOfOne, 0, 4));
 		});

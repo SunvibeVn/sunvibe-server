@@ -32,7 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import jakarta.persistence.EntityManagerFactory;
 
 import vn.sunvibe.PostgresContainerConfig;
-import vn.sunvibe.StatementCounter;
+import vn.sunvibe.HibernateStatementCounter;
 import vn.sunvibe.acquisition.core.application.shared.lock.IntakeLockPort;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
@@ -72,7 +72,7 @@ import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainReposito
 		"spring.flyway.enabled=true",
 		"spring.jpa.hibernate.ddl-auto=validate" })
 @ActiveProfiles("test")
-@Import({PostgresContainerConfig.class, StatementCounter.Config.class})
+@Import({PostgresContainerConfig.class, HibernateStatementCounter.Config.class})
 class AcquisitionPersistencePostgresTest {
 
 	/** Whole microseconds: PostgreSQL keeps no more, so a stored instant can be compared with the one saved. */
@@ -443,7 +443,7 @@ class AcquisitionPersistencePostgresTest {
 		OwnerLead lead = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.NEW, T0));
 		OwnerLead first = saveLead(plainLead("0901234567", "b", OwnerLeadStatus.NEW, T0));
 		OwnerLead second = saveLead(plainLead("0901234567", "c", OwnerLeadStatus.ON_HOLD, T0));
-		StatementCounter.Measured measured = StatementCounter.onThisThread(
+		HibernateStatementCounter.Measured measured = HibernateStatementCounter.onThisThread(
 				() -> candidates.saveAll(lead.getId(), List.of(first.getId(), second.getId()), T1));
 
 		assertEquals(2, measured.statements(),
