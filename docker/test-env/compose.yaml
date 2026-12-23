@@ -59,8 +59,8 @@ services:
     mem_limit: 2688m
     read_only: true
     tmpfs:
-      # The photo spool holds 16 bodies of 20 MiB at once, 320 (scripts/ops/README.md step B1; SV-069); the rest is for
-      # Tomcat and the JVM
+      # The survey photo spool holds 16 bodies of 20 MiB at once, 320 (scripts/ops/README.md step B1; SV-069); the rest
+      # is for Tomcat and the JVM. Another spool needs a mount of its own, and as much more mem_limit
       - /tmp:size=384m
     cap_drop:
       - ALL
