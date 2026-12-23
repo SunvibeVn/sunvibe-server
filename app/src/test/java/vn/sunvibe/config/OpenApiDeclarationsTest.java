@@ -91,8 +91,9 @@ class OpenApiDeclarationsTest {
 	}
 
 	/**
-	 * The security chain is asked itself, with a visitor's request for every operation of the contract. An operation
-	 * open to visitors may name the refresh cookie, never the access token.
+	 * The security chain is asked itself, with a visitor's request for every operation of the contract. An operation open to
+	 * visitors declares nothing, except that refresh and logout name the refresh cookie. The chain is all this reads: a role
+	 * asked by {@code @PreAuthorize} is held by {@code StaffRouteRoleTest}.
 	 */
 	@Test
 	void security_bearerAuthExactlyWhereTheChainAsksForASignIn() {
@@ -103,7 +104,9 @@ class OpenApiDeclarationsTest {
 			boolean open = visitorPasses(verb, path.getKey().replaceAll("\\{[^/]*}", "x"));
 			String declared = operation.getValue().path("security").toString();
 			answers.add(open);
-			if (open ? declared.contains("bearerAuth") : !declared.equals("[{\"bearerAuth\":[]}]")) {
+			String expected = !open ? "[{\"bearerAuth\":[]}]"
+					: path.getKey().startsWith("/api/v1/auth/session/") ? "[{\"refreshCookie\":[]}]" : "";
+			if (!declared.equals(expected)) {
 				wrong.add(verb + " " + path.getKey() + (open ? " is open to visitors" : " needs a sign-in")
 						+ " and declares " + (declared.isEmpty() ? "nothing" : declared));
 			}
@@ -111,10 +114,10 @@ class OpenApiDeclarationsTest {
 
 		assertThat(answers).as("operations with and without a sign-in were read").containsExactlyInAnyOrder(true, false);
 		assertThat(wrong).as("The contract declares bearerAuth for exactly the operations the security chain asks a sign-in"
-				+ " for (SV-249). OpenApiDeclarationConfig writes it, except under its prefixes for visitors: open a path"
-				+ " to visitors in SecurityConfig, under one of these prefixes, and leave @SecurityRequirement off the"
-				+ " controller. A test of one operation expects [{\"bearerAuth\":[]}] for a staff operation and no"
-				+ " security for a public one").isEmpty();
+				+ " for (SV-249); OpenApiDeclarationConfig writes it outside its prefixes for visitors. An operation that needs a"
+				+ " sign-in belongs outside these prefixes: move its path, and never open it in SecurityConfig to turn this test"
+				+ " green. An operation its spec opens to visitors has a path under one of them, its own line in SecurityConfig"
+				+ " and no @SecurityRequirement").isEmpty();
 	}
 
 	/** As {@code StaffRouteRoleTest} asks it; a request outside the chain passes, and so does one without an answer. */
