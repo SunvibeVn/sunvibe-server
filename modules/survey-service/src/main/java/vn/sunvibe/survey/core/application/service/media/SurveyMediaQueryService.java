@@ -190,7 +190,7 @@ public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
         int pending = (int) photos.stream().filter(SurveyMedia::isPending).count();
         MediaListView.Limits limits = new MediaListView.Limits(MediaFileRules.MAX_FILE_BYTES,
                 MediaLimits.MAX_SELECTED, selected.size(), MediaLimits.MAX_PENDING, pending);
-        ConditionContent g4Content = g4 == null ? null : (ConditionContent) g4.document().content();
+        ConditionContent g4Content = (ConditionContent) g4.document().content();
         return Optional.of(new MediaListView(checklistId, basis, uploadEnabled, row.paused(), serving, viewerCanHold,
                 limits, items.assemble(selected, viewerCanHold, revisionPhotos.carriedFrom(checklistId,
                         checklistNumbers(lead))),

@@ -1,13 +1,11 @@
 package vn.sunvibe.survey.core.application.service.checklist;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.core.application.command.checklist.RequalifyCommand;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
@@ -35,13 +33,10 @@ import vn.sunvibe.survey.core.domain.model.appointment.SurveyAppointment;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistRequalification;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklist;
 import vn.sunvibe.survey.core.domain.model.checklist.Violation;
-import vn.sunvibe.survey.core.domain.model.log.AccessResourceType;
-import vn.sunvibe.survey.core.domain.model.log.SurveyAccessLog;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyText;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 import vn.sunvibe.survey.core.domain.policy.checklist.ChecklistDateRules;
 import vn.sunvibe.survey.core.domain.policy.checklist.RequalificationPolicy;
-import vn.sunvibe.survey.core.domain.repository.common.SurveyAccessLogDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistRequalificationDomainRepository;
 import vn.sunvibe.survey.core.domain.model.lead.LeadStatus;
@@ -72,30 +67,28 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
 
     private final SurveyChecklistDomainRepository checklists;
     private final SurveyChecklistRequalificationDomainRepository requalifications;
-    private final SurveyAccessLogDomainRepository accessLogs;
     private final SurveyLeadPort leads;
     private final ChecklistContextLoader loader;
     private final SurveyRecordReader records;
     private final ChecklistViewAssembler views;
-    private final IdGenerator<Long> snowflakes;
+    private final ChecklistReviewSteps steps;
     private final TransactionTemplate markTransaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyChecklistRequalificationCommandService(SurveyChecklistDomainRepository checklists,
                                                         SurveyChecklistRequalificationDomainRepository requalifications,
-                                                        SurveyAccessLogDomainRepository accessLogs, SurveyLeadPort leads,
+                                                        SurveyLeadPort leads,
                                                         ChecklistContextLoader loader, SurveyRecordReader records,
                                                         ChecklistViewAssembler views,
-                                                        @Qualifier("Snowflake") IdGenerator<Long> snowflakes,
+                                                        ChecklistReviewSteps steps,
                                                         PlatformTransactionManager transactionManager) {
         this.checklists = checklists;
         this.requalifications = requalifications;
-        this.accessLogs = accessLogs;
         this.leads = leads;
         this.loader = loader;
         this.records = records;
         this.views = views;
-        this.snowflakes = snowflakes;
+        this.steps = steps;
         this.markTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction.setReadOnly(true);
@@ -152,8 +145,7 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
                 body.eventSource(), body.scope(), command.basisDate(), viewer.userId(), now, lead.statusName(),
                 target == LeadMoveTarget.KEEP ? lead.statusName() : target.name()));
         LeadMoveResult moved = move(lead, target, viewer, checklist, now);
-        accessLogs.save(SurveyAccessLog.create(snowflakes.generateId(), lead.leadId(), viewer.userId(), now,
-                AccessResourceType.CHECKLIST, checklist.getId().getValue()));
+        steps.logAccess(viewer, lead, checklist, now);
         return new Marked(checklist, lead.moved(moved.statusName(), moved.version(), moved.lastActivityAt()),
                 locked.ofLead(), moved.entry());
     }

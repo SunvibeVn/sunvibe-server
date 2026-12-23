@@ -19,8 +19,10 @@ import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadHistoryEntry;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMove;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMoveEvent;
+import vn.sunvibe.survey.core.application.shared.external.lead.LeadMoveRefusedException;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMoveResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMoveTarget;
+import vn.sunvibe.survey.core.application.shared.external.lead.LeadVersionConflictException;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyLeadPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.external.staff.SurveyorDirectoryPort;
@@ -168,12 +170,23 @@ public class ChecklistDecider {
                 command.failedKindOrNull(), body.reason(), body.notes(), body.limitations(), viewer.userId(), now,
                 lead.statusName(), target == LeadMoveTarget.KEEP ? lead.statusName() : target.name(),
                 body.rejections()));
-        LeadMoveResult moved = leads.apply(lead.leadId(), lead.version(), new LeadMove(LeadMoveEvent.CHECKLIST_REVIEWED,
-                target, viewer.userId(), checklist.getId().getValue(), checklist.getChecklistNo(), now,
-                detail(command), closeReason(command, checklist)));
+        LeadMoveResult moved = move(lead, new LeadMove(LeadMoveEvent.CHECKLIST_REVIEWED, target, viewer.userId(),
+                checklist.getId().getValue(), checklist.getChecklistNo(), now, detail(command),
+                closeReason(command, checklist)));
         steps.logAccess(viewer, lead, checklist, now);
         return new Decided(checklist, lead.moved(moved.statusName(), moved.version(), moved.lastActivityAt()),
                 locked.ofLead(), moved.entry());
+    }
+
+    /** The lead is locked and its status checked, so neither refusal is expected; both answer 409, never 500. */
+    private LeadMoveResult move(LeadFacts lead, LeadMove move) {
+        try {
+            return leads.apply(lead.leadId(), lead.version(), move);
+        } catch (LeadVersionConflictException e) {
+            throw new SurveyConcurrentModificationException("expectedVersion");
+        } catch (LeadMoveRefusedException e) {
+            throw new ChecklistDecisionNotAllowedException(List.of("lead.status"));
+        }
     }
 
     /** The texts of a decision, cleaned (survey-checklist submission spec A-10), with its photo marks. */

@@ -16,8 +16,6 @@ import java.util.List;
  */
 public final class ChecklistInputs {
 
-    public static final int TEXT_MAX = 500;
-
     private ChecklistInputs() {
     }
 
@@ -60,7 +58,7 @@ public final class ChecklistInputs {
 
     private static String text(String path, String value, List<Violation> violations) {
         try {
-            return SurveyText.require(path, value, TEXT_MAX);
+            return SurveyText.require(path, value, SurveyText.REASON_MAX);
         } catch (InvalidSurveyValueException e) {
             violations.add(new Violation(path, e.getMessage()));
             return null;

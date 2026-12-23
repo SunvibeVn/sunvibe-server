@@ -34,6 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.auth.core.domain.model.user.enums.RoleName;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
+import vn.sunvibe.shared.logging.LogText;
 import vn.sunvibe.shared.web.MediaContentPaths;
 import vn.sunvibe.auth.core.infrastructure.security.filter.JWTRequestFilter;
 
@@ -150,7 +151,7 @@ public class SecurityConfig {
     @Bean
     public AuthenticationEntryPoint authenticationEntryPoint(JsonMapper jsonMapper) {
         return (request, response, authException) -> {
-            log.warn("Unauthorized request to {}", request.getRequestURI());
+            log.warn("Unauthorized request to {}", LogText.of(request.getRequestURI()));
             writeSecurityError(jsonMapper, request, response, HttpServletResponse.SC_UNAUTHORIZED,
                     ErrorCode.UNAUTHORIZED, UNAUTHORIZED_MESSAGE);
         };
@@ -160,7 +161,7 @@ public class SecurityConfig {
     @Bean
     public AccessDeniedHandler accessDeniedHandler(JsonMapper jsonMapper) {
         return (request, response, accessDeniedException) -> {
-            log.warn("Access denied to {}", request.getRequestURI());
+            log.warn("Access denied to {}", LogText.of(request.getRequestURI()));
             writeSecurityError(jsonMapper, request, response, HttpServletResponse.SC_FORBIDDEN, ErrorCode.FORBIDDEN,
                     FORBIDDEN_MESSAGE);
         };

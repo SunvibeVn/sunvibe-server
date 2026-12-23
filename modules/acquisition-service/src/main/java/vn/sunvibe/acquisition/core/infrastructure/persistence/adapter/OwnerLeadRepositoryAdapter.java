@@ -71,6 +71,12 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
     }
 
     @Override
+    public Optional<OwnerLead> findAssignedByIdForUpdate(OwnerLeadId id, String assigneeUserId) {
+        return jpaRepository.findForNoKeyUpdateByIdAndAssignedUserId(id.getValue(), assigneeUserId)
+                .map(mapper::toDomain);
+    }
+
+    @Override
     public List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, String assigneeUserId) {
         // A null would mean "assigned to nobody" to the derived query
         return cycles(jpaRepository.findByStatusInAndAssignedUserId(statuses,

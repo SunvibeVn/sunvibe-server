@@ -210,4 +210,13 @@ public class SurveyAppointmentEntity {
     @Version
     @Column(name = "version", nullable = false)
     private Long version;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyAppointmentEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyAppointmentEntityBuilder[hidden]";
+        }
+    }
 }

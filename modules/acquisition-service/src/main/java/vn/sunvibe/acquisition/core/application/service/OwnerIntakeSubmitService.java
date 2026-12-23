@@ -62,9 +62,8 @@ import java.util.function.Supplier;
 @Transactional(isolation = Isolation.READ_COMMITTED)
 public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
 
-    // acquisition-owner-intake BR-10: a key replays its first result for 24 hours; the same phone, intent, ward and
-    // address within 5 minutes is the same submission
-    private static final Duration KEY_LIFETIME = Duration.ofHours(24);
+    // acquisition-owner-intake BR-10: the same phone, intent, ward and address within 5 minutes is the same submission;
+    // how long a key replays its first result is IdempotencyKeyCleanupService.KEY_LIFETIME, which also deletes the key
     private static final Duration REPEAT_WINDOW = Duration.ofMinutes(5);
     private static final int REQUEST_CODE_ATTEMPTS = 3;
 
@@ -150,7 +149,7 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
             Optional<IdempotencyRecord> stored = idempotencyKeys.findByKey(key);
             if (stored.isPresent()) {
                 IdempotencyRecord record = stored.get();
-                if (record.isOlderThan(KEY_LIFETIME, now)) {
+                if (record.isOlderThan(IdempotencyKeyCleanupService.KEY_LIFETIME, now)) {
                     idempotencyKeys.deleteByKey(key);
                 } else if (record.requestHash().equals(requestHash)) {
                     return new OwnerIntakeResult(requestCodeOf(record.leadId()), true);

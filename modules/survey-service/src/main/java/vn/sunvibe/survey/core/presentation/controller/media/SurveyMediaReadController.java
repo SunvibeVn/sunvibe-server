@@ -4,7 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.SocketTimeoutException;
-import java.time.Instant;
+import java.time.Duration;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -21,6 +21,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -34,6 +35,7 @@ import org.springframework.web.util.DisconnectedClientHelper;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.survey.core.application.exception.media.MediaMethodNotAllowedException;
 import vn.sunvibe.survey.core.application.query.media.MediaRead;
+import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.usecase.media.SurveyMediaReadUseCase;
 import vn.sunvibe.survey.core.presentation.resolver.SurveyViewerResolver;
 
@@ -55,18 +57,28 @@ public class SurveyMediaReadController {
     public static final String READ = "/survey-media/{mediaId}/content/{variant}";
 
     private static final int CHUNK = 64 * 1024;
-    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(runnable -> {
+
+    private final SurveyMediaReadUseCase readUseCase;
+    private final SurveyViewerResolver viewerResolver;
+    private final MediaClock clock;
+    /** Ends stalled and late streams; owned here and never a bean, so Boot's default scheduler stays (plan PD-4). */
+    private final ScheduledExecutorService watchdogs = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "media-read-watchdog");
         thread.setDaemon(true);
         return thread;
     });
 
-    private final SurveyMediaReadUseCase readUseCase;
-    private final SurveyViewerResolver viewerResolver;
-
-    public SurveyMediaReadController(SurveyMediaReadUseCase readUseCase, SurveyViewerResolver viewerResolver) {
+    public SurveyMediaReadController(SurveyMediaReadUseCase readUseCase, SurveyViewerResolver viewerResolver,
+                                     MediaClock clock) {
         this.readUseCase = readUseCase;
         this.viewerResolver = viewerResolver;
+        this.clock = clock;
+    }
+
+    /** Beans end after the web server has stopped, so no new stream asks for a watchdog; a last one checks between chunks. */
+    @PreDestroy
+    void stop() {
+        watchdogs.shutdownNow();
     }
 
     /**
@@ -147,21 +159,26 @@ public class SurveyMediaReadController {
 
     /**
      * survey-media spec A-25: copies the variant, closing the store stream when no chunk was written for the no-progress timeout or
-     * the deadline passed; the answer then ends early and the client sees an incomplete body. Package-private for its
-     * unit test.
+     * the deadline passed; the answer then ends early and the client sees an incomplete body. The clock that set the
+     * deadline says once how much time is left; from there elapsed time counts, whatever happens to the wall clock.
+     * Package-private for its unit test.
      */
-    static void stream(MediaRead read, OutputStream out) throws IOException {
-        AtomicLong lastProgress = new AtomicLong(System.nanoTime());
+    void stream(MediaRead read, OutputStream out) throws IOException {
+        long started = System.nanoTime();
+        long allowedNanos = Duration.between(clock.now(), read.deadline()).toNanos();
+        AtomicLong lastProgress = new AtomicLong(started);
         long noProgressNanos = read.noProgressTimeout().toNanos();
         AtomicBoolean watchdogFired = new AtomicBoolean();
-        ScheduledFuture<?> watchdog = WATCHDOG.scheduleAtFixedRate(() -> {
-            if (System.nanoTime() - lastProgress.get() > noProgressNanos || Instant.now().isAfter(read.deadline())) {
+        ScheduledFuture<?> watchdog = watchdogs.scheduleAtFixedRate(() -> {
+            if (System.nanoTime() - lastProgress.get() > noProgressNanos
+                    || System.nanoTime() - started > allowedNanos) {
                 // survey-media spec A-25: end the store stream only; the request thread releases the slots when it returns
                 watchdogFired.set(true);
                 read.abortContent();
             }
         }, 200, 200, TimeUnit.MILLISECONDS);
         IOException clientWriteFailure = null;
+        boolean completed = false;
         try {
             InputStream in = read.content();
             byte[] buffer = new byte[CHUNK];
@@ -173,7 +190,7 @@ public class SurveyMediaReadController {
                     throw e;
                 }
                 lastProgress.set(System.nanoTime());
-                if (Instant.now().isAfter(read.deadline())) {
+                if (System.nanoTime() - started > allowedNanos) {
                     throw new IOException("The survey photo stream passed its deadline.");
                 }
             }
@@ -183,6 +200,7 @@ public class SurveyMediaReadController {
                 clientWriteFailure = e;
                 throw e;
             }
+            completed = true;
         } catch (IOException e) {
             if (e == clientWriteFailure && !watchdogFired.get()
                     && DisconnectedClientHelper.isClientDisconnectedException(e)
@@ -195,6 +213,11 @@ public class SurveyMediaReadController {
             throw new IOException("The survey photo stream of " + read.mediaId() + " stopped.");
         } finally {
             watchdog.cancel(false);
+            if (!completed) {
+                // survey-media spec A-25: drop the store stream before the read is closed, which would read the rest of
+                // the photo first; when the store itself failed, this changes nothing
+                read.abortContent();
+            }
         }
     }
 }
