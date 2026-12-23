@@ -15,6 +15,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingHistoryEntry;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.presentation.dto.response.ListingHistoryItemResponse;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -183,6 +184,20 @@ class ListingHistoryQueryServiceTest {
         assertAll(
                 () -> assertTrue(transactional.readOnly()),
                 () -> assertEquals(Isolation.REPEATABLE_READ, transactional.isolation()));
+    }
+
+    /** SV-375 (2), listing-publish US-10 AC-4: a staff name is private; neither row of the history prints it. */
+    @Test
+    void toString_viewAndResponseRows_noStaffName() {
+        ListingHistoryView.Item item = new ListingHistoryView.Item(ListingHistoryAction.CREATED, 3, "Nguyễn Văn An",
+                false, CREATED);
+        ListingHistoryItemResponse response = new ListingHistoryItemResponse("CREATED", 3, "STAFF", "Nguyễn Văn An",
+                CREATED);
+
+        assertAll(
+                () -> assertFalse(new ListingHistoryView(List.of(item), false, null).toString().contains("Nguyễn")),
+                () -> assertFalse(response.toString().contains("Nguyễn")),
+                () -> assertTrue(item.toString().contains("CREATED") && response.toString().contains("CREATED")));
     }
 
     // ---- fixtures
