@@ -5,12 +5,14 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionRule;
 
+import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -176,6 +178,56 @@ class ListingTextRulesTest {
         for (String text : List.of("www.abc.vn", "https://x", "nha-tro-abc.com", "facebook.com/abc", "HTTP://X.Y")) {
             assertTrue(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
         }
+    }
+
+    /** What reads as an e-mail address, and what does not, whatever stands around it. */
+    @Test
+    void broken_emailForms_sameVerdict() {
+        for (String text : List.of("a@b.c", "a@b.c.d.e.vn", "x a@b-c.vn.", "%@b.vn", "-@-.-", "a@@b.vn c@d.e", "đ@é.ư",
+                "a@b.c@d", "a@b..c d@e.f", "a@b.c..d", "ａ@ｂ．ｃ", "a@\u33C2",
+                "+@b.vn", "_@b.vn", ".@b.vn", "1@b.vn", "a@1.vn", "a@b.1")) {
+            assertTrue(ListingTextRules.broken(text).contains(RevisionRule.EMAIL), text);
+        }
+        for (String text : List.of("a@b", "@b.vn", "a @b.vn", "a@ b.vn", "a@.vn", "a@b.", "a@b..vn", "a@b_c.vn", "(@b.vn",
+                "a@b .vn", "a@b,c.vn")) {
+            assertFalse(ListingTextRules.broken(text).contains(RevisionRule.EMAIL), text);
+        }
+    }
+
+    /** What reads as a link, and what does not: the first labels of a host, its ending and the character before it. */
+    @Test
+    void broken_linkForms_sameVerdict() {
+        for (String text : List.of("a.vn", "a.b.c.d.vn", "a.vn.b", "a.vn-b", "a.vn_b", "a.vn..", "a.vn/b", "(a.co)", "-.vn",
+                "a.vnx.com", "a.b..c d.vn", "a..b,c.vn", "đ.é.vn", "a.me.b", "1.vn", "www.\u0301", "http://-", "x@ a.vn",
+                "a.b1.vn", "a.b-c.vn")) {
+            assertTrue(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
+        }
+        for (String text : List.of("a.vnx", "a.vn1", "a.vnđ", "a..vn", ".vn", ".a.vn", "_a.vn", "a@b.vn", "a@b.c.vn",
+                "a_b.vn", "a. vn", "a .vn", "vn", "com.a", "www. a", "http:// a", "\u33C2",
+                "_1a.vn", "_-a.vn")) {
+            assertFalse(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
+        }
+    }
+
+    @Test
+    void broken_everyListedEnding_link() {
+        for (String ending : List.of("vn", "com", "net", "org", "info", "biz", "me", "io", "co", "asia", "xyz", "online",
+                "site", "top", "shop", "app", "link")) {
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken("a." + ending), ending);
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken("a.b." + ending + "."), ending);
+            assertFalse(ListingTextRules.broken("a." + ending + "1").contains(RevisionRule.LINK), ending);
+        }
+    }
+
+    /** The longest description, in characters that count more than once in the copy, gets its verdict. */
+    @Test
+    void broken_longestDescription_verdict() {
+        String wide = "\u33C2";
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken(wide.repeat(3000)));
+            assertEquals(EnumSet.of(RevisionRule.EMAIL), ListingTextRules.broken("a@" + wide.repeat(2998)));
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken(wide.repeat(2998) + "vn"));
+        });
     }
 
     @Test

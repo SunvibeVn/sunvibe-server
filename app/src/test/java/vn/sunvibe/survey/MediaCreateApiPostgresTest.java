@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -481,6 +482,20 @@ class MediaCreateApiPostgresTest extends MediaApiTestBase {
 		assertEquals(201, inSpace.status(), inSpace.rawBody());
 		assertEquals("P101", inSpace.body().path("media").path("spaceCodeAtUpload").asString());
 		assertEquals("Phòng chính", inSpace.body().path("media").path("caption").asString());
+	}
+
+	/** SV-248: a photo keeps the code of its space as the checklist stores it, in NFC. */
+	@Test
+	void spaceWithVietnameseCode_photoKeepsTheStoredCode() throws Exception {
+		Draft draft = draft(saleA);
+		checklists.saved(saleA, draft.id(), "identification", c -> c.setAll(checklists.identification("WHOLE",
+				checklists.space(SPACE, Normalizer.normalize("Tầng trệt", Normalizer.Form.NFD)))));
+
+		Result inSpace = media.create(saleA, draft.id(), MediaApiTestSupport.body(MediaApiTestSupport.newKey(), SPACE,
+				"MAIN_SPACE", null, 1000L, MediaApiTestSupport.sha("vietnamese-code")));
+
+		assertEquals(201, inSpace.status(), inSpace.rawBody());
+		assertEquals("Tầng trệt", inSpace.body().path("media").path("spaceCodeAtUpload").asString());
 	}
 
 	@Test

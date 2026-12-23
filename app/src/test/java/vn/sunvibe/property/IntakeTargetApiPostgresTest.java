@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -171,6 +172,26 @@ class IntakeTargetApiPostgresTest extends IntakeApiTestBase {
 		ownedProperty(ready, "HOUSE");
 
 		assertEquals(1, search(sale, ready.leadId(), "q=" + urlEncoded("bach dang")).body().path("totalElements").asInt());
+	}
+
+	/** property-create A-6: q finds a property by the code of a unit, whatever the case. */
+	@Test
+	void search_matchesUnitCode_ignoringCase() throws Exception {
+		Ready ready = readyHouse();
+		unit(ownedProperty(ready, "HOUSE"), "KX-9P", "AVAILABLE");
+
+		assertEquals(1, search(sale, ready.leadId(), "q=" + urlEncoded("kx-9p")).body().path("totalElements").asInt());
+		assertEquals(0, search(sale, ready.leadId(), "q=" + urlEncoded("kx-9q")).body().path("totalElements").asInt());
+	}
+
+	/** SV-248: the code of a unit may hold Vietnamese letters; case and the form they are typed in do not matter. */
+	@Test
+	void search_matchesUnitCode_withVietnameseLetters() throws Exception {
+		Ready ready = readyHouse();
+		unit(ownedProperty(ready, "HOUSE"), "Phòng Đôi 9", "AVAILABLE");
+
+		String typed = Normalizer.normalize("PHÒNG ĐÔI 9", Normalizer.Form.NFD);
+		assertEquals(1, search(sale, ready.leadId(), "q=" + urlEncoded(typed)).body().path("totalElements").asInt());
 	}
 
 	@Test

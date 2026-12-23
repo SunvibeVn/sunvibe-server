@@ -26,10 +26,10 @@ import vn.sunvibe.survey.core.domain.model.checklist.TemplateV1;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsContent;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsSpace;
 import vn.sunvibe.shared.text.PhoneNumberDetector;
+import vn.sunvibe.survey.core.domain.policy.common.SurveyText;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -52,11 +52,20 @@ import java.util.regex.Pattern;
  */
 public final class TemplateV1Rules {
 
-    /** survey-checklist US-1 AC-3: a space code is 1..20 of these characters. */
-    private static final Pattern SPACE_CODE = Pattern.compile("[A-Za-z0-9 ._/-]{1,20}");
+    /**
+     * survey-checklist US-1 AC-3: a space code is 1..20 of these characters, counted in NFC, so that a Sale can type what
+     * stands on the door ("Phòng 101"): A-Z with or without Vietnamese marks, digits, space and {@code . _ / -}. The
+     * marked letters are listed, not taken as the Latin script: that also holds full-width letters, ligatures and
+     * letters that only look like a Vietnamese one.
+     */
+    private static final Pattern SPACE_CODE = Pattern.compile("[A-Za-z0-9 ._/"
+            + "ÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ-]{1,20}");
     public static final int MAX_SPACES = 50;
     private static final BigDecimal MIN_AREA = new BigDecimal("0.1");
     private static final BigDecimal MAX_AREA = new BigDecimal("99999.9");
+
+    /** The longest space code. */
+    private static final int MAX_CODE = 20;
 
     private TemplateV1Rules() {
     }
@@ -194,9 +203,10 @@ public final class TemplateV1Rules {
     }
 
     private static String code(BodyChecker check, String path, String value) {
-        String code = value == null ? null : Normalizer.normalize(value, Normalizer.Form.NFC).strip();
+        String code = SurveyText.clean(value, MAX_CODE);
         if (code == null || !SPACE_CODE.matcher(code).matches()) {
-            check.add(path, path + " must be 1 to 20 of the letters A-Z, digits, space, '.', '_', '/' or '-'.");
+            check.add(path, path + " must be 1 to 20 of the letters A-Z, with Vietnamese marks or without, digits, space,"
+                    + " '.', '_', '/' or '-'.");
             return null;
         }
         if (PhoneNumberDetector.containsVietnamesePhoneNumber(code)) {

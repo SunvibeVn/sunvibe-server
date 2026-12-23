@@ -29,13 +29,20 @@ public final class ListingTextRules {
 
     private static final Pattern PHONE_DIGITS = Pattern.compile("0\\d{9}|84\\d{9}");
 
+    /** One character before the at sign, a label, a dot and one character of the next label are an e-mail address. */
     private static final Pattern EMAIL =
-            Pattern.compile("[\\p{L}\\p{Nd}._%+\\-]+@[\\p{L}\\p{Nd}\\-]+(?:\\.[\\p{L}\\p{Nd}\\-]+)+");
+            Pattern.compile("[\\p{L}\\p{Nd}._%+\\-]@[\\p{L}\\p{Nd}\\-]++\\.[\\p{L}\\p{Nd}\\-]");
 
-    /** A scheme or www., or a host ending in a listed top-level domain; an e-mail's domain is not a second link. */
+    private static final String TOP_LEVEL_DOMAIN =
+            "(?:vn|com|net|org|info|biz|me|io|co|asia|xyz|online|site|top|shop|app|link)(?![\\p{L}\\p{Nd}])";
+
+    /**
+     * A scheme or www., or a host ending in a listed top-level domain; an e-mail's domain is not a second link. The
+     * labels before the first such ending are read without going back.
+     */
     private static final Pattern LINK = Pattern.compile("(?:https?://|www\\.)\\S"
-            + "|(?<![\\p{L}\\p{Nd}@._\\-])[\\p{L}\\p{Nd}\\-]+(?:\\.[\\p{L}\\p{Nd}\\-]+)*"
-            + "\\.(?:vn|com|net|org|info|biz|me|io|co|asia|xyz|online|site|top|shop|app|link)(?![\\p{L}\\p{Nd}])");
+            + "|(?<![\\p{L}\\p{Nd}@._\\-])[\\p{L}\\p{Nd}\\-]++"
+            + "(?:\\.(?!" + TOP_LEVEL_DOMAIN + ")[\\p{L}\\p{Nd}\\-]++)*+\\." + TOP_LEVEL_DOMAIN);
 
     private static final List<String> PLATFORM_WORDS = List.of("zalo", "facebook", "fb", "messenger", "telegram",
             "viber", "skype", "tiktok", "instagram", "wechat", "whatsapp", "youtube");
