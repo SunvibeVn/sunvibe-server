@@ -20,6 +20,6 @@ public class IdempotencyKeyCleanupJob {
     @Scheduled(cron = "${app.acquisition.idempotency-cleanup-cron:0 30 4 * * *}")
     public void purgeExpiredIdempotencyKeys() {
         int deleted = idempotencyKeyCleanupUseCase.purgeExpired();
-        log.info("Purged {} expired owner intake idempotency keys", deleted);
+        log.info("Purged {} expired idempotency keys", deleted);
     }
 }

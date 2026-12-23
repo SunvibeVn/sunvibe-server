@@ -18,8 +18,17 @@ public interface OwnerLeadActivityDomainRepository {
 
     void save(OwnerLeadActivity activity);
 
+    Optional<OwnerLeadActivity> findById(long id);
+
     /** The history of one lead, oldest first. */
     List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId);
+
+    /**
+     * At most {@code limit} rows of one lead, newest first (time, then id), with the number of all its rows. Starts
+     * after the row {@code beforeIdOrNull}, or at the newest when it is null; an id that is no row of this lead gives
+     * no item, whether another lead has it or none.
+     */
+    LeadActivitySlice findNewestFirst(OwnerLeadId leadId, Long beforeIdOrNull, int limit);
 
     /**
      * The latest activity time of each given lead, in one query. A lead without any activity is absent from the map;

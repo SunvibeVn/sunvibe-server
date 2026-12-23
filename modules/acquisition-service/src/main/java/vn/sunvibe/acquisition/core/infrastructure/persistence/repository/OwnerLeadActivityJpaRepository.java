@@ -1,5 +1,6 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.repository;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +11,7 @@ import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadAc
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Spring Data JPA Repository Interface - used by OwnerLeadActivityRepositoryAdapter
@@ -20,6 +22,28 @@ public interface OwnerLeadActivityJpaRepository extends JpaRepository<OwnerLeadA
 
     // The Snowflake id grows with time, so it orders activities of the same instant
     List<OwnerLeadActivityEntity> findByLeadIdOrderByOccurredAtAscIdAsc(String leadId);
+
+    // The newest rows and the number of all rows in one statement: a row committed between two statements would be
+    // counted and not shown, so every row number the page derives from the count would be off by one
+    @Query("select a as activity, (select count(b) from OwnerLeadActivityEntity b where b.leadId = :leadId) as total"
+            + " from OwnerLeadActivityEntity a where a.leadId = :leadId"
+            + " order by a.occurredAt desc, a.id desc")
+    List<CountedActivity> findNewest(@Param("leadId") String leadId, Limit limit);
+
+    /**
+     * Same, only the rows after the one with this time and id. The first condition alone bounds the range of the
+     * (lead_id, occurred_at) index; the second one splits the rows of that very time.
+     */
+    @Query("select a as activity, (select count(b) from OwnerLeadActivityEntity b where b.leadId = :leadId) as total"
+            + " from OwnerLeadActivityEntity a where a.leadId = :leadId and a.occurredAt <= :occurredAt"
+            + " and (a.occurredAt < :occurredAt or a.id < :id)"
+            + " order by a.occurredAt desc, a.id desc")
+    List<CountedActivity> findNewestAfterRow(@Param("leadId") String leadId, @Param("occurredAt") Instant occurredAt,
+                                             @Param("id") Long id, Limit limit);
+
+    Optional<OwnerLeadActivityEntity> findByIdAndLeadId(Long id, String leadId);
+
+    long countByLeadId(String leadId);
 
     /** One row per lead that has activities: the lead id and its largest occurredAt. */
     @Query("select a.leadId as leadId, max(a.occurredAt) as latest from OwnerLeadActivityEntity a"
@@ -53,6 +77,13 @@ public interface OwnerLeadActivityJpaRepository extends JpaRepository<OwnerLeadA
         String getFromAssigneeId();
 
         String getToAssigneeId();
+    }
+
+    /** A row and the number of rows of its lead. */
+    interface CountedActivity {
+        OwnerLeadActivityEntity getActivity();
+
+        long getTotal();
     }
 
     interface LatestActivity {

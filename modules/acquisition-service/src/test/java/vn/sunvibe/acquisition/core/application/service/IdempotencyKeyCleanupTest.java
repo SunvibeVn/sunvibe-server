@@ -3,12 +3,15 @@ package vn.sunvibe.acquisition.core.application.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.acquisition.core.domain.model.idempotency.IdempotencyRecord;
+import vn.sunvibe.acquisition.core.domain.model.idempotency.NoteIdempotencyRecord;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryIdempotencyKeyRepository;
+import vn.sunvibe.acquisition.core.testsupport.InMemoryNoteIdempotencyKeyRepository;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,13 +26,15 @@ class IdempotencyKeyCleanupTest {
     private static final String HASH = "a".repeat(64);
 
     private InMemoryIdempotencyKeyRepository keys;
+    private InMemoryNoteIdempotencyKeyRepository noteKeys;
     private IdempotencyKeyCleanupService service;
     private Instant now;
 
     @BeforeEach
     void setUp() {
         keys = new InMemoryIdempotencyKeyRepository();
-        service = new IdempotencyKeyCleanupService(keys);
+        noteKeys = new InMemoryNoteIdempotencyKeyRepository();
+        service = new IdempotencyKeyCleanupService(keys, noteKeys);
         now = AppClock.currentUTC();
     }
 
@@ -58,5 +63,18 @@ class IdempotencyKeyCleanupTest {
 
         assertEquals(0, deleted);
         assertEquals(2, keys.size());
+    }
+
+    /** History-pages spec HP-17: the keys of notes live as long, and the count covers both kinds. */
+    @Test
+    void purgeExpired_noteKeys_deletesOnlyThoseOlderThan24h() {
+        keys.save(new IdempotencyRecord("old-key-0001", HASH, OwnerLeadId.generate(), now.minus(Duration.ofHours(25))));
+        noteKeys.save(new NoteIdempotencyRecord("01SALE", "old-note-01", HASH, 1L, now.minus(Duration.ofHours(25))));
+        noteKeys.save(new NoteIdempotencyRecord("01SALE", "new-note-01", HASH, 2L, now.minus(Duration.ofHours(23))));
+
+        int deleted = service.purgeExpired();
+
+        assertEquals(2, deleted);
+        assertEquals(List.of("new-note-01"), noteKeys.all().stream().map(NoteIdempotencyRecord::key).toList());
     }
 }

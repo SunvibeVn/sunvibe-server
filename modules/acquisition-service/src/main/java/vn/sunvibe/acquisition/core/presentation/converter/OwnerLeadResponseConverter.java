@@ -3,6 +3,7 @@ package vn.sunvibe.acquisition.core.presentation.converter;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.acquisition.core.application.query.AssignLeadsResult;
 import vn.sunvibe.acquisition.core.application.query.IntentChangeView;
+import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityView;
 import vn.sunvibe.acquisition.core.application.query.LeadNoteResult;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadDetail;
@@ -10,6 +11,7 @@ import vn.sunvibe.acquisition.core.application.query.OwnerLeadSummary;
 import vn.sunvibe.acquisition.core.application.query.SaleTerritoryView;
 import vn.sunvibe.acquisition.core.domain.repository.PageResult;
 import vn.sunvibe.acquisition.core.presentation.dto.response.AssignLeadsResponse;
+import vn.sunvibe.acquisition.core.presentation.dto.response.LeadActivityPageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadActivityResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadNoteResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadPageResponse;
@@ -60,6 +62,11 @@ public class OwnerLeadResponseConverter {
                         .toList(),
                 lead.activities().stream().map(this::toActivity).toList(),
                 lead.intentChanges().stream().map(OwnerLeadResponseConverter::toIntentChange).toList());
+    }
+
+    public LeadActivityPageResponse toActivityPage(LeadActivityPageView page) {
+        return new LeadActivityPageResponse(page.items().stream().map(this::toActivity).toList(),
+                page.totalElements(), page.hasMore(), page.nextCursor());
     }
 
     public LeadActivityResponse toActivity(LeadActivityView activity) {
