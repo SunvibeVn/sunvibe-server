@@ -64,7 +64,7 @@ try {
     Start-Api
 }
 finally {
-    Remove-Mailpit
     foreach ($name in $settings.Keys) { Set-Item "Env:$name" $settingsBefore[$name] }
+    Remove-Mailpit
     Write-Host 'auth e2e: stopped; Mailpit removed'
 }

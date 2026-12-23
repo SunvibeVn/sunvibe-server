@@ -14,12 +14,13 @@ const DOCKER = `#!/usr/bin/env bash
 echo "$*" >> "$STUB_DOCKER_LOG"
 if [ "$1" = rm ]; then echo "Error response from daemon: No such container" >&2; exit 1; fi
 if [ "$1 $4" = "compose up" ] && [ -n "\${STUB_TERM:-}" ]; then kill -TERM "$PPID"; fi
-if [ "$1" = run ] && [ -n "\${STUB_TERM_AT_RUN:-}" ]; then kill -TERM "$PPID"; fi
+if [ "$1" = run ] && [ -n "\${STUB_SIGNAL_AT_RUN:-}" ]; then kill -"$STUB_SIGNAL_AT_RUN" "$PPID"; fi
 if [ "$1" = run ] && [ -n "\${STUB_RUN_FAILS:-}" ]; then echo "port is already allocated" >&2; exit 125; fi
 `;
 
 const GRADLEW = `#!/usr/bin/env bash
 echo "mail $MAIL_HOST $MAIL_PORT $MAIL_SMTP_AUTH $MAIL_STARTTLS $MAIL_FROM"
+echo "auth \${AUTH_PHONE_MODE:-} \${SMS_PROVIDER:-} \${AUTH_PHONE_LEGACY_LOGIN_UNTIL:-}"
 `;
 
 function run(name, env = {}) {
@@ -84,23 +85,26 @@ test("authRunner_api_sendsItsMailToMailpit_andMailpitIsRemoved", () => {
   const result = run("run-e2e-auth-api.sh");
 
   assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^auth off log/m, "the phone channel and the SMS sender reach the API");
   assert.match(result.output, /^mail localhost 1025 false false e2e@sunvibe\.test$/m);
   assert.match(result.docker[1], /^run -d --rm --name sunvibe-e2e-mailpit -p 127\.0\.0\.1:1025:1025 -p 127\.0\.0\.1:8025:8025 axllent\/mailpit:/);
   assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["rm", "run", "rm"], result.docker.join("\n"));
 });
 
-test("authRunner_stoppedWhileItStarts_cleansUpOnceAndGoesNoFurther", () => {
-  const result = run("run-e2e-auth-api.sh", { STUB_TERM_AT_RUN: "1" });
+for (const [signal, status] of [["TERM", 143], ["INT", 130]]) {
+  test(`authRunner_stoppedWhileItStarts_cleansUpOnceAndGoesNoFurther (${signal})`, () => {
+    const result = run("run-e2e-auth-api.sh", { STUB_SIGNAL_AT_RUN: signal });
 
-  assert.equal(result.status, 143, result.output);
-  assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["rm", "run", "rm"], result.docker.join("\n"));
-  assert.doesNotMatch(result.output, /^mail /m);
-});
+    assert.equal(result.status, status, result.output);
+    assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["rm", "run", "rm"], result.docker.join("\n"));
+    assert.doesNotMatch(result.output, /^mail /m);
+  });
+}
 
 // One release, by tag and digest, wherever a script or a guide starts Mailpit: a place left behind keeps its known flaws
 test("mailpitImage_everyPlaceThatNamesIt_pinsTheSameTagAndDigest", () => {
-  const found = spawnSync("git", ["grep", "-oE", "axllent/mailpit[^[:space:]'\"`]*", "--", ".", ":!scripts/tests"],
-    { cwd: REPO_DIR, encoding: "utf8" });
+  const found = spawnSync("git", ["grep", "--no-line-number", "--no-column", "--no-color", "-oE",
+    "axllent/mailpit[^[:space:]'\"`]*", "--", ".", ":!scripts/tests"], { cwd: REPO_DIR, encoding: "utf8" });
   const pins = found.stdout.trim().split("\n").map((line) => line.split(/:(.*)/));
 
   for (const file of ["scripts/dev/run-e2e-auth-api.ps1", "scripts/dev/run-e2e-auth-api.sh",
