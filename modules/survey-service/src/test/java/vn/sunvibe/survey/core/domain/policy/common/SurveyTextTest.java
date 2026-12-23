@@ -3,10 +3,14 @@ package vn.sunvibe.survey.core.domain.policy.common;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.survey.core.domain.exception.common.InvalidSurveyValueException;
 
+import java.text.Normalizer;
+import java.time.Duration;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /** Free text of survey commands (survey-schedule BR-4, spec A-14, A-24). */
 class SurveyTextTest {
@@ -37,6 +41,59 @@ class SurveyTextTest {
         assertField("reason", () -> SurveyText.require("reason", "  ", 500));
         assertField("reason", () -> SurveyText.require("reason", "x".repeat(501), 500));
         assertEquals(500, SurveyText.require("reason", "x".repeat(500), 500).length());
+    }
+
+    /** The length is that of the stored form: a letter typed as two, three or four characters counts once. */
+    @Test
+    void require_lengthIsCountedAfterNfc() {
+        for (String letter : new String[]{"\u00E9", "\u1EC7", "\u1F82"}) {
+            String stored = letter.repeat(500);
+            String typed = Normalizer.normalize(stored, Normalizer.Form.NFD);
+
+            assertEquals(stored, SurveyText.require("reason", typed, 500));
+            assertEquals(stored, SurveyText.optional("reason", typed, 500));
+            assertEquals(stored, SurveyText.system(typed, 500));
+            assertField("reason", () -> SurveyText.require("reason", typed + "x", 500));
+            assertField("reason", () -> SurveyText.optional("reason", typed + "x", 500));
+        }
+    }
+
+    /** The space around a text does not count, however much there is. */
+    @Test
+    void require_spaceAroundTheText_doesNotCount() {
+        String space = " \n\t\u2003".repeat(5_000);
+
+        assertEquals("x".repeat(500), SurveyText.require("reason", space + "x".repeat(500) + space, 500));
+        assertEquals("Gọi lại", SurveyText.optional("reason", space + "Gọi lại" + space, 500));
+        assertNull(SurveyText.optional("reason", space, 500));
+        assertField("reason", () -> SurveyText.require("reason", space, 500));
+    }
+
+    /** A text far too long gets the answer of one that is a character too long; U+0000 is still named first. */
+    @Test
+    void require_farTooLong_sameAnswer() {
+        String message = "reason must be between 1 and 500 characters.";
+        assertEquals(message, refusal("x".repeat(501)));
+        assertEquals(message, refusal("x".repeat(100_000)));
+        assertEquals("reason must not contain a NUL character.", refusal("x".repeat(100_000) + "\u0000"));
+        assertThrows(IllegalArgumentException.class, () -> SurveyText.system("x".repeat(100_000), 500));
+    }
+
+    /** The length is checked before the text is normalised; the limit is generous for a slow machine. */
+    @Test
+    void require_farTooLongDecomposed_isRefusedInTime() {
+        String text = "a" + "\u0301".repeat(100_000) + "\u0323".repeat(100_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(
+                "reason must be between 1 and 500 characters.", refusal(text)));
+    }
+
+    private static String refusal(String text) {
+        String required = assertThrows(InvalidSurveyValueException.class,
+                () -> SurveyText.require("reason", text, 500)).getMessage();
+        assertEquals(required, assertThrows(InvalidSurveyValueException.class,
+                () -> SurveyText.optional("reason", text, 500)).getMessage());
+        return required;
     }
 
     @Test

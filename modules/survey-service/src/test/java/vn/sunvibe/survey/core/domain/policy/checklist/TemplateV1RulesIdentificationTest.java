@@ -18,6 +18,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.Violation;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,7 @@ import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SALE;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SPACE_1;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SPACE_2;
@@ -400,6 +402,32 @@ class TemplateV1RulesIdentificationTest {
     private static IdentificationContent withType(IdentificationContent g, Field<PropertyTypeCode> type) {
         return new IdentificationContent(g.observedAddress(), g.differenceNote(), type, g.fit(), g.rentalScope(),
                 g.spaces(), g.otherPartsNote(), g.generalNote());
+    }
+
+    /** The space around a code does not count; a code that is too long gets one answer, however long it is. */
+    @Test
+    void spaces_codeLength_isThatOfTheTrimmedCode() {
+        String space = " ".repeat(5_000);
+        IdentificationContent stored = (IdentificationContent) TemplateV1Rules.checkAndNormalise(
+                withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, space + "A".repeat(20) + space)), TODAY);
+
+        assertEquals("A".repeat(20), stored.spaces().get(0).code());
+        assertEquals(codeRefusal("A".repeat(21)), codeRefusal("A".repeat(100_000)));
+        assertEquals(codeRefusal("A".repeat(21)), codeRefusal(space));
+    }
+
+    /** The length is checked before the code is normalised; the limit is generous for a slow machine. */
+    @Test
+    void spaces_farTooLongDecomposedCode_isRefusedInTime() {
+        String code = "a" + "\u0301".repeat(100_000) + "\u0323".repeat(100_000);
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> assertEquals(codeRefusal("A".repeat(21)), codeRefusal(code)));
+    }
+
+    private static List<Violation> codeRefusal(String code) {
+        return assertThrows(ChecklistValidationException.class, () -> TemplateV1Rules.checkAndNormalise(
+                withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, code)), TODAY)).violations();
     }
 
     private static IdentificationContent withFit(IdentificationContent g, FitAssessment fit) {
