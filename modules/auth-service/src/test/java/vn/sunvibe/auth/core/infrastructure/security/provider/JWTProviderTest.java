@@ -145,7 +145,7 @@ class JWTProviderTest {
         assertEquals("id", claims.getSubject());
     }
 
-    /** auth-login SV-143: a log line names the exception class; its message can hold what the caller sent. */
+    /** auth-login SV-143: the log line of a refused token names the exception class and nothing of the token. */
     @ParameterizedTest
     @ValueSource(strings = {"{\"alg\":\"first\\r\\nsecond\"}", "{\"alg\":\"HS256\",\"crit\":[\"second\"]}", "second"})
     void validateTokenAndGetJws_unreadableHeader_logsTheExceptionClassOnly(String header) {

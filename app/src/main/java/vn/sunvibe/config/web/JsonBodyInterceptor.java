@@ -18,8 +18,9 @@ import jakarta.servlet.http.HttpServletResponse;
  * and Spring MVC would build one from the request parameters first and refuse it after. The exception is the one Spring
  * MVC throws for any other body that is not JSON, so the module's handler answers the same 415.
  * <p>
- * An interceptor and not a filter: it runs after security, the rate limit and the module filters, whose answers come
- * first, and it knows the operation, so an operation without a {@code @RequestBody} (a bodyless POST, a photo upload) is
+ * An interceptor and not a filter: it runs after the filter chain, so the 401, the 403 of a path rule, the 429 and the
+ * answers of the module filters come first. A role checked by {@code @PreAuthorize} comes after the body, as for any body
+ * Spring MVC refuses. It knows the operation, so one without a {@code @RequestBody} (a bodyless POST, a photo upload) is
  * left alone.
  */
 class JsonBodyInterceptor implements HandlerInterceptor {
@@ -37,7 +38,7 @@ class JsonBodyInterceptor implements HandlerInterceptor {
         return true;
     }
 
-    /** The test of Spring's {@code ServletServerHttpRequest}, which reads the parameters when it holds. */
+    /** The content type test of Spring's {@code ServletServerHttpRequest}, which also asks for POST and no query string. */
     private static boolean isForm(HttpServletRequest request) {
         String contentType = request.getContentType();
         return contentType != null && contentType.contains(MediaType.APPLICATION_FORM_URLENCODED_VALUE);

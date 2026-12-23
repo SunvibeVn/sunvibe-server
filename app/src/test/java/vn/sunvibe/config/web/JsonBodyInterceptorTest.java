@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.Arrays;
 import java.util.List;
@@ -16,11 +19,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.method.HandlerMethod;
 
 import jakarta.servlet.http.HttpServletRequest;
 import vn.sunvibe.acquisition.core.presentation.controller.OwnerIntakeController;
+import vn.sunvibe.acquisition.core.presentation.exception.AcquisitionExceptionHandler;
 import vn.sunvibe.listing.core.presentation.controller.ListingPhotoContentController;
 import vn.sunvibe.listing.core.presentation.controller.ListingReportController;
 import vn.sunvibe.survey.core.presentation.controller.media.SurveyMediaContentController;
@@ -32,7 +38,7 @@ class JsonBodyInterceptorTest {
 
     private final JsonBodyInterceptor interceptor = new JsonBodyInterceptor();
 
-    /** The public intake takes a JSON body; its contract names no 415, so it is checked here and not over HTTP. */
+    /** The public intake takes a JSON body; the answer it gives is in {@link #form_publicIntake_isAnswered415}. */
     @ParameterizedTest
     @ValueSource(strings = { FORM, FORM + ";charset=UTF-8", FORM + ";;" })
     void form_operationWithABody_isRefused(String contentType) {
@@ -42,6 +48,18 @@ class JsonBodyInterceptorTest {
         assertEquals(HttpStatus.UNSUPPORTED_MEDIA_TYPE, refusal.getStatusCode());
         assertEquals(MediaType.APPLICATION_FORM_URLENCODED, refusal.getContentType());
         assertEquals(List.of(MediaType.APPLICATION_JSON), refusal.getHeaders().getAccept());
+    }
+
+    /** Through the module's own handler, whatever the field names. Its contract names no 415, so not over HTTP. */
+    @ParameterizedTest
+    @ValueSource(strings = { "field=1", "field%0AName=1" })
+    void form_publicIntake_isAnswered415(String form) throws Exception {
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(new OwnerIntakeController(null, null, null))
+                .setControllerAdvice(new AcquisitionExceptionHandler()).addInterceptors(interceptor).build();
+
+        mvc.perform(post("/api/v1/public/owner-intake-requests").contentType(FORM).content(form))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"))
+                .andExpect(jsonPath("$.errors").isEmpty());
     }
 
     /** Spring MVC decides on any other type itself, a missing one included. */

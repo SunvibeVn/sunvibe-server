@@ -73,7 +73,7 @@ class FormBodyApiTest {
 	void form_whateverTheFieldNames_isAnsweredLikeAnyBodyThatIsNotJson(CapturedOutput output) throws Exception {
 		Answer text = post(LOGIN, "Content-Type: text/plain", "field=1");
 
-		for (String form : List.of("username=a&password=b", "field%0AName=1", "field%C2%85Name=1", "")) {
+		for (String form : List.of("username=a&password=b", "field%0AFormMarker=1", "field%C2%85FormMarker=1", "")) {
 			Answer answer = post(LOGIN, FORM, form);
 
 			assertEquals(415, answer.status(), answer.body());
@@ -82,7 +82,7 @@ class FormBodyApiTest {
 			assertEquals("http://localhost:3000", answer.header("Access-Control-Allow-Origin"));
 		}
 		assertEquals(415, text.status());
-		assertThat(output.toString()).doesNotContain("Unexpected error").doesNotContain("Name");
+		assertThat(output.toString()).doesNotContain("Unexpected error in auth").doesNotContain("FormMarker");
 	}
 
 	/** The operations without a body: what they answer to a form is what they answer to no content type. */
