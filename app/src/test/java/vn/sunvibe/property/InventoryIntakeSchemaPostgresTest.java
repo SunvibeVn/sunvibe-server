@@ -22,7 +22,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The intake tables (property-create intake spec 5.2 files 5 to 12, I-1, I-2, I-3, 4.10) on a real PostgreSQL. Every
@@ -40,7 +41,7 @@ class InventoryIntakeSchemaPostgresTest {
 	private static final String CHECK_VIOLATION = "23514";
 	private static final String NOT_NULL_VIOLATION = "23502";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1000);
 	private JdbcTemplate jdbc;
 

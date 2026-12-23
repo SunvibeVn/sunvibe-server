@@ -38,6 +38,9 @@ public class PostgresContainerConfig {
 	/** A property for {@code @SpringBootTest(properties)}: the context's Flyway migrates an empty database. */
 	public static final String EMPTY_DATABASE = "sunvibe.test.postgres.database=empty";
 
+	/** The PostgreSQL of every test, also of those that start a container of their own: the release of docker/test-env. */
+	public static final DockerImageName IMAGE = DockerImageName.parse("postgres:17.12-alpine");
+
 	@Bean
 	PostgresTestDatabase postgresTestDatabase(Environment environment) {
 		boolean migrated = environment.getProperty("spring.flyway.enabled", Boolean.class, true)
@@ -117,7 +120,7 @@ public class PostgresContainerConfig {
 		private static boolean templateReady;
 
 		private static PostgreSQLContainer start() {
-			PostgreSQLContainer container = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"))
+			PostgreSQLContainer container = new PostgreSQLContainer(IMAGE)
 					.withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=" + MAX_CONNECTIONS);
 			container.start();
 			return container;

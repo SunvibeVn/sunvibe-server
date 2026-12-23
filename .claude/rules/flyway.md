@@ -50,7 +50,7 @@ paths:
 ## Locks and populated tables
 
 Use `review-policy.md` for evidence/severity. Steps to create a migration: the flyway-migration skill. PostgreSQL
-behavior below is from the version 17 docs (tests run postgres:17.6); recheck it if the server version changes.
+behavior below is from the version 17 docs (tests run postgres:17.12); recheck it if the server version changes.
 
 - **Mandatory:** Flyway runs each file in one transaction, so every lock is held until the file ends. A migration on
   an existing table starts with `SET LOCAL lock_timeout = '5s'`, so a blocked lock fails the start-up (the runbook

@@ -17,7 +17,8 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * Times the survey-media migrations that touch the populated shared tables on a synthetic copy sized to the
@@ -39,7 +40,7 @@ class SurveyMediaMigrationTimingPostgresTest {
 
 	@Test
 	void timeIndexAndValidate_onThreeYearCopy() throws Exception {
-		try (PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"))
+		try (PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE)
 				.withSharedMemorySize(1024L * 1024 * 1024)) {
 			postgres.start();
 			DriverManagerDataSource dataSource = new DriverManagerDataSource(

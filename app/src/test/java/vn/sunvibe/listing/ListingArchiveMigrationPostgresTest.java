@@ -27,7 +27,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The archive and takedown-handling migrations of listing-publish E06-S9 (spec E06S9-D4, D11, D17, ST-14) on a
@@ -46,7 +47,7 @@ class ListingArchiveMigrationPostgresTest {
 	private static final String SALE = "01ARCHMIGSALE0000000000001";
 	private static final Timestamp AT = Timestamp.from(Instant.parse("2026-11-30T03:00:00Z"));
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1);
 	private final List<String> created = new ArrayList<>();
 	private JdbcTemplate jdbc;

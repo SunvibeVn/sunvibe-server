@@ -41,11 +41,12 @@ class MinioMediaObjectStoreTest extends MediaObjectStoreContract {
 	private static final String MEDIA = "sv-media";
 
 	/**
-	 * The official minio/minio image is no longer published; Pigsty's maintained build of the same server, pinned by
-	 * digest, stands in for it (plan Task A7 ruling).
+	 * The official minio/minio image is no longer published; Pigsty's maintained fork of the same server, pinned by
+	 * digest, stands in for it (survey-media plan Task A7 ruling). Its releases after 2026-08-04 are published as
+	 * pgsty/silo.
 	 */
 	private final MinIOContainer minio = new MinIOContainer(DockerImageName.parse(
-			"pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372")
+			"pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f")
 			.asCompatibleSubstituteFor("minio/minio"));
 	private S3MediaObjectStore store;
 	private S3MediaObjectStore broken;

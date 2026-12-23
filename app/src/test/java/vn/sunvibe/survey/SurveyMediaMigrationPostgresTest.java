@@ -35,7 +35,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The survey-media migrations (survey-media spec 5.2, 7.4; SM-35) on a real PostgreSQL holding W15/W16 data. The
@@ -131,7 +132,7 @@ class SurveyMediaMigrationPostgresTest {
 	private static final String CHECKLIST_2 = "01MIGCHKL00000000000000002";
 	private static final String READY_MEDIA = "01MIGMEDIA0000000000000000";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1000);
 	private JdbcTemplate jdbc;
 	private Map<String, List<Map<String, Object>>> oldRowsBefore;

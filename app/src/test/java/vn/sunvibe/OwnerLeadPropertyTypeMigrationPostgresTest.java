@@ -22,7 +22,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * The migration of stored owner leads to the six property types (acquisition-owner-intake BR-3, Q-16) on a real
@@ -61,7 +60,7 @@ class OwnerLeadPropertyTypeMigrationPostgresTest {
 		MAPPING.put(null, null);
 	}
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private JdbcTemplate jdbc;
 	private Flyway flywayToLatest;
 	/** Lead id to its old property type. */
