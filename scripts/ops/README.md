@@ -77,8 +77,8 @@ Each line has to be true, with its evidence in the record:
 ### A2. The day
 
 1. **The database is new and empty**: `SELECT count(*) FROM pg_tables WHERE schemaname = 'public';` answers 0. Otherwise
-   this is no first start: do the deploy checks of section 7, and those of C1 and section 8 when the history ends before
-   their migrations.
+   this is no first start: do the deploy checks of section 7, and those of C1, C3 and section 8 when the history ends
+   before their migrations.
 2. Start one instance. Flyway runs every migration before the API answers; the files themselves took 1 second on an
    empty throw-away database (133 files, 2026-12-22). A failed file rolls back and the start ends with its name in the
    log: fix the cause and start again. On a database that holds nothing yet, a new empty one is the simplest way back.
@@ -246,6 +246,30 @@ lead.
 answers 404, for staff and for owners with an open request; nothing is deleted, and `intakes_open` counts what waits. A
 request keeps its end date meanwhile. **Cannot be undone:** with `intakes` above 0 no server older than the intake runs
 on this database again. Fix forward; never put a `NOT NULL` back on `properties`.
+
+### C3. Before the migrations of the landlord record (SV-353)
+
+Only for a database that already holds rows; on an empty one these files meet none. They are the eighteen files from
+`create_landlord_parties` to `index_inventory_access_logs_landlord_user`, and their heads say what each one locks. Tests
+ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production host.
+
+1. **Before.** `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000` that is reached, or a
+   line `STOP unless 0` that is not 0, goes to the owner. From 100,000 rows on, the `index_` files of that table have to
+   be built `CONCURRENTLY`. That is decided **before this release is built**: a committed file cannot be replaced.
+2. **When.** Not while the nightly backup runs (section 10): a dump holds every table, and the files
+   `add_party_to_inventory_owner_proofs`, `add_party_to_property_ownerships`, `allow_null_properties_owner_id` and
+   `add_party_to_inventory_access_logs` need theirs alone for a moment. An older server can write on the schema after
+   any of the files, but the rule of section A stands: one API instance, never an old and a new version together.
+3. **Start the new instance.** A start that fails on a lock timeout or a deadlock has changed nothing in that file, and
+   the files before it stay: start again. When the same file fails twice, stop and look for what holds its table.
+4. **After.** The script again: the two lines `STOP unless 0` say 0. Keep the last two numbers.
+   - `owner_rows_disagree` is the baseline of SV-261. It also counts a property with two valid `OWNER` rows of one user,
+     which the API reads as one owner.
+   - `staff_without_phone` has to be 0 before the paper path is turned on (SV-398). It also counts an account whose
+     phone stands in `username` only, which the staff phone rule does find: the count errs on the safe side.
+
+**Go back.** The build of the release before starts on this schema: Flyway ignores later versions that already ran. No
+`NOT NULL` is put back, and a wrong file is mended by a new one, never edited or undone by hand.
 
 ## D. The public listing read on and off (SV-339)
 
@@ -1019,8 +1043,9 @@ root's, so git needs `sudo`) that the pull added that key; only then run
 `sudo /opt/sunvibe/server/scripts/ops/test-env/gen-secrets.sh --new <KEY> /opt/sunvibe/test.env`. A key the pull did not
 add is a lost line: the owner puts back its old value (never the example's `<generated>` line, which the script would fill
 anew). Never empty the env file: an empty file is rebuilt from the example with new values. If the pull changed the
-`postgres` image, read the next paragraph first. Then the build and the `up` command of step 6. Flyway migrates at
-start. Every build leaves an image with the name of its commit: once the new one runs, `sudo docker image prune -a -f
+`postgres` image, read the next paragraph first; if it brought `create_landlord_parties`, do C3 first. Then the build and
+the `up` command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the
+new one runs, `sudo docker image prune -a -f
 --filter "label=org.opencontainers.image.revision"` removes those no container uses (to go back, build the old commit
 again, then check out `main` before the `up`, so that the compose file keeps the current PostgreSQL image; not one from
 before SV-223 once an ID card number is stored, section 15).
