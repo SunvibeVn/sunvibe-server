@@ -305,6 +305,35 @@ class DisplayConditionsAssemblerTest {
         assertEquals(List.of(false, false, true), entries.stream().map(ListingConditions::readable).toList());
     }
 
+    /**
+     * E06S7c-D3, SV-340 (5): an availability listing does not know, and terms with a code it does not know, each empty only the
+     * entry of their own row.
+     */
+    @Test
+    void withoutLock_unknownAvailabilityOrTermsCode_onlyThatRowEmpty() {
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000W1", "01UNIT000000000000000000W1", "01AGREEMENT00000000000000W1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000W2", "01UNIT000000000000000000W2", "01AGREEMENT00000000000000W2",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000W3", "01UNIT000000000000000000W3", "01AGREEMENT00000000000000W3",
+                        ListingState.PUBLISHED));
+        AgreementTermsFacts.Terms known = snapshotTerms();
+        reviewOf(rows.get(0), false, true, List.of(), known);
+        reviewOf(rows.get(1), false, true, List.of(), new AgreementTermsFacts.Terms(known.monthlyRentOrNull(),
+                "HANDSHAKE", known.depositMonthsOrNull(), known.depositAmountOrNull(), known.minimumTermMonthsOrNull(),
+                known.paymentPeriodMonthsOrNull(), known.fees()));
+        reviewOf(rows.get(2), false, true, List.of(), known);
+        units.availability(new UnitAvailabilityFacts(rows.get(0).unitId(), "P101", "SOMETHING_NEW", false));
+        units.availability(new UnitAvailabilityFacts(rows.get(1).unitId(), "P102", "AVAILABLE", false));
+        units.availability(new UnitAvailabilityFacts(rows.get(2).unitId(), "P103", "AVAILABLE", false));
+
+        List<ListingConditions> entries = assembler().withoutLock(rows, freshnessOf(rows, List.of(confirmedToday(),
+                confirmedToday(), confirmedToday())), NOW);
+
+        assertEquals(List.of(false, false, true), entries.stream().map(ListingConditions::readable).toList());
+    }
+
     /** E06S7c-D3: more than 250 rows are refused before any read. */
     @Test
     void withoutLock_251Rows_refused() {

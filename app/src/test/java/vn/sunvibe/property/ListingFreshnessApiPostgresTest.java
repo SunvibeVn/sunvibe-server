@@ -133,7 +133,7 @@ class ListingFreshnessApiPostgresTest extends ListingRevisionApiTestBase {
 
 		List<String> answers = new ArrayList<>();
 		for (String note : List.of("a".repeat(2001), "a" + "\r\n".repeat(1000), "a".repeat(501), "a\u0000b",
-				"a​b")) {
+				"a\u200Bb")) {
 			for (TestUser caller : List.of(sale, manager, otherSale)) {
 				answers.add(codeAndFields(record(caller, listingId, body(version, "CALL", "AVAILABLE", true, true,
 						note))));
@@ -339,7 +339,10 @@ class ListingFreshnessApiPostgresTest extends ListingRevisionApiTestBase {
 				latest.path("outcome").asString()));
 	}
 
-	/** FR-10, BR-17, plan E06S3-P7: a note's marker in no error body and no log line after a 201, a 400 and a 409. */
+	/**
+	 * FR-10, listing BR-17, plan E06S3-P7: a note's marker in no error body and no log line after a 201, a 400 for
+	 * another field, a 400 for the note itself and a 409.
+	 */
 	@Test
 	void record_note_neverInErrorBodyOrLog(CapturedOutput output) throws Exception {
 		String listingId = listingInEffect().listingId();
@@ -347,13 +350,19 @@ class ListingFreshnessApiPostgresTest extends ListingRevisionApiTestBase {
 
 		Result created = record(sale, listingId, body(version, "CALL", "AVAILABLE", true, true, MARKER));
 		Result invalid = record(sale, listingId, body(version + 1, "FAX", "AVAILABLE", true, true, MARKER));
+		Result refusedNote = record(sale, listingId, body(version + 1, "CALL", "AVAILABLE", true, true,
+				MARKER + "\u200B"));
 		Result stale = record(sale, listingId, body(version, "CALL", "AVAILABLE", true, true, MARKER));
 
-		assertEquals(List.of("201", "400 VALIDATION_FAILED", "409 CONCURRENT_MODIFICATION"),
-				List.of(String.valueOf(created.status()), codeOf(invalid), codeOf(stale)));
+		assertEquals(List.of("201", "400 VALIDATION_FAILED", "400 VALIDATION_FAILED [note]",
+				"409 CONCURRENT_MODIFICATION"), List.of(String.valueOf(created.status()), codeOf(invalid),
+				codeAndFields(refusedNote), codeOf(stale)));
 		List<String> holders = new ArrayList<>();
 		if (invalid.rawBody().contains(MARKER)) {
 			holders.add("400 body");
+		}
+		if (refusedNote.rawBody().contains(MARKER)) {
+			holders.add("400 body of the note");
 		}
 		if (stale.rawBody().contains(MARKER)) {
 			holders.add("409 body");
@@ -494,6 +503,22 @@ class ListingFreshnessApiPostgresTest extends ListingRevisionApiTestBase {
 
 		assertEquals(List.of("200 true", "200 false", "200 true", "200 true", "200 true", "200 true", "403 FORBIDDEN",
 				"403 FORBIDDEN", "403 FORBIDDEN", "403 FORBIDDEN"), answers);
+	}
+
+	/** listing BR-16: after a reassignment the due listing is on the list of the new assignee, not of the former one. */
+	@Test
+	void reconfirmations_reassignedLead_newAssigneeOnly() throws Exception {
+		Drafting drafting = listingInEffect();
+		confirmedBySql(drafting.listingId(), today().minusDays(16), true);
+		List<Boolean> before = List.of(ids(okReconfirmations(sale).path("items")).contains(drafting.listingId()),
+				ids(okReconfirmations(otherSale).path("items")).contains(drafting.listingId()));
+
+		fixture.checklists().reassign(leader, drafting.chain().leadId(), otherSale);
+
+		assertEquals(List.of(true, false), before);
+		assertEquals(List.of(false, true),
+				List.of(ids(okReconfirmations(sale).path("items")).contains(drafting.listingId()),
+						ids(okReconfirmations(otherSale).path("items")).contains(drafting.listingId())));
 	}
 
 	/** FR-5: beside a due listing, one never confirmed, one stored archived and one whose agreement ended are left out. */
