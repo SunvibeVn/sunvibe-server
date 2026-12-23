@@ -24,6 +24,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -32,8 +33,8 @@ import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The listing entries of scripts/ops/README.md section 7 on a deploy and after a rollback (SV-333, SV-337, SV-340,
- * SV-342, SV-424): each statement is read from the file and run on a PostgreSQL that holds what it looks for. Without
- * Spring; needs Docker, like {@code FlywayPostgresMigrationTest}.
+ * SV-342, SV-371, SV-424): each psql statement is read from the file and run on a PostgreSQL that holds what it looks
+ * for. Without Spring; needs Docker, like {@code FlywayPostgresMigrationTest}.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ListingDeployRunbookPostgresTest {
@@ -70,17 +71,23 @@ class ListingDeployRunbookPostgresTest {
 		jdbc.update("DELETE FROM listings");
 	}
 
-	/** The numbers the entry asks for are those of a database that ran all eight files. */
+	/** The numbers the entry asks for are those of a database that ran all eight files; no photo, so nothing to index. */
 	@Test
 	void readme_photoReviewDeploy_answersTheNumbersItNames() throws IOException {
-		Map<String, Object> answer = jdbc.queryForMap(statementsOf(PHOTO_REVIEW_DEPLOY, 1).getFirst());
+		List<String> statements = statementsOf(PHOTO_REVIEW_DEPLOY, 2);
+		Map<String, Object> answer = jdbc.queryForMap(statements.get(1));
 
+		assertEquals(0L, jdbc.queryForObject(statements.get(0), Long.class));
 		assertEquals(Map.of("files", 8L, "not_validated", 0L, "cover_index", 1L, "health_rows", 1L), answer);
+		String named = String.format("`files` must be %s, `not_validated` %s, `cover_index` %s and `health_rows` %s:",
+				answer.get("files"), answer.get("not_validated"), answer.get("cover_index"), answer.get("health_rows"));
+		assertTrue(entryOf(PHOTO_REVIEW_DEPLOY).contains(named), "scripts/ops/README.md lacks: " + named);
 	}
 
 	/**
-	 * One row from before the CHECKs that breaks one of them: the start fails at the VALIDATE file, the statement names
-	 * the rule, the rule finds the row, and once the row is corrected the same files run to the end.
+	 * One row from before the CHECKs that breaks one of them: the start fails at the VALIDATE file, a new row like it is
+	 * refused all the same, the statement lists every rule not validated, only the named one finds a row, that row, and
+	 * once it is corrected the same files run to the end.
 	 */
 	@Test
 	void readme_validateFailed_namesTheRuleFindsTheRowAndTheSameFileRunsAgain() throws IOException {
@@ -96,18 +103,25 @@ class ListingDeployRunbookPostgresTest {
 		List<Map<String, Object>> rules = old.queryForList(statementsOf(VALIDATE_FAILED, 1).getFirst());
 		Map<String, Object> rule = rules.stream()
 				.filter(row -> failure.getMessage().contains("\"" + row.get("conname") + "\"")).findFirst().orElseThrow();
-		String check = rule.get("rule").toString().replaceFirst("^CHECK ", "").replaceFirst(" NOT VALID$", "");
-		String findRows = "SELECT id FROM " + rule.get("table_name") + " WHERE NOT " + check;
+		List<String> found = new ArrayList<>();
+		for (Map<String, Object> each : rules) {
+			found.addAll(old.queryForList(rowsThatBreak(each), String.class));
+		}
+		String another = insertListing(old, "UNPUBLISHED");
+		DataIntegrityViolationException refused = assertThrows(DataIntegrityViolationException.class,
+				() -> insertRevision(old, another, 1, "PENDING_REVIEW"));
 
 		assertTrue(failure.getMessage().contains("23514"), failure.getMessage());
 		assertEquals(11, rules.size());
 		assertEquals("listing_revisions", rule.get("table_name").toString());
-		assertEquals(List.of(broken), old.queryForList(findRows, String.class));
+		assertEquals(List.of(broken), found);
+		assertEquals(List.of(broken), old.queryForList(rowsThatBreak(rule), String.class));
+		assertTrue(refused.getMessage().contains(rule.get("conname").toString()), refused.getMessage());
 		assertEquals(List.of("202611201101"), old.queryForList("SELECT version FROM flyway_schema_history"
 				+ " WHERE version >= '202611201101'", String.class));
 
 		old.update("UPDATE listing_revisions SET status = 'DRAFT' WHERE id = ?", broken);
-		assertEquals(List.of(), old.queryForList(findRows, String.class));
+		assertEquals(List.of(), old.queryForList(rowsThatBreak(rule), String.class));
 		migrate(old, null);
 		assertEquals(List.of(), old.queryForList(statementsOf(VALIDATE_FAILED, 1).getFirst()));
 	}
@@ -127,29 +141,41 @@ class ListingDeployRunbookPostgresTest {
 		assertEquals(2L, jdbc.queryForObject("SELECT count(*) FROM listings", Long.class));
 	}
 
-	/** The two states older code has no command to leave, counted apart; no other state is in the answer. */
+	/** The two states older code has no command to leave, each listing by its code; no other state is in the answer. */
 	@Test
-	void readme_stops_countsPausedAndUrgentlyUnpublishedOnly() throws IOException {
+	void readme_stops_namesPausedAndUrgentlyUnpublishedOnly() throws IOException {
 		String statement = statementsOf(STOPS, 1).getFirst();
 		for (String state : List.of("UNPUBLISHED", "PUBLISHED", "ARCHIVED")) {
 			insertListing(jdbc, state);
 		}
 		assertEquals(List.of(), jdbc.queryForList(statement));
 
-		for (String state : List.of("PAUSED", "URGENTLY_UNPUBLISHED", "PAUSED")) {
-			insertListing(jdbc, state);
+		List<Map<String, Object>> expected = new ArrayList<>();
+		for (String state : List.of("PAUSED", "PAUSED", "URGENTLY_UNPUBLISHED")) {
+			String listing = insertListing(jdbc, state);
+			expected.add(Map.of("state", state, "code",
+					jdbc.queryForObject("SELECT code FROM listings WHERE id = ?", String.class, listing)));
 		}
-		assertEquals(List.of(Map.of("state", "PAUSED", "count", 2L), Map.of("state", "URGENTLY_UNPUBLISHED", "count", 1L)),
-				jdbc.queryForList(statement));
+		assertEquals(expected, jdbc.queryForList(statement));
 	}
 
-	/** The statements that the README gives under this heading, up to the next entry (whitespace as one space). */
-	private static List<String> statementsOf(String heading, int expected) throws IOException {
+	/** Step 3 of the entry for this rule: what stands in its CHECK, negated. */
+	private static String rowsThatBreak(Map<String, Object> rule) {
+		String check = rule.get("rule").toString().replaceFirst("^CHECK ", "").replaceFirst(" NOT VALID$", "");
+		return "SELECT id FROM " + rule.get("table_name") + " WHERE NOT " + check;
+	}
+
+	/** What the README says under this heading, up to the next entry (whitespace as one space). */
+	private static String entryOf(String heading) throws IOException {
 		String readme = Files.readString(readmePath(), StandardCharsets.UTF_8).replaceAll("\\s+", " ");
 		int start = readme.indexOf("- " + heading);
 		assertTrue(start >= 0, "scripts/ops/README.md lacks: " + heading);
 		int next = readme.indexOf(" - **", start);
-		Matcher matcher = STATEMENT.matcher(readme.substring(start, next < 0 ? readme.length() : next));
+		return readme.substring(start, next < 0 ? readme.length() : next);
+	}
+
+	private static List<String> statementsOf(String heading, int expected) throws IOException {
+		Matcher matcher = STATEMENT.matcher(entryOf(heading));
 		List<String> statements = new ArrayList<>();
 		while (matcher.find()) {
 			statements.add(matcher.group(1));
