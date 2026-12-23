@@ -894,9 +894,14 @@ names every variable at fault, never a value:
 | Two of them hold the same value (each has its own); only `LISTING_REPORT_HASH_KEY` may equal `ACQUISITION_HASH_KEY`, which it is anyway unless set | `<variable> (<property>) and <variable> (<property>) hold the same value` |
 | `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
 
-Of two variables with one value, change `JWT_SECRET`, `AUTH_OTP_HASH_KEY` or the database password first. An ID card key is
-changed only by section 15, or the stored numbers can no longer be read. An `ACQUISITION_HASH_KEY` is changed together with
-a `LISTING_REPORT_HASH_KEY` that holds the same value.
+Of two variables with one value, change the one that comes first here:
+
+1. `JWT_SECRET` or `AUTH_OTP_HASH_KEY`: nothing stored needs the old value.
+2. The database password: in the database first (`\password <user>` in `psql`, so that it is in no command line), then in
+   `DB_PASSWORD` and `POSTGRES_PASSWORD`. The container reads the latter only for an empty volume.
+3. `ACQUISITION_HASH_KEY`, together with a `LISTING_REPORT_HASH_KEY` that holds the same value. Keep the old key in the
+   secret store: the hashes already in the consent records need it.
+4. An ID card key only by section 15, or the stored numbers can no longer be read.
 
 Give the API its database password in `DB_PASSWORD` only, the one these checks read: not in
 `SPRING_DATASOURCE_HIKARI_PASSWORD` and not inside `DB_URL`. `POSTGRES_PASSWORD` of the test environment is the same

@@ -102,12 +102,12 @@ class UnknownFieldTest {
 
 	/** The one text of an unknown field that is ignored though a declared field refuses it: it is passed over, not decoded. */
 	@Test
-	void halfASurrogatePair_isRefusedInADeclaredFieldOnly() throws Exception {
-		String half = "\u00ed\u00a0\u0080";
+	void surrogateInUtf8Bytes_isRefusedInADeclaredFieldOnly() throws Exception {
+		String surrogate = "\u00ed\u00a0\u0080";
 
-		assertThat(readLogin(("{\"username\":\"name\",\"password\":\"word\",\"zq\":\"" + half + "\"}")
+		assertThat(readLogin(("{\"username\":\"name\",\"password\":\"word\",\"zq\":\"" + surrogate + "\"}")
 				.getBytes(StandardCharsets.ISO_8859_1))).isEqualTo(new LoginRequest(null, "name", "word"));
-		assertThatThrownBy(() -> readLogin(("{\"password\":\"" + half + "\"}").getBytes(StandardCharsets.ISO_8859_1)))
+		assertThatThrownBy(() -> readLogin(("{\"password\":\"" + surrogate + "\"}").getBytes(StandardCharsets.ISO_8859_1)))
 				.isInstanceOf(HttpMessageNotReadableException.class);
 	}
 
