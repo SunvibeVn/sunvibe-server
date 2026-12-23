@@ -854,6 +854,18 @@ class AgreementPersistencePostgresTest {
 				versionId -> insertTier(versionId, false, 1, 1, 50));
 	}
 
+	/**
+	 * brokerage-agreement BR-6, SV-312 (6): the CHECK holds the order and the length of a period, not the technical
+	 * bounds of its years; a stored period outside them is a data fault when read, not a refusal of the request's dates.
+	 */
+	@Test
+	void storedPeriod_outsideTheYearBounds_dataFaultWithoutValues() {
+		assertDataFault("A stored agreement version breaks the period rules.",
+				"start_date = DATE '1999-01-01', end_date = DATE '1999-12-31'", versionId -> { });
+		assertDataFault("A stored agreement version breaks the period rules.",
+				"start_date = DATE '2099-06-01', end_date = DATE '2100-05-31'", versionId -> { });
+	}
+
 	/** A draft with these stored columns and rows, which its read refuses as a data fault with exactly this message. */
 	private void assertDataFault(String message, String assignments, Consumer<String> rows) {
 		String agreementId = AgreementFixture.insert(jdbc, ids, ids.generateId(), ids.generateId(), "DRAFTING",
