@@ -174,6 +174,7 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 	private ChecklistReviewApiSupport review;
 	private ExecutorService executor;
 	private TestUser sale;
+	private TestUser newAssignee;
 	private TestUser leader;
 	private TestUser manager;
 	private TestUser admin;
@@ -188,6 +189,7 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 		review = new ChecklistReviewApiSupport(checklists, media, store, jdbc);
 		executor = Executors.newFixedThreadPool(6);
 		sale = survey.user("Race Sale", "SALE");
+		newAssignee = survey.user("Race New Assignee", "SALE");
 		leader = survey.user("Race Leader", "SALE_LEADER");
 		manager = survey.user("Race Manager", "SALES_MANAGER");
 		admin = survey.user("Race Admin", "ADMIN");
@@ -597,6 +599,48 @@ class ChecklistReviewConcurrencyPostgresTest extends MediaApiTestBase {
 		assertEquals("CHECKLIST_READ_ONLY", refused.body().path("code").asString());
 		assertEquals(stored, text("select content from survey_checklist_groups where checklist_id = ? and"
 				+ " group_key = 'SAFETY'", ready.checklistId()));
+	}
+
+	// ==================== submit against a takeover (SV-105, CHK-09) ====================
+
+	/** The new assignee's submit waits for their own running takeover, then its version is the one before it. */
+	@Test
+	void submit_vsTakeover_takeoverFirst_theSubmitIsStale() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		SurveyApiTestSupport.ok(reassign(ready.leadId(), newAssignee));
+		long before = review.version(ready.checklistId());
+		Pause pause = arm(ACTIVITY, ready.leadId());
+		Future<Result> takeover = async(() -> checklists.takeOver(newAssignee, ready.checklistId(), ready.visit()));
+		awaitReached(pause, "takeover");
+		Future<Result> submit = async(() -> review.submit(newAssignee, ready.checklistId(), before));
+		awaitLockWaiter("submit");
+		pause.release.countDown();
+
+		assertEquals(201, takeover.get(60, TimeUnit.SECONDS).status());
+		SurveyApiTestSupport.assertError(submit.get(60, TimeUnit.SECONDS), 409, "CONCURRENT_MODIFICATION",
+				"expectedVersion");
+		assertEquals("DRAFT", text("select status from survey_checklists where id = ?", ready.checklistId()));
+		review.submitted(newAssignee, ready.checklistId());
+	}
+
+	/** A takeover needs the reassignment, which waits for the running submit: the revision is frozen by then. */
+	@Test
+	void submit_vsTakeover_submitFirst_theTakeoverAnswersReadOnly() throws Exception {
+		Ready ready = review.ready(leader, sale);
+		Pause pause = arm(ACTIVITY, ready.leadId());
+		Future<Result> submit = async(() -> review.submit(sale, ready.checklistId()));
+		awaitReached(pause, "submit");
+		Future<Result> reassignment = async(() -> reassign(ready.leadId(), newAssignee));
+		awaitLockWaiter("reassignment");
+		pause.release.countDown();
+
+		assertEquals(200, submit.get(60, TimeUnit.SECONDS).status());
+		assertEquals(200, reassignment.get(60, TimeUnit.SECONDS).status());
+		Result refused = checklists.takeOver(newAssignee, ready.checklistId(), ready.visit());
+		assertEquals(409, refused.status(), refused.rawBody());
+		assertEquals("CHECKLIST_READ_ONLY", refused.body().path("code").asString());
+		assertEquals(sale.userId(), text("select holder_user_id from survey_checklists where id = ?",
+				ready.checklistId()));
 	}
 
 	@Test

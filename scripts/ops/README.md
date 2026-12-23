@@ -81,8 +81,8 @@ Each line has to be true, with its evidence in the record:
 2. Start one instance. Flyway runs every migration before the API answers; the files themselves took 1 second on an
    empty throw-away database (133 files, 2026-12-22). A failed file rolls back and the start ends with its name in the
    log: fix the cause and start again. On a database that holds nothing yet, a new empty one is the simplest way back.
-3. `GET /api/v1/public/provinces` answers 200 with a list. There is no health path yet (SV-098); do not add one here:
-   with today's settings it would show its details to anybody.
+3. `GET /actuator/health` answers 200 with `{"status":"UP"}` and nothing else, and `GET /api/v1/public/provinces` answers
+   200 with a list. "The health check" in section 12 says what a host's check may conclude from the first.
 4. **What is closed answers closed**, asked from outside: `GET /api/v1/public/listings` 404,
    `POST /api/v1/public/owner-intake-requests` 404, `GET /v3/api-docs` not 200, and a well-formed
    `POST /api/v1/auth/registration/email/send-code` 403 `REGISTRATION_CLOSED` (a 400, 429 or 503 says nothing about the
@@ -1066,6 +1066,49 @@ image. Rebuild when a base image is updated (both are pinned by digest), not onl
 
 Which commit runs: `docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' <image>`, on the
 image. `docker inspect` on the container prints its secrets.
+
+### The health check (SV-098)
+
+`GET /actuator/health` needs no token and answers `{"status":"UP"}` with 200, or `{"status":"DOWN"}` with 503. It asks one
+thing, whether the API gets a working database connection. Mail, the photo store, ClamAV and the photo processor are left
+out on purpose: without them the API still serves everything else.
+
+- Use GET: a HEAD is answered 401. Give the check a timeout of its own, about 5 seconds, and count no answer as a
+  failure. The API promises no time for its 503: it borrows a connection twice, one after the other, each may wait the
+  pool's 30 seconds, and a database that hangs instead of refusing was not tested.
+- Act on several failures in a row (three, 10 to 30 seconds apart), never on one: a short moment with every connection
+  taken fails a check while the API still serves.
+- Each failed check writes a stack trace to the log (171 lines when measured), so a frequent check, or anybody who
+  calls the path often during an outage, pushes older lines out of a small log.
+- **What a failure does: it calls somebody.** With one instance, taking it out of traffic closes the whole API; that is
+  for a host with a second one. **It must not restart the API by itself:** a restart does not bring a database back, the
+  API does not start without one, and a restart empties the rate limits, which are kept in memory. A host that can only
+  restart on a failed check needs the liveness answer first, which is not open today:
+  `management.endpoint.health.probes.enabled: true`, a rule for `/actuator/health/liveness` in `SecurityConfig`, and the
+  tests of `HealthEndpointApiTest` changed with them.
+- At a start it answers nothing until the migrations are done; give the host's check that long before it counts.
+
+### The media images and Debian's security fixes (SV-220)
+
+`docker/media-processor` and `docker/media-fixtures` install from `snapshot.debian.org` as it was on `DEBIAN_SNAPSHOT`, so
+their packages change only when that date does. The workflow `Debian pins` compares them with Debian's live security
+and stable archives every Monday and fails with the names of the packages that are behind. It can be started by hand
+(Actions, Debian pins, Run workflow), or run as `bash scripts/ci/check-debian-pins.sh` on a machine with Docker.
+
+**Nothing else says that a fix is out.** GitHub mails a failed scheduled run only to the person who last changed its
+schedule, and it switches scheduled workflows off in a public repository after 60 days without activity. So before each
+deploy, and once a month, look at the last run: green, and less than 8 days old. Who gets the alert is open (SV-221).
+When it is red:
+
+1. Set `DEBIAN_SNAPSHOT` in both Dockerfiles to a time after the fix came out, the same in both.
+2. A package marked `(pinned)` also gets its new version in the Dockerfile. A build that cannot find a pinned version
+   names it.
+3. Run the check again until it passes, and open a pull request: its build runs the processor's tests on the new image.
+4. After the merge, build the processor image on each host that runs it and set the new `processor.version` there.
+
+The check knows neither a hole that Debian has not fixed yet, nor the API and ClamAV images, nor what a host runs: a host
+with an older image is behind while the job is green. The scan of ADR-011 before the go-live of the photos stays due.
+"cannot tell" (exit 2) is no verdict: Debian or the snapshot service did not answer, or a build failed. Run it again.
 
 ## 13. The first administrator of an environment (SV-142; auth-email-access hardening spec HO-7)
 

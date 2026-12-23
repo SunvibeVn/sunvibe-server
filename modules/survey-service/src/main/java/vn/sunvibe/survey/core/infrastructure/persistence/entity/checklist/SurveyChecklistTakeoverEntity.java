@@ -57,4 +57,13 @@ public class SurveyChecklistTakeoverEntity {
 
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyChecklistTakeoverEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyChecklistTakeoverEntityBuilder[hidden]";
+        }
+    }
 }

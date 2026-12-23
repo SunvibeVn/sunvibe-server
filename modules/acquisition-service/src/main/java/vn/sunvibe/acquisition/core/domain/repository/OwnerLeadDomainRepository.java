@@ -48,6 +48,13 @@ public interface OwnerLeadDomainRepository {
     Optional<OwnerLead> findByIdForUpdate(OwnerLeadId id);
 
     /**
+     * The same as {@link #findByIdForUpdate} for a lead assigned to this person, filtered like
+     * {@link #findAssignedByIdForShare}: a lead of someone else is neither locked nor waited for; one that a running
+     * command takes away from them is waited for and then not found. Only inside a transaction.
+     */
+    Optional<OwnerLead> findAssignedByIdForUpdate(OwnerLeadId id, String assigneeUserId);
+
+    /**
      * The lead and intent cycle of every lead of this assignee in these statuses, without loading the leads.
      */
     List<LeadCycle> findCycles(Collection<OwnerLeadStatus> statuses, String assigneeUserId);

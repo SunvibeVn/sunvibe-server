@@ -893,6 +893,20 @@ class OwnerLeadCommandServiceTest {
         assertTrue(activities.all().isEmpty());
     }
 
+    /** SV-397: the lead of someone else is not locked, whichever of the two leads the close locks first. */
+    @Test
+    void changeStatus_duplicateOnInvisibleLead_locksOnlyTheVisibleTarget() {
+        List<OwnerLead> others = List.of(stored(OwnerLeadStatus.ASSIGNED, SALE_B), stored(OwnerLeadStatus.ASSIGNED, SALE_B));
+        OwnerLead target = stored(OwnerLeadStatus.ASSIGNED, SALE_A);
+
+        for (OwnerLead lead : others) {
+            assertThrows(OwnerLeadNotFoundException.class,
+                    () -> service.changeStatus(OWN_A, closeAsDuplicate(lead, target, 0L)));
+        }
+
+        assertEquals(List.of("share:" + id(target), "share:" + id(target)), leads.lockLog());
+    }
+
     /** acquisition-owner-lead-queue BR-9: a DUPLICATE close on an outdated version is refused on expectedVersion. */
     @Test
     void changeStatus_duplicateWithStaleVersion_isConflict() {
