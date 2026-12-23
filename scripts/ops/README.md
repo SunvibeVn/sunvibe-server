@@ -993,6 +993,13 @@ command of step 6. Flyway migrates at start. Every build leaves an image with th
 runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
 (to go back, build the old commit again; not one from before SV-223 once an ID card number is stored, section 15).
 
+**When the pull changed the PostgreSQL image** (`docker/test-env/compose.yaml`, always a release of version 17): run the
+backup command below by hand first. The `up` of step 6 then replaces the database container on the same volume, a short
+outage; no dump and restore. From 17.6 to 17.12 (release notes of 17.7 to 17.12, read 2026-12-23) the tables and indexes
+of our migrations need no other step. The notes ask for a `REINDEX` only of indexes our migrations do not create: btree on
+`bpchar` without a length, GIN, and those of the extensions `pg_trgm`, `btree_gist` and `ltree`. An index of these kinds
+made by hand needs it. They also ask for a new full backup where incremental backups are used; `backup-db.sh` makes none.
+
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
 

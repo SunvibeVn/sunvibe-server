@@ -33,7 +33,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The migrations of the photo order, the marks, the two photo reasons, the intake's health and the read counts
@@ -67,7 +68,7 @@ class ListingPhotoReviewMigrationPostgresTest {
 	private static final Timestamp AT = Timestamp.from(Instant.parse("2026-12-22T03:00:00Z"));
 	private static final Timestamp LATER = Timestamp.from(Instant.parse("2026-12-22T04:00:00Z"));
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1);
 	private final List<String> created = new ArrayList<>();
 	private JdbcTemplate jdbc;

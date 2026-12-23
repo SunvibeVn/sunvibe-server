@@ -22,8 +22,8 @@ import org.testcontainers.containers.Container.ExecResult;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
+import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.media.common.ScanSamples;
 
 /**
@@ -43,7 +43,7 @@ class ProcessorIsolationProbeTest {
 	/** A 1 x 1 PNG. */
 	private static final String PNG_1X1 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-	private final PostgreSQLContainer database = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer database = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private GenericContainer<?> production;
 	private GenericContainer<?> channel;
 

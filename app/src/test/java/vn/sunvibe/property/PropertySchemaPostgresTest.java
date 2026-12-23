@@ -26,7 +26,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The expansion of properties and units for the intake (property-create intake spec 5.2 files 1 to 4, S-15) on a real
@@ -47,7 +48,7 @@ class PropertySchemaPostgresTest {
 	private static final String UNIQUE_VIOLATION = "23505";
 	private static final String CHECK_VIOLATION = "23514";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(100);
 	private JdbcTemplate jdbc;
 
