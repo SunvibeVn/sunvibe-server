@@ -75,10 +75,16 @@ public record PropertyCreateRequest(
         String ownerId,
 
         // ==================== Additional Data ====================
+        @Size(max = MAX_LIST, message = "RuleCategories must hold at most 100 items")
         List<Integer> ruleCategories,    // IDs of rule categories
+        @Size(max = MAX_LIST, message = "AmenityTypes must hold at most 100 items")
         List<Integer> amenityTypes,      // IDs of amenity types
+        @Size(max = MAX_LIST, message = "Images must hold at most 100 items")
         List<PropertyImageRequest> images
 ) {
+
+    /** A technical ceiling, not a business rule: no brief gives a number for these lists. */
+    private static final int MAX_LIST = 100;
 
     /**
      * Compact constructor - validation logic

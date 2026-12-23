@@ -57,7 +57,7 @@ paths:
   the request's charset (SV-019). Check a new filter's order against CORS, rate limit and JWT.
 - `JsonBodyLimitFilter` (app) bounds the body of a POST, PUT and PATCH under `/api/v1`: 16 KiB for `auth` and `me`, 1 MiB
   for the rest, and the contract gets the 413 from the same rule, so a new write needs nothing for either. A filter that
-  closes a write route runs before it (order -2 or lower). The routes with a rule of their own are named in it: the photo
+  closes a write route it bounds runs before it (order -2 or lower). The routes with a rule of their own are named in it: the photo
   uploads, the routes with a stricter filter and the listing report. A new one there bounds its own body, and is a
   security change (SV-053).
 - Uploads follow ADR-011: type and size checked on the server, no path from user input, no public listing. Listing
