@@ -5,6 +5,7 @@ import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.policy.intake.DuplicateSignal.Place;
 
+import java.text.Normalizer;
 import java.util.Optional;
 import java.util.Set;
 
@@ -94,21 +95,46 @@ class DuplicateSignalTest {
         assertEquals("A1205", DuplicateSignal.normalizedCode(" a-12.05 "));
     }
 
-    /** SV-248: a code with Vietnamese letters keeps them, and its marks tell two flats apart. */
+    /** SV-248 on D5-14: Vietnamese marks do not count and đ reads as d, in composed and in decomposed form. */
     @Test
-    void normalizedCode_vietnameseLetters_areKept() {
-        assertEquals("PHÒNG101", DuplicateSignal.normalizedCode("phòng 101"));
-        assertEquals("ĐÔI2", DuplicateSignal.normalizedCode("Đôi-2"));
+    void normalizedCode_vietnameseMarks_doNotCount() {
+        for (String code : new String[] {"phòng 101", "PHÒNG-101", "Phong 101"}) {
+            assertEquals("PHONG101", DuplicateSignal.normalizedCode(code), code);
+            assertEquals("PHONG101", DuplicateSignal.normalizedCode(Normalizer.normalize(code, Normalizer.Form.NFD)), code);
+        }
+        assertEquals("DOI2", DuplicateSignal.normalizedCode("Đôi-2"));
+        assertEquals("DOI2", DuplicateSignal.normalizedCode("đôi 2"));
+    }
+
+    /** One flat whose code two people typed differently still meets, as when a code could hold no marks. */
+    @Test
+    void signal_apartmentCodesThatDifferOnlyInMarks_hit() {
+        assertEquals(Optional.of(CaseSignal.ADDRESS), apartments("Căn 1205", "Can 1205"));
+        assertEquals(Optional.of(CaseSignal.ADDRESS), apartments("Toà 1", "Tòa 1"));
+        assertEquals(Optional.of(CaseSignal.ADDRESS), apartments("Đ1", "d1"));
+        assertEquals(Optional.of(CaseSignal.ADDRESS), apartments("Căn 1205",
+                Normalizer.normalize("CĂN 1205", Normalizer.Form.NFD)));
     }
 
     @Test
-    void signal_apartmentsWithVietnameseCodes_meetOnlyOnTheSameCode() {
-        assertEquals(Optional.of(CaseSignal.ADDRESS), DuplicateSignal.hit(
-                place(AssetType.APARTMENT, "1 bach dang", null, null, "Phòng 101"),
-                place(AssetType.APARTMENT, "1 bach dang", null, null, "PHÒNG-101")));
-        assertEquals(Optional.empty(), DuplicateSignal.hit(
-                place(AssetType.APARTMENT, "1 bach dang", null, null, "Tầng trệt"),
-                place(AssetType.APARTMENT, "1 bach dang", null, null, "Tầng trên")));
+    void signal_apartmentCodesThatDifferInALetterOrDigit_noHit() {
+        assertEquals(Optional.empty(), apartments("Căn A1205", "Căn A1206"));
+        assertEquals(Optional.empty(), apartments("Tầng trệt", "Tầng trên"));
+    }
+
+    /**
+     * The cost of the rule: a property may hold two flats whose codes differ only in marks, and a third code like them
+     * meets both. The manager looks at the case; nothing is refused.
+     */
+    @Test
+    void signal_twoFlatsOfOnePropertyThatDifferOnlyInMarks_hit() {
+        assertEquals(Optional.of(CaseSignal.ADDRESS), apartments("Căn Hồng", "Căn Hông", "Căn Hồng"));
+        assertEquals(Optional.of(CaseSignal.ADDRESS), apartments("Căn Hỏng", "Căn Hông", "Căn Hồng"));
+    }
+
+    private static Optional<CaseSignal> apartments(String intakeCode, String... candidateCodes) {
+        return DuplicateSignal.hit(place(AssetType.APARTMENT, "1 bach dang", null, null, intakeCode),
+                place(AssetType.APARTMENT, "1 bach dang", null, null, candidateCodes));
     }
 
     private static Place place(AssetType type, String address, Double latitude, Double longitude, String... codes) {
