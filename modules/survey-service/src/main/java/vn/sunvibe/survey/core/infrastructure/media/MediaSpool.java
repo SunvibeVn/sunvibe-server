@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -55,8 +56,9 @@ import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
  * directory and those of instances whose lock is free (stopped or crashed), never a running instance's bodies (code
  * review M8, SV-069). The bytes are counted and hashed while they are written; the total deadline is checked between
  * reads. A failed read of the request and a failed disk are told apart: the first is an incomplete body, the second is
- * this server's fault. At start-up a disk smaller than every body this instance may receive at once is warned about
- * (SV-415); it never stops the start.
+ * this server's fault. A body that could not be deleted when its upload ended is deleted by the clean-up that runs again
+ * and again while the instance runs, so it does not wait for the next start. At start-up a disk smaller than every body
+ * this instance may receive at once is warned about (SV-415); it never stops the start.
  */
 @Component
 public class MediaSpool implements MediaBodySpool {
@@ -65,6 +67,7 @@ public class MediaSpool implements MediaBodySpool {
     private static final int BUFFER = 64 * 1024;
     private static final long MIB = 1024 * 1024;
     private static final String LOCK = ".lock";
+    private static final String BODY_PREFIX = "body-";
     private static final Pattern INSTANCE_ID = Pattern.compile("[A-Za-z0-9_-]{1,64}");
     /** survey-media spec A-17: a body file is gone within an hour of receipt; older earlier-layout files are swept. */
     private static final Duration ABANDONED_AFTER = Duration.ofHours(1);
@@ -79,6 +82,8 @@ public class MediaSpool implements MediaBodySpool {
     private final MediaClock clock;
     /** How many bodies this instance may keep at once; 0 when none can arrive (uploads off). */
     private final int bodiesAtOnce;
+    /** The bodies being received or stored right now, from before the file exists until its delete was tried. */
+    private final Set<Path> inUse = ConcurrentHashMap.newKeySet();
     private FileChannel lockChannel;
     private FileLock lock;
 
@@ -229,7 +234,7 @@ public class MediaSpool implements MediaBodySpool {
     }
 
     private void sweepEarlierLayout() throws IOException {
-        Instant before = Instant.now().minus(ABANDONED_AFTER);
+        Instant before = clock.now().minus(ABANDONED_AFTER);
         try (DirectoryStream<Path> left = Files.newDirectoryStream(root, Files::isRegularFile)) {
             for (Path file : left) {
                 if (Files.getLastModifiedTime(file).toInstant().isBefore(before)) {
@@ -267,7 +272,8 @@ public class MediaSpool implements MediaBodySpool {
     public SpooledBody receive(InputStream body, long length, Instant deadline) {
         Path file = null;
         try {
-            file = directory.resolve("body-" + UlidCreator.getMonotonicUlid() + ".part");
+            file = directory.resolve(BODY_PREFIX + UlidCreator.getMonotonicUlid() + ".part");
+            inUse.add(file);
             Files.createFile(file);
             MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
             byte[] buffer = new byte[BUFFER];
@@ -295,7 +301,7 @@ public class MediaSpool implements MediaBodySpool {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         } finally {
-            deleteQuietly(file);
+            release(file);
         }
     }
 
@@ -334,15 +340,57 @@ public class MediaSpool implements MediaBodySpool {
         return Files.newInputStream(file);
     }
 
-    private static void deleteQuietly(Path file) {
+    /** Deletes one body file. Package-private so a test can make it fail. */
+    void delete(Path file) throws IOException {
+        Files.deleteIfExists(file);
+    }
+
+    /**
+     * Deletes the bodies of this instance whose own delete failed (survey-media spec A-17: a body is gone within an hour of
+     * receipt). It skips every body in use, whatever its age, and never looks into another instance's directory; once
+     * this instance has stopped, its directory may be another's, so nothing is swept. Never throws: it runs on a schedule.
+     */
+    public synchronized void sweepLeftBodies() {
+        if (lock == null) {
+            return;
+        }
+        int kept = 0;
+        try (DirectoryStream<Path> bodies = Files.newDirectoryStream(directory, BODY_PREFIX + "*")) {
+            for (Path file : bodies) {
+                if (!inUse.contains(file) && !deleted(file)) {
+                    kept++;
+                }
+            }
+        } catch (IOException | DirectoryIteratorException e) {
+            // no path in the log
+            log.warn("The survey media spool directory could not be swept ({})", e.getClass().getSimpleName());
+        }
+        if (kept > 0) {
+            log.warn("{} survey media spool files could still not be deleted", kept);
+        }
+    }
+
+    private boolean deleted(Path file) {
+        try {
+            delete(file);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Ends the use of a body: its file is deleted now, or by the next clean-up. */
+    private void release(Path file) {
         if (file == null) {
             return;
         }
         try {
-            Files.deleteIfExists(file);
-        } catch (IOException e) {
-            // swept at the next start; no path in the log
-            log.warn("A survey media spool file could not be deleted");
+            if (!deleted(file)) {
+                // no path in the log
+                log.warn("A survey media spool file could not be deleted; the next clean-up tries again");
+            }
+        } finally {
+            inUse.remove(file);
         }
     }
 
@@ -427,7 +475,7 @@ public class MediaSpool implements MediaBodySpool {
 
         @Override
         public void close() {
-            deleteQuietly(file);
+            release(file);
         }
 
         /** The file path is private: ids only. */

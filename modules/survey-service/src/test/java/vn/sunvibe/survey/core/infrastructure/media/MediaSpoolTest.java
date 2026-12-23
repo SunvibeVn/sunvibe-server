@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -20,6 +21,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -108,6 +111,91 @@ class MediaSpoolTest {
         assertThrows(MediaBodyIncompleteException.class, () -> spool.receive(new ByteArrayInputStream(BYTES),
                 BYTES.length, now.minusSeconds(1)));
         assertEquals(0, bodies(own), "deleted when the deadline passed");
+    }
+
+    /** SV-106, survey-media spec A-17: a body whose delete failed is deleted later, while the instance still runs. */
+    @Test
+    void sweepLeftBodies_deleteFailedWhenTheUploadEnded_goneAtTheNextSweepThatCan() throws Exception {
+        Path root = temp.resolve("spool");
+        Path own = root.resolve(A);
+        AtomicBoolean diskRefuses = new AtomicBoolean(true);
+        MediaSpool spool = startRefusingDeletes(root, diskRefuses);
+        spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(600)).close();
+        assertThrows(MediaBodyIncompleteException.class, () -> spool.receive(new ByteArrayInputStream(new byte[3]),
+                BYTES.length, now.plusSeconds(600)));
+        assertEquals(2, bodies(own), "one received and one refused body are left");
+
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            spool.sweepLeftBodies();
+            assertEquals(2, bodies(own), "the disk still refuses");
+            assertEquals(1, logs.list.size(), logs.list.toString());
+            assertEquals(Level.WARN, logs.list.get(0).getLevel());
+            assertFalse(logs.list.get(0).getFormattedMessage().contains("body-"), logs.list.toString());
+            assertFalse(logs.list.get(0).getFormattedMessage().contains(A), logs.list.toString());
+
+            diskRefuses.set(false);
+            spool.sweepLeftBodies();
+            assertEquals(0, bodies(own));
+            assertEquals(1, logs.list.size(), "nothing to tell once they are gone: " + logs.list);
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+    }
+
+    /** SV-106: the sweep never takes the file of an upload that is received or stored right now, however old it is. */
+    @Test
+    void sweepLeftBodies_runningUploads_keepTheirFilesUntilTheyEnd() throws Exception {
+        Path root = temp.resolve("spool");
+        Path own = root.resolve(A);
+        MediaSpool spool = start(root, A);
+        AtomicInteger seenWhileReceiving = new AtomicInteger(-1);
+        InputStream slowClient = new ByteArrayInputStream(BYTES) {
+            @Override
+            public synchronized int read(byte[] buffer, int offset, int count) {
+                try {
+                    age(own);
+                    spool.sweepLeftBodies();
+                    seenWhileReceiving.set((int) bodies(own));
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+                return super.read(buffer, offset, count);
+            }
+        };
+
+        try (SpooledBody body = spool.receive(slowClient, BYTES.length, now.plusSeconds(600))) {
+            assertEquals(1, seenWhileReceiving.get(), "kept while it is received");
+            age(own);
+            spool.sweepLeftBodies();
+            try (InputStream in = body.open()) {
+                assertEquals(BYTES.length, in.readAllBytes().length, "kept while it is stored");
+            }
+        }
+        assertEquals(0, bodies(own));
+    }
+
+    /** SV-106: only this instance's bodies: not another instance's, not the lock, and nothing once it has stopped. */
+    @Test
+    void sweepLeftBodies_otherInstancesLockAndStoppedInstance_untouched() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool spool = start(root, A);
+        start(root, B);
+        Path ownLeft = Files.writeString(root.resolve(A).resolve("body-left.part"), "left");
+        Path othersLeft = Files.writeString(root.resolve(B).resolve("body-left.part"), "other");
+        Path earlierLayout = Files.writeString(root.resolve("body-left.part"), "earlier");
+
+        spool.sweepLeftBodies();
+
+        assertFalse(Files.exists(ownLeft), "its own left body is swept");
+        assertTrue(Files.exists(othersLeft));
+        assertTrue(Files.exists(earlierLayout));
+        assertTrue(Files.exists(root.resolve(A).resolve(".lock")));
+
+        spool.stop();
+        Files.writeString(ownLeft, "the next instance with this id");
+        spool.sweepLeftBodies();
+        assertTrue(Files.exists(ownLeft), "a stopped instance no longer owns the directory");
     }
 
     /** SV-106 (MED-06): only a failed read of the client's body is an incomplete body. */
@@ -309,8 +397,9 @@ class MediaSpoolTest {
         Path root = temp.resolve("spool");
         Files.createDirectories(root);
         Path old = Files.writeString(root.resolve("body-old.part"), "stale");
-        Files.setLastModifiedTime(old, FileTime.from(Instant.now().minus(Duration.ofMinutes(61))));
+        Files.setLastModifiedTime(old, FileTime.from(now.minus(Duration.ofMinutes(61))));
         Path recent = Files.writeString(root.resolve("body-recent.part"), "maybe live");
+        Files.setLastModifiedTime(recent, FileTime.from(now.minus(Duration.ofMinutes(59))));
 
         start(root, A);
 
@@ -414,6 +503,35 @@ class MediaSpoolTest {
         spool.start();
         started.add(spool);
         return spool;
+    }
+
+    /** A started spool whose disk refuses to delete while the flag is set. */
+    private MediaSpool startRefusingDeletes(Path root, AtomicBoolean refuses) {
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            void delete(Path file) throws IOException {
+                if (refuses.get()) {
+                    throw new AccessDeniedException(file.toString());
+                }
+                super.delete(file);
+            }
+        };
+        spool.start();
+        started.add(spool);
+        return spool;
+    }
+
+    /** Makes every body file of the directory look a day old. */
+    private static void age(Path dir) throws IOException {
+        for (Path file : paths(dir)) {
+            Files.setLastModifiedTime(file, FileTime.from(Instant.parse("2026-11-01T03:00:00Z")));
+        }
+    }
+
+    private static List<Path> paths(Path dir) throws IOException {
+        try (Stream<Path> listed = Files.list(dir)) {
+            return listed.filter(path -> path.getFileName().toString().startsWith("body-")).toList();
+        }
     }
 
     private static ListAppender<ILoggingEvent> capture() {

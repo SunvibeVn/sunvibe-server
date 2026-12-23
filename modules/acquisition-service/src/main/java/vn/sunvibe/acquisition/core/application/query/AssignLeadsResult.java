@@ -16,7 +16,10 @@ public record AssignLeadsResult(List<LeadOutcome> outcomes) {
     public record LeadOutcome(String leadId, Outcome outcome) {
     }
 
-    /** acquisition-owner-lead-bulk-assign BR-7: exactly one per lead, checked in the order of the constants. */
+    /**
+     * acquisition-owner-lead-bulk-assign BR-7: exactly one per lead. They are checked in this order, whatever the order
+     * of the constants: NOT_FOUND, CLOSED, ALREADY_ASSIGNED, STALE; a lead that passes all four is ASSIGNED.
+     */
     public enum Outcome {
         /** The lead was given to the assignee, with the effects of one assignment. */
         ASSIGNED,

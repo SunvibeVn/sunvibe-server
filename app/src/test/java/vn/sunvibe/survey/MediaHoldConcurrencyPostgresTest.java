@@ -12,8 +12,8 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -35,8 +35,9 @@ import vn.sunvibe.survey.MediaApiTestSupport.Row;
 
 /**
  * The hold against the holder's removal and the G1 cascade (survey-media spec A-23, 5.4; SM-30 races; plan Task A20):
- * in both orders, in a loop, one consistent outcome, never a deletion requested while the photo is held, and no
- * deadlock. Needs Docker.
+ * in both orders one consistent outcome, never a deletion requested while the photo is held, and no deadlock. Each order
+ * is forced: the commands queue behind the media-set row the test holds ({@link MediaApiTestSupport#race}). Needs
+ * Docker.
  */
 class MediaHoldConcurrencyPostgresTest extends MediaApiTestBase {
 
@@ -54,6 +55,9 @@ class MediaHoldConcurrencyPostgresTest extends MediaApiTestBase {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private DataSource dataSource;
 
 	private SurveyApiTestSupport survey;
 	private ChecklistApiTestSupport checklists;
@@ -90,22 +94,25 @@ class MediaHoldConcurrencyPostgresTest extends MediaApiTestBase {
 	@Test
 	void holdVsRemoval_bothOrdersInLoop_oneOutcome_neverDeletionWhileHeld() throws Exception {
 		String checklistId = draft().id();
-		for (int round = 0; round < 10; round++) {
+		for (int round = 0; round < 4; round++) {
 			String id = photo(checklistId, null, null);
 			Callable<Result> hold = () -> hold(id);
 			Callable<Result> remove = () -> media.remove(sale, id, null);
-			List<Result> results = race(round, hold, remove);
+			long versionBefore = media.setVersion(checklistId);
+			List<Result> results = race(checklistId, round, hold, remove);
 
 			int holdStatus = results.get(0).status();
 			assertEquals(200, results.get(1).status(), "the holder's removal goes through: " + results.get(1).rawBody());
-			assertTrue(holdStatus == 200 || holdStatus == 409, "round " + round + ": " + holdStatus);
+			assertEquals(round % 2 == 0 ? 200 : 409, holdStatus, "round " + round + ": the first command wins");
 			assertHeldRule(id, holdStatus == 200);
+			assertEquals(versionBefore + (holdStatus == 200 ? 2 : 1), media.setVersion(checklistId),
+					"round " + round + ": one step per accepted command");
 		}
 	}
 
 	@Test
 	void holdVsCascade_bothOrdersInLoop_sameRule() throws Exception {
-		for (int round = 0; round < 6; round++) {
+		for (int round = 0; round < 4; round++) {
 			Draft draft = parts();
 			String id = photo(draft.id(), draft.space2(), "P102");
 			Callable<Result> hold = () -> hold(id);
@@ -113,11 +120,11 @@ class MediaHoldConcurrencyPostgresTest extends MediaApiTestBase {
 				ArrayNode spaces = (ArrayNode) c.path("spaces");
 				spaces.remove(1);
 			});
-			List<Result> results = race(round, hold, save);
+			List<Result> results = race(draft.id(), round, hold, save);
 
 			int holdStatus = results.get(0).status();
 			assertEquals(200, results.get(1).status(), results.get(1).rawBody());
-			assertTrue(holdStatus == 200 || holdStatus == 409, "round " + round + ": " + holdStatus);
+			assertEquals(round % 2 == 0 ? 200 : 409, holdStatus, "round " + round + ": the first command wins");
 			assertHeldRule(id, holdStatus == 200);
 		}
 	}
@@ -134,8 +141,10 @@ class MediaHoldConcurrencyPostgresTest extends MediaApiTestBase {
 			calls.add(() -> checklists.api().post(admin, MediaApiTestSupport.MEDIA + "/" + id + "/hold-release",
 					Map.of()));
 		}
-		for (Future<Result> future : pool.invokeAll(calls, 60, TimeUnit.SECONDS)) {
-			assertTrue(future.get().status() < 500, future.get().rawBody());
+		List<Result> results = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool,
+				calls, 8);
+		for (Result result : results) {
+			assertTrue(result.status() < 500, result.rawBody());
 		}
 		Thread.sleep(1500);
 		assertEquals(before, deadlocks());
@@ -170,18 +179,13 @@ class MediaHoldConcurrencyPostgresTest extends MediaApiTestBase {
 				Map.of("reason", "SECURITY_INCIDENT"));
 	}
 
-	/** Both calls at once, submitted in the order of the round; the answers as [first, second] callable. */
-	private List<Result> race(int round, Callable<Result> first, Callable<Result> second) throws Exception {
-		Future<Result> a;
-		Future<Result> b;
-		if (round % 2 == 0) {
-			a = pool.submit(first);
-			b = pool.submit(second);
-		} else {
-			b = pool.submit(second);
-			a = pool.submit(first);
-		}
-		return List.of(a.get(30, TimeUnit.SECONDS), b.get(30, TimeUnit.SECONDS));
+	/** Both calls waiting at once, in the order of the round (even: first, second); the answers as [first, second]. */
+	private List<Result> race(String checklistId, int round, Callable<Result> first, Callable<Result> second)
+			throws Exception {
+		boolean asGiven = round % 2 == 0;
+		List<Result> results = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool,
+				asGiven ? List.of(first, second) : List.of(second, first), 2);
+		return asGiven ? results : List.of(results.get(1), results.get(0));
 	}
 
 	/** spec A-23: removed and held → no deletion request or job; removed and not held → requested with its job. */
