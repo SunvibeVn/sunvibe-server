@@ -244,7 +244,7 @@ public class MediaSpool implements MediaBodySpool {
                 return 0;
             }
             try (FileChannel channel = FileChannel.open(otherLock, StandardOpenOption.WRITE)) {
-                FileLock free = tryLock(channel);
+                FileLock free = tryLock(channel, otherLock);
                 if (free == null) {
                     return 0;
                 }
@@ -327,7 +327,7 @@ public class MediaSpool implements MediaBodySpool {
                 Files.createDirectories(directory);
                 restrictToOwner(directory);
                 channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                FileLock won = tryLock(channel);
+                FileLock won = tryLock(channel, lockFile);
                 if (won != null && Files.isRegularFile(lockFile, LinkOption.NOFOLLOW_LINKS)) {
                     lockChannel = channel;
                     lock = won;
@@ -352,8 +352,8 @@ public class MediaSpool implements MediaBodySpool {
         }
     }
 
-    /** The lock, or null when another process holds it. */
-    private static FileLock tryLock(FileChannel channel) throws IOException {
+    /** The lock of this lock file, or null when another process holds it. Package-private so a test can step in. */
+    FileLock tryLock(FileChannel channel, Path file) throws IOException {
         try {
             return channel.tryLock();
         } catch (OverlappingFileLockException e) {

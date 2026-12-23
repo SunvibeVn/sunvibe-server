@@ -392,6 +392,30 @@ class SurveyMediaReadControllerStreamTest {
 		}
 	}
 
+	/** SV-106: a store client that fails with an unchecked exception ends the read the same way. */
+	@Test
+	void stream_storeFailsUnchecked_storeStreamAbortedBeforeItIsClosed() {
+		List<String> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+		InputStream content = new InputStream() {
+			@Override
+			public int read() {
+				throw new IllegalStateException("store client failed");
+			}
+
+			@Override
+			public void close() {
+				events.add("close");
+			}
+		};
+		MediaRead read = new MediaRead("01JDEADL1NE000000000000000", content, 1024, false, NO_PROGRESS,
+				Instant.now().plusSeconds(60), () -> { }, () -> events.add("abort"));
+
+		assertThrows(IllegalStateException.class, () -> controller.stream(read, OutputStream.nullOutputStream()));
+		read.close();
+
+		assertEquals(List.of("abort", "close"), events);
+	}
+
 	/** SV-106 (MED-13): the watchdog thread belongs to the controller and ends with it. */
 	@Test
 	void stop_endsTheWatchdogThread() throws Exception {
