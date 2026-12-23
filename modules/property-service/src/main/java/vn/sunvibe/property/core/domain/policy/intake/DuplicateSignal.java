@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.domain.policy.intake;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 
+import java.text.Normalizer;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Optional;
@@ -13,8 +14,8 @@ import java.util.stream.Collectors;
 /**
  * The duplicate signal (property-create intake D5-14, example 4, property-create BR-21). The caller matches the ward; here the normalized
  * address must be equal or the pins within 50 m. An apartment or condotel against the same kind also needs an equal space
- * code, so A1205 and A1206 of one building do not meet. Every other pair, and a legacy row with no asset type, hits on place
- * alone. It is a signal, not proof.
+ * code, so A1205 and A1206 of one building do not meet; Vietnamese marks do not count, so "Căn 1205" and "Can 1205" do
+ * (SV-248). Every other pair, and a legacy row with no asset type, hits on place alone. It is a signal, not proof.
  */
 public final class DuplicateSignal {
 
@@ -49,9 +50,14 @@ public final class DuplicateSignal {
         return placeSignal(first, second).isPresent();
     }
 
-    /** Uppercase, with only letters and digits kept. */
+    /**
+     * Uppercase without Vietnamese marks, {@code Đ} as {@code D}, with only letters and digits kept. It is a comparison key:
+     * the code people see and store keeps its marks.
+     */
     public static String normalizedCode(String code) {
-        return NOT_A_CODE_CHARACTER.matcher(code.toUpperCase(Locale.ROOT)).replaceAll("");
+        String upper = code.toUpperCase(Locale.ROOT).replace('Đ', 'D');
+        // NFD splits a mark from its letter; a mark is no letter or digit, so it goes with the punctuation
+        return NOT_A_CODE_CHARACTER.matcher(Normalizer.normalize(upper, Normalizer.Form.NFD)).replaceAll("");
     }
 
     private static Optional<CaseSignal> placeSignal(Place first, Place second) {

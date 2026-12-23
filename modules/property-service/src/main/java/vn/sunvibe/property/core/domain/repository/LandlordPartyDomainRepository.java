@@ -1,0 +1,47 @@
+package vn.sunvibe.property.core.domain.repository;
+
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Landlord records and their history (property-create paper-owner spec 4.2). Reads answer the stored row as it stands
+ * now; every write is flushed.
+ */
+public interface LandlordPartyDomainRepository {
+
+    /**
+     * Stores what {@link LandlordParty#create} sets, in one statement that waits for a concurrent insert of the phone.
+     *
+     * @return false when a record that is not discarded has this phone; the caller then reads it with
+     *         {@link #findByPhone}, which is empty when that record was discarded meanwhile (paper-owner spec 4.5)
+     */
+    boolean insertIfAbsent(LandlordParty party);
+
+    Optional<LandlordParty> findById(LandlordPartyId id);
+
+    /** The row under a FOR NO KEY UPDATE lock, read after the lock is taken (paper-owner spec 6.1). */
+    Optional<LandlordParty> lockById(LandlordPartyId id);
+
+    /** The record that is not discarded and has this phone in use. */
+    Optional<LandlordParty> findByPhone(String phone);
+
+    /** The record this phone waits on for a recheck. */
+    Optional<LandlordParty> findByPendingPhone(String phone);
+
+    /**
+     * Writes every field, the version unchecked: only under {@link #lockById} of the same transaction.
+     *
+     * @throws vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException when a phone index refuses it;
+     *         that transaction is lost
+     */
+    void update(LandlordParty party);
+
+    void recordHistory(LandlordPartyHistoryEntry entry);
+
+    /** Oldest first: by time, then id. */
+    List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId);
+}

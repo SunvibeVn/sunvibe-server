@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.flywaydb.core.Flyway;
@@ -18,6 +19,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -27,8 +30,8 @@ import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The intake tables (property-create intake spec 5.2 files 5 to 12, I-1, I-2, I-3, 4.10) on a real PostgreSQL. Every
- * refusal asserts the constraint or index by name, except the NOT NULL test, which asserts the column. Needs Docker, like
- * {@code FlywayPostgresMigrationTest}.
+ * refusal asserts the constraint or index by name, except the NOT NULL test, which asserts the column, and the pin of the
+ * account columns, which accepts a NOT NULL as well as a CHECK. Needs Docker, like {@code FlywayPostgresMigrationTest}.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class InventoryIntakeSchemaPostgresTest {
@@ -239,6 +242,19 @@ class InventoryIntakeSchemaPostgresTest {
 
 		assertRefusedBy(UNIQUE_VIOLATION, "uq_inventory_owner_proofs_request_id",
 				() -> insert("inventory_owner_proofs", proof(intake, request)));
+	}
+
+	/** property-create BR-31: a row that names an account keeps all it was read with, whatever refuses the gap. */
+	@ParameterizedTest
+	@ValueSource(strings = { "user_id", "request_id", "sign_in_losses", "confirmed_at", "statement_version" })
+	void proof_withoutOneOfItsAccountColumns_refused(String column) {
+		String intake = insertDraft();
+		Map<String, Object> row = proof(intake, insertConsumedRequest(intake));
+		row.remove(column);
+
+		SQLException refusal = failureOf(() -> insert("inventory_owner_proofs", row));
+
+		assertTrue(Set.of("23502", "23514").contains(refusal.getSQLState()), refusal.getMessage());
 	}
 
 	// ==================== mappings (spec 5.2 file 8) ====================

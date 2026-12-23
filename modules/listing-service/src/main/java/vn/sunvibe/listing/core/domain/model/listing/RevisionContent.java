@@ -15,6 +15,10 @@ public record RevisionContent(String titleOrNull, String descriptionOrNull, Revi
     public static final int TITLE_MAX = 90;
     /** listing-publish BR-2: a description of at most 3,000 characters. */
     public static final int DESCRIPTION_MAX = 3000;
+    /** The longest title as sent, in UTF-16 units: NFC makes at most four units one character. */
+    public static final int TITLE_EDGE_UNITS = 4 * TITLE_MAX;
+    /** The longest description as sent, in UTF-16 units, by the same measure. */
+    public static final int DESCRIPTION_EDGE_UNITS = 4 * DESCRIPTION_MAX;
     /** listing-publish BR-2: a photo caption of at most 100 characters. */
     public static final int CAPTION_MAX = 100;
 

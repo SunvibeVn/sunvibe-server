@@ -1,0 +1,104 @@
+package vn.sunvibe.property.core.domain.model.party;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.time.Instant;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
+
+/**
+ * The record of a landlord without an account (property-create paper-owner spec 4.2): what a new one starts with, what
+ * every one needs, and that it prints nothing but its id.
+ */
+class LandlordPartyTest {
+
+    private static final LandlordPartyId ID = LandlordPartyId.of("01PARTY0000000000000000001");
+    private static final String NAME = "Landlord One";
+    private static final String PHONE = "+84900000001";
+    private static final String CREATOR = "01SALE00000000000000000001";
+    private static final Instant NOW = Instant.parse("2026-12-23T02:00:00Z");
+
+    @Test
+    void create_validValues_isActiveAndNotVerified() {
+        LandlordParty party = LandlordParty.create(ID, NAME, PHONE, CREATOR, NOW);
+
+        assertEquals(ID, party.getId());
+        assertEquals(NAME, party.getFullName());
+        assertEquals(PHONE, party.getPhone());
+        assertEquals(LandlordPartyState.ACTIVE, party.getState());
+        assertEquals(0, party.getStops());
+        assertEquals(0L, party.getVersion());
+        assertNull(party.getCheckedAt());
+        assertNull(party.getRecheckSince());
+        assertNull(party.getPendingName());
+        assertNull(party.getPendingPhone());
+        assertNull(party.getPendingNameByUserId());
+        assertNull(party.getPendingPhoneByUserId());
+        assertNull(party.getDiscardedAt());
+        assertNull(party.getForgottenAt());
+        assertEquals(CREATOR, party.getCreatedByUserId());
+        assertEquals(CREATOR, party.getNameByUserId());
+        assertEquals(CREATOR, party.getPhoneByUserId());
+        assertEquals(NOW, party.getCreatedAt());
+        assertEquals(NOW, party.getUpdatedAt());
+    }
+
+    @Test
+    void create_missingValue_throws() {
+        refused("Landlord party id", () -> LandlordParty.create(null, NAME, PHONE, CREATOR, NOW));
+        for (String missing : new String[] {null, " "}) {
+            refused("Full name", () -> LandlordParty.create(ID, missing, PHONE, CREATOR, NOW));
+            refused("Phone", () -> LandlordParty.create(ID, NAME, missing, CREATOR, NOW));
+            refused("Creator", () -> LandlordParty.create(ID, NAME, PHONE, missing, NOW));
+        }
+        refused("Created at", () -> LandlordParty.create(ID, NAME, PHONE, CREATOR, null));
+    }
+
+    @Test
+    void load_missingRequiredValue_throws() {
+        refused("Landlord party id", () -> stored(null, LandlordPartyState.ACTIVE, CREATOR, NOW, NOW));
+        refused("State", () -> stored(ID, null, CREATOR, NOW, NOW));
+        refused("Creator", () -> stored(ID, LandlordPartyState.ACTIVE, null, NOW, NOW));
+        refused("Creator", () -> stored(ID, LandlordPartyState.ACTIVE, " ", NOW, NOW));
+        refused("Created at", () -> stored(ID, LandlordPartyState.ACTIVE, CREATOR, null, NOW));
+        refused("Updated at", () -> stored(ID, LandlordPartyState.ACTIVE, CREATOR, NOW, null));
+    }
+
+    /** Thirty days after a discard the name, the phone and who typed them are gone, and the row still reads. */
+    @Test
+    void load_forgottenRecord_isAccepted() {
+        Instant discarded = NOW.plusSeconds(60);
+        Instant forgotten = NOW.plusSeconds(120);
+
+        LandlordParty party = LandlordParty.load(ID, null, null, LandlordPartyState.ACTIVE, 0, null, null, null, null,
+                CREATOR, null, null, null, null, discarded, forgotten, 2L, NOW, forgotten);
+
+        assertNull(party.getFullName());
+        assertNull(party.getPhone());
+        assertNull(party.getNameByUserId());
+        assertNull(party.getPhoneByUserId());
+        assertEquals(discarded, party.getDiscardedAt());
+        assertEquals(forgotten, party.getForgottenAt());
+    }
+
+    @Test
+    void toString_showsTheIdOnly() {
+        LandlordParty party = LandlordParty.load(ID, NAME, PHONE, LandlordPartyState.ACTIVE, 1, NOW, NOW,
+                "Landlord Two", "+84900000002", CREATOR, CREATOR, CREATOR, CREATOR, CREATOR, null, null, 3L, NOW, NOW);
+
+        assertEquals("LandlordParty[" + ID + "]", party.toString());
+    }
+
+    private static LandlordParty stored(LandlordPartyId id, LandlordPartyState state, String creator, Instant createdAt,
+                                        Instant updatedAt) {
+        return LandlordParty.load(id, NAME, PHONE, state, 0, null, null, null, null, creator, CREATOR, CREATOR, null,
+                null, null, null, 0L, createdAt, updatedAt);
+    }
+
+    private static void refused(String name, Executable call) {
+        assertEquals(name + " is required.", assertThrows(IllegalArgumentException.class, call).getMessage());
+    }
+}

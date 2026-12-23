@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -176,6 +177,35 @@ class IntakeCompletionApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(2, count("select count(*) from inventory_unit_mappings where intake_id = ?", intakeRow(passed.leadId()).get("id")));
 		assertEquals(1, count("select count(*) from inventory_unit_mappings where intake_id = ? and canonical",
 				intakeRow(passed.leadId()).get("id")));
+	}
+
+	/**
+	 * SV-248: codes with Vietnamese letters, one of them typed in NFD, go through the survey, its photos and its review into
+	 * the preview, the mapping and the unit, in NFC and as typed.
+	 */
+	@Test
+	void create_partsWithVietnameseCodes_keepsTheCodes() throws Exception {
+		String address = unique("Tòa Mã Phòng");
+		Passed passed = fixture.parts(leader, sale, "WHOLE_BUILDING", address, "Phòng 101",
+				Normalizer.normalize("Tầng trệt", Normalizer.Form.NFD));
+		checked(passed, owner());
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), passed.spaceIds().getFirst()));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+
+		assertEquals(List.of("Phòng 101", "Tầng trệt"), jdbc.queryForList("select distinct space_code from survey_checklist_evidence"
+				+ " where checklist_id = ? and space_code is not null order by space_code", String.class, passed.checklistId()));
+		JsonNode preview = previewOk(passed.leadId());
+		assertEquals("Phòng 101", preview.path("units").path(0).path("spaceCode").asString());
+		assertEquals("Tầng trệt", preview.path("units").path(1).path("unitCode").asString());
+
+		JsonNode result = completed(passed.leadId());
+
+		assertEquals(List.of("Phòng 101", "Tầng trệt"), jdbc.queryForList("select space_code from inventory_unit_mappings"
+				+ " where intake_id = ? order by space_code", String.class, intakeRow(passed.leadId()).get("id")));
+		Map<String, Object> unit = jdbc.queryForMap("select unit_code, location_label from units where property_id = ?"
+				+ " and unit_code <> ?", result.path("propertyId").asString(), result.path("propertyCode").asString());
+		assertEquals("Tầng trệt", unit.get("unit_code"));
+		assertTrue(unit.get("location_label").toString().startsWith("Tầng trệt · "));
 	}
 
 	/** D5-20: condition and amenities stay in the revision, so no unit row carries a balcony. */

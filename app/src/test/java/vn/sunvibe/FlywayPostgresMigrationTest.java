@@ -190,8 +190,26 @@ class FlywayPostgresMigrationTest {
 						"V202612221005__validate_listing_review_reasons.sql",
 						"V202612221006__create_listing_media_health.sql",
 						"V202612221007__create_listing_photo_read_counts.sql",
+						"V202612232030__create_landlord_parties.sql",
+						"V202612232031__create_landlord_party_history.sql",
+						"V202612232032__create_inventory_owner_withdrawals.sql",
+						"V202612232033__add_party_to_inventory_owner_proofs.sql",
+						"V202612232034__validate_inventory_owner_proofs_party.sql",
+						"V202612232035__index_inventory_owner_proofs_party_id.sql",
+						"V202612232036__index_inventory_owner_proofs_recorded_by_user_id.sql",
+						"V202612232037__index_inventory_owner_proofs_file_reference.sql",
+						"V202612232038__index_inventory_owner_proofs_typed_recorded_at.sql",
+						"V202612232039__add_party_to_property_ownerships.sql",
+						"V202612232040__validate_property_ownerships_party.sql",
+						"V202612232041__index_property_ownerships_party_id.sql",
+						"V202612232042__allow_null_properties_owner_id.sql",
+						"V202612232043__validate_properties_owner_present.sql",
+						"V202612232044__create_inventory_case_owner_answers.sql",
+						"V202612232045__add_party_to_inventory_access_logs.sql",
+						"V202612232046__index_inventory_access_logs_landlord_lead.sql",
+						"V202612232047__index_inventory_access_logs_landlord_user.sql",
 						"R__property_master_data.sql"),
-				applied.subList(applied.size() - 132, applied.size()));
+				applied.subList(applied.size() - 150, applied.size()));
 	}
 
 	/** property-units spec section 4, W8-14: units, ownerships and properties.version come from Flyway. */

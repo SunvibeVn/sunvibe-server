@@ -20,7 +20,7 @@ class PhoneNumberTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"0123", "00909123456", "84909123456", "0909123456789", "abc", "", "   ", "0009123456",
-            "+840909123456", "09091234a6"})
+            "+840909123456", "09091234a6", "0236 3812 345", "+84 236 3812 345"})
     void parse_invalidInput_throwsWithFieldPhoneAndNoValueInMessage(String raw) {
         InvalidIntakeValueException ex = assertThrows(InvalidIntakeValueException.class, () -> PhoneNumber.parse(raw));
 
