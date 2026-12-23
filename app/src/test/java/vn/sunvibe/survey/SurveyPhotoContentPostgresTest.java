@@ -111,16 +111,8 @@ class SurveyPhotoContentPostgresTest {
 	/** Both tables grow with every survey photo, and each listing upload asks twice. */
 	@Test
 	void existsWithContent_bothReads_useTheirIndex() {
-		String plan = tx(() -> {
-			jdbc.execute("SET LOCAL enable_seqscan = off");
-			jdbc.execute("SET LOCAL plan_cache_mode = force_generic_plan");
-			jdbc.execute("PREPARE survey_photo_content_plan (varchar) AS "
-					+ MediaSql.EXISTS_WITH_CONTENT.replace(":sha256", "$1"));
-			List<String> lines = jdbc.queryForList(
-					"EXPLAIN EXECUTE survey_photo_content_plan ('" + "a".repeat(64) + "')", String.class);
-			jdbc.execute("DEALLOCATE survey_photo_content_plan");
-			return String.join("\n", lines);
-		});
+		String plan = EmptyTablePlan.of(jdbc.getDataSource(), List.of("survey_media", "survey_media_variants"),
+				MediaSql.EXISTS_WITH_CONTENT.replace(":sha256", "$1::varchar"), List.of("'" + "a".repeat(64) + "'"));
 
 		assertAll(
 				() -> assertTrue(indexCondition(plan, "idx_survey_media_source_sha256"), plan),

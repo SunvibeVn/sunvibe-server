@@ -1,11 +1,8 @@
 package vn.sunvibe.survey;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.sql.Connection;
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,9 +19,10 @@ import vn.sunvibe.survey.core.infrastructure.persistence.support.MediaSql;
 
 /**
  * The sweep, clean-up, job and grouping queries use their partial indexes (survey-media spec 5.2; plan Task A4, SM-35
- * EXPLAIN): each query of the adapters is prepared under {@code plan_cache_mode = force_generic_plan} with
- * {@code enable_seqscan = off}, so an empty table cannot hide a missing index, and its plan must name the index. A
- * partial index is usable only when the query repeats its predicate as literals, never as bound parameters.
+ * EXPLAIN): the generic plan of each query of the adapters must name the index. It is made on empty copies of the tables
+ * with sequential scans off ({@link EmptyTablePlan}), so neither an empty table nor the rows of other tests can hide a
+ * missing index. A partial index is usable only when the query repeats its predicate as literals, never as bound
+ * parameters.
  */
 class MediaQueryPlanPostgresTest extends MediaApiTestBase {
 
@@ -35,8 +33,11 @@ class MediaQueryPlanPostgresTest extends MediaApiTestBase {
 			"since", "'2026-11-01T00:00:00Z'",
 			"limit", "100",
 			"kind", "'PROCESS'",
+			"resourceType", "'MEDIA_LIST'",
 			"userId", "'01JSA1EMED1A00000000000001'",
 			"checklistId", "'01JCHECKMED1A0000000000001'");
+
+	private static final List<String> TABLES = List.of("survey_media", "survey_media_jobs", "survey_access_logs");
 
 	@Autowired
 	private DataSource dataSource;
@@ -81,7 +82,24 @@ class MediaQueryPlanPostgresTest extends MediaApiTestBase {
 		assertUses(MediaSql.HAS_RECENT_MEDIA_LIST_ROW, "idx_survey_access_logs_media_list");
 	}
 
+	/** The check can fail: with its predicate bound, the same query cannot use the partial index. */
+	@Test
+	void mediaListRow_predicateBound_cannotUseThePartialIndex() {
+		String bound = MediaSql.HAS_RECENT_MEDIA_LIST_ROW.replace("'MEDIA_LIST'", ":resourceType");
+
+		String plan = plan(bound);
+
+		assertFalse(plan.contains("idx_survey_access_logs_media_list"), plan);
+		assertTrue(plan.contains("idx_survey_access_logs_user_id"), plan);
+	}
+
 	private void assertUses(String namedSql, String index) {
+		String plan = plan(namedSql);
+
+		assertTrue(plan.contains(index), "expected " + index + " in the generic plan of\n" + namedSql + "\n" + plan);
+	}
+
+	private String plan(String namedSql) {
 		List<String> names = new ArrayList<>();
 		Map<String, Integer> positions = new LinkedHashMap<>();
 		Matcher matcher = NAMED.matcher(namedSql);
@@ -105,32 +123,6 @@ class MediaQueryPlanPostgresTest extends MediaApiTestBase {
 			return value;
 		}).toList();
 
-		String plan = explain(prepared.toString(), arguments);
-
-		assertTrue(plan.contains(index), "expected " + index + " in the generic plan of\n" + namedSql + "\n" + plan);
-	}
-
-	private String explain(String sql, List<String> arguments) {
-		try (Connection connection = dataSource.getConnection()) {
-			connection.setAutoCommit(false);
-			try (Statement statement = connection.createStatement()) {
-				statement.execute("SET LOCAL enable_seqscan = off");
-				statement.execute("SET LOCAL plan_cache_mode = force_generic_plan");
-				statement.execute("PREPARE media_plan AS " + sql);
-				StringBuilder plan = new StringBuilder();
-				try (ResultSet rows = statement.executeQuery("EXPLAIN EXECUTE media_plan("
-						+ String.join(", ", arguments) + ")")) {
-					while (rows.next()) {
-						plan.append(rows.getString(1)).append('\n');
-					}
-				}
-				statement.execute("DEALLOCATE media_plan");
-				return plan.toString();
-			} finally {
-				connection.rollback();
-			}
-		} catch (SQLException e) {
-			throw new IllegalStateException(e);
-		}
+		return EmptyTablePlan.of(dataSource, TABLES, prepared.toString(), arguments);
 	}
 }
