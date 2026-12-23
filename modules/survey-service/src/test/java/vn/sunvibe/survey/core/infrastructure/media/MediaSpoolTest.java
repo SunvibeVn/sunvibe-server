@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.FilterOutputStream;
@@ -21,6 +22,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
@@ -198,6 +200,269 @@ class MediaSpoolTest {
         assertTrue(Files.exists(ownLeft), "a stopped instance no longer owns the directory");
     }
 
+    /**
+     * SV-106, survey-media spec A-17: bodies left in the directory of an instance that has stopped are swept while this
+     * instance runs, once they are older than 40 minutes (receiving takes up to 11 and the clean-up comes every 5, so
+     * they are gone within the hour after receipt); the lock file and the directory stay for the start-up sweep.
+     */
+    @Test
+    void sweepLeftBodies_stoppedInstance_bodiesOlderThan40MinutesGone_lockAndDirectoryKept() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool running = start(root, B);
+        start(root, A).stop();
+        Path stopped = root.resolve(A);
+        Path old = Files.writeString(stopped.resolve("body-old.part"), "stale");
+        Files.setLastModifiedTime(old, FileTime.from(now.minus(Duration.ofMinutes(41))));
+        Path recent = Files.writeString(stopped.resolve("body-recent.part"), "recent");
+        Files.setLastModifiedTime(recent, FileTime.from(now.minus(Duration.ofMinutes(39))));
+
+        running.sweepLeftBodies();
+
+        assertFalse(Files.exists(old), "older than 40 minutes: gone within the hour of spec A-17 after receipt");
+        assertTrue(Files.exists(recent));
+        assertTrue(Files.exists(stopped.resolve(".lock")));
+    }
+
+    /** SV-106: a body that cannot be deleted does not keep the others; the log names no path. */
+    @Test
+    void sweepLeftBodies_stoppedInstance_oneDeleteFails_theOthersGone() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool running = startRefusing(root, B, Set.of("body-2.part"));
+        start(root, A).stop();
+        Path stopped = root.resolve(A);
+        for (int i = 1; i <= 3; i++) {
+            Files.writeString(stopped.resolve("body-" + i + ".part"), "stale");
+        }
+        age(stopped);
+
+        ListAppender<ILoggingEvent> logs = capture();
+        try {
+            running.sweepLeftBodies();
+        } finally {
+            ((Logger) LoggerFactory.getLogger(MediaSpool.class)).detachAppender(logs);
+        }
+
+        assertEquals(List.of("body-2.part"), bodyNames(stopped));
+        assertEquals(1, logs.list.size(), logs.list.toString());
+        assertEquals(Level.WARN, logs.list.get(0).getLevel());
+        assertFalse(logs.list.get(0).getFormattedMessage().contains("body-"), logs.list.toString());
+        assertFalse(logs.list.get(0).getFormattedMessage().contains(A), logs.list.toString());
+    }
+
+    /**
+     * SV-106: with a fixed instance id, a left body that cannot be deleted at start does not stop the start or keep the
+     * other bodies; the clean-up deletes it once the disk allows it.
+     */
+    @Test
+    void start_ownLeftBodyCannotBeDeleted_startsAnyway_theOthersGone_sweptLater() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        Path own = root.resolve(A);
+        for (int i = 1; i <= 3; i++) {
+            Files.writeString(own.resolve("body-" + i + ".part"), "stale");
+        }
+        Path earlier = Files.writeString(root.resolve("body-earlier.part"), "stale");
+        Files.setLastModifiedTime(earlier, FileTime.from(now.minus(Duration.ofHours(2))));
+        Set<String> refused = new java.util.HashSet<>(Set.of("body-2.part", "body-earlier.part"));
+
+        MediaSpool spool = startRefusing(root, A, refused);
+
+        assertEquals(List.of("body-2.part"), bodyNames(own));
+        assertTrue(Files.exists(earlier));
+        refused.clear();
+        spool.sweepLeftBodies();
+        assertEquals(0, bodies(own));
+        assertFalse(Files.exists(earlier), "the earlier layout is swept again too");
+    }
+
+    /**
+     * SV-106: the clean-up of another instance holds that directory's lock for a moment; an instance that starts with
+     * that id meanwhile waits for it instead of failing.
+     */
+    @Test
+    void start_lockHeldForAMomentElsewhere_waitsAndStarts() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(root.resolve(A).resolve(".lock"),
+                java.nio.file.StandardOpenOption.WRITE);
+        channel.lock();
+        Thread releaser = new Thread(() -> {
+            try {
+                Thread.sleep(300);
+                channel.close();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        releaser.start();
+        try {
+            start(root, A);
+        } finally {
+            releaser.join();
+        }
+    }
+
+    /**
+     * SV-106: the start-up sweep of another instance deletes a stopped directory's lock file under its lock, then the
+     * empty directory. A start that won the lock of the deleted file gives it back and runs on a new lock file and
+     * directory.
+     */
+    @Test
+    void start_lockWonOnADeletedLockFile_runsOnANewLockFileAndDirectory() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        Path dir = root.resolve(A);
+        Path lockFile = dir.resolve(".lock");
+        AtomicInteger calls = new AtomicInteger();
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            java.nio.channels.FileLock tryLock(java.nio.channels.FileChannel channel, Path file) throws IOException {
+                if (calls.incrementAndGet() == 1) {
+                    Files.delete(file);
+                    Files.delete(dir);
+                }
+                return super.tryLock(channel, file);
+            }
+        };
+        spool.start();
+        started.add(spool);
+
+        assertTrue(Files.isRegularFile(lockFile), "a lock file exists");
+        try (java.nio.channels.FileChannel probe = java.nio.channels.FileChannel.open(lockFile,
+                java.nio.file.StandardOpenOption.WRITE)) {
+            assertThrows(java.nio.channels.OverlappingFileLockException.class, probe::tryLock,
+                    "the instance holds the lock of the file at the path");
+        }
+        spool.receive(new ByteArrayInputStream(BYTES), BYTES.length, now.plusSeconds(60)).close();
+    }
+
+    /**
+     * SV-106: a pass that took longer than {@link MediaSpool#LOCK_WAIT} and has to be made again (here its lock file was
+     * deleted meanwhile) is no sign that another instance holds the id: the start goes on.
+     */
+    @Test
+    void start_slowPassMadeAgain_nobodyHoldsTheId_starts() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        Path dir = root.resolve(A);
+        AtomicInteger calls = new AtomicInteger();
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            java.nio.channels.FileLock tryLock(java.nio.channels.FileChannel channel, Path file) throws IOException {
+                if (calls.incrementAndGet() == 1) {
+                    try {
+                        Thread.sleep(MediaSpool.LOCK_WAIT.toMillis() + 200);
+                    } catch (InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    Files.delete(file);
+                    Files.delete(dir);
+                }
+                return super.tryLock(channel, file);
+            }
+        };
+
+        spool.start();
+        started.add(spool);
+
+        assertTrue(Files.isRegularFile(dir.resolve(".lock")));
+    }
+
+    /**
+     * SV-106: a lock file that goes or changes at every attempt ends the start as a spool that cannot be prepared, not
+     * as an id in use.
+     */
+    @Test
+    void start_lockFileChangesAtEveryAttempt_failsAsNotPrepared() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            java.nio.channels.FileLock tryLock(java.nio.channels.FileChannel channel, Path file) throws IOException {
+                Files.delete(file);
+                return super.tryLock(channel, file);
+            }
+        };
+
+        assertThrows(java.io.UncheckedIOException.class, spool::start);
+    }
+
+    /** SV-106: an instance path that cannot become a directory fails the start at once, with its cause. */
+    @Test
+    void start_instancePathIsAFile_failsWithItsCause() throws Exception {
+        Path root = temp.resolve("spool");
+        Files.createDirectories(root);
+        Files.writeString(root.resolve(A), "not a directory");
+        MediaSpool spool = new MediaSpool(root, A, () -> now);
+
+        long began = System.nanoTime();
+        assertThrows(java.io.UncheckedIOException.class, spool::start);
+        assertTrue(System.nanoTime() - began < MediaSpool.LOCK_WAIT.toNanos(), "no wait for a lock nobody holds");
+    }
+
+    /**
+     * SV-106: the same, while a twin with the same id made and locked a new lock file: the lock of the deleted file
+     * guards nothing, so the start is refused as for any id in use.
+     */
+    @Test
+    void start_lockWonOnAReplacedLockFile_twinHoldsTheNewOne_refused() throws Exception {
+        Path root = temp.resolve("spool");
+        start(root, A).stop();
+        Path lockFile = root.resolve(A).resolve(".lock");
+        assumeTrue(fileKeys(root), "the file system tells files apart (not on Windows)");
+        java.nio.channels.FileChannel[] twin = new java.nio.channels.FileChannel[1];
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            java.nio.channels.FileLock tryLock(java.nio.channels.FileChannel channel, Path file) throws IOException {
+                if (twin[0] == null) {
+                    Files.delete(file);
+                    twin[0] = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.CREATE_NEW,
+                            java.nio.file.StandardOpenOption.WRITE);
+                    twin[0].lock();
+                }
+                return super.tryLock(channel, file);
+            }
+        };
+        try {
+            assertThrows(IllegalStateException.class, spool::start);
+        } finally {
+            twin[0].close();
+        }
+    }
+
+    /**
+     * SV-106: the clean-up won the lock of a stopped directory's lock file that the start-up sweep of another instance
+     * deleted meanwhile, and the instance of that id runs again on a new lock file: none of its bodies is touched.
+     */
+    @Test
+    void sweepLeftBodies_lockWonOnAReplacedLockFile_runningInstancesBodiesKept() throws Exception {
+        Path root = temp.resolve("spool");
+        Path dir = root.resolve(A);
+        Path[] live = new Path[1];
+        MediaSpool sweeper = new MediaSpool(root, B, () -> now) {
+            @Override
+            java.nio.channels.FileLock tryLock(java.nio.channels.FileChannel channel, Path file) throws IOException {
+                if (file.startsWith(dir.toAbsolutePath()) && live[0] == null) {
+                    Files.delete(file);
+                    MediaSpoolTest.this.start(root, A);
+                    live[0] = Files.writeString(dir.resolve("body-live.part"), "in use for a long time");
+                    age(dir);
+                }
+                return super.tryLock(channel, file);
+            }
+        };
+        sweeper.start();
+        started.add(sweeper);
+        assumeTrue(fileKeys(root), "the file system tells files apart (not on Windows)");
+        start(root, A).stop();
+        Files.writeString(dir.resolve("body-left.part"), "stale");
+        age(dir);
+
+        sweeper.sweepLeftBodies();
+
+        assertTrue(Files.exists(live[0]), "a running instance's body is never touched");
+        assertTrue(Files.isRegularFile(dir.resolve(".lock")));
+    }
+
     /** SV-106 (MED-06): only a failed read of the client's body is an incomplete body. */
     @Test
     void clientReadFails_bodyIncomplete() throws Exception {
@@ -373,6 +638,11 @@ class MediaSpoolTest {
                 assertEquals("locked", out.readLine());
                 start(root, B).stop();
                 assertEquals(1, bodies(other), "a running instance in another process keeps its bodies");
+                MediaSpool running = start(root, B);
+                age(other);
+                running.sweepLeftBodies();
+                assertEquals(1, bodies(other), "however old they are, while it runs");
+                running.stop();
             }
         } finally {
             process.destroyForcibly().waitFor();
@@ -400,11 +670,16 @@ class MediaSpoolTest {
         Files.setLastModifiedTime(old, FileTime.from(now.minus(Duration.ofMinutes(61))));
         Path recent = Files.writeString(root.resolve("body-recent.part"), "maybe live");
         Files.setLastModifiedTime(recent, FileTime.from(now.minus(Duration.ofMinutes(59))));
+        Path other = Files.writeString(root.resolve("notes.txt"), "not a body");
+        Files.setLastModifiedTime(other, FileTime.from(now.minus(Duration.ofHours(2))));
 
-        start(root, A);
+        MediaSpool spool = start(root, A);
 
         assertFalse(Files.exists(old), "spec A-17: gone at most an hour after receipt");
         assertTrue(Files.exists(recent), "a body of a running instance of the earlier version is kept");
+        assertTrue(Files.exists(other), "only bodies are swept");
+        spool.sweepLeftBodies();
+        assertTrue(Files.exists(other), "only bodies are swept, by the clean-up too");
     }
 
     @Test
@@ -521,6 +796,22 @@ class MediaSpoolTest {
         return spool;
     }
 
+    /** A started spool whose disk refuses to delete the files of these names while they are in the set. */
+    private MediaSpool startRefusing(Path root, String instanceId, Set<String> refused) {
+        MediaSpool spool = new MediaSpool(root, instanceId, () -> now) {
+            @Override
+            void delete(Path file) throws IOException {
+                if (refused.contains(file.getFileName().toString())) {
+                    throw new AccessDeniedException(file.toString());
+                }
+                super.delete(file);
+            }
+        };
+        spool.start();
+        started.add(spool);
+        return spool;
+    }
+
     /** Makes every body file of the directory look a day old. */
     private static void age(Path dir) throws IOException {
         for (Path file : paths(dir)) {
@@ -532,6 +823,11 @@ class MediaSpoolTest {
         try (Stream<Path> listed = Files.list(dir)) {
             return listed.filter(path -> path.getFileName().toString().startsWith("body-")).toList();
         }
+    }
+
+    /** Whether the file system gives files an identity (an inode), as Linux does; Windows gives none. */
+    private static boolean fileKeys(Path path) throws IOException {
+        return Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class).fileKey() != null;
     }
 
     private static ListAppender<ILoggingEvent> capture() {

@@ -145,12 +145,17 @@ class MediaRemovalConcurrencyPostgresTest extends MediaApiTestBase {
 				MediaApiTestSupport.sha(MediaApiTestSupport.newKey()))));
 		calls.add(() -> media.list(sale, checklistId, null));
 
+		long versionBefore = media.setVersion(checklistId);
 		List<Result> results = MediaApiTestSupport.race(MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId), pool,
 				calls, 8);
 		for (Result result : results) {
 			assertTrue(result.status() < 500, result.rawBody());
 		}
 		assertEquals(200, results.get(0).status(), results.get(0).rawBody());
+		assertEquals(201, results.get(2).status(), results.get(2).rawBody());
+		// one step each: the save (its photo), the create and the other twelve removals; the removal of the photo the
+		// save took out finds it gone, whichever of the two comes first
+		assertEquals(versionBefore + 14, media.setVersion(checklistId), "no lost update of the set");
 		Thread.sleep(1500);
 		assertEquals(before, deadlocks(), "no deadlock in PostgreSQL");
 	}

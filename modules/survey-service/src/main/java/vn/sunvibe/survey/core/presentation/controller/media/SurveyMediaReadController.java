@@ -178,6 +178,7 @@ public class SurveyMediaReadController {
             }
         }, 200, 200, TimeUnit.MILLISECONDS);
         IOException clientWriteFailure = null;
+        boolean completed = false;
         try {
             InputStream in = read.content();
             byte[] buffer = new byte[CHUNK];
@@ -199,6 +200,7 @@ public class SurveyMediaReadController {
                 clientWriteFailure = e;
                 throw e;
             }
+            completed = true;
         } catch (IOException e) {
             if (e == clientWriteFailure && !watchdogFired.get()
                     && DisconnectedClientHelper.isClientDisconnectedException(e)
@@ -211,6 +213,11 @@ public class SurveyMediaReadController {
             throw new IOException("The survey photo stream of " + read.mediaId() + " stopped.");
         } finally {
             watchdog.cancel(false);
+            if (!completed) {
+                // survey-media spec A-25: drop the store stream before the read is closed, which would read the rest of
+                // the photo first; when the store itself failed, this changes nothing
+                read.abortContent();
+            }
         }
     }
 }
