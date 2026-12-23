@@ -1,18 +1,27 @@
 package vn.sunvibe.auth.core.infrastructure.security.provider;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import vn.sunvibe.auth.core.testsupport.AuthTestUsers;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.io.Encoders;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.authentication.LockedException;
 import vn.sunvibe.auth.core.domain.model.user.aggregate.AppUser;
 import vn.sunvibe.auth.core.domain.model.user.enums.UserStatus;
 import vn.sunvibe.auth.core.domain.model.user.vo.*;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
@@ -134,6 +143,30 @@ class JWTProviderTest {
 
         assertEquals("Nestify", claims.getIssuer());
         assertEquals("id", claims.getSubject());
+    }
+
+    /** auth-login SV-143: a log line names the exception class; its message can hold what the caller sent. */
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"alg\":\"first\\r\\nsecond\"}", "{\"alg\":\"HS256\",\"crit\":[\"second\"]}", "second"})
+    void validateTokenAndGetJws_unreadableHeader_logsTheExceptionClassOnly(String header) {
+        Logger logger = (Logger) LoggerFactory.getLogger(JWTProvider.class);
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            String token = Encoders.BASE64URL.encode(header.getBytes(StandardCharsets.UTF_8)) + ".e30.c2ln";
+
+            assertTrue(provider.validateTokenAndGetJws(token).isEmpty());
+        } finally {
+            logger.detachAppender(logs);
+        }
+
+        assertEquals(1, logs.list.size());
+        ILoggingEvent event = logs.list.getFirst();
+        assertEquals(Level.WARN, event.getLevel());
+        assertTrue(event.getFormattedMessage().matches("Rejected invalid access token: [A-Za-z]+Exception"),
+                event.getFormattedMessage());
+        assertNull(event.getThrowableProxy());
     }
 
     @Test
