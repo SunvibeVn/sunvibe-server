@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
+import vn.sunvibe.acquisition.core.domain.repository.LeadAssigneeRow;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadEntity;
 
 import java.time.Instant;
@@ -53,6 +54,14 @@ public interface OwnerLeadJpaRepository
             nativeQuery = true)
     Optional<OwnerLeadEntity> findForNoKeyUpdateByIdAndAssignedUserId(@Param("id") String id,
                                                                       @Param("assignedUserId") String assignedUserId);
+
+    /**
+     * The assignee of a lead without loading it. A row and not the bare column: a lead without an assignee is found and
+     * holds null, which an {@code Optional<String>} could not tell from a lead that does not exist.
+     */
+    @Query("select new vn.sunvibe.acquisition.core.domain.repository.LeadAssigneeRow(l.assignedUserId)"
+            + " from OwnerLeadEntity l where l.id = :id")
+    Optional<LeadAssigneeRow> findAssigneeRowById(@Param("id") String id);
 
     /** The id and intent cycle of a lead, without loading it (survey-checklist submission plan PD-4). */
     interface CycleRow {
