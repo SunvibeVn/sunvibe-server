@@ -213,7 +213,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         String duplicateOfText = command.duplicateOfLeadId() == null || command.duplicateOfLeadId().isBlank()
                 ? null : command.duplicateOfLeadId();
         OwnerLead.checkStatusChangeValues(command.toStatus(), command.reason(), duplicateOfText != null,
-                command.note());
+                command.note(), command.nextActionAt(), null);
         OwnerLead lead;
         OwnerLeadId duplicateOf = null;
         if (command.toStatus() == OwnerLeadStatus.DUPLICATE) {
@@ -230,7 +230,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         }
         OwnerLeadStatus from = lead.getStatus();
         LeadChange change = lead.changeStatus(command.toStatus(), command.reason(), duplicateOf, command.note(),
-                command.nextActionAt());
+                command.nextActionAt(), null);
         Instant now = now();
         leads.save(lead);
         // survey-checklist D3-13: asked with the row written, so a running decision or submit is waited for first
@@ -285,7 +285,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public LeadNoteResult addNote(LeadViewer viewer, AddLeadNoteCommand command) {
-        OwnerLead.checkNoteValues(command.note());
+        OwnerLead.checkNoteValues(command.note(), command.nextActionAt(), null);
         String key = command.idempotencyKey();
         if (key != null) {
             // Before any read. Nobody asks for this lock while holding a lead row, so it closes no lock cycle
@@ -305,7 +305,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
                 return noteResult(viewer, lead, first.get(), true);
             }
         }
-        LeadChange change = lead.addNote(command.note(), nextActionAt);
+        LeadChange change = lead.addNote(command.note(), nextActionAt, null);
         if (changesLead) {
             saveForNote(lead);
         }

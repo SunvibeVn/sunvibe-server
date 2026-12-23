@@ -526,7 +526,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = OwnerLeadFixture.newLead(OwnerLeadStatus.NEW, null, WARD, T0);
         leads.save(lead);
         lead.assignTo(SALE_A, null);
-        lead.addNote("Owner prefers mornings", NEXT);
+        lead.addNote("Owner prefers mornings", NEXT, null);
         leads.save(lead);
 
         OwnerLeadSummary summary = service.assign(ALL_LEADER, new AssignLeadCommand(id(lead), SALE_B, 1L, null));
@@ -824,7 +824,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead others = stored(OwnerLeadStatus.ASSIGNED, SALE_B);
         OwnerLead original = stored(OwnerLeadStatus.ASSIGNED, SALE_A);
         OwnerLead alreadyDuplicate = stored(OwnerLeadStatus.ASSIGNED, SALE_A);
-        alreadyDuplicate.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null);
+        alreadyDuplicate.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null, null);
         leads.save(alreadyDuplicate);
 
         List<String> targets = List.of(id(lead), OwnerLeadId.generate().getValue(), "not-a-ulid", id(others),
@@ -866,7 +866,7 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = OwnerLeadFixture.newLead(OwnerLeadStatus.NEW, null, WARD, T0.plusSeconds(3600));
         leads.save(lead);
         lead.assignTo(SALE_A, null);
-        lead.addNote("Call back", NEXT);
+        lead.addNote("Call back", NEXT, null);
         leads.save(lead);
 
         OwnerLeadSummary summary = service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead),

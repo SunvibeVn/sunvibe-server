@@ -402,17 +402,22 @@ public final class OwnerLead {
 
     /**
      * Move the lead to another status. Closing needs a reason (1..500 characters) and, for DUPLICATE, the lead it
-     * repeats; closing clears the next action. Whether that other lead exists, is visible to the actor and is not
-     * itself a duplicate is checked by the caller. Value errors are reported before the transition check, as the
-     * lead queue orders its checks (body first, state after). The version is left alone: persistence bumps it.
+     * repeats; closing clears the next action. On an open target the ended next action time clears the lead's only when
+     * it equals it: another time, which the caller never saw, stays, and the change then names none; a closing target
+     * ignores it (acquisition-owner-lead-queue-ui DS-D4). Whether that other lead exists, is visible to the actor and
+     * is not itself a duplicate is checked by the caller. Value errors are reported before the transition check, as
+     * the lead queue orders its checks (body first, state after). The version is left alone: persistence bumps it.
      *
      * @throws InvalidLeadCommandException    a value breaks a rule (field {@code toStatus}, {@code note},
-     *                                        {@code reason} or {@code duplicateOfLeadId})
+     *                                        {@code reason}, {@code duplicateOfLeadId} or
+     *                                        {@code completedNextActionAt})
      * @throws InvalidLeadTransitionException the move is not in the table; carries the statuses allowed now
      */
     public LeadChange changeStatus(OwnerLeadStatus to, String reason, OwnerLeadId duplicateOfOrNull,
-                                   String noteOrNull, Instant nextActionAtOrNull) {
-        checkStatusChangeValues(to, reason, duplicateOfOrNull != null, noteOrNull);
+                                   String noteOrNull, Instant nextActionAtOrNull,
+                                   Instant completedNextActionAtOrNull) {
+        checkStatusChangeValues(to, reason, duplicateOfOrNull != null, noteOrNull, nextActionAtOrNull,
+                completedNextActionAtOrNull);
         if (to == OwnerLeadStatus.DUPLICATE && duplicateOfOrNull.equals(id)) {
             throw new InvalidLeadCommandException("duplicateOfLeadId", INVALID_DUPLICATE_OF_MESSAGE);
         }
@@ -425,6 +430,7 @@ public final class OwnerLead {
 
         OwnerLeadStatus from = status;
         Instant recordedNextActionAt = nextActionAtOrNull;
+        Instant ended = null;
         this.status = to;
         if (to.isClosed()) {
             this.closeReason = closeText;
@@ -433,10 +439,12 @@ public final class OwnerLead {
             recordedNextActionAt = null;
         } else if (nextActionAtOrNull != null) {
             this.nextActionAt = nextActionAtOrNull;
+        } else {
+            ended = endNextAction(completedNextActionAtOrNull);
         }
         this.updatedAt = AppClock.currentUTC();
         return new LeadChange(OwnerLeadActivityType.STATUS_CHANGED, from, to, null, null, note,
-                recordedNextActionAt);
+                recordedNextActionAt).withCompletedNextActionAt(ended);
     }
 
     /**
@@ -490,32 +498,54 @@ public final class OwnerLead {
     }
 
     /**
-     * Record a note (1..2000 characters) on an open lead, with an optional next action time. Only the next action
-     * time can change the lead; a note without one changes no field, so the lead row stays as it is.
+     * Record a note (1..2000 characters) on an open lead, with an optional next action time or the one it ends. Only
+     * these times can change the lead: the ended time clears the lead's when it equals it, another time stays and the
+     * change then names none (acquisition-owner-lead-queue-ui DS-D4). A note that changes no time changes no field, so
+     * the lead row stays as it is.
      *
-     * @throws InvalidLeadCommandException    the note is empty or too long (field {@code note})
+     * @throws InvalidLeadCommandException    the note is empty or too long (field {@code note}), or both times are
+     *                                        given (field {@code completedNextActionAt})
      * @throws InvalidLeadTransitionException the lead is closed (or in a status not used yet): no wanted status
      */
-    public LeadChange addNote(String note, Instant nextActionAtOrNull) {
+    public LeadChange addNote(String note, Instant nextActionAtOrNull, Instant completedNextActionAtOrNull) {
         String text = requireNote(note);
+        requireOneTime(nextActionAtOrNull, completedNextActionAtOrNull);
         requireOpen();
         if (nextActionAtOrNull != null) {
             this.nextActionAt = nextActionAtOrNull;
             this.updatedAt = AppClock.currentUTC();
         }
-        return new LeadChange(OwnerLeadActivityType.NOTE_ADDED, null, null, null, null, text, nextActionAtOrNull);
+        Instant ended = endNextAction(completedNextActionAtOrNull);
+        if (ended != null) {
+            this.updatedAt = AppClock.currentUTC();
+        }
+        return new LeadChange(OwnerLeadActivityType.NOTE_ADDED, null, null, null, null, text, nextActionAtOrNull)
+                .withCompletedNextActionAt(ended);
+    }
+
+    /** Clears the next action time when it is still the one the caller saw; returns the ended time, else null. */
+    private Instant endNextAction(Instant seenOrNull) {
+        if (seenOrNull == null || !seenOrNull.equals(nextActionAt)) {
+            return null;
+        }
+        this.nextActionAt = null;
+        return seenOrNull;
     }
 
     /**
      * The value rules of {@link #changeStatus} that need no lead: a wanted status, a note of 1..2000 characters when
-     * given, a reason of 1..500 characters when closing and, for DUPLICATE, a lead it repeats. The lead queue runs
-     * them before it looks the lead up, because a bad request body is answered before anything about the lead.
+     * given, a reason of 1..500 characters when closing and, for DUPLICATE, a lead it repeats; then not both a new
+     * and an ended next action time, also when closing (acquisition-owner-lead-queue-ui DS-8). The lead
+     * queue runs them before it looks the lead up, because a bad request body is answered before anything about the
+     * lead.
      *
      * @throws InvalidLeadCommandException a value breaks a rule (field {@code toStatus}, {@code note},
-     *                                     {@code reason} or {@code duplicateOfLeadId})
+     *                                     {@code reason}, {@code duplicateOfLeadId} or
+     *                                     {@code completedNextActionAt})
      */
     public static void checkStatusChangeValues(OwnerLeadStatus to, String reason, boolean duplicateOfGiven,
-                                               String noteOrNull) {
+                                               String noteOrNull, Instant nextActionAt,
+                                               Instant completedNextActionAt) {
         if (to == null) {
             throw new InvalidLeadCommandException("toStatus", "toStatus is required.");
         }
@@ -532,6 +562,7 @@ public final class OwnerLead {
                 throw new InvalidLeadCommandException("duplicateOfLeadId", INVALID_DUPLICATE_OF_MESSAGE);
             }
         }
+        requireOneTime(nextActionAt, completedNextActionAt);
     }
 
     /**
@@ -550,12 +581,21 @@ public final class OwnerLead {
     }
 
     /**
-     * The value rule of {@link #addNote} that needs no lead: a note of 1..2000 characters.
+     * The value rules of {@link #addNote} that need no lead: a note of 1..2000 characters, then not both a new and an
+     * ended next action time.
      *
-     * @throws InvalidLeadCommandException the note is empty or too long (field {@code note})
+     * @throws InvalidLeadCommandException a value breaks a rule (field {@code note} or {@code completedNextActionAt})
      */
-    public static void checkNoteValues(String note) {
+    public static void checkNoteValues(String note, Instant nextActionAt, Instant completedNextActionAt) {
         requireNote(note);
+        requireOneTime(nextActionAt, completedNextActionAt);
+    }
+
+    private static void requireOneTime(Instant nextActionAt, Instant completedNextActionAt) {
+        if (nextActionAt != null && completedNextActionAt != null) {
+            throw new InvalidLeadCommandException("completedNextActionAt",
+                    "A new next action time and an ended one do not go together.");
+        }
     }
 
     private void requireOpen() {

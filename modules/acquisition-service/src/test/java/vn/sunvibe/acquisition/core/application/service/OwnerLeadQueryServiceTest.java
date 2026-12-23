@@ -323,7 +323,7 @@ class OwnerLeadQueryServiceTest {
     void get_duplicateOfInvisibleLead_returnsNullDuplicateOf() {
         OwnerLead original = stored(OwnerLeadStatus.ASSIGNED, SALE_B, WARD_X);
         OwnerLead repeat = stored(OwnerLeadStatus.ASSIGNED, SALE_A, WARD_X);
-        repeat.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null);
+        repeat.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null, null);
         leads.save(repeat);
 
         OwnerLeadDetail forSale = service.get(OWN_A, repeat.getId().getValue());

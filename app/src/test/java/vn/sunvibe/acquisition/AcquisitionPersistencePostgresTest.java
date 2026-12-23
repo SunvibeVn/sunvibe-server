@@ -435,7 +435,7 @@ class AcquisitionPersistencePostgresTest {
 	void hasDuplicates_leadNamedByADuplicate_isTrueAndNoOtherLeadIs() {
 		OwnerLead original = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.ASSIGNED, T0));
 		OwnerLead duplicate = saveLead(plainLead("0901234568", "b", OwnerLeadStatus.ASSIGNED, T0));
-		duplicate.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null);
+		duplicate.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null, null);
 		leads.save(duplicate);
 		OwnerLead other = saveLead(plainLead("0901234569", "c", OwnerLeadStatus.NEW, T0));
 		Statistics statistics = statistics();

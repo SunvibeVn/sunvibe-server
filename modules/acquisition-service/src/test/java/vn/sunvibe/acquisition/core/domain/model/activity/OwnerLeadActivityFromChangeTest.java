@@ -21,7 +21,7 @@ class OwnerLeadActivityFromChangeTest {
     void from_statusChange_copiesTheChangeAndAddsActorAndTime() {
         OwnerLead lead = lead(OwnerLeadStatus.ASSIGNED, ACTOR);
         Instant nextAction = Instant.parse("2026-12-01T09:00:00Z");
-        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, "waiting", nextAction);
+        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, "waiting", nextAction, null);
         Instant at = Instant.parse("2026-10-17T10:00:00Z");
 
         OwnerLeadActivity activity = OwnerLeadActivity.from(42L, lead.getId(), ACTOR, change, at);
@@ -56,7 +56,7 @@ class OwnerLeadActivityFromChangeTest {
     @Test
     void from_changeWithReferenceAddedLater_keepsIt() {
         OwnerLead lead = lead(OwnerLeadStatus.SURVEY_SCHEDULED, ACTOR);
-        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, null, null)
+        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, null, null, null)
                 .withReference("01JAPPTAAAAAAAAAAAAAAAAAAA", 3);
 
         OwnerLeadActivity activity = OwnerLeadActivity.from(10L, lead.getId(), ACTOR, change, Instant.now());
