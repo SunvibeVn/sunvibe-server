@@ -1293,8 +1293,8 @@ class OwnerLeadCommandServiceTest {
     }
 
     /**
-     * acquisition-owner-lead-queue-ui spec 9.1 (P-1): a key in use while the server is replaced still finds its note,
-     * so the hash of a note without an ended call-back keeps its value.
+     * acquisition-owner-lead-queue-ui day-start spec 9.1 (P-1): a key in use while the server is replaced still finds its
+     * note, so the hash of a note without an ended call-back keeps its value.
      */
     @ParameterizedTest
     @CsvSource({
@@ -1532,7 +1532,7 @@ class OwnerLeadCommandServiceTest {
         assertEquals(List.of("update:" + id(matching), "update:" + id(other)), leads.lockLog());
     }
 
-    /** DS-14: the lead of someone else and an unknown lead give one answer, and nothing changes. */
+    /** DS-14: the lead of someone else is not found, and nothing changes. */
     @Test
     void addNote_withEndedTimeOnALeadTheViewerCannotSee_isNotFound() {
         OwnerLead lead = storedWithCallBack(NEXT);

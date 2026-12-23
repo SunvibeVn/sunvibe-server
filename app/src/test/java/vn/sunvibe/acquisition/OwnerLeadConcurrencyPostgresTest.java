@@ -635,6 +635,53 @@ class OwnerLeadConcurrencyPostgresTest {
 				lead, CALL_BACK));
 	}
 
+	/**
+	 * acquisition-owner-lead-queue-ui DS-D4: a colleague sets another call-back while a note ends the one its writer
+	 * saw. Both are saved, the lead keeps the new time, and the second note names no ended one.
+	 */
+	@Test
+	void noteWithEndedTime_whileAnotherTimeIsSet_waitsAndKeepsTheNewTime() throws Exception {
+		String lead = submitWithCallBack();
+		long version = version(lead);
+		String later = "2027-01-21T03:00:00Z";
+
+		List<Result> results = behind(lead,
+				() -> api.post(saleLeader, LEADS + "/" + lead + "/activities",
+						Map.of("note", "Hẹn lại", "nextActionAt", later)),
+				() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+						Map.of("note", "Đã gọi", "completedNextActionAt", CALL_BACK)));
+
+		assertEquals(201, results.get(0).status(), results.get(0).rawBody());
+		Result ending = results.get(1);
+		assertEquals(201, ending.status(), ending.rawBody());
+		assertTrue(ending.body().path("activity").path("completedNextActionAt").isNull(), ending.rawBody());
+		assertEquals(later, ending.body().path("lead").path("nextActionAt").asString());
+		assertEquals(version + 1, version(lead));
+		assertEquals(3, notes(lead));
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-9: two notes end one call-back at once; both are saved, one names it. */
+	@Test
+	void twoNotesWithTheSameEndedTime_atOnce_bothSavedAndOneNamesIt() throws Exception {
+		String lead = submitWithCallBack();
+		long version = version(lead);
+
+		List<Result> results = behind(lead,
+				() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+						Map.of("note", "Đã gọi", "completedNextActionAt", CALL_BACK)),
+				() -> api.post(saleLeader, LEADS + "/" + lead + "/activities",
+						Map.of("note", "Đã gọi hộ", "completedNextActionAt", CALL_BACK)));
+
+		for (Result result : results) {
+			assertEquals(201, result.status(), result.rawBody());
+			assertTrue(result.body().path("lead").path("nextActionAt").isNull(), result.rawBody());
+		}
+		assertEquals(1, count("select count(*) from owner_lead_activities where lead_id = ?"
+				+ " and completed_next_action_at = ?::timestamptz", lead, CALL_BACK));
+		assertEquals(version + 1, version(lead));
+		assertEquals(3, notes(lead));
+	}
+
 	/** SV-104 ACQ-07: notes do not wait on each other: one is written while another reader shares the row. */
 	@Test
 	void note_whileAnotherNoteSharesTheRow_doesNotWait() throws Exception {

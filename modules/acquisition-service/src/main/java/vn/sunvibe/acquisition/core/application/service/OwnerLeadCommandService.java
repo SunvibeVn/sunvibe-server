@@ -334,7 +334,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
 
     /**
      * The ended time goes into the hash only when there is one: a key in use while the server is replaced still finds
-     * its note (acquisition-owner-lead-queue-ui spec 9.1).
+     * its note (acquisition-owner-lead-queue-ui day-start spec 9.1).
      */
     private static String noteHash(OwnerLead lead, String note, Instant nextActionAt, Instant ended) {
         String id = lead.getId().getValue();

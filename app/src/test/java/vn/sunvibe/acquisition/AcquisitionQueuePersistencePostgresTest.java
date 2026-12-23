@@ -338,6 +338,8 @@ class AcquisitionQueuePersistencePostgresTest {
 		PageResult<OwnerLead> now = leads.search(asOf(filters, T1), 0, 10);
 
 		assertEquals(found, now.totalElements());
+		// A full page of one runs the count query, which has the filters and no order
+		assertEquals(found, leads.search(asOf(filters, T1), 0, 1).totalElements());
 		assertEquals(before.totalElements(), now.totalElements());
 		assertEquals(Set.copyOf(ids(before)), Set.copyOf(ids(now)));
 		assertEquals(overdue.getId().getValue(), ids(now).get(0));
