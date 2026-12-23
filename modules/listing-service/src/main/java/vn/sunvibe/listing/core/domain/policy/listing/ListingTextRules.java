@@ -13,8 +13,8 @@ import java.util.stream.Collectors;
 /**
  * The machine check of a listing's public text (listing-publish BR-2, E-4; listing BR-10, BR-11; E06-S2 spec E06S2-D8,
  * plan E06S2-P9): the rules a text breaks, never the text that broke them. It reads a copy of the text in NFKC (full
- * width digits and letters become ASCII), without the invisible characters, with every run of white space as one space,
- * lower-cased for the word rules.
+ * width digits and letters become ASCII), without the invisible characters and the marks that show nothing of their own,
+ * with the ideographic full stop as a dot and every run of white space as one space, lower-cased for the word rules.
  *
  * <p>The phone rule (listing-publish BR-2: "số điện thoại dưới mọi cách viết bằng số") joins digit groups across any
  * gap of separators: a run of digits reads as a phone number when it holds a 0 with at least nine digits after it, or 84
@@ -26,6 +26,8 @@ import java.util.stream.Collectors;
  * phone detector, which masks dates for staff notes (E06S2-D9).
  */
 public final class ListingTextRules {
+
+    private static final int IDEOGRAPHIC_FULL_STOP = 0x3002;
 
     private static final Pattern PHONE_DIGITS = Pattern.compile("0\\d{9}|84\\d{9}");
 
@@ -92,9 +94,12 @@ public final class ListingTextRules {
         return broken;
     }
 
-    /** NFKC, without U+200B to U+200D, U+2060 and U+FEFF, every run of white space as one space. */
+    /**
+     * NFKC, without U+200B to U+200D, U+2060 and U+FEFF, every run of white space as one space, U+3002 as a dot. The
+     * marks of {@link #isUnseenMark} go first, so that a letter and the accent behind such a mark are composed.
+     */
     private static String copyOf(String text) {
-        String compatible = Normalizer.normalize(text, Normalizer.Form.NFKC);
+        String compatible = Normalizer.normalize(withoutUnseenMarks(text), Normalizer.Form.NFKC);
         StringBuilder copy = new StringBuilder(compatible.length());
         boolean inSpace = false;
         for (int index = 0; index < compatible.length(); ) {
@@ -111,9 +116,16 @@ public final class ListingTextRules {
                 continue;
             }
             inSpace = false;
-            copy.appendCodePoint(codePoint);
+            copy.appendCodePoint(codePoint == IDEOGRAPHIC_FULL_STOP ? '.' : codePoint);
         }
         return copy.toString();
+    }
+
+    private static String withoutUnseenMarks(String text) {
+        return text.codePoints()
+                .filter(codePoint -> !isUnseenMark(codePoint))
+                .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
+                .toString();
     }
 
     /**
@@ -143,6 +155,12 @@ public final class ListingTextRules {
 
     private static boolean isInvisible(int codePoint) {
         return (codePoint >= 0x200B && codePoint <= 0x200D) || codePoint == 0x2060 || codePoint == 0xFEFF;
+    }
+
+    /** The combining grapheme joiner and the variation selectors: marks that show nothing of their own. */
+    private static boolean isUnseenMark(int codePoint) {
+        return codePoint == 0x034F || (codePoint >= 0xFE00 && codePoint <= 0xFE0F)
+                || (codePoint >= 0xE0100 && codePoint <= 0xE01EF);
     }
 
     /** The words or phrases, each literally, as a whole between characters that are neither letters nor digits. */

@@ -298,6 +298,31 @@ class ListingTextRulesTest {
         }
     }
 
+    /** The marks that show nothing of their own do not change a verdict, wherever they stand in the text. */
+    @Test
+    void broken_markInsideAText_verdictOfTheTextWithoutIt() {
+        for (String text : List.of("nhatro@gmail.com", "nha-tro.vn", "www.abc", "https://x", "@nhatro.abc", "zalo",
+                "chính chủ", Normalizer.normalize("chính chủ", Normalizer.Form.NFD), "100%", "0905 123 456",
+                "Phòng trọ mới, gần chợ.")) {
+            for (int mark : new int[]{0x034F, 0xFE00, 0xFE0F, 0xE0100, 0xE01EF}) {
+                for (int index = 0; index <= text.length(); index++) {
+                    String marked = new StringBuilder(text).insert(index, Character.toString(mark)).toString();
+                    assertEquals(ListingTextRules.broken(text), ListingTextRules.broken(marked),
+                            text + " with " + Integer.toHexString(mark) + " at " + index);
+                }
+            }
+        }
+    }
+
+    /** The ideographic full stop reads as a dot, in its half width and its vertical form too. */
+    @Test
+    void broken_ideographicFullStop_readsAsADot() {
+        for (String stop : List.of("\u3002", "\uFF61", "\uFE12")) {
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken("nha-tro" + stop + "vn"));
+            assertEquals(EnumSet.of(RevisionRule.EMAIL), ListingTextRules.broken("nhatro@gmail" + stop + "com"));
+        }
+    }
+
     @Test
     void broken_null_empty() {
         assertTrue(ListingTextRules.broken(null).isEmpty());
