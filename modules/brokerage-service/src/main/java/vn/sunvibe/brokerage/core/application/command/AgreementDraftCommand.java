@@ -29,4 +29,10 @@ public record AgreementDraftCommand(String agreementId, Long expectedDataVersion
         Objects.requireNonNull(terms, "terms");
         Objects.requireNonNull(fee, "fee");
     }
+
+    /** The type stays out: any text until the command refuses an unknown one (SV-366). */
+    @Override
+    public String toString() {
+        return "AgreementDraftCommand[" + agreementId + ", dataVersion=" + expectedDataVersion + "]";
+    }
 }

@@ -38,4 +38,10 @@ public record BrokerageAgreementFeeFormulaInput(
         @Schema(nullable = true, maxLength = 500, description = "For FREE: why; 1 to 500 characters after trimming,"
                 + " no control or bidirectional formatting character")
         String freeReason) {
+
+    /** brokerage-agreement BR-17: the fee policy stays out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementFeeFormulaInput[hidden]";
+    }
 }

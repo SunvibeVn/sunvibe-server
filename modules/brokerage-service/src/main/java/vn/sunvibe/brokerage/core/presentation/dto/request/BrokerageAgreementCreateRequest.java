@@ -26,4 +26,10 @@ public record BrokerageAgreementCreateRequest(
         @NotNull
         @Schema(description = "A calendar date in Vietnam time, not before the start date and at most 12 months after it")
         LocalDate endDate) {
+
+    /** The type stays out: any text until the command refuses an unknown one (SV-366). */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementCreateRequest[" + leadId + ", " + unitId + "]";
+    }
 }
