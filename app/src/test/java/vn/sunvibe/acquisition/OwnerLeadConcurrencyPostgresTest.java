@@ -715,6 +715,21 @@ class OwnerLeadConcurrencyPostgresTest {
 		assertEquals(0, notes(lead));
 	}
 
+	/** acquisition-owner-lead-queue-ui DS-9, DS-14: nor is it for a note that ends a call-back, with its own lock. */
+	@Test
+	void noteWithEndedTime_onALeadOfSomeoneElseThatIsBeingChanged_isNotFoundWithoutWaiting() throws Exception {
+		String lead = submitAssignedTo(sale2);
+
+		try (ExecutorService pool = Executors.newCachedThreadPool();
+				Hold hold = new Hold(pool, "select id from owner_leads where id = ? for no key update", lead)) {
+			Result note = pool.submit(() -> api.post(sale1, LEADS + "/" + lead + "/activities",
+					Map.of("note", "Đã gọi", "completedNextActionAt", CALL_BACK))).get(60, TimeUnit.SECONDS);
+
+			assertEquals(404, note.status(), note.rawBody());
+		}
+		assertEquals(0, notes(lead));
+	}
+
 	// ==================== the key of a note (SV-245, history-pages spec HP-10) ====================
 
 	/**
