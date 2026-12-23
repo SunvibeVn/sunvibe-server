@@ -32,7 +32,7 @@ class MediaJobClaimExplainPostgresTest extends MediaApiTestBase {
 				List.of("'01JTOKEN000000000000000001'", "now() + interval '5 minutes'", "now()",
 						"date_trunc('hour', now())", "'-'"));
 
-		assertTrue(plan.contains("idx_survey_media_jobs_pending_kind_due"), plan);
+		assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_jobs_pending_kind_due"), plan);
 		assertFalse(plan.contains("Seq Scan on survey_media_jobs"), plan);
 	}
 }

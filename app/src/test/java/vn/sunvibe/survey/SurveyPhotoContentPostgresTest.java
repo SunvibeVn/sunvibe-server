@@ -115,18 +115,8 @@ class SurveyPhotoContentPostgresTest {
 				MediaSql.EXISTS_WITH_CONTENT.replace(":sha256", "$1::varchar"), List.of("'" + "a".repeat(64) + "'"));
 
 		assertAll(
-				() -> assertTrue(indexCondition(plan, "idx_survey_media_source_sha256"), plan),
-				() -> assertTrue(indexCondition(plan, "idx_survey_media_variants_sha256"), plan));
-	}
-
-	/** The plan scans the index by a condition on it: with sequential scans off, a whole index may be read instead. */
-	private static boolean indexCondition(String plan, String index) {
-		int scan = plan.indexOf(index);
-		if (scan < 0) {
-			return false;
-		}
-		int nextLine = plan.indexOf('\n', scan);
-		return nextLine >= 0 && plan.substring(nextLine).stripLeading().startsWith("Index Cond:");
+				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_source_sha256"), plan),
+				() -> assertTrue(EmptyTablePlan.searches(plan, "idx_survey_media_variants_sha256"), plan));
 	}
 
 	private String photo(Row row, String sha256) {

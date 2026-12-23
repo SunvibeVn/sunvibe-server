@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import javax.sql.DataSource;
 
@@ -27,7 +28,7 @@ final class EmptyTablePlan {
 	/**
 	 * @param tables     every table the statement reads or writes; one left out is an error, never the real table
 	 * @param statement  the SQL with {@code $1, $2 ...}
-	 * @param arguments  SQL literals for the parameters, in order
+	 * @param arguments  SQL expressions for the parameters, in order
 	 */
 	static String of(DataSource dataSource, List<String> tables, String statement, List<String> arguments) {
 		try (Connection connection = dataSource.getConnection()) {
@@ -41,21 +42,41 @@ final class EmptyTablePlan {
 				sql.execute("SET LOCAL plan_cache_mode = force_generic_plan");
 				sql.execute("PREPARE empty_table_plan AS " + statement);
 				List<String> plan = strings(sql, "EXPLAIN EXECUTE empty_table_plan(" + String.join(", ", arguments) + ")");
-				sql.execute("DEALLOCATE empty_table_plan");
 				return String.join("\n", plan) + "\n";
 			} finally {
 				connection.rollback();
+				dropPreparedStatement(connection);
 			}
 		} catch (SQLException e) {
 			throw new IllegalStateException(e);
 		}
 	}
 
-	/** The definitions come from the catalog, so an index that a migration drops or changes is missing or changed here too. */
+	/**
+	 * Whether the plan searches the index by a condition: with sequential scans off, a whole index may be read instead, and
+	 * the plan would name it too.
+	 */
+	static boolean searches(String plan, String index) {
+		return Pattern.compile("\\b" + index + "\\b.*\\R\\s*Index Cond:").matcher(plan).find();
+	}
+
+	/** A prepared statement outlives the rollback, and the connection goes back to the pool. */
+	private static void dropPreparedStatement(Connection connection) throws SQLException {
+		try (Statement sql = connection.createStatement()) {
+			sql.execute("DEALLOCATE ALL");
+		}
+		connection.rollback();
+	}
+
+	/**
+	 * The definitions come from the catalog, so an index that a migration drops or changes is missing or changed here too;
+	 * one that PostgreSQL marks invalid, which it never reads, is left out.
+	 */
 	private static void copyEmpty(Statement sql, String table) throws SQLException {
-		List<String> indexes = strings(sql, "SELECT replace(indexdef, format(' ON %I.%I ', schemaname, tablename),"
-				+ " format(' ON pg_temp.%I ', tablename)) FROM pg_indexes WHERE schemaname = current_schema()"
-				+ " AND tablename = '" + table + "' ORDER BY indexname");
+		List<String> indexes = strings(sql, "SELECT replace(pg_get_indexdef(i.indexrelid),"
+				+ " format(' ON %I.%I ', n.nspname, t.relname), format(' ON pg_temp.%I ', t.relname))"
+				+ " FROM pg_index i JOIN pg_class t ON t.oid = i.indrelid JOIN pg_namespace n ON n.oid = t.relnamespace"
+				+ " WHERE t.relname = '" + table + "' AND n.nspname = current_schema() AND i.indisvalid ORDER BY i.indexrelid");
 		assertFalse(indexes.isEmpty(), "no index of " + table);
 		sql.execute("CREATE TEMPORARY TABLE " + table + " (LIKE " + table + ")");
 		for (String index : indexes) {

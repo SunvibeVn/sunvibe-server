@@ -20,9 +20,9 @@ import vn.sunvibe.survey.core.infrastructure.persistence.support.MediaSql;
 /**
  * The sweep, clean-up, job and grouping queries use their partial indexes (survey-media spec 5.2; plan Task A4, SM-35
  * EXPLAIN): the generic plan of each query of the adapters must name the index. It is made on empty copies of the tables
- * with sequential scans off ({@link EmptyTablePlan}), so neither an empty table nor the rows of other tests can hide a
- * missing index. A partial index is usable only when the query repeats its predicate as literals, never as bound
- * parameters.
+ * with sequential scans off ({@link EmptyTablePlan}), so an empty table cannot hide a missing index and the rows of
+ * other tests cannot make PostgreSQL choose another one. A partial index is usable only when the query repeats its
+ * predicate as literals, never as bound parameters.
  */
 class MediaQueryPlanPostgresTest extends MediaApiTestBase {
 
@@ -96,7 +96,7 @@ class MediaQueryPlanPostgresTest extends MediaApiTestBase {
 	private void assertUses(String namedSql, String index) {
 		String plan = plan(namedSql);
 
-		assertTrue(plan.contains(index), "expected " + index + " in the generic plan of\n" + namedSql + "\n" + plan);
+		assertTrue(EmptyTablePlan.searches(plan, index), "expected a search of " + index + " in the generic plan of\n" + namedSql + "\n" + plan);
 	}
 
 	private String plan(String namedSql) {
