@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 MODE=${1:-off}
 MAILPIT=sunvibe-e2e-mailpit
-MAILPIT_IMAGE=axllent/mailpit:v1.22.3
+MAILPIT_IMAGE=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
 LOG=build/e2e-auth-api.log
 
 case "$MODE" in

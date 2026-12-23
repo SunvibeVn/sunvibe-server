@@ -23,7 +23,7 @@ cd "$(dirname "$0")/../.."
 COMPOSE=docker/media-processor/compose.dev.yaml
 PROCESSOR_VERSION=${SURVEY_MEDIA_PROCESSOR_VERSION:-dev-8.16.1}
 MAILPIT=sunvibe-e2e-mailpit
-MAILPIT_IMAGE=axllent/mailpit:v1.22.3
+MAILPIT_IMAGE=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/sunvibe-e2e-media.XXXXXX")
 mkdir -p "$root/store" "$root/spool" "$root/listing-store" "$root/listing-spool"

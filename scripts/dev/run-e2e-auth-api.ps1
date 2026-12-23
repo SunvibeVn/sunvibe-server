@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 
 Set-Location (Join-Path $PSScriptRoot '..\..')
 $mailpit = 'sunvibe-e2e-mailpit'
-$mailpitImage = 'axllent/mailpit:v1.22.3'
+$mailpitImage = 'axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721'
 $log = 'build/e2e-auth-api.log'
 $settings = @{
     AUTH_PHONE_MODE = $Mode; SMS_PROVIDER = 'log'

@@ -1,9 +1,10 @@
 // Behavior of the bash E2E runners (scripts/dev/run-e2e-auth-api.sh and run-e2e-media-api.sh): the API they start sends
 // its mail to Mailpit (SV-161), and what a runner started is gone afterwards. A runner runs from a copy in a temporary
 // folder, with a stub docker first on PATH and a stub gradlew: no container, port or build. The PowerShell twin:
-// e2e-runners-ps1.test.mjs.
+// e2e-runners-ps1.test.mjs. The Mailpit release that every place of the repository names is checked here too (SV-430).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,3 +97,16 @@ test("authRunner_stoppedWhileItStarts_cleansUpOnceAndGoesNoFurther", () => {
   assert.doesNotMatch(result.output, /^mail /m);
 });
 
+// One release, by tag and digest, wherever a script or a guide starts Mailpit: a place left behind keeps its known flaws
+test("mailpitImage_everyPlaceThatNamesIt_pinsTheSameTagAndDigest", () => {
+  const found = spawnSync("git", ["grep", "-oE", "axllent/mailpit[^[:space:]'\"`]*", "--", ".", ":!scripts/tests"],
+    { cwd: REPO_DIR, encoding: "utf8" });
+  const pins = found.stdout.trim().split("\n").map((line) => line.split(/:(.*)/));
+
+  for (const file of ["scripts/dev/run-e2e-auth-api.ps1", "scripts/dev/run-e2e-auth-api.sh",
+    "scripts/dev/run-e2e-media-api.ps1", "scripts/dev/run-e2e-media-api.sh", "scripts/ops/README.md"]) {
+    assert.ok(pins.some(([path]) => path === file), `${file} names the image\n${found.stdout}${found.stderr}`);
+  }
+  assert.match(pins[0][1], /^axllent\/mailpit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(pins.filter(([, image]) => image !== pins[0][1]), [], "every place names the same release");
+});
