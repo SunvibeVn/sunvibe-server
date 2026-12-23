@@ -22,7 +22,7 @@ Set-Location (Join-Path $PSScriptRoot '..\..')
 $compose = 'docker/media-processor/compose.dev.yaml'
 $processorVersion = if ($env:SURVEY_MEDIA_PROCESSOR_VERSION) { $env:SURVEY_MEDIA_PROCESSOR_VERSION } else { 'dev-8.16.1' }
 $mailpit = 'sunvibe-e2e-mailpit'
-$mailpitImage = 'axllent/mailpit:v1.22.3'
+$mailpitImage = 'axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721'
 $mail = @{ MAIL_HOST = 'localhost'; MAIL_PORT = '1025'; MAIL_SMTP_AUTH = 'false'; MAIL_STARTTLS = 'false'; MAIL_FROM = 'e2e@sunvibe.test' }
 # this script shares the environment of the window it runs in: the values of the caller come back at the end
 $mailBefore = @{}

@@ -14,7 +14,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 MODE=${1:-off}
 MAILPIT=sunvibe-e2e-mailpit
-MAILPIT_IMAGE=axllent/mailpit:v1.22.3
+MAILPIT_IMAGE=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
 LOG=build/e2e-auth-api.log
 
 case "$MODE" in
@@ -26,7 +26,10 @@ cleanup() {
   docker rm -f "$MAILPIT" >/dev/null 2>&1 || true
   echo "auth e2e: stopped; Mailpit removed"
 }
-trap cleanup EXIT INT TERM
+# a signal ends the script: without the exit bash would go on after the clean-up
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 export AUTH_PHONE_MODE=$MODE
 export SMS_PROVIDER=log
