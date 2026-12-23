@@ -45,6 +45,9 @@ class ListingPublicationMigrationPostgresTest {
 	/** The last version before this slice. */
 	private static final String PREVIOUS_VERSION = "202611230901";
 
+	/** The last version before the free-hours feature (listing-search E07-S9 spec 5.5). */
+	private static final String BEFORE_FLEXIBLE_HOURS = "202612222350";
+
 	private static final List<String> MIGRATIONS = List.of("V202611271000__create_listing_publications.sql",
 			"V202611271001__create_listing_publication_fees.sql",
 			"V202611271002__add_listing_revision_fee_names_checked.sql");
@@ -56,7 +59,7 @@ class ListingPublicationMigrationPostgresTest {
 			"feature_furnishing", "feature_air_conditioner", "feature_water_heater", "feature_fridge",
 			"feature_washing_machine", "feature_kitchen", "feature_balcony", "feature_elevator",
 			"feature_motorbike_parking", "feature_car_parking", "feature_internet", "feature_pets",
-			"feature_no_shared_landlord", "went_live_at");
+			"feature_no_shared_landlord", "feature_flexible_hours", "went_live_at");
 	/** E06S7-D2: the internal columns, never in an answer. */
 	private static final List<String> INTERNAL_COLUMNS = List.of("listing_id", "unit_id", "agreement_id",
 			"terms_digest", "row_version");
@@ -73,6 +76,7 @@ class ListingPublicationMigrationPostgresTest {
 	private final List<String> created = new ArrayList<>();
 	private JdbcTemplate jdbc;
 	private String earlierRevision;
+	private String earlierPublication;
 
 	@BeforeAll
 	void migrateAListingAndItsRevisionThenThePublication() {
@@ -88,7 +92,12 @@ class ListingPublicationMigrationPostgresTest {
 		Timestamp now = Timestamp.from(Instant.now());
 		jdbc.update("INSERT INTO listing_revisions (id, listing_id, revision_no, status, created_by, created_at,"
 				+ " updated_at) VALUES (?, ?, 1, 'DRAFT', ?, ?, ?)", earlierRevision, listing, SALE, now, now);
-		// the earlier listing stays for the whole class
+
+		Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(BEFORE_FLEXIBLE_HOURS)
+				.load().migrate();
+		earlierPublication = insertListing();
+		insertPublication(earlierPublication, Map.of());
+		// the earlier listings stay for the whole class
 		created.clear();
 
 		Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
@@ -131,8 +140,8 @@ class ListingPublicationMigrationPostgresTest {
 		assertEquals(List.of(), jdbc.queryForList("SELECT c.relname FROM pg_index i JOIN pg_class c"
 				+ " ON c.oid = i.indexrelid WHERE i.indrelid IN ('listing_publications'::regclass,"
 				+ " 'listing_publication_fees'::regclass) AND NOT (i.indisvalid AND i.indisready)", String.class));
-		assertEquals(List.of("ix_listing_publications_place", "ix_listing_publications_unit",
-						"listing_publications_pkey", "uq_listing_publications_code"),
+		assertEquals(List.of("ix_listing_publications_monthly_rent", "ix_listing_publications_place",
+						"ix_listing_publications_unit", "listing_publications_pkey", "uq_listing_publications_code"),
 				jdbc.queryForList("SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid"
 						+ " WHERE i.indrelid = 'listing_publications'::regclass ORDER BY c.relname", String.class));
 	}
@@ -237,6 +246,58 @@ class ListingPublicationMigrationPostgresTest {
 					statements);
 			assertFalse(text.contains("IF NOT EXISTS"), migration);
 			assertFalse(text.contains("CONCURRENTLY"), migration);
+		}
+	}
+
+	/** listing-search E07-S9 spec 5.5 (E07S9-D3): a revision and a publication stored before the feature read false. */
+	@Test
+	void earlierRevisionAndPublication_flexibleHoursFalse() {
+		assertEquals(Boolean.FALSE, jdbc.queryForObject("SELECT feature_flexible_hours FROM listing_revisions"
+				+ " WHERE id = ?", Boolean.class, earlierRevision));
+		assertEquals(Boolean.FALSE, jdbc.queryForObject("SELECT feature_flexible_hours FROM listing_publications"
+				+ " WHERE listing_id = ?", Boolean.class, earlierPublication));
+	}
+
+	/**
+	 * listing-search E07-S9 spec 5.5 (E07S9-D2): the index of the rent filter and the rent orders, on the monthly rent
+	 * alone, valid, ready, not unique and without a predicate.
+	 */
+	@Test
+	void rentIndex_monthlyRent_validReady() {
+		Map<String, Object> index = jdbc.queryForMap("SELECT i.indisvalid AS valid, i.indisready AS ready,"
+				+ " i.indisunique AS uniq, i.indpred IS NULL AS no_predicate, pg_get_indexdef(i.indexrelid) AS def"
+				+ " FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid"
+				+ " WHERE c.relname = 'ix_listing_publications_monthly_rent'"
+				+ " AND i.indrelid = 'listing_publications'::regclass");
+
+		assertEquals(List.of(true, true, false, true), List.of(index.get("valid"), index.get("ready"),
+				index.get("uniq"), index.get("no_predicate")));
+		assertTrue(String.valueOf(index.get("def")).endsWith("USING btree (monthly_rent)"),
+				String.valueOf(index.get("def")));
+	}
+
+	/**
+	 * listing-search E07-S9 spec 5.5 (flyway.md "Locks and populated tables"): each of the two files waits at most 5 s for
+	 * its lock, and the index is one plain CREATE INDEX in a file of its own.
+	 */
+	@Test
+	void flexibleHoursAndRentIndexMigrations_lockTimeoutFirst() throws IOException {
+		List<String> feature = statementLinesOf("V202612241000__add_listing_flexible_hours_feature.sql");
+		List<String> index = statementLinesOf("V202612241001__index_listing_publications_monthly_rent.sql");
+
+		assertEquals("SET LOCAL lock_timeout = '5s';", feature.getFirst());
+		assertEquals(List.of("SET LOCAL lock_timeout = '5s';",
+				"CREATE INDEX ix_listing_publications_monthly_rent ON listing_publications (monthly_rent);"), index);
+	}
+
+	/** The lines of a migration that are neither empty nor a comment. */
+	private List<String> statementLinesOf(String migration) throws IOException {
+		try (InputStream in = getClass().getClassLoader().getResourceAsStream("db/migration/" + migration)) {
+			assertNotNull(in, migration);
+			return new String(in.readAllBytes(), StandardCharsets.UTF_8).lines()
+					.map(String::strip)
+					.filter(line -> !line.isEmpty() && !line.startsWith("--"))
+					.toList();
 		}
 	}
 
