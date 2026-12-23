@@ -45,10 +45,10 @@ public record OwnerIntakeRequest(
         String phone,
 
         // acquisition-owner-intake spec 6.3: Hibernate @Email accepts a@b, so the domain must also hold a dot. The
-        // domain labels exclude the dot, so the pattern can split the text only one way and runs in linear time
+        // domain is a label, a dot and a rest that has no two dots in a row and no dot at its end
         @Size(max = 254, message = "Email must be at most 254 characters.")
         @Email(message = "Email is not a valid email address.")
-        @Pattern(regexp = "|[^@]+@[^@.]+(\\.[^@.]+)+", message = "Email is not a valid email address.")
+        @Pattern(regexp = "|[^@]+@(?![^@]*\\.\\.)[^@.]+\\.[^@]*[^@.]", message = "Email is not a valid email address.")
         @Schema(example = "lan@example.com", maxLength = 254)
         @StorableText
         String email,

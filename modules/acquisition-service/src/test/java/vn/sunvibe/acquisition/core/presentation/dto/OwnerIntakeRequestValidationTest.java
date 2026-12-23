@@ -19,6 +19,7 @@ import vn.sunvibe.acquisition.core.presentation.dto.request.OwnerIntakeRequest.C
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -183,6 +184,13 @@ class OwnerIntakeRequestValidationTest {
         assertEquals(Set.of("email"), fields);
     }
 
+    @Test
+    void validate_refusedEmails_reportEmail() {
+        for (String email : List.of("lan", "lan@", "@b.vn", "a@b", "a@b.vn@", "a@a" + ".a".repeat(7_000))) {
+            assertViolationOn("email", b -> b.with(x -> x.email = email));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"a@.b.vn", "a@b..vn", "a@b.vn.", "a@b.", "a@.vn", "a@b@c.vn"})
     void validate_emailWithAnEmptyDomainLabel_reportsEmail(String email) {
@@ -190,7 +198,8 @@ class OwnerIntakeRequestValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"lan@example.com", "lan.nguyen@mail.example.com.vn", "a@b.vn", "a+b@c-d.vn"})
+    @ValueSource(strings = {"lan@example.com", "lan.nguyen@mail.example.com.vn", "a@b.vn", "a+b@c-d.vn",
+            "a@b.c.d.e.f.vn"})
     void validate_emailWithDottedDomain_isAccepted(String email) {
         assertEquals(Set.of(), fields(valid().with(x -> x.email = email).build()));
     }

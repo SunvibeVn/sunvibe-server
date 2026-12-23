@@ -176,6 +176,8 @@ class OwnerIntakeApiPostgresTest {
 						"preferredCallbackTime"),
 				invalid("email 255 chars", b -> b.put("email", emailOfLength(255)), "email"),
 				invalid("email without dot in domain", b -> b.put("email", "a@b"), "email"),
+				invalid("email with an empty label", b -> b.put("email", "a@b..vn"), "email"),
+				invalid("email with many labels", b -> b.put("email", "a@a" + ".a".repeat(7_000)), "email"),
 				invalid("price 0", b -> price(b).put("amount", 0), "askingPrice.amount"),
 				invalid("price 16 digits", b -> price(b).put("amount", 1_000_000_000_000_000L), "askingPrice.amount"),
 				invalid("price with decimals", b -> price(b).put("amount", 1500.5), "askingPrice.amount"),
