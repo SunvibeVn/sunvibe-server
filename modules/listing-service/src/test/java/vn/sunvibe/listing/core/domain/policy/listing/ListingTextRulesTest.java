@@ -184,7 +184,8 @@ class ListingTextRulesTest {
     @Test
     void broken_emailForms_sameVerdict() {
         for (String text : List.of("a@b.c", "a@b.c.d.e.vn", "x a@b-c.vn.", "%@b.vn", "-@-.-", "a@@b.vn c@d.e", "đ@é.ư",
-                "a@b.c@d", "a@b..c d@e.f", "a@b.c..d", "ａ@ｂ．ｃ", "a@\u33C2")) {
+                "a@b.c@d", "a@b..c d@e.f", "a@b.c..d", "ａ@ｂ．ｃ", "a@\u33C2",
+                "+@b.vn", "_@b.vn", ".@b.vn", "1@b.vn", "a@1.vn", "a@b.1")) {
             assertTrue(ListingTextRules.broken(text).contains(RevisionRule.EMAIL), text);
         }
         for (String text : List.of("a@b", "@b.vn", "a @b.vn", "a@ b.vn", "a@.vn", "a@b.", "a@b..vn", "a@b_c.vn", "(@b.vn",
@@ -197,12 +198,24 @@ class ListingTextRulesTest {
     @Test
     void broken_linkForms_sameVerdict() {
         for (String text : List.of("a.vn", "a.b.c.d.vn", "a.vn.b", "a.vn-b", "a.vn_b", "a.vn..", "a.vn/b", "(a.co)", "-.vn",
-                "a.vnx.com", "a.b..c d.vn", "a..b,c.vn", "đ.é.vn", "a.me.b", "1.vn", "www.\u0301", "http://-", "x@ a.vn")) {
+                "a.vnx.com", "a.b..c d.vn", "a..b,c.vn", "đ.é.vn", "a.me.b", "1.vn", "www.\u0301", "http://-", "x@ a.vn",
+                "a.b1.vn", "a.b-c.vn")) {
             assertTrue(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
         }
         for (String text : List.of("a.vnx", "a.vn1", "a.vnđ", "a..vn", ".vn", ".a.vn", "_a.vn", "a@b.vn", "a@b.c.vn",
-                "a_b.vn", "a. vn", "a .vn", "vn", "com.a", "www. a", "http:// a", "\u33C2")) {
+                "a_b.vn", "a. vn", "a .vn", "vn", "com.a", "www. a", "http:// a", "\u33C2",
+                "_1a.vn", "_-a.vn")) {
             assertFalse(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
+        }
+    }
+
+    @Test
+    void broken_everyListedEnding_link() {
+        for (String ending : List.of("vn", "com", "net", "org", "info", "biz", "me", "io", "co", "asia", "xyz", "online",
+                "site", "top", "shop", "app", "link")) {
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken("a." + ending), ending);
+            assertEquals(EnumSet.of(RevisionRule.LINK), ListingTextRules.broken("a.b." + ending + "."), ending);
+            assertFalse(ListingTextRules.broken("a." + ending + "1").contains(RevisionRule.LINK), ending);
         }
     }
 

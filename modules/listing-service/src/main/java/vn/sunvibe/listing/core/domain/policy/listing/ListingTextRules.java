@@ -38,7 +38,7 @@ public final class ListingTextRules {
 
     /**
      * A scheme or www., or a host ending in a listed top-level domain; an e-mail's domain is not a second link. The
-     * labels before the first such ending are read once, without going back.
+     * labels before the first such ending are read without going back.
      */
     private static final Pattern LINK = Pattern.compile("(?:https?://|www\\.)\\S"
             + "|(?<![\\p{L}\\p{Nd}@._\\-])[\\p{L}\\p{Nd}\\-]++"
