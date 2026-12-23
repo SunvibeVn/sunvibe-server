@@ -16,13 +16,14 @@ import org.yaml.snakeyaml.Yaml;
 
 /**
  * The tests and docker/test-env/compose.yaml run the same PostgreSQL release, so what the tests prove (a query plan, a
- * lock, a migration) holds for the committed deployment. It reads committed files and needs no Docker.
+ * lock, a migration) holds for the committed deployment. It reads committed files and needs no Docker, so it compares
+ * the tag of the compose file; Docker pulls by the digest beside it, which whoever changes the tag looks up.
  */
 class PostgresImagePinTest {
 
 	private static final Path COMPOSE = Path.of("..", "docker", "test-env", "compose.yaml");
 	private static final Path TESTS = Path.of("src", "test", "java");
-	private static final Pattern IMAGE_LITERAL = Pattern.compile("\"postgres:\\d");
+	private static final Pattern NEW_CONTAINER = Pattern.compile("new\\s+PostgreSQLContainer(?:<[^>]*>)?\\(([^)]*)\\)");
 
 	@Test
 	void compose_runsTheReleaseOfTheTests_byDigest() throws IOException {
@@ -33,14 +34,14 @@ class PostgresImagePinTest {
 	}
 
 	@Test
-	void testSources_nameThePostgresImageInOnePlace() throws IOException {
+	void everyPostgresContainerOfTheTests_isBuiltFromTheOneImage() throws IOException {
 		try (Stream<Path> files = Files.walk(TESTS)) {
-			List<String> naming = files.filter(file -> file.toString().endsWith(".java"))
-					.filter(file -> IMAGE_LITERAL.matcher(read(file)).find())
-					.map(file -> file.getFileName().toString())
+			List<String> images = files.filter(file -> file.toString().endsWith(".java"))
+					.flatMap(file -> NEW_CONTAINER.matcher(read(file)).results())
+					.map(container -> container.group(1))
 					.toList();
 
-			assertThat(naming).containsExactly("PostgresContainerConfig.java");
+			assertThat(images).containsOnly("IMAGE", "PostgresContainerConfig.IMAGE");
 		}
 	}
 
