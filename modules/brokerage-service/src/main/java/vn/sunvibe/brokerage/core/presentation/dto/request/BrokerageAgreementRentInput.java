@@ -18,4 +18,10 @@ public record BrokerageAgreementRentInput(
         @NotNull @Pattern(regexp = "MONTH")
         @Schema(allowableValues = {"MONTH"})
         String unit) {
+
+    /** brokerage-agreement BR-17: the unpublished rent terms stay out of every log line. */
+    @Override
+    public String toString() {
+        return "BrokerageAgreementRentInput[hidden]";
+    }
 }
