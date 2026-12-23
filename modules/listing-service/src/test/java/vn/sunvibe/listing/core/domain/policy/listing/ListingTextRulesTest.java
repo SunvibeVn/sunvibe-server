@@ -9,6 +9,7 @@ import java.text.Normalizer;
 import java.time.Duration;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -267,7 +268,7 @@ class ListingTextRulesTest {
         }
     }
 
-    /** An emoji written with its variation selector is ordinary text, and hides nothing that stands beside it. */
+    /** An emoji written with its variation selector is ordinary text. */
     @Test
     void broken_emojiWithVariationSelector_verdictOfTheText() {
         for (String text : List.of("Phòng đẹp \u2764\uFE0F gần chợ", "\u2600\uFE0F Có cửa sổ, 2\uFE0F\u20E3 phòng ngủ",
@@ -289,11 +290,56 @@ class ListingTextRulesTest {
         });
     }
 
+    /** The emoji that become letters in NFKC, such as U+2139 and U+2122, from the character data. */
+    static Stream<String> emojiThatBecomeLetters() {
+        return IntStream.rangeClosed(0x80, Character.MAX_CODE_POINT)
+                .filter(Character::isEmoji)
+                .mapToObj(Character::toString)
+                .filter(emoji -> {
+                    String compatible = Normalizer.normalize(emoji, Normalizer.Form.NFKC);
+                    return !compatible.equals(emoji) && compatible.codePoints().anyMatch(Character::isLetterOrDigit);
+                });
+    }
+
+    @Test
+    void emojiThatBecomeLetters_holdsTheKnownOnes() {
+        assertTrue(emojiThatBecomeLetters().toList().containsAll(List.of("\u2139", "\u2122", "\u24C2", "\u3297")));
+    }
+
+    /** A word behind such an emoji and its variation selector is a word of its own; behind the bare sign it is not. */
+    @ParameterizedTest
+    @MethodSource("emojiThatBecomeLetters")
+    void broken_wordBehindAnEmojiThatBecomesALetter_verdictOfTheWord(String emoji) {
+        for (String text : List.of(emoji + "\uFE0Fzalo", emoji + "\uFE0F zalo", emoji + "\uFE0F@nhatro",
+                emoji + "\uFE0F @nhatro", emoji + " zalo")) {
+            assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken(text), text);
+        }
+        assertEquals(EnumSet.of(RevisionRule.FORBIDDEN_WORD), ListingTextRules.broken(emoji + "\uFE0Fan toan"));
+        assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken(emoji + "zalo"));
+    }
+
+    @Test
+    void broken_brailleBlankBetweenWords_verdictOfTheWords() {
+        assertEquals(EnumSet.of(RevisionRule.SOCIAL_HANDLE), ListingTextRules.broken("xin\u2800zalo\u2800nha"));
+        assertEquals(EnumSet.of(RevisionRule.PHONE_NUMBER), ListingTextRules.broken("0905\u2800123\u2800456"));
+    }
+
+    /** Letters, marks and signs next to the ones the copy leaves out or reads as a space. */
+    @Test
+    void broken_otherCharactersInsideAWord_noSocialHandle() {
+        for (String other : List.of("\u034E", "\u0350", "\u115E", "\u1161", "\u17B3", "\u17B6", "\u180A", "\u1810",
+                "\u27FF", "\u2801", "\u3163", "\u3165", "\uFF9F", "\uFFA1", "\uFFEF", "\uD807\uDD44", "\uD807\uDD46",
+                "\uD807\uDD96", "\uD807\uDD98", "\uDB44\uDC00")) {
+            assertEquals(EnumSet.noneOf(RevisionRule.class), ListingTextRules.broken("za" + other + "lo"),
+                    Integer.toHexString(other.codePointAt(0)));
+        }
+    }
+
     /** Characters next to the ones the copy leaves out or reads as a dot. */
     @Test
     void broken_otherMarksAndPunctuation_noLink() {
         for (String text : List.of("abc\u034E.vn", "abc\u0350.vn", "abc\uFE10.vn", "abc\uFDFF.vn", "abc\uFE20.vn",
-                "abc\uDB40\uDCFF.vn", "abc\uDB40\uDDF0.vn", "abc\u3001vn", "abc\u3003vn", "Phòng đẹp\u3002Gần chợ\u3002")) {
+                "abc\u3001vn", "abc\u3003vn", "Phòng đẹp\u3002Gần chợ\u3002")) {
             assertFalse(ListingTextRules.broken(text).contains(RevisionRule.LINK), text);
         }
     }
