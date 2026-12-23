@@ -1,12 +1,6 @@
 plugins {
     java
-    id("org.springframework.boot") version "4.1.1"
-}
-
-dependencyManagement {
-    imports {
-        mavenBom("org.springframework.boot:spring-boot-dependencies:4.1.1")
-    }
+    id("org.springframework.boot")
 }
 
 dependencies {
