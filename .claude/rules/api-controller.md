@@ -32,6 +32,13 @@ Use `review-policy.md` for evidence/severity; access control is in `security.md`
   nullable (SV-020); a string limited to a set lists every value the server can send, through
   `@Schema(allowableValues)` (SV-085); a numeric field is not exported as a string (SV-021). Never edit
   api/openapi.json by hand.
+- **Mandatory:** the contract declares `bearerAuth` for exactly the operations the security chain asks a sign-in for
+  (SV-249; `OpenApiDeclarationsTest` is red otherwise). `OpenApiDeclarationConfig` writes it for every path outside
+  `/api/v1/public/` and `/api/v1/auth/`, so a new controller adds no `@SecurityRequirement(name = "bearerAuth")`. An
+  operation that needs a sign-in belongs outside these two prefixes: move its path, never open it in SecurityConfig to
+  turn the test green. Only an operation its spec opens to visitors goes under a prefix, with its own line in
+  SecurityConfig. A contract test of one operation expects `[{"bearerAuth":[]}]` for a staff or `/me` operation and no
+  `security` for a public one, except under `/api/v1/auth/session/`: those declare `refreshCookie` themselves.
 - **Mandatory:** a new domain or application exception gets the status and stable `code` the spec defines (usually a
   4xx; a temporary outage may be 503), in the module's exception handler, with a test on both. Unmapped, it falls to a
   catch-all: 500, or 404 for a BaseBusinessException under the global handler. A catch-all handler keeps the

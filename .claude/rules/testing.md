@@ -12,6 +12,9 @@ paths:
 - PostgreSQL behavior (constraints, native SQL, Flyway): test it on PostgreSQL with Testcontainers through
   vn.sunvibe.PostgresContainerConfig (@Import it with spring.flyway.enabled=true and ddl-auto=validate, like
   FlywayPostgresMigrationTest). Docker must run locally and in CI; these tests are never skipped without it.
+- **Mandatory:** a test that starts a PostgreSQL container of its own builds it from `PostgresContainerConfig.IMAGE`,
+  never from a tag written in the test or copied from a plan: the tests run the release of
+  `docker/test-env/compose.yaml` (PR #211). `PostgresImagePinTest` is red otherwise.
 - One PostgreSQL container serves the whole test JVM; each Spring context gets its own database on it
   (PostgresContainerConfig, SV-175). **Mandatory:** a read of a cluster-wide view that is not limited to one backend
   (`pg_locks`, `pg_stat_activity`, `pg_stat_database`) filters by `current_database()`, or it counts other contexts'
