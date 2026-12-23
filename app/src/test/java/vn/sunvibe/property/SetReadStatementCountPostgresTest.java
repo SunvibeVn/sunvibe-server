@@ -32,6 +32,8 @@ import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingUseCase;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingView;
+import vn.sunvibe.survey.core.application.usecase.checklist.SourceVisitorsUseCase;
+import vn.sunvibe.survey.core.application.usecase.checklist.SourceVisitorsView;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyVisitDateUseCase;
 
 /**
@@ -57,6 +59,8 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	private static final long READ_4 = 2;
 	/** Read 3 (listing-detail E07-S3 spec E07S3-D6): the arrivals of the PASSED unmarked revisions 1. */
 	private static final long READ_3 = 1;
+	/** The visitors of the submitted revisions (property-create paper-owner spec 7.5) 1. */
+	private static final long VISITORS = 1;
 
 	private static final String[] CODES = {"P101", "P102", "P103", "P104", "P105"};
 
@@ -74,6 +78,9 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 
 	@Autowired
 	private SurveyVisitDateUseCase visitDates;
+
+	@Autowired
+	private SourceVisitorsUseCase sourceVisitors;
 
 	@Autowired
 	private OwnerStandingUseCase ownerStandings;
@@ -295,6 +302,26 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 
 		assertEquals(Map.of(), answer.get());
 		assertEquals(0, statements);
+	}
+
+	@Test
+	void visitors_oneRevisionOrForty_sameStatements() throws Exception {
+		Built rows = built();
+		List<String> forty = filledTo40(rows.buildings().stream()
+				.flatMap(building -> Stream.of(building.first().checklistId(), building.second().checklistId()))
+				.toList(), "REV");
+		AtomicReference<Map<String, SourceVisitorsView>> answer = new AtomicReference<>();
+
+		long one = counted(() -> inTransaction(() -> sourceVisitors.visitors(List.of(rows.one().first().checklistId()))),
+				answer);
+		assertEquals(1, answer.get().size());
+		long all = counted(() -> inTransaction(() -> sourceVisitors.visitors(forty)), answer);
+
+		assertEquals(40, forty.size());
+		// every revision of the buildings, the marked first one of property 1 included
+		assertEquals(16, answer.get().size());
+		assertEquals(VISITORS, one);
+		assertEquals(VISITORS, all);
 	}
 
 	@Test

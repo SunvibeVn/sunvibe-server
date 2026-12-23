@@ -21,6 +21,7 @@ import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitLocationUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitProfileUseCase;
 import vn.sunvibe.survey.core.application.usecase.checklist.SourceStandingUseCase;
+import vn.sunvibe.survey.core.application.usecase.checklist.SourceVisitorsUseCase;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyVisitDateUseCase;
 import vn.sunvibe.survey.core.application.usecase.media.SurveyPhotoContentUseCase;
 
@@ -36,7 +37,7 @@ class ViewerlessReadArchTest {
 	private static final List<Class<?>> VIEWERLESS_READS = List.of(CompletedIntakeUseCase.class, UnitIntakeUseCase.class,
 			PropertyOwnershipUseCase.class, SourceStandingUseCase.class, OwnerStandingUseCase.class,
 			IntakeOriginUseCase.class, UnitLocationUseCase.class, AdvertisingRightUseCase.class, UnitProfileUseCase.class,
-			SurveyVisitDateUseCase.class, SurveyPhotoContentUseCase.class);
+			SurveyVisitDateUseCase.class, SurveyPhotoContentUseCase.class, SourceVisitorsUseCase.class);
 
 	private static JavaClasses classes;
 
