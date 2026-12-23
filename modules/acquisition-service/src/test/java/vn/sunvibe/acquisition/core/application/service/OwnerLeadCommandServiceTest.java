@@ -1288,6 +1288,22 @@ class OwnerLeadCommandServiceTest {
         assertEquals(List.of("note:" + SALE_A + ":" + KEY, "note:" + SALE_A + ":" + KEY), locks.locks());
     }
 
+    /**
+     * acquisition-owner-lead-queue-ui spec 9.1 (P-1): a key in use while the server is replaced still finds its note,
+     * so the hash of a note without an ended call-back keeps its value.
+     */
+    @ParameterizedTest
+    @CsvSource({
+            ",a673170b2513acd4aff52ed9f083bc5412b414e1548257b594bc3ded6f146713",
+            "2026-12-24T02:00:00Z,edf1c0b16738ebf527bf1a2ef15698fa56a31ad0dac0268a79f19b1f68c02f2b"})
+    void requestHash_noteWithoutNewField_keepsTodaysValue(Instant nextActionAt, String expected) {
+        OwnerLead lead = storedAs("01JZZZZZZZZZZZZZZZZZZZZZZZ");
+
+        service.addNote(OWN_A, keyed(lead, "Đã gọi", nextActionAt));
+
+        assertEquals(expected, noteKeys.find(SALE_A, KEY).orElseThrow().requestHash());
+    }
+
     /** HP-11: a key names one request; another note, next action or lead under it is refused, not answered. */
     @Test
     void addNote_sameKeyOtherBodyOrLead_isRefusedAndSavesNothing() {
@@ -1517,6 +1533,21 @@ class OwnerLeadCommandServiceTest {
     /** A lead stored in the fake repository (version 0), one minute newer than the previous one. */
     private OwnerLead stored(OwnerLeadStatus status, String assignee) {
         OwnerLead lead = OwnerLeadFixture.newLead(status, assignee, WARD, T0.plusSeconds(60L * minutes++));
+        leads.save(lead);
+        return lead;
+    }
+
+    /** A CONTACTED lead of SALE_A with this id; its other values are those of the fixture. */
+    private OwnerLead storedAs(String leadId) {
+        OwnerLead like = OwnerLeadFixture.newLead(OwnerLeadStatus.CONTACTED, SALE_A, WARD, T0);
+        OwnerLead lead = OwnerLead.load(OwnerLeadId.of(leadId), like.getRequestCode(), like.getStatus(),
+                like.getIntent(), like.getSource(), like.getContactName(), like.getPhone(), like.getEmail(),
+                like.getProvinceCode(), like.getProvinceName(), like.getWardCode(), like.getWardName(),
+                like.getAddressDetail(), like.getAddressKey(), like.getGeoPoint(), like.getPropertyType(),
+                like.getAskingPrice(), like.getAvailableFrom(), like.getNotes(), like.getPreferredCallbackTime(),
+                like.getConsentRecordId(), like.getSubmissionSnapshot(), like.getAssignedUserId(),
+                like.getNextActionAt(), like.getDuplicateOfLeadId(), like.getCloseReason(), like.getCreatedAt(),
+                like.getUpdatedAt(), null, like.getIntentCycle());
         leads.save(lead);
         return lead;
     }
