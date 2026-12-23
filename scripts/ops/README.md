@@ -48,10 +48,11 @@ Each line has to be true, with its evidence in the record:
    file's keys lies apart from the host and from the dumps: without them the stored ID card numbers are lost.
 4. The image is built from the commit to release, which is on `main` with green CI, and passed its check (section 12).
 5. The settings are in the secret store. The API needs `SPRING_PROFILES_ACTIVE=prod` alone (one of `dev`, `test`, `lan`
-   beside it loads public development keys), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (unset, they fall back to a local
-   database and a published password), `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`,
+   beside it stops the start-up), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (the address and the user, unset,
+   fall back to a local database), `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`,
    `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY`, and the mail values of section 9. Every key is made for
-   production; none comes from a test environment.
+   production; none comes from a test environment. The start-up refuses a missing one and one that this repository holds
+   for development (section 9, "The start-up stops on").
 6. The proxy in front of the API replaces the client's `X-Forwarded-*` headers, and the API trusts that one address:
    `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` (section 10 "Shape"; SV-016).
    It also limits the time a request body may take and the requests of one address (SV-070, owner 2026-11-03): a body
@@ -127,8 +128,9 @@ Each line has to be true, with its evidence in the record:
 account on, the way back is a corrected release (forward), or a restore, which loses everything written after the backup
 (section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
 the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
-keep one number to one account. For agreements no floor is written down: ask before a rollback. **Switch off, stop every
-instance, then read the floor numbers**; a number read while the API runs does not count.
+keep one number to one account. For agreements only the floor of E05-S11 is written down (section 7, "Agreements before
+a rollback below E05-S11"): ask before a rollback below any other of their slices. **Switch off, stop every instance,
+then read the floor numbers**; a number read while the API runs does not count.
 
 **Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
 
@@ -654,6 +656,21 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 - **The spool** (`app.survey.media.spool-dir`, on tmpfs or a volume outside backups): each instance keeps its bodies
   in a subdirectory named by its instance id and locks it while it runs, so instances may share the directory; set
   `app.survey.media.instance-id` per instance when its logs should name it across restarts.
+- **Agreements before a rollback below E05-S11** (E05-S11 spec S11-D9; SV-366): since E05-S11 staff record how an
+  agreement was signed on paper, and a manager decides on that record. Code older than E05-S11 cannot load an agreement
+  whose version holds such a decision, or a refusal for one of the two reasons that came with it (`RECORD_WRONG`,
+  `OWNER_DENIED`): its detail and every command on it answer 500, and so does every page of the agreement list and every
+  read of listings that includes it. Count once every instance has stopped. This must answer 0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
+  activation_decision IS NOT NULL AND (paper_outcome IS NOT NULL OR activation_refusal_type IN ('RECORD_WRONG',
+  'OWNER_DENIED'));"`
+  A paper record that nobody has decided on yet does not count: the older code reads that agreement, but it cannot
+  activate it nor end its waiting time, so both wait until the slice is deployed again. The columns stay; they do not
+  disturb the older code.
+  The older code also has the landlord's online path that E05-S11 closed: it mails the landlord when an agreement is sent
+  or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts, set
+  `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
+  answer to a version already waiting, so activate nothing until the slice is deployed again.
 - **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
@@ -843,6 +860,19 @@ arrive. Turn on two-factor sign-in for that account as well.
 | Base URL outside the allow-list: a staging host without `APP_CORS_ALLOWED_ORIGINS`, a staging URL in the production template, or the staging template with its two frontend lines left as written | `app.auth.frontend-base-url is not in app.cors.allowed-origins` |
 | `AUTH_MAIL_MAX_PER_HOUR` is not a number | `NumberFormatException` |
 | `MAIL_USERNAME` and `MAIL_FROM` both unset | `Could not resolve placeholder 'MAIL_USERNAME'` |
+
+It also stops, before it opens the database, on the following (`DeployConfigGuard`, not measured on the bootJar). One message
+names every variable at fault, never a value:
+
+| Mistake | Message |
+|---|---|
+| `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY` or `DB_PASSWORD` unset or blank, or `LISTING_REPORT_HASH_KEY` set to nothing | `<variable> (<property>) is not set, or holds a placeholder` |
+| One of them still holds a placeholder, `${...}` or the `<...>` of a template | the same |
+| One of the keys is not base64; a quote, a space or a line break around it counts too (remove it, the key stays the same) | `... is not base64` |
+| One of them, or `LISTING_REPORT_HASH_KEY`, holds a value of this repository | `... is a value of this repository for development or tests`, for the password `... for development` |
+| `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
+
+A `JWT_SECRET` that is not base64 or is under 32 bytes stops it in every profile: `JWT_SECRET (app.jwt.secret) must be base64 of at least 32 bytes`.
 
 **It starts and then fails or misleads:**
 

@@ -19,10 +19,13 @@ import vn.sunvibe.survey.core.domain.model.checklist.DecisionOutcome;
 import vn.sunvibe.survey.core.domain.model.checklist.FailedKind;
 import vn.sunvibe.survey.core.domain.model.checklist.NeedsChangesKind;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklist;
+import vn.sunvibe.survey.core.domain.model.checklist.Violation;
 import vn.sunvibe.survey.core.domain.model.security.SecurityAction;
 import vn.sunvibe.survey.core.domain.model.security.SecurityOutcome;
+import vn.sunvibe.survey.core.domain.policy.media.MediaLimits;
 import vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness;
 
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -89,6 +92,21 @@ class SurveyChecklistReviewDecideTest {
                         null, List.of())));
 
         assertEquals("reason", refused.violations().get(0).path());
+    }
+
+    /** At most {@code MediaLimits.MAX_SELECTED} photos are in a checklist: more marks give their number only, before any lookup. */
+    @Test
+    void decide_marksAboveTheirMaximum_theLengthOnly() {
+        List<DecideChecklistCommand.RejectedEvidence> marks =
+                Collections.nCopies(MediaLimits.MAX_SELECTED + 1, null);
+        h.journal.clear();
+
+        ChecklistValidationException refused = assertThrows(ChecklistValidationException.class,
+                () -> h.reviews.decide(all(LEADER), new DecideChecklistCommand("not-an-id", version,
+                        DecisionOutcome.NEEDS_CHANGES, NeedsChangesKind.DOCUMENTS_ONLY, null, "Lý do", null, null, marks)));
+
+        assertEquals(List.of("rejectedEvidence"), refused.violations().stream().map(Violation::path).toList());
+        assertEquals(List.of(), h.journal);
     }
 
     @Test

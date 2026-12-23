@@ -1025,7 +1025,7 @@ class AgreementCommandServiceTest {
         storeSent(AGREEMENT, "U1", clock().minus(1, ChronoUnit.HOURS));
         switches = FixedAgreementSwitches.onlineAnswersOff();
 
-        for (String reason : java.util.Arrays.asList(null, "The rent is too low.", "Too‮low")) {
+        for (String reason : java.util.Arrays.asList(null, "The rent is too low.", "Too\u202Elow")) {
             assertThrows(BrokerageNotFoundException.class,
                     () -> service().rejectByOwner(new AgreementRejectCommand(AGREEMENT, 1, reason), OWNER), reason);
         }
@@ -1043,7 +1043,7 @@ class AgreementCommandServiceTest {
 
         for (String id : List.of(AGREEMENT, "01JAGRE0000000000000000009")) {
             AgreementContentException refused = assertThrows(AgreementContentException.class,
-                    () -> service().rejectByOwner(new AgreementRejectCommand(id, 1, "Too‮low"), OWNER), id);
+                    () -> service().rejectByOwner(new AgreementRejectCommand(id, 1, "Too\u202Elow"), OWNER), id);
 
             assertEquals("reason", refused.field());
         }

@@ -2,6 +2,7 @@ package vn.sunvibe.survey.core.presentation.dto.request.checklist;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
@@ -13,6 +14,7 @@ public record ChecklistAmenitiesSpaceInput(
         @JsonProperty(required = true)
         ChecklistFurnishingFieldInput furnishing,
         @JsonProperty(required = true)
+        @Size(max = 18)
         List<ChecklistAmenityItemInput> items) {
 
     /** Survey data may be private: never print it. */

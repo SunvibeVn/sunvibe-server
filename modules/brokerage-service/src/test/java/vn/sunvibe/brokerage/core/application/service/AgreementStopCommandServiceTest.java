@@ -535,7 +535,7 @@ class AgreementStopCommandServiceTest {
     void stops_refused_writeNothing() {
         stored.store(agreement(AgreementStatus.ACTIVE, effective(RUNNING)));
         assertEquals("note", assertThrows(AgreementContentException.class, () -> service().suspend(
-                new AgreementSuspendCommand(AGREEMENT, SuspensionReasonType.COMPLAINT, "A‮B"), MANAGER_VIEWER))
+                new AgreementSuspendCommand(AGREEMENT, SuspensionReasonType.COMPLAINT, "A\u202EB"), MANAGER_VIEWER))
                 .field());
         assertEquals("reason", assertThrows(AgreementContentException.class, () -> service().releaseSuspension(
                 new AgreementReleaseSuspensionCommand(AGREEMENT, ROW_VERSION, "   "), MANAGER_VIEWER)).field());
