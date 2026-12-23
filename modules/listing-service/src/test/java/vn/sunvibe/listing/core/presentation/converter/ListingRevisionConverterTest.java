@@ -61,7 +61,7 @@ class ListingRevisionConverterTest {
     void toCommand_content_normalizedTexts() {
         ListingFeaturesInput features = new ListingFeaturesInput("FULL", true, false, true, null, "SHARED", false, true,
                 false, true, false, "ALLOWED", true);
-        ListingRevisionContentRequest request = new ListingRevisionContentRequest(3L, "  Phòng mới  ",
+        ListingRevisionContentRequest request = new ListingRevisionContentRequest(3L, "  Phòng mới \u00A0",
                 "Dòng một\r\nDòng hai\r", features);
 
         RevisionSaveCommand command = requests.toCommand("01JLISTING0000000000000001", 2, request);
@@ -74,7 +74,7 @@ class ListingRevisionConverterTest {
         assertEquals(new RevisionFeaturesInput("FULL", true, false, true, null, "SHARED", false, true, false, true, false,
                 "ALLOWED", true), command.features());
         assertNull(requests.toCommand("01JLISTING0000000000000001", 2,
-                new ListingRevisionContentRequest(3L, "   ", null, features)).titleOrNull());
+                new ListingRevisionContentRequest(3L, " \u00A0 ", null, features)).titleOrNull());
     }
 
     @Test

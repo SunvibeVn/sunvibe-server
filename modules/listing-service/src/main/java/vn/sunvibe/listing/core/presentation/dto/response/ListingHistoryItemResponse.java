@@ -33,4 +33,11 @@ public record ListingHistoryItemResponse(
         String actorName,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
         Instant occurredAt) {
+
+    /** Without the actor's name, which no log line may hold (listing-publish US-10 AC-4). */
+    @Override
+    public String toString() {
+        return "ListingHistoryItemResponse[action=" + action + ", revisionNo=" + revisionNo + ", actorType=" + actorType
+                + ", occurredAt=" + occurredAt + "]";
+    }
 }

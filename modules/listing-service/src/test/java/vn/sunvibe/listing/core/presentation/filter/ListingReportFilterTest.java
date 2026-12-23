@@ -50,8 +50,8 @@ class ListingReportFilterTest {
     }
 
     @Test
-    void doFilter_bodyAboveLimitOrNoLength_noStoreThenChain() throws Exception {
-        for (long length : new long[] {16_385, -1}) {
+    void doFilter_anyLengthOrNone_noStoreThenChain() throws Exception {
+        for (long length : new long[] {16_384, 16_385, -1}) {
             chained.clear();
             Recorded response = new Recorded();
             HttpServletRequest request = request("POST", PATH, length);
@@ -64,18 +64,6 @@ class ListingReportFilterTest {
                     () -> assertEquals(0, response.status),
                     () -> assertEquals("", response.body.toString()));
         }
-    }
-
-    @Test
-    void doFilter_bodyAtLimit_chain() throws Exception {
-        Recorded response = new Recorded();
-
-        filter.doFilter(request("POST", PATH, 16_384), response.proxy(), chain);
-
-        assertAll(
-                () -> assertEquals(16_384, 16_384),
-                () -> assertEquals(1, chained.size()),
-                () -> assertEquals(0, response.status));
     }
 
     @Test

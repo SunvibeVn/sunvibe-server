@@ -42,9 +42,9 @@ class ListingTextRulesTest {
                 "0905 - - - 123 - 456",
                 "0905      123 456",
                 "0905\n123\n456",
-                "0905 123 456",
+                "0905\u00A0123\u00A0456",
                 "liên hệ ０９０５１２３４５６",
-                "0905 123​456"), separatorVectors());
+                "0905 123\u200B456"), separatorVectors());
     }
 
     /** E06S2-D8, refused: one vector per other kind of separator (15 vectors). */

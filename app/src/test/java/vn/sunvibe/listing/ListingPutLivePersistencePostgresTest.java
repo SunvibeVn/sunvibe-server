@@ -148,6 +148,35 @@ class ListingPutLivePersistencePostgresTest {
 	}
 
 	/**
+	 * SV-337 (1), testing.md: the save of a loaded aggregate with its child rows seeded first. A put live that replaces the
+	 * live revision keeps the fee rows of both.
+	 */
+	@Test
+	void update_putLiveReplacingLive_feeRowsOfBothKept() {
+		String listingId = insertListingRow("PUBLISHED");
+		insertFull(listingId, 1, "LIVE", now().minusSeconds(3_600));
+		insertFull(listingId, 2, "APPROVED", null);
+		insertFee(listingId, 1, 1, "Điện", "AMOUNT", 3_500L, "PER_KWH");
+		insertFee(listingId, 2, 1, "Điện", "AMOUNT", 4_000L, "PER_KWH");
+		insertFee(listingId, 2, 2, "Internet", "INCLUDED", null, null);
+		List<String> before = fees(listingId);
+		Instant now = now();
+
+		tx(() -> {
+			Listing listing = listings.findForPutLive(listingId, 2).orElseThrow();
+			listing.tryPutLive(2, holding(listing, 2, ListingState.PUBLISHED, now), PutLiveMoment.SALE_COMMAND,
+					ids.generateId(), now, ids.generateId(), ids.generateId());
+			listings.update(listing);
+			return null;
+		});
+
+		assertAll(
+				() -> assertEquals(List.of("REPLACED", "LIVE"), List.of(status(listingId, 1), status(listingId, 2))),
+				() -> assertEquals(3, before.size(), before.toString()),
+				() -> assertEquals(before, fees(listingId)));
+	}
+
+	/**
 	 * PL-14 backstop (E06S6-D6): a Live row written by SQL without moving the version after the load; the update that
 	 * puts the Approved revision live meets the Live index and answers a concurrent change; nothing is written.
 	 */
@@ -364,6 +393,21 @@ class ListingPutLivePersistencePostgresTest {
 				+ " 'Đà Nẵng', '20194', 'Phường Hải Châu', 2, 1, 32.5, ?, ?, ?)", ids.generateId(), listingId, number,
 				status, ids.generateId(), at, at, "Mô tả ".repeat(30), at, at, ids.generateId(),
 				wentLiveAtOrNull == null ? null : Timestamp.from(wentLiveAtOrNull));
+	}
+
+	private void insertFee(String listingId, int revisionNo, int feeNo, String name, String basis, Long amount,
+						   String chargeUnit) {
+		assertEquals(1, jdbc.update("INSERT INTO listing_revision_fees (revision_id, fee_no, name, basis, amount,"
+				+ " charge_unit) SELECT id, ?, ?, ?, ?, ? FROM listing_revisions WHERE listing_id = ? AND revision_no = ?",
+				feeNo, name, basis, amount, chargeUnit, listingId, revisionNo));
+	}
+
+	/** The fee rows of the listing's revisions as "revision fee name basis amount unit". */
+	private List<String> fees(String listingId) {
+		return jdbc.queryForList("SELECT r.revision_no || ' ' || f.fee_no || ' ' || f.name || ' ' || f.basis || ' '"
+				+ " || coalesce(f.amount::text, '-') || ' ' || coalesce(f.charge_unit, '-') FROM listing_revision_fees f"
+				+ " JOIN listing_revisions r ON r.id = f.revision_id WHERE r.listing_id = ? ORDER BY r.revision_no, f.fee_no",
+				String.class, listingId);
 	}
 
 	/** A listings row written with SQL only, on its own agreement, in the stored state given. */

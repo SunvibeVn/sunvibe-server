@@ -87,7 +87,7 @@ class ListingRevisionDraftApiPostgresTest extends ListingRevisionApiTestBase {
 		bodies.put("description", contentBody(version, null, "a".repeat(3001), everyFeature()));
 		bodies.put("description (NUL)", contentBody(version, null, "a\u0000b", everyFeature()));
 		bodies.put("title (BEL)", contentBody(version, "a\u0007b", null, everyFeature()));
-		bodies.put("title (zero width)", contentBody(version, "a​b", null, everyFeature()));
+		bodies.put("title (zero width)", contentBody(version, "a\u200Bb", null, everyFeature()));
 		bodies.put("features.furnishing", contentBody(version, null, null, rentedFurniture));
 		bodies.put("features.fridge", contentBody(version, null, null, noFridge));
 
@@ -106,7 +106,7 @@ class ListingRevisionDraftApiPostgresTest extends ListingRevisionApiTestBase {
 	void save_nfdNinetyCrLfAndSpaces_storedNormalized() throws Exception {
 		String listingId = listingInEffect().listingId();
 		String ninety = "ộ".repeat(90);
-		String typed = "  " + Normalizer.normalize(ninety, Normalizer.Form.NFD) + " ";
+		String typed = "  " + Normalizer.normalize(ninety, Normalizer.Form.NFD) + "\u00A0";
 
 		Result saved = saveContent(sale, listingId, "1", contentBody(dataVersion(listingId), typed,
 				"Dòng một\r\nDòng hai\r\n", everyFeature()));
@@ -118,7 +118,7 @@ class ListingRevisionDraftApiPostgresTest extends ListingRevisionApiTestBase {
 		assertEquals(ninety, jdbc.queryForObject("select title from listing_revisions where listing_id = ?", String.class,
 				listingId));
 
-		assertEquals(200, saveContent(sale, listingId, "1", contentBody(dataVersion(listingId), "     ", "",
+		assertEquals(200, saveContent(sale, listingId, "1", contentBody(dataVersion(listingId), "   \u00A0 ", "",
 				everyFeature())).status());
 		JsonNode spaces = read(listingId, "1");
 		assertTrue(spaces.path("title").isNull(), spaces.toString());
