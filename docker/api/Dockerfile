@@ -5,7 +5,7 @@
 # environment of the running container. JVM options come from JAVA_TOOL_OPTIONS, set by the compose file.
 # Each base image is pinned by version tag and the digest of its multi-arch index (linux/amd64 and linux/arm64).
 
-FROM eclipse-temurin:21.0.13_9-jdk-noble@sha256:114cabb73033ca4ce7ceec3deb62396bc1b716282bae051ed3c1d82e38fcab2d AS build
+FROM eclipse-temurin:21.0.13.1_2-jdk-noble@sha256:94b1944cddd1829ecf6adec6f7b0dd9eb8727320d91309cf053ee9429baf5630 AS build
 WORKDIR /src
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle/ gradle/
@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/root/.gradle \
  && find app/build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' -exec cp {} /src/app.jar \; \
  && test "$(find app/build/libs -maxdepth 1 -name '*.jar' ! -name '*-plain.jar' | wc -l)" -eq 1
 
-FROM eclipse-temurin:21.0.13_9-jre-noble@sha256:0eda5830ed7b669abc246a8dc520ea8a23cab06f9a8d4b6964109e2f2394e46f
+FROM eclipse-temurin:21.0.13.1_2-jre-noble@sha256:24993b031606539deb2743c4623a63285995177fcabbf8f99378a241dddab5f7
 RUN groupadd --system --gid 10001 sunvibe \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sunvibe \
  && install -d -o 0 -g 0 -m 0755 /opt/sunvibe

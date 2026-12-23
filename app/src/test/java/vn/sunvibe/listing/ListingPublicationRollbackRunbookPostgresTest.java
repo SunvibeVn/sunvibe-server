@@ -21,7 +21,8 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
+
+import vn.sunvibe.PostgresContainerConfig;
 
 /**
  * The rollback runbook of listing-publish E06-S7 (spec R-7, E06S7-D19; SV-339 item 3) in scripts/ops/README.md section
@@ -48,7 +49,7 @@ class ListingPublicationRollbackRunbookPostgresTest {
 	private static final String SALE = "01RBKRBSALE00000000000001";
 	private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private final AtomicInteger sequence = new AtomicInteger(1);
 	private JdbcTemplate jdbc;
 

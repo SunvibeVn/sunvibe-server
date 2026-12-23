@@ -988,10 +988,26 @@ with `sudo git -C /opt/sunvibe/server log -p ORIG_HEAD..HEAD -- scripts/ops/env/
 root's, so git needs `sudo`) that the pull added that key; only then run
 `sudo /opt/sunvibe/server/scripts/ops/test-env/gen-secrets.sh --new <KEY> /opt/sunvibe/test.env`. A key the pull did not
 add is a lost line: the owner puts back its old value (never the example's `<generated>` line, which the script would fill
-anew). Never empty the env file: an empty file is rebuilt from the example with new values. Then the build and the `up`
-command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the new one
-runs, `sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses
-(to go back, build the old commit again; not one from before SV-223 once an ID card number is stored, section 15).
+anew). Never empty the env file: an empty file is rebuilt from the example with new values. If the pull changed the
+`postgres` image, read the next paragraph first. Then the build and the `up` command of step 6. Flyway migrates at
+start. Every build leaves an image with the name of its commit: once the new one runs, `sudo docker image prune -a -f
+--filter "label=org.opencontainers.image.revision"` removes those no container uses (to go back, build the old commit
+again, then check out `main` before the `up`, so that the compose file keeps the current PostgreSQL image; not one from
+before SV-223 once an ID card number is stored, section 15).
+
+**When the pull changed the PostgreSQL image** (`docker/test-env/compose.yaml`, always a release of version 17): the `up`
+replaces the database container on the same volume, a short outage, without dump and restore. Before it, make a dump, with
+`T` and `F` as in "Restore into a scratch database" below: `sudo $T/backup-db.sh $F`, and go on only when it prints
+`wrote ...`. After it, `sudo docker compose $F exec -T postgres postgres --version` names the new release.
+
+From 17.6 to 17.12 (release notes of 17.7 to 17.12, read 2026-12-23) a database that only our migrations and scripts
+changed needs no other step. The notes ask for a `REINDEX` of indexes it does not have: btree on `bpchar` without a
+length, GIN, those of the extensions `pg_trgm`, `btree_gist` and `ltree`, and the index of a TOAST table after a
+`REINDEX CONCURRENTLY`. An index made or rebuilt that way by hand needs it. They also ask for a new full backup where
+incremental backups are used; `backup-db.sh` makes none. The notes count btree on `char(n)` as safe, but `amcheck` of
+17.12 answers "metapage incorrectly indicates that deduplication is safe" for such an index made by an earlier release
+(three of the listing photo tables: `uq_listing_photos_upload_key`, `idx_listing_photos_content_sha256`,
+`idx_listing_photo_variants_sha256`). `REINDEX INDEX <name>` ends the message.
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.

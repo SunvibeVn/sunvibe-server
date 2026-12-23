@@ -20,7 +20,6 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * The role migrations on a real PostgreSQL (auth-roles BR-1, BR-2, US-2; owner decisions W6-1, W6-2).
@@ -54,7 +53,7 @@ class RoleMigrationPostgresTest {
 			"01ADMIN0000000000000000001", List.of("ADMIN"),
 			"01SUPERADMIN00000000000001", List.of("SUPER_ADMIN"));
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private JdbcTemplate jdbc;
 	private Flyway flywayToLatest;
 

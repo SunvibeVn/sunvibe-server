@@ -18,7 +18,6 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.postgresql.PostgreSQLContainer;
-import org.testcontainers.utility.DockerImageName;
 
 /**
  * The administrative-area catalog migrations on a real PostgreSQL (acquisition-owner-intake BR-6, spec 4.1;
@@ -49,7 +48,7 @@ class AdministrativeAreaMigrationPostgresTest {
 			List.of("20308", "Bà Nà", "COMMUNE"),
 			List.of("20333", "Hoàng Sa", "SPECIAL_ZONE"));
 
-	private final PostgreSQLContainer postgres = new PostgreSQLContainer(DockerImageName.parse("postgres:17.6-alpine"));
+	private final PostgreSQLContainer postgres = new PostgreSQLContainer(PostgresContainerConfig.IMAGE);
 	private JdbcTemplate jdbc;
 
 	@BeforeAll
