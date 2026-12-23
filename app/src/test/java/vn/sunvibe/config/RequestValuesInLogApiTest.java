@@ -123,13 +123,17 @@ class RequestValuesInLogApiTest {
 		assertClientError(api.get(null, "/api/v1/public/listings/" + LONG_VALUE));
 		assertClientError(api.get(null, "/api/v1/public/provinces/" + LONG_VALUE + "/wards"));
 		for (String body : List.of(LONG_VALUE, "{\"" + LONG_VALUE + "\":\"" + LONG_VALUE + "\"}")) {
-			for (String path : List.of("/api/v1/public/owner-intake-requests", "/api/v1/public/listing-reports")) {
-				assertClientError(api.send(HttpRequest.newBuilder(api.uri(path)).header("Content-Type", "application/json")
-						.POST(HttpRequest.BodyPublishers.ofString(body)).build()));
-			}
+			assertClientError(postJson("/api/v1/public/owner-intake-requests", body));
+			// Reads no request and answers each the same (listing-detail E07-S3 spec E07S3-D1)
+			assertEquals(202, postJson("/api/v1/public/listing-reports", body).status());
 		}
 
 		assertNoLongValue(output);
+	}
+
+	private Result postJson(String path, String body) throws Exception {
+		return api.send(HttpRequest.newBuilder(api.uri(path)).header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString(body)).build());
 	}
 
 	private static void assertClientError(Result result) {
@@ -139,6 +143,6 @@ class RequestValuesInLogApiTest {
 	/** The value and not the length of a line: a long line of a job in the background is none of this test's business. */
 	private static void assertNoLongValue(CapturedOutput output) {
 		assertThat(output.toString().lines().filter(line -> line.contains(LOGGED_AT_MOST + "x"))
-				.map(line -> line.length() + ": " + line.substring(0, 300)).toList()).isEmpty();
+				.map(line -> line.length() + ": " + line.substring(0, Math.min(300, line.length()))).toList()).isEmpty();
 	}
 }
