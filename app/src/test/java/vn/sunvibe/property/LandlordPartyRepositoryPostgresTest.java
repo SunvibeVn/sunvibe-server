@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -207,7 +209,10 @@ class LandlordPartyRepositoryPostgresTest {
 		LandlordParty wantsPhone = inserted(phone());
 		LandlordPhoneTakenException refused = assertThrows(LandlordPhoneTakenException.class,
 				() -> run(() -> parties.update(withPhone(wantsPhone, inUse))));
-		assertFalse(refused.getMessage().contains(inUse), "the message shows the phone");
+		StringWriter trace = new StringWriter();
+		refused.printStackTrace(new PrintWriter(trace));
+		assertTrue(trace.toString().contains("uq_landlord_parties_phone"), "the driver's error is not in the trace");
+		assertFalse(trace.toString().contains(inUse), "the trace shows the phone");
 
 		String pending = phone();
 		LandlordParty waiting = inserted(phone());
