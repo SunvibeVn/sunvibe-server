@@ -3,9 +3,13 @@ package vn.sunvibe.brokerage.core.presentation.dto;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import vn.sunvibe.brokerage.core.application.command.AgreementCreateCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementDraftCommand;
 import vn.sunvibe.brokerage.core.application.query.AgreementHistoryEntryView;
 import vn.sunvibe.brokerage.core.application.query.AgreementHistoryView;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementActorType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageFee;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementActivationRefusalRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementCreateRequest;
 import vn.sunvibe.brokerage.core.presentation.dto.request.BrokerageAgreementDepositInput;
@@ -136,6 +140,8 @@ class BrokerageAgreementDtoTextTest {
         assertHides(new BrokerageAgreementCreateRequest("01JLEAD", "01JUNIT", TEXT, DAY, DAY), TEXT);
         assertHides(new AgreementCreateCommand("01JLEAD", "01JUNIT", TEXT, DAY, DAY), TEXT);
         assertHides(new BrokerageAgreementDraftRequest(1L, TEXT, DAY, DAY, null, null, null, null), TEXT);
+        assertHides(new AgreementDraftCommand("01JAGREEMENT", 1L, TEXT, DAY, DAY, PhotoConsent.NONE, VersionTerms.NONE,
+                BrokerageFee.NONE), TEXT);
     }
 
     @Test

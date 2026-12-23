@@ -1,0 +1,33 @@
+package vn.sunvibe.brokerage.core.application.shared.external.property;
+
+import org.junit.jupiter.api.Test;
+import vn.sunvibe.brokerage.core.domain.policy.advertising.AdvertisingRightPolicy;
+import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+/** brokerage-agreement BR-17: the text of the owner facts names no owner and no holding (E05-S6b spec SR-9). */
+class OwnerFactsTextTest {
+
+    private static final String DECLARED = "01JDECLARED";
+    private static final String HOLDER = "01JHOLDER";
+
+    @Test
+    void ownerFacts_toString_withoutUserIds() {
+        IntakeBasisFacts.Holding holding = new IntakeBasisFacts.Holding(HOLDER, "OWNER", "VERIFIED");
+        EligibilityPolicy.Holding policyHolding = new EligibilityPolicy.Holding(HOLDER, "OWNER", "VERIFIED");
+        EligibilityPolicy.Owner owner = new EligibilityPolicy.Owner(DECLARED, List.of(policyHolding), true);
+        EligibilityPolicy.Basis basis = new EligibilityPolicy.Basis("USABLE", List.of());
+
+        for (Object facts : List.of(holding, policyHolding, owner,
+                new IntakeBasisFacts("01JINTAKE", "01JPROPERTY", "USABLE", List.of(), DECLARED, List.of(holding)),
+                new PropertyOwnerFacts("01JPROPERTY", DECLARED, List.of(holding)),
+                new AdvertisingRightPolicy.ConditionFacts(basis, owner, DECLARED))) {
+            String text = facts.toString();
+            assertFalse(text.contains(DECLARED), text);
+            assertFalse(text.contains(HOLDER), text);
+        }
+    }
+}

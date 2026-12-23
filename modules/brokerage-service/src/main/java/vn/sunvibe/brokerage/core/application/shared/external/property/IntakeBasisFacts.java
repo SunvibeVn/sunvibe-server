@@ -20,6 +20,13 @@ public record IntakeBasisFacts(String intakeId, String propertyId, String state,
         holdings = List.copyOf(holdings);
     }
 
+    /** brokerage-agreement BR-17: the text names the property, not its owner or a holding. */
+    @Override
+    public String toString() {
+        return "IntakeBasisFacts[" + intakeId + ", " + propertyId + ", " + state + ", units=" + units.size() + ", holdings="
+                + holdings.size() + "]";
+    }
+
     /**
      * One unit the basis maps.
      *
@@ -35,5 +42,11 @@ public record IntakeBasisFacts(String intakeId, String propertyId, String state,
 
     /** One ownership row valid today, its values as stored. */
     public record Holding(String userId, String relation, String verification) {
+
+        /** brokerage-agreement BR-17: a user id stays out of the text. */
+        @Override
+        public String toString() {
+            return "Holding[hidden]";
+        }
     }
 }
