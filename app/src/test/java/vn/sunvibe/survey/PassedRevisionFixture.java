@@ -3,7 +3,6 @@ package vn.sunvibe.survey;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.math.BigDecimal;
-import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -15,6 +14,7 @@ import java.util.function.Consumer;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
@@ -139,7 +139,7 @@ public final class PassedRevisionFixture {
 		if (termsOrNull != null) {
 			checklists.saved(sale, id, "terms", termsOrNull);
 		}
-		List<String> photos = photos(sale, id, scope, spaces, codes);
+		List<String> photos = photos(sale, id, scope, spaces);
 		review.submitted(sale, id);
 		review.passed(leader, id);
 		return new Passed(visit.leadId(), id, List.copyOf(spaces), photos);
@@ -209,16 +209,19 @@ public final class PassedRevisionFixture {
 		});
 	}
 
-	private List<String> photos(TestUser sale, String id, String scope, List<String> spaces, String[] codes) {
+	private List<String> photos(TestUser sale, String id, String scope, List<String> spaces)
+			throws Exception {
+		// The upload takes the code from the stored checklist, so these rows, written without it, do too
+		JsonNode stored = checklists.readOk(sale, id).body().path("groups").path("identification").path("content")
+				.path("spaces");
 		List<String> photos = new ArrayList<>();
 		photos.add(review.photo(sale, id, null, null, "EXTERIOR_ACCESS"));
 		if ("PARTS".equals(scope)) {
 			photos.add(review.photo(sale, id, null, null, "SHARED_KITCHEN"));
 			photos.add(review.photo(sale, id, null, null, "SHARED_BATHROOM"));
 		}
-		for (int i = 0; i < codes.length; i++) {
-			// The upload takes the code of the stored checklist, which is in NFC; this row is written without the upload
-			String code = Normalizer.normalize(codes[i], Normalizer.Form.NFC);
+		for (int i = 0; i < spaces.size(); i++) {
+			String code = stored.path(i).path("code").asString();
 			for (String category : List.of("MAIN_SPACE", "KITCHEN", "BATHROOM")) {
 				photos.add(review.photo(sale, id, spaces.get(i), code, category));
 			}
