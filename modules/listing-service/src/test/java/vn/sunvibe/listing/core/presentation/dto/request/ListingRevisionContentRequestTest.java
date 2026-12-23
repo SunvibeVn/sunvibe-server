@@ -1,0 +1,84 @@
+package vn.sunvibe.listing.core.presentation.dto.request;
+
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+
+import java.text.Normalizer;
+import java.util.Set;
+import java.util.TreeSet;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/**
+ * The title and the description of a save at the edge (listing-publish BR-2; E06-S2 spec E06S2-D4), read as
+ * {@code ListingExceptionHandler.handleInvalidBody} reads them: one entry per refused field.
+ */
+class ListingRevisionContentRequestTest {
+
+    private static final ValidatorFactory FACTORY = Validation.buildDefaultValidatorFactory();
+    private static final Validator VALIDATOR = FACTORY.getValidator();
+    private static final Set<String> ACCEPTED = Set.of();
+    private static final Set<String> TITLE = Set.of("title");
+    private static final Set<String> DESCRIPTION = Set.of("description");
+
+    @AfterAll
+    static void closeFactory() {
+        FACTORY.close();
+    }
+
+    /** A letter typed as two, three or four characters counts once, up to the longest text as sent. */
+    @Test
+    void texts_atTheirMaximumTypedDecomposed_accepted() {
+        for (String letter : new String[]{"\u00E9", "\u1ED9", "\u1F82"}) {
+            assertEquals(ACCEPTED, refusedTitle(decomposed(letter.repeat(90))));
+            assertEquals(TITLE, refusedTitle(decomposed(letter.repeat(91))));
+            assertEquals(ACCEPTED, refusedDescription(decomposed(letter.repeat(3000))));
+            assertEquals(DESCRIPTION, refusedDescription(decomposed(letter.repeat(3001))));
+        }
+    }
+
+    /** The space around a text does not count, but the text as sent has its own bound. */
+    @Test
+    void texts_spaceAround_acceptedUpToTheBoundAsSent() {
+        assertEquals(ACCEPTED, refusedTitle(" ".repeat(270) + "a".repeat(90)));
+        assertEquals(TITLE, refusedTitle(" ".repeat(271) + "a".repeat(90)));
+        assertEquals(ACCEPTED, refusedTitle(" ".repeat(360)));
+        assertEquals(TITLE, refusedTitle(" ".repeat(361)));
+        assertEquals(ACCEPTED, refusedDescription(" ".repeat(9000) + "a".repeat(3000)));
+        assertEquals(DESCRIPTION, refusedDescription(" ".repeat(9001) + "a".repeat(3000)));
+        assertEquals(DESCRIPTION, refusedDescription("\r\n".repeat(6001)));
+    }
+
+    @Test
+    void texts_farTooLong_oneEntryOfTheField() {
+        assertEquals(TITLE, refusedTitle("a".repeat(100_000)));
+        assertEquals(DESCRIPTION, refusedDescription("a".repeat(100_000)));
+    }
+
+    private static String decomposed(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFD);
+    }
+
+    private static Set<String> refusedTitle(String title) {
+        return refused(title, null);
+    }
+
+    private static Set<String> refusedDescription(String description) {
+        return refused(null, description);
+    }
+
+    private static Set<String> refused(String title, String description) {
+        ListingFeaturesInput features = new ListingFeaturesInput("FULL", true, true, true, "PRIVATE", "SHARED", true,
+                true, true, true, true, "ALLOWED", true);
+        Set<String> fields = new TreeSet<>();
+        for (ConstraintViolation<?> violation : VALIDATOR.validate(
+                new ListingRevisionContentRequest(3L, title, description, features))) {
+            fields.add(violation.getPropertyPath().toString());
+        }
+        return fields;
+    }
+}

@@ -326,6 +326,23 @@ class TemplateV1RulesIdentificationTest {
                 g.spaces(), g.otherPartsNote(), g.generalNote());
     }
 
+    /** The space around a code does not count; a code that is too long gets one answer, however long it is. */
+    @Test
+    void spaces_codeLength_isThatOfTheTrimmedCode() {
+        String space = " ".repeat(5_000);
+        IdentificationContent stored = (IdentificationContent) TemplateV1Rules.checkAndNormalise(
+                withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, space + "A".repeat(20) + space)), TODAY);
+
+        assertEquals("A".repeat(20), stored.spaces().get(0).code());
+        assertEquals(codeRefusal("A".repeat(21)), codeRefusal("A".repeat(100_000)));
+        assertEquals(codeRefusal("A".repeat(21)), codeRefusal(space));
+    }
+
+    private static List<Violation> codeRefusal(String code) {
+        return assertThrows(ChecklistValidationException.class, () -> TemplateV1Rules.checkAndNormalise(
+                withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, code)), TODAY)).violations();
+    }
+
     private static IdentificationContent withFit(IdentificationContent g, FitAssessment fit) {
         return new IdentificationContent(g.observedAddress(), g.differenceNote(), g.propertyType(), Field.value(fit),
                 g.rentalScope(), g.spaces(), g.otherPartsNote(), g.generalNote());
