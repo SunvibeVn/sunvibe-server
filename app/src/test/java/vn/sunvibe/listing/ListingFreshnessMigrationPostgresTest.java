@@ -120,11 +120,14 @@ class ListingFreshnessMigrationPostgresTest {
 		refusals.add(refusedBy(() -> insertRecord(listing, 2, "AVAILABLE", true, null, false)));
 		refusals.add(refusedBy(() -> insertRecord(listing, 3, "AVAILABLE", true, false, true)));
 		refusals.add(refusedBy(() -> insertRecord(listing, 0, "NOT_AVAILABLE", null, null, false)));
+		refusals.add(refusedBy(() -> insertRecord(listing, 4, "FAX", "NOT_AVAILABLE", null, null, false)));
+		refusals.add(refusedBy(() -> insertRecord(listing, 5, "CALL", "PERHAPS", null, null, false)));
 		refusals.add(refusedBy(() -> insertListing("UNPUBLISHED", null, true)));
 		refusals.add(refusedBy(() -> insertListing("UNPUBLISHED", LocalDate.of(2027, 3, 1), null)));
 
 		assertEquals(List.of("ck_listing_freshness_records_answers", "ck_listing_freshness_records_answers",
 				"ck_listing_freshness_records_valid", "ck_listing_freshness_records_row_version",
+				"ck_listing_freshness_records_channel", "ck_listing_freshness_records_outcome",
 				"ck_listings_freshness", "ck_listings_freshness"), refusals);
 	}
 
@@ -203,10 +206,15 @@ class ListingFreshnessMigrationPostgresTest {
 
 	private void insertRecord(String listingId, long rowVersion, String outcome, Boolean termsStillApply,
 							  Boolean unitUnchanged, boolean valid) {
+		insertRecord(listingId, rowVersion, "CALL", outcome, termsStillApply, unitUnchanged, valid);
+	}
+
+	private void insertRecord(String listingId, long rowVersion, String channel, String outcome, Boolean termsStillApply,
+							  Boolean unitUnchanged, boolean valid) {
 		jdbc.update("INSERT INTO listing_freshness_records (id, listing_id, listing_row_version, contact_date,"
 						+ " recorded_at, recorded_by, channel, outcome, terms_still_apply, unit_unchanged, valid, note)"
-						+ " VALUES (?, ?, ?, DATE '2027-03-01', ?, ?, 'CALL', ?, ?, ?, ?, NULL)", id(), listingId,
-				rowVersion, Timestamp.from(Instant.now()), SALE, outcome, termsStillApply, unitUnchanged, valid);
+						+ " VALUES (?, ?, ?, DATE '2027-03-01', ?, ?, ?, ?, ?, ?, ?, NULL)", id(), listingId,
+				rowVersion, Timestamp.from(Instant.now()), SALE, channel, outcome, termsStillApply, unitUnchanged, valid);
 	}
 
 	/** The name of the constraint that refused the write, or null when it was accepted. */

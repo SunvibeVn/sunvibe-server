@@ -185,6 +185,17 @@ class ListingHistoryQueryServiceTest {
                 () -> assertEquals(Isolation.REPEATABLE_READ, transactional.isolation()));
     }
 
+    /** SV-375 (2), listing-publish US-10 AC-4: a staff name is private; a row of the history does not print it. */
+    @Test
+    void toString_row_noStaffName() {
+        ListingHistoryView.Item item = new ListingHistoryView.Item(ListingHistoryAction.CREATED, 3, "Nguyễn Văn An",
+                false, CREATED);
+
+        assertAll(
+                () -> assertFalse(new ListingHistoryView(List.of(item), false, null).toString().contains("Nguyễn")),
+                () -> assertTrue(item.toString().contains("CREATED")));
+    }
+
     // ---- fixtures
 
     /**

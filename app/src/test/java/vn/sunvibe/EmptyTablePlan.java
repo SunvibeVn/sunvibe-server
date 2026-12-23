@@ -1,4 +1,4 @@
-package vn.sunvibe.survey;
+package vn.sunvibe;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
@@ -22,7 +22,7 @@ import javax.sql.DataSource;
  * index. The copies are temporary tables of a transaction that is rolled back: no other test writes to them, autovacuum
  * does not see them, and PostgreSQL plans a table without statistics by fixed defaults, so the choice never changes.
  */
-final class EmptyTablePlan {
+public final class EmptyTablePlan {
 
 	private EmptyTablePlan() {
 	}
@@ -32,7 +32,7 @@ final class EmptyTablePlan {
 	 * @param statement  the SQL with {@code $1, $2 ...}
 	 * @param arguments  SQL expressions for the parameters, in order
 	 */
-	static String of(DataSource dataSource, List<String> tables, String statement, List<String> arguments) {
+	public static String of(DataSource dataSource, List<String> tables, String statement, List<String> arguments) {
 		try (Connection connection = dataSource.getConnection()) {
 			connection.setAutoCommit(false);
 			try (Statement sql = connection.createStatement()) {
@@ -58,7 +58,7 @@ final class EmptyTablePlan {
 	 * Whether the plan searches the index by a condition on these columns. A name alone is not enough: with sequential
 	 * scans off, PostgreSQL may read a whole index, or search it by one column only.
 	 */
-	static boolean searches(String plan, String index, String... columns) {
+	public static boolean searches(String plan, String index, String... columns) {
 		String condition = Stream.of(columns).map(column -> "(?=.*\\b" + column + "\\b)").collect(Collectors.joining());
 		return Pattern.compile("\\b" + index + "\\b.*\\R\\s*Index Cond:" + condition).matcher(plan).find();
 	}
