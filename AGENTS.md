@@ -115,6 +115,7 @@ Each step is its own evidence; a passing compile (the Claude Stop hook) is not a
 3. No migration of the base branch changed, and every new one is later than its latest: git fetch, then
    bash scripts/ci/check-migration-history.sh origin/main --include-worktree (origin/staging for a PR into staging;
    changes are compared with the fork point, so one committed earlier on this branch is protected only by review).
+   A migration waits for main while staging holds one that main lacks (flyway-migration skill, step 7).
 4. Independent review without open Blocker or Major findings, against ../docs/setup/checklists/be-review.md and
    .claude/rules/review-policy.md (Claude: code-reviewer, plus security-reviewer / migration-specialist when their
    triggers apply).

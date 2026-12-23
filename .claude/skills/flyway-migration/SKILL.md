@@ -22,7 +22,9 @@ description: Create a new Flyway migration safely. Use whenever a database schem
 7. Run bash scripts/ci/check-migration-history.sh <base> --include-worktree with the branch the PR goes into
    (origin/main or origin/staging). CI runs it on every PR, but not again when that branch moves: git fetch and run it
    once more right before the merge, and rename a new file that has become too early (git mv, never one that is already
-   on main or staging).
+   on main or staging). For a PR into main, other than the promotion of staging, this must print nothing right before
+   the merge, because the check does not see it (flyway.md):
+   git diff --name-only --no-renames --diff-filter=A origin/main origin/staging -- ':(glob)**/db/migration/**/V*'
 8. Ask the owner to read the migration line by line before it leaves the machine: before committing by hand, or, when
    commits are needed earlier (a flow run verifies committed work), before the push, with the migration files listed
    in the report. A populated-data migration stops before the push (G2 D-27).
