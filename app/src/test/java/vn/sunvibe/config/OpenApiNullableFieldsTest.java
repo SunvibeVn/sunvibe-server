@@ -39,7 +39,7 @@ class OpenApiNullableFieldsTest {
 			Map.entry("OwnerLeadDetailResponse", List.of("assignedUserId", "nextActionAt", "email", "latitude", "longitude",
 					"askingPrice", "availableFrom", "notes", "preferredCallbackTime", "duplicateOfLeadId", "closeReason")),
 			Map.entry("LeadActivityResponse", List.of("actorUserId", "fromStatus", "toStatus", "fromAssigneeId",
-					"toAssigneeId", "note", "nextActionAt")),
+					"toAssigneeId", "note", "nextActionAt", "completedNextActionAt")),
 			Map.entry("SaleTerritoryResponse", List.of("userId", "assignedAt")),
 			Map.entry("PropertyCreateResponse", List.of("postalCode", "description")),
 			Map.entry("SurveyAppointmentResponse", List.of("previousVisitId", "resurveyReason", "locationReason",

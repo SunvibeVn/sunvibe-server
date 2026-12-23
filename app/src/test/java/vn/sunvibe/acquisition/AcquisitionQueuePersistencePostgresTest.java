@@ -615,7 +615,7 @@ class AcquisitionQueuePersistencePostgresTest {
 	private static OwnerLeadActivity statusMove(long id, OwnerLeadId leadId, OwnerLeadStatus from,
 			OwnerLeadStatus to, Instant occurredAt) {
 		return OwnerLeadActivity.load(id, leadId, OwnerLeadActivityType.STATUS_CHANGED, SALE_A, from, to, null, null,
-				null, null, occurredAt, null, null, null);
+				null, null, null, occurredAt, null, null, null);
 	}
 
 	// ==================== helpers ====================
@@ -693,7 +693,7 @@ class AcquisitionQueuePersistencePostgresTest {
 
 	private static OwnerLeadActivity note(long id, OwnerLeadId leadId, Instant occurredAt) {
 		return OwnerLeadActivity.load(id, leadId, OwnerLeadActivityType.NOTE_ADDED, SALE_A, null, null, null, null, "note",
-				null, occurredAt, null, null, null);
+				null, null, occurredAt, null, null, null);
 	}
 
 	private OwnerLead saveLead(OwnerLead lead) {

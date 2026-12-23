@@ -66,6 +66,21 @@ class OwnerLeadActivityFromChangeTest {
         assertEquals(3, activity.getReferenceNo());
     }
 
+    /** acquisition-owner-lead-queue-ui DS-D4: the entry names the call-back it ended, also with a reference added. */
+    @Test
+    void from_changeWithEndedTime_keepsIt() {
+        Instant ended = Instant.parse("2026-12-01T09:00:00Z");
+        LeadChange change = new LeadChange(OwnerLeadActivityType.NOTE_ADDED, null, null, null, null, "called", null)
+                .withCompletedNextActionAt(ended).withReference("01JAPPTAAAAAAAAAAAAAAAAAAA", 2);
+
+        OwnerLeadActivity activity = OwnerLeadActivity.from(11L, OwnerLeadId.generate(), ACTOR, change, Instant.now());
+
+        assertEquals(ended, activity.getCompletedNextActionAt());
+        assertNull(activity.getNextActionAt());
+        assertEquals("called", activity.getNote());
+        assertEquals("01JAPPTAAAAAAAAAAAAAAAAAAA", activity.getReferenceId());
+    }
+
     @Test
     void from_reassignment_copiesBothAssignees() {
         OwnerLead lead = lead(OwnerLeadStatus.ASSIGNED, ACTOR);

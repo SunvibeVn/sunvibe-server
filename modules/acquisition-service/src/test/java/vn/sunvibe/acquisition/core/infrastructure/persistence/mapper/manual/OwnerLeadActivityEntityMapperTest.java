@@ -10,6 +10,7 @@ import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadActivityEntity;
 
 /**
  * A stored lead activity keeps every value in its own field through the row and back (cleanup spec A-5, SV-169):
@@ -24,8 +25,8 @@ class OwnerLeadActivityEntityMapperTest {
     void load_everyFieldDistinct_survivesTheMapperRoundTrip() {
         OwnerLeadActivity stored = OwnerLeadActivity.load(201L, OwnerLeadId.of("lead-1"),
                 OwnerLeadActivityType.REASSIGNED, "actor-1", OwnerLeadStatus.CONTACTED,
-                OwnerLeadStatus.SURVEY_SCHEDULED, "from-1", "to-1", "note-1", at(1), at(2), "ref-1", 7,
-                "detail-1");
+                OwnerLeadStatus.SURVEY_SCHEDULED, "from-1", "to-1", "note-1", at(1), null, at(2), "ref-1",
+                7, "detail-1");
 
         OwnerLeadActivity back = mapper.toDomain(mapper.toEntity(stored));
 
@@ -43,6 +44,22 @@ class OwnerLeadActivityEntityMapperTest {
         assertEquals("ref-1", back.getReferenceId());
         assertEquals(7, back.getReferenceNo());
         assertEquals("detail-1", back.getReferenceDetail());
+    }
+
+    /** acquisition-owner-lead-queue-ui DS-D4: the ended call-back beside the one the entry set. */
+    @Test
+    void mapper_endedTime_goesBothWays() {
+        OwnerLeadActivity stored = OwnerLeadActivity.load(202L, OwnerLeadId.of("lead-1"),
+                OwnerLeadActivityType.NOTE_ADDED, "actor-1", null, null, null, null, "note-1", at(1), at(3), at(2),
+                null, null, null);
+
+        OwnerLeadActivityEntity row = mapper.toEntity(stored);
+        OwnerLeadActivity back = mapper.toDomain(row);
+
+        assertEquals(at(3), row.getCompletedNextActionAt());
+        assertEquals(at(3), back.getCompletedNextActionAt());
+        assertEquals(at(1), back.getNextActionAt());
+        assertEquals(at(2), back.getOccurredAt());
     }
 
     private static Instant at(int minute) {

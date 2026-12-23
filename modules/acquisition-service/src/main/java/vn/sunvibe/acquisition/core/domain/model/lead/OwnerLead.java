@@ -272,7 +272,7 @@ public final class OwnerLead {
         }
         this.updatedAt = AppClock.currentUTC();
         return new LeadChange(type, targetOrNull == null ? null : from, targetOrNull, null, null, null, null,
-                referenceId, referenceNo);
+                null, referenceId, referenceNo);
     }
 
     private static boolean isSurveyMove(OwnerLeadActivityType type, OwnerLeadStatus from, OwnerLeadStatus target) {
