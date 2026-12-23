@@ -1094,17 +1094,27 @@ class ChecklistSaveApiPostgresTest {
 		});
 	}
 
-	/** The length of a text is checked before it is normalised; the limit is generous for a slow machine. */
+	/** The length of a code is checked before it is normalised; the limit is generous for a slow machine. */
 	@Test
-	void textsFarTooLong_areRefusedInTime() throws Exception {
+	void codeFarTooLong_isRefusedInTime() throws Exception {
 		Draft draft = draft(null, 0);
-		String text = "a" + "\u0301".repeat(50_000) + "\u0323".repeat(50_000);
 
 		assertTimeoutPreemptively(Duration.ofSeconds(15), () -> assertRefused(draft, "identification",
-				c -> c.setAll(checklists.identification("WHOLE", checklists.space(checklists.newId(), text))),
+				c -> c.setAll(checklists.identification("WHOLE", checklists.space(checklists.newId(), farTooLong()))),
 				"content.spaces.0.code"));
+	}
+
+	/** The same for the texts of a checklist. */
+	@Test
+	void noteFarTooLong_isRefusedInTime() throws Exception {
+		Draft draft = draft(null, 0);
+
 		assertTimeoutPreemptively(Duration.ofSeconds(15), () -> assertRefused(draft, "identification",
-				c -> c.put("generalNote", text), "content.generalNote"));
+				c -> c.put("generalNote", farTooLong()), "content.generalNote"));
+	}
+
+	private static String farTooLong() {
+		return "a" + "\u0301".repeat(100_000) + "\u0323".repeat(100_000);
 	}
 
 	private void assertRefused(Draft draft, String group, Consumer<ObjectNode> edit, String path) throws Exception {

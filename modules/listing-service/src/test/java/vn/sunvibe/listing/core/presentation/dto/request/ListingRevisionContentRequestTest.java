@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * The title and the description of a save at the edge (listing-publish BR-2; E06-S2 spec E06S2-D4), read as
- * {@code ListingExceptionHandler.handleInvalidBody} reads them: one entry per refused field.
+ * {@code ListingExceptionHandler.handleInvalidBody} reads them: by field.
  */
 class ListingRevisionContentRequestTest {
 
@@ -56,7 +56,7 @@ class ListingRevisionContentRequestTest {
     }
 
     @Test
-    void texts_farTooLong_oneEntryOfTheField() {
+    void texts_farTooLong_refusedOnTheField() {
         assertEquals(TITLE, refusedTitle("a".repeat(100_000)));
         assertEquals(DESCRIPTION, refusedDescription("a".repeat(100_000)));
     }

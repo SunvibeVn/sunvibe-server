@@ -22,12 +22,14 @@ public record ListingRevisionContentRequest(
                 description = "The listing's data version the caller read (listing BR-3)")
         Long dataVersion,
         @Size(max = RevisionContent.TITLE_EDGE_UNITS) @StorableListingTitle
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, maxLength = 360,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
+                maxLength = RevisionContent.TITLE_EDGE_UNITS,
                 description = "At most 90 characters (code points after NFC, trimmed) on one line, no control or"
                         + " format character; null or blank is empty")
         String title,
         @Size(max = RevisionContent.DESCRIPTION_EDGE_UNITS) @StorableListingDescription
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true, maxLength = 12000,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, nullable = true,
+                maxLength = RevisionContent.DESCRIPTION_EDGE_UNITS,
                 description = "At most 3,000 characters (code points after NFC, trimmed), line feeds allowed, no"
                         + " other control or format character; null or blank is empty")
         String description,
