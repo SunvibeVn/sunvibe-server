@@ -1,12 +1,11 @@
 {
   "openapi" : "3.1.0",
   "info" : {
-    "title" : "OpenAPI definition",
-    "version" : "v0"
+    "title" : "43space API",
+    "version" : "v1"
   },
   "servers" : [ {
-    "url" : "http://localhost:8081",
-    "description" : "Generated server url"
+    "url" : "/"
   } ],
   "paths" : {
     "/api/v1/auth/login" : {
@@ -2590,6 +2589,9 @@
             "description" : "Referenced master data is invalid, or the owner is unknown, inactive or staff"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Create a property for an owner (SALE, SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "property-controller" ]
       }
@@ -3161,6 +3163,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The brokerage agreements in the caller's scope, each with its state and its advertising answer at the read; the read is not logged",
         "tags" : [ "Brokerage agreement" ]
       },
@@ -3238,6 +3243,9 @@
             "description" : "AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER), AGREEMENT_EXISTS (the unit already has an agreement in progress) or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Draft a brokerage agreement for a unit of the lead's intake basis",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -3320,6 +3328,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Record the signed paper agreement for one or several versions of one owner locked for signing, against the recording statement and the data versions read",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -3377,6 +3388,9 @@
             "description" : "The agreement does not exist, the id is malformed or its basis lead is not visible: one answer for all three"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The detail of a brokerage agreement; each read is logged",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -3468,6 +3482,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Activate the version awaiting activation, against the call to the owner (paper path) or the signed document (old path), the activation statement of its basis and the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -3558,6 +3575,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Refuse to activate the version awaiting activation, with a reason type and an optional note, against the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -3648,6 +3668,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Cancel an agreement that never took effect, against the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -3738,6 +3761,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Open the next draft version, a copy of the latest one, once the latest version did not take effect (the owner declined it or did not answer in time, or a manager refused its activation or did not activate it in time), against the data version read",
         "tags" : [ "Brokerage agreement" ]
       },
@@ -3826,6 +3852,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Replace the whole content of the agreement's draft, against the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -3917,6 +3946,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Lock the draft for signing with the owner on paper",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -4018,6 +4050,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The events of a brokerage agreement, newest first: what happened, the version, who acted and when; no reason; the read is not logged",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -4108,6 +4143,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Record that the owner did not sign the version locked for signing, with an optional private reason, against the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -4185,6 +4223,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The survey's values for the draft's terms, with their sources and dates; a proposal, never stored",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -4275,6 +4316,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Suspend an agreement in effect, with a reason type and an optional private note",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -4365,6 +4409,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Lift the suspension, with a private reason, against the data version read",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -4455,6 +4502,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Terminate an agreement that has not ended, for one of its three reasons with that reason's fields",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -4540,6 +4590,9 @@
             "description" : "NOT_FOUND: the intake switch is off"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The cases a manager may act on, oldest first; whoever worked a side does not see them",
         "tags" : [ "Inventory cases" ]
       }
@@ -4597,6 +4650,9 @@
             "description" : "The case does not exist"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "One case; writes an access log row",
         "tags" : [ "Inventory cases" ]
       }
@@ -4684,6 +4740,9 @@
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Rule on a case: DIFFERENT_ASSET or SAME_ASSET",
         "tags" : [ "Inventory cases" ]
       }
@@ -4806,6 +4865,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The listings the caller may read, newest first, 50 a page, with their display conditions",
         "tags" : [ "Listing" ]
       },
@@ -4893,6 +4955,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Create a listing under an agreement whose advertising answer allows it, for its assigned Sale",
         "tags" : [ "Listing" ]
       }
@@ -4960,6 +5025,9 @@
             "description" : "INTERNAL_ERROR, also for a reason group of the advertising answer this server does not know"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The listings of an agreement and whether the caller may create one now",
         "tags" : [ "Listing" ]
       }
@@ -5030,6 +5098,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Finds one listing of the caller's scope by the code a caller reads out or the public link they send; nothing of it is public",
         "tags" : [ "Listing" ]
       }
@@ -5079,6 +5150,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The listings whose reconfirmation is due, oldest confirmation first",
         "tags" : [ "Listing" ]
       }
@@ -5128,6 +5202,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The revisions waiting for review, oldest submission first, with whether the caller may review each",
         "tags" : [ "Listing" ]
       }
@@ -5185,6 +5262,9 @@
             "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller may not read it: one answer for all three"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "A listing with its newest revisions; nothing of it is public",
         "tags" : [ "Listing" ]
       }
@@ -5252,6 +5332,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Whether and why a listing is archived",
         "tags" : [ "Listing" ]
       },
@@ -5347,6 +5430,9 @@
             "description" : "INTERNAL_ERROR; nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Archive a listing with a reason group and an optional note",
         "tags" : [ "Listing" ]
       }
@@ -5414,6 +5500,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The earlier listings of a listing's unit and mode, and the property's other units' listings urgently unpublished or with an open mark",
         "tags" : [ "Listing" ]
       }
@@ -5481,6 +5570,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "A listing's latest valid confirmation, its reconfirmation and last valid days, and its latest contact",
         "tags" : [ "Listing" ]
       }
@@ -5578,6 +5670,9 @@
             "description" : "INTERNAL_ERROR (also when the put live a valid confirmation tries meets an E05 group or availability code listing does not know; nothing is written)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Record a contact with the person letting the unit; dated today in Vietnam time by the server",
         "tags" : [ "Listing" ]
       }
@@ -5663,6 +5758,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What happened to a listing, newest first, 50 a page, with who acted",
         "tags" : [ "Listing" ]
       }
@@ -5760,6 +5858,9 @@
             "description" : "INTERNAL_ERROR; nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Pause a Published listing with a reason group and a note",
         "tags" : [ "Listing" ]
       }
@@ -5817,6 +5918,9 @@
             "description" : "NOT_FOUND: the listing does not exist, the id is malformed, or the caller does not hold the agreement's basis lead now: one answer for all three"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The active staff a photo of the listing may name as its photographer",
         "tags" : [ "Listing" ]
       }
@@ -5998,6 +6102,9 @@
             }
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Send the bytes of a recorded photo (its uploader, while the revision is a Draft)",
         "tags" : [ "Listing" ]
       }
@@ -6130,6 +6237,9 @@
             }
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read one image of a listing photo (whoever may read the listing)",
         "tags" : [ "Listing" ]
       }
@@ -6197,6 +6307,9 @@
             "description" : "INTERNAL_ERROR, also for a reason group of the advertising answer, an availability of the unit or terms this server does not know; nothing is shown"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The live revision and the Approved revision waiting, each with whether its display conditions hold now, and what the caller may do",
         "tags" : [ "Listing" ]
       }
@@ -6294,6 +6407,9 @@
             "description" : "INTERNAL_ERROR (also for an E05 group or an availability code this server does not know, read for the try of the waiting Approved revision); nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Reinstate an urgently unpublished listing to the state it left, with a note",
         "tags" : [ "Listing" ]
       }
@@ -6391,6 +6507,9 @@
             "description" : "INTERNAL_ERROR (also for an E05 group or an availability code this server does not know, read for the try of the waiting Approved revision); nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Resume a Paused listing; the waiting Approved revision is tried",
         "tags" : [ "Listing" ]
       }
@@ -6478,6 +6597,9 @@
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data version is stale) or OPEN_REVISION_EXISTS"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Start a new empty Draft when the listing has no Draft or Pending review revision",
         "tags" : [ "Listing" ]
       }
@@ -6542,6 +6664,9 @@
             "description" : "NOT_FOUND: the listing does not exist, an id or the revision number is malformed, the caller may not read the listing, or it has no such revision: one answer for all"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "One revision of a listing, with the problems a Draft's submission would answer now",
         "tags" : [ "Listing" ]
       }
@@ -6636,6 +6761,9 @@
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION or REVISION_NOT_DRAFT"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save a Draft's title, description and features; minimum lengths and the machine check are the submission's",
         "tags" : [ "Listing" ]
       }
@@ -6740,6 +6868,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Copy a Live, Approved or Needs changes revision into a new Draft with its content, its terms snapshot and its photos that may be used again",
         "tags" : [ "Listing" ]
       }
@@ -6804,6 +6935,9 @@
             "description" : "NOT_FOUND: the listing does not exist, an id or the revision number is malformed, the caller may not read the listing, it has no such revision, or the revision has no decision: one answer for all"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The decision of a revision with its reasons and note; no reviewer id",
         "tags" : [ "Listing" ]
       },
@@ -6916,6 +7050,9 @@
             "description" : "INTERNAL_ERROR: the agreement's terms break the contract, or the put live meets an E05 group or availability code listing does not know; nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Approve, return or reject a Pending review revision; an approval tries to put it live",
         "tags" : [ "Listing" ]
       }
@@ -6990,6 +7127,9 @@
             "description" : "INTERNAL_ERROR (also for a live revision read without its terms snapshot)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What a revision changes against the live revision: its title, description, features and terms by value, and its photos",
         "tags" : [ "Listing" ]
       }
@@ -7054,6 +7194,9 @@
             "description" : "NOT_FOUND: the listing does not exist, an id or the revision number is malformed, the caller may not read the listing, or it has no such revision: one answer for all"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "A revision's photos, what the photo permission allows and whether the caller may add one now",
         "tags" : [ "Listing" ]
       },
@@ -7225,6 +7368,9 @@
             }
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Record a photo of a Draft before its bytes are sent, while the unit's photo permission allows it",
         "tags" : [ "Listing" ]
       }
@@ -7313,6 +7459,9 @@
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT or PHOTO_LIST_CHANGED (the list is not exactly the photos the Draft holds now; nothing was changed)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Set the order and the cover of a Draft's photos",
         "tags" : [ "Listing" ]
       }
@@ -7408,6 +7557,9 @@
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT or MEDIA_UPLOAD_IN_PROGRESS (the photo's bytes are arriving)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Take a photo out of a Draft; its record is kept",
         "tags" : [ "Listing" ]
       }
@@ -7482,6 +7634,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "A revision's public data as it would be published: the groups of the public answer from the revision itself, with its unit snapshot's place names",
         "tags" : [ "Listing" ]
       }
@@ -7586,6 +7741,9 @@
             "description" : "INTERNAL_ERROR (also for an E05 group, an availability code or terms this server does not know or that break the contract; nothing is written)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Put an Approved revision live when every display condition holds now",
         "tags" : [ "Listing" ]
       }
@@ -7660,6 +7818,9 @@
             "description" : "INTERNAL_ERROR, also for a reason group of the advertising answer, an availability of the unit or terms this server does not know; nothing is shown"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What a reviewer reads beside a revision: eligibility, the advertising answer, the terms check, the unit, the freshness and the checklist",
         "tags" : [ "Listing" ]
       }
@@ -7774,6 +7935,9 @@
             "description" : "INTERNAL_ERROR: the unit's profile cannot be read; nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Submit a complete Draft for review with the unit and property fields of this moment",
         "tags" : [ "Listing" ]
       }
@@ -7878,6 +8042,9 @@
             "description" : "INTERNAL_ERROR: the agreement's terms break the contract; nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Take a Draft's terms snapshot from the agreement's version in effect or waiting to start",
         "tags" : [ "Listing" ]
       }
@@ -7962,6 +8129,9 @@
             "description" : "INTERNAL_ERROR: the unit's location cannot be read; nothing is logged"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Open the real location of a Pending review revision's unit; the opening is logged",
         "tags" : [ "Listing" ]
       }
@@ -8056,6 +8226,9 @@
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION or REVISION_NOT_PENDING"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Withdraw a Pending review revision before a decision; its content is kept",
         "tags" : [ "Listing" ]
       }
@@ -8123,6 +8296,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What stops a listing (its open pause and urgent unpublish) and what the caller may do about it",
         "tags" : [ "Listing" ]
       }
@@ -8220,6 +8396,9 @@
             "description" : "INTERNAL_ERROR; nothing is written"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Urgently unpublish a listing with a safety reason group and a note",
         "tags" : [ "Listing" ]
       }
@@ -8287,6 +8466,9 @@
             "description" : "INTERNAL_ERROR"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The open takedown marks of a listing: urgent unpublishes of earlier listings of its unit and mode that no approval has handled",
         "tags" : [ "Listing" ]
       }
@@ -8354,6 +8536,9 @@
             "description" : "INTERNAL_ERROR: the agreement's terms break the contract"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What a terms snapshot can be taken from now: the version in effect and the one waiting to start",
         "tags" : [ "Listing" ]
       }
@@ -8397,6 +8582,9 @@
             "description" : "Caller is not SALE_LEADER, SALES_MANAGER or ADMIN"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "List the staff an owner lead may be assigned to (SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -8523,6 +8711,9 @@
             "description" : "Caller is not sale staff or ADMIN, or a SALE asked for scope unassigned or all"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "List owner leads (SALE, SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -8613,6 +8804,9 @@
             "description" : "INTERNAL_ERROR: no lead changed"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Assign several owner leads to one person (SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -8671,6 +8865,9 @@
             "description" : "NOT_FOUND: no such lead, or the caller may not see it"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Open an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -8748,6 +8945,9 @@
             "description" : "NOT_FOUND: no such lead, or the caller may not see it"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read the history of an owner lead in pages (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       },
@@ -8852,6 +9052,9 @@
             "description" : "INVALID_STATE_TRANSITION (field status): the lead is closed; CONCURRENT_MODIFICATION (no field): a note with nextActionAt lost to a change saved at the same time, or an earlier sending by the caller with the same key is still running: send it again with the same key, a new key could save the note twice; or IDEMPOTENCY_KEY_REUSED (no field): the caller used the key within 24 hours for another lead, note or nextActionAt"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Add a note to an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -8950,6 +9153,9 @@
             "description" : "INELIGIBLE_ASSIGNEE (field assigneeUserId): unknown user, cannot sign in, or neither SALE nor SALE_LEADER"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Assign an owner lead (SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -9007,6 +9213,9 @@
             "description" : "The lead does not exist or is not visible"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Whether each unit of the lead's latest completed intake can get a brokerage agreement, and the reason groups when not",
         "tags" : [ "Brokerage agreement" ]
       }
@@ -9095,6 +9304,9 @@
             "description" : "CONCURRENT_MODIFICATION (field expectedVersion) or INVALID_STATE_TRANSITION (field status, allowedValues the statuses that allow the change)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Change the requirement (rental intent and price) of an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -9152,6 +9364,9 @@
             "description" : "The lead does not exist or is not visible, or the intake is off"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The intake block of a lead, for any staff who can see it",
         "tags" : [ "Inventory intake" ]
       }
@@ -9239,6 +9454,9 @@
             "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What the owner said about each selected space, on the day of the contact",
         "tags" : [ "Inventory intake" ]
       }
@@ -9326,6 +9544,9 @@
             "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, AVAILABILITY_NOT_CONFIRMED, INTAKE_PREVIEW_STALE, INTAKE_DUPLICATE_CHECK, INTAKE_ALREADY_COMPLETED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, CANONICAL_UNRECONCILED, INTAKE_SOURCE_INVALID or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Write the result, all or nothing; a repeat with the same hash answers the stored result",
         "tags" : [ "Inventory intake" ]
       }
@@ -9433,6 +9654,9 @@
             "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE or INTAKE_GATE_FAILED"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "The confirmed owner's properties, by code, or by ward and text; writes an access log row",
         "tags" : [ "Inventory intake" ]
       }
@@ -9500,6 +9724,9 @@
             "description" : "INTAKE_STATE"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What a manager reads before calling the lead's phone; writes an access log row",
         "tags" : [ "Inventory intake" ]
       }
@@ -9587,6 +9814,9 @@
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Refuse the proof after reaching a stranger; an open row goes back to DRAFT",
         "tags" : [ "Inventory intake" ]
       }
@@ -9674,6 +9904,9 @@
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Open a phrase for 10 minutes; a new start replaces it",
         "tags" : [ "Inventory intake" ]
       }
@@ -9771,6 +10004,9 @@
             "description" : "OWNER_REQUEST_LIMIT, or too many requests from this address"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Ask an account to confirm; the answer is the same whether the address matched or not",
         "tags" : [ "Inventory intake" ]
       }
@@ -9838,6 +10074,9 @@
             "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or INTAKE_SOURCE_INVALID"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "What a completion would write, and the hash it must name; writes an access log row",
         "tags" : [ "Inventory intake" ]
       }
@@ -9915,6 +10154,9 @@
             "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, INTAKE_DISPUTED or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Let a new checked proof of the owner take over a result",
         "tags" : [ "Inventory intake" ]
       }
@@ -10002,6 +10244,9 @@
             "description" : "INTAKE_GATE_FAILED, INTAKE_STATE or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Choose the parts an intake takes; a change voids the request, proof, target and availability",
         "tags" : [ "Inventory intake" ]
       }
@@ -10089,6 +10334,9 @@
             "description" : "CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Restrict the whole lead, or one unit of a result of the lead",
         "tags" : [ "Inventory intake" ]
       }
@@ -10183,6 +10431,9 @@
             "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Release a suspension of this lead",
         "tags" : [ "Inventory intake" ]
       }
@@ -10270,6 +10521,9 @@
             "description" : "OWNER_PROOF_REQUIRED, CANONICAL_UNRECONCILED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Choose a new property, or a link to one the confirmed owner holds",
         "tags" : [ "Inventory intake" ]
       }
@@ -10358,6 +10612,9 @@
             "description" : "INVALID_STATE_TRANSITION (field toStatus; allowedValues lists the statuses the lead's status may move to, except that DUPLICATE may be listed for a lead that other leads name as their original and is still refused: closing such a lead as DUPLICATE answers this code without DUPLICATE in allowedValues) or CONCURRENT_MODIFICATION (field expectedVersion)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Change the status of an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Owner leads (staff)" ]
       }
@@ -10416,6 +10673,9 @@
             "description" : "NOT_FOUND: no such lead, or the caller may not see it"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read the survey block of an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -10514,6 +10774,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Book a survey appointment (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -10608,6 +10871,9 @@
             "description" : "NOT_FOUND: no such lead, or the caller may not see it"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Check overlaps before booking or changing a survey (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -10696,6 +10962,9 @@
             "description" : "CONCURRENT_MODIFICATION (field expectedLeadVersion), INVALID_STATE_TRANSITION (field status, allowed ON_HOLD), NO_CURRENT_VISIT or SURVEY_NOT_ALLOWED (field checklist: the survey record allows neither target)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Resume the survey work of a held owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -10769,6 +11038,9 @@
             "description" : "NOT_FOUND: the province is not in the catalog"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "List the wards of a province and who looks after each (ADMIN, SUPER_ADMIN)",
         "tags" : [ "Sale territories (staff)" ]
       }
@@ -10832,6 +11104,9 @@
             "description" : "NOT_FOUND: the ward is not in the catalog"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Leave a ward without a person (ADMIN, SUPER_ADMIN)",
         "tags" : [ "Sale territories (staff)" ]
       },
@@ -10920,6 +11195,9 @@
             "description" : "INELIGIBLE_ASSIGNEE (field userId): unknown user, cannot sign in, or neither SALE nor SALE_LEADER"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Give a ward to a SALE or SALE_LEADER (ADMIN, SUPER_ADMIN)",
         "tags" : [ "Sale territories (staff)" ]
       }
@@ -11014,6 +11292,9 @@
             "description" : "Caller is not sale staff or ADMIN, or a SALE asked for scope all"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "List scheduled survey appointments (SALE, SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -11102,6 +11383,9 @@
             "description" : "CONCURRENT_MODIFICATION or INVALID_STATE_TRANSITION"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Cancel a scheduled survey appointment (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -11200,6 +11484,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the surveyor can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Change a scheduled survey appointment (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -11298,6 +11585,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Start a survey checklist on the current visit (the lead's eligible assignee only)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -11396,6 +11686,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the surveyor can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Record or remove the owner's confirmation (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -11494,6 +11787,9 @@
             "description" : "PERFORMER_MISMATCH (field performedByUserId): that person did not hold the appointment then; SURVEYOR_INELIGIBLE (field performedByUserId): an own record by someone who can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Record the visit of a scheduled survey appointment (SALE: own visit only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN also for others)",
         "tags" : [ "Surveys (staff)" ]
       }
@@ -11568,6 +11864,9 @@
             "description" : "Caller is not sale staff or ADMIN"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "List the revisions waiting for a decision (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -11626,6 +11925,9 @@
             "description" : "NOT_FOUND: no such checklist, or the caller may not see its lead"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read a survey checklist (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -11724,6 +12026,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save the amenities group of a survey checklist draft (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -11822,6 +12127,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save the condition group of a survey checklist draft (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -11910,6 +12218,9 @@
             "description" : "CONCURRENT_MODIFICATION (field expectedVersion); CHECKLIST_DECISION_NOT_ALLOWED (fields status, lead.status, lead.intentCycle, visit, media.serving, and for PASSED hazards, evidence.rejected, evidence.unavailable, appointment, evidence.coverage)"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Decide a submitted survey checklist revision (SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN, outside the revision's excluded set)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -12008,6 +12319,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save the dimensions group of a survey checklist draft (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -12106,6 +12420,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save the identification group of a survey checklist draft (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -12204,6 +12521,9 @@
             }
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read the photos of a survey checklist (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Survey photos (staff)" ]
       },
@@ -12349,6 +12669,9 @@
             "description" : "MEDIA_INTAKE_PAUSED: uploads are paused for a moment; send the same request again later"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Create a survey photo record before sending its bytes (the checklist holder only)",
         "tags" : [ "Survey photos (staff)" ]
       }
@@ -12483,6 +12806,9 @@
             }
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Take a carried photo out of a draft revision",
         "tags" : [ "Survey photos (staff)" ]
       }
@@ -12581,6 +12907,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save the parts group of a survey checklist draft (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -12669,6 +12998,9 @@
             "description" : "CONCURRENT_MODIFICATION (field expectedVersion); SURVEY_NOT_ALLOWED (field checklist): the revision is not the current PASSED of the lead's cycle; INVALID_STATE_TRANSITION (field status): the lead is neither QUALIFIED nor ON_HOLD"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Withdraw the current PASSED survey checklist revision from use (SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -12767,6 +13099,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Start the next revision of a survey checklist returned for documents (the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -12865,6 +13200,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save the safety group of a survey checklist draft (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -12963,6 +13301,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Submit a survey checklist revision for review (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -13061,6 +13402,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Take a survey checklist draft over (the lead's eligible assignee only)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -13137,6 +13481,9 @@
             "description" : "NOT_FOUND: no such checklist or checkpoint, or the caller may not see its lead"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read a takeover checkpoint (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -13235,6 +13582,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Save the terms group of a survey checklist draft (the holder, who is the lead's eligible assignee)",
         "tags" : [ "Survey checklists (staff)" ]
       }
@@ -13409,6 +13759,9 @@
             }
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Send the bytes of a survey photo record (its creator, the checklist holder)",
         "tags" : [ "Survey photos (staff)" ]
       }
@@ -13551,6 +13904,9 @@
             }
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read one image of a survey photo (anyone who can see the lead)",
         "tags" : [ "Survey photos (staff)" ]
       }
@@ -13649,6 +14005,9 @@
             "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Hold a survey photo (ADMIN)",
         "tags" : [ "Survey photos (staff)" ]
       }
@@ -13737,6 +14096,9 @@
             "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Release the hold of a survey photo (ADMIN)",
         "tags" : [ "Survey photos (staff)" ]
       }
@@ -13845,6 +14207,9 @@
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take the lead"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Remove a survey photo",
         "tags" : [ "Survey photos (staff)" ]
       }
@@ -13902,6 +14267,9 @@
             "description" : "No such account"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Read an account's roles (ADMIN, SUPER_ADMIN)",
         "tags" : [ "staff-user-role-controller" ]
       }
@@ -13971,6 +14339,9 @@
             "description" : "No such account"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Revoke a role (idempotent)",
         "tags" : [ "staff-user-role-controller" ]
       },
@@ -14048,6 +14419,9 @@
             "description" : "The account is locked or terminated; field userId"
           }
         },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
         "summary" : "Grant a role (idempotent)",
         "tags" : [ "staff-user-role-controller" ]
       }
@@ -21231,7 +21605,9 @@
           },
           "errors" : {
             "type" : "array",
-            "items" : { }
+            "items" : {
+              "$ref" : "#/components/schemas/ValidationError"
+            }
           },
           "message" : {
             "type" : "string"
@@ -25018,7 +25394,7 @@
         "properties" : {
           "reason" : {
             "type" : [ "string", "null" ],
-            "description" : "SECURITY_INCIDENT: a malicious or exploit-suspected file, or one produced under a decoder CVE; CREDENTIAL_EXPOSURE: a Sunvibe system secret in the photo or caption",
+            "description" : "SECURITY_INCIDENT: a malicious or exploit-suspected file, or one produced under a decoder CVE; CREDENTIAL_EXPOSURE: a 43space system secret in the photo or caption",
             "enum" : [ "SECURITY_INCIDENT", "CREDENTIAL_EXPOSURE", null ]
           }
         },
@@ -25332,7 +25708,7 @@
       },
       "OwnerIntakeRequest" : {
         "type" : "object",
-        "description" : "Owner intake form: a property owner asks Sunvibe to call back",
+        "description" : "Owner intake form: a property owner asks 43space to call back",
         "properties" : {
           "addressDetail" : {
             "type" : "string",
@@ -27292,6 +27668,23 @@
           "userId" : {
             "type" : "string",
             "description" : "The account's user id"
+          }
+        }
+      },
+      "ValidationError" : {
+        "type" : "object",
+        "properties" : {
+          "allowedValues" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
           }
         }
       },
