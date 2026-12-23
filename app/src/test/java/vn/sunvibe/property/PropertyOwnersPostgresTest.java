@@ -6,13 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -33,30 +31,13 @@ class PropertyOwnersPostgresTest extends IntakeApiTestBase {
 	@Autowired
 	private InventoryReadRepository inventory;
 
-	private final List<String> records = new ArrayList<>();
-
 	@Override
 	String phonePrefix() {
 		return "0833";
 	}
 
-	@AfterAll
-	void deleteRecords() {
-		for (String record : records) {
-			jdbc.update("delete from property_ownerships where party_id = ?", record);
-			jdbc.update("delete from landlord_parties where id = ?", record);
-		}
-	}
-
 	private String record() {
-		String id = ids.generateId();
-		Timestamp now = Timestamp.from(Instant.parse("2026-11-01T02:00:00Z"));
-		jdbc.update("insert into landlord_parties (id, full_name, phone, state, checked_at, created_by_user_id, name_by_user_id,"
-						+ " phone_by_user_id, created_at, updated_at) values (?, 'Record Holder', ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)", id,
-				String.format("+84833%06d", SEQUENCE.incrementAndGet()), now, sale.userId(), sale.userId(), sale.userId(), now,
-				now);
-		records.add(id);
-		return id;
+		return paperOwners().record(recordPhone());
 	}
 
 	private String home() {

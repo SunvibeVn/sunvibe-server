@@ -73,6 +73,9 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 
 	private final Map<String, String> passwords = new java.util.concurrent.ConcurrentHashMap<>();
 
+	/** The landlord records a class made, deleted with its leads. */
+	private final Set<String> landlordRecords = new java.util.LinkedHashSet<>();
+
 	PassedRevisionFixture fixture;
 	AcquisitionApiTestSupport api;
 	SurveyApiTestSupport survey;
@@ -114,6 +117,16 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 		MediaIntakeFixture.reset(jdbc);
 		survey.cleanUp();
 		deleteIntakesOfGoneLeads();
+		deleteLandlordRecords();
+	}
+
+	/** After the proofs of the leads above: the ownership rows and the history of the records, then the records. */
+	private void deleteLandlordRecords() {
+		for (String record : landlordRecords) {
+			jdbc.update("delete from property_ownerships where party_id = ?", record);
+			jdbc.update("delete from landlord_party_history where party_id = ?", record);
+			jdbc.update("delete from landlord_parties where id = ?", record);
+		}
 	}
 
 	/** The cleanup above deletes the leads; their intake rows must not reach the next class of this shared context. */
@@ -133,6 +146,16 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 	}
 
 	// ==================== fixtures ====================
+
+	/** Homes of landlord records, recorded by the Sale and checked by the manager. */
+	PaperOwnerFixture paperOwners() {
+		return new PaperOwnerFixture(jdbc, ids, sale.userId(), manager.userId(), landlordRecords);
+	}
+
+	/** A phone of nobody: apart from the phones of the other classes and of the leads of this one. */
+	String recordPhone() {
+		return "+84" + phonePrefix().substring(1) + String.format("%06d", 500_000 + SEQUENCE.incrementAndGet());
+	}
 
 	/** A signed-in account with a verified address: who says they own the asset. */
 	TestUser owner() throws Exception {

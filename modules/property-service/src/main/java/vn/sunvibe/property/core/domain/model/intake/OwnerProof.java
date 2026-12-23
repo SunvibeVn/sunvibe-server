@@ -1,10 +1,14 @@
 package vn.sunvibe.property.core.domain.model.intake;
 
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+
 import java.time.Instant;
 
 /**
- * The account's own confirmation and the manager's check of it (property-create intake spec 4.6, I-3, D5-7, D5-10). It
- * records who controlled the account, not who owns the asset (property-create BR-3). The phrase hash and the basis stay out of every log.
+ * What a result knows about the home's owner. The first kind is the account's own confirmation and the manager's check of it
+ * (property-create intake spec 4.6, I-3, D5-7, D5-10); it records who controlled the account, not who owns the asset
+ * (property-create BR-3). The second kind is evidence on paper that names a landlord record (property-create paper-owner spec
+ * 4.3): it has no account, no request and no phrase. The phrase hash, the basis and the evidence stay out of every log.
  */
 public final class OwnerProof {
 
@@ -28,11 +32,14 @@ public final class OwnerProof {
     private String ownerCheckByUserId;
     private String ownerCheckBasis;
     private Instant ownerCheckAt;
+    /** Null for the proof of an account. */
+    private final PaperEvidence evidence;
 
     private OwnerProof(String id, String intakeId, String requestId, ProofBinding binding, String userId,
                        String statementVersion, Instant confirmedAt, Instant withdrawnAt, Instant voidedAt,
                        OwnerCheckState ownerCheck, int signInLosses, String phraseHash, Instant phraseExpiresAt,
-                       int phraseFailedAttempts, String ownerCheckByUserId, String ownerCheckBasis, Instant ownerCheckAt) {
+                       int phraseFailedAttempts, String ownerCheckByUserId, String ownerCheckBasis, Instant ownerCheckAt,
+                       PaperEvidence evidence) {
         this.id = id;
         this.intakeId = intakeId;
         this.requestId = requestId;
@@ -50,12 +57,13 @@ public final class OwnerProof {
         this.ownerCheckByUserId = ownerCheckByUserId;
         this.ownerCheckBasis = ownerCheckBasis;
         this.ownerCheckAt = ownerCheckAt;
+        this.evidence = evidence;
     }
 
     public static OwnerProof create(String id, String intakeId, String requestId, ProofBinding binding, String userId,
                                     String statementVersion, int signInLosses, Instant now) {
         return new OwnerProof(id, intakeId, requestId, binding, userId, statementVersion, now, null, null,
-                OwnerCheckState.REQUIRED, signInLosses, null, null, 0, null, null, null);
+                OwnerCheckState.REQUIRED, signInLosses, null, null, 0, null, null, null, null);
     }
 
     public static OwnerProof load(String id, String intakeId, String requestId, ProofBinding binding, String userId,
@@ -65,7 +73,60 @@ public final class OwnerProof {
                                   String ownerCheckBasis, Instant ownerCheckAt) {
         return new OwnerProof(id, intakeId, requestId, binding, userId, statementVersion, confirmedAt, withdrawnAt, voidedAt,
                 ownerCheck, signInLosses, phraseHash, phraseExpiresAt, phraseFailedAttempts, ownerCheckByUserId,
-                ownerCheckBasis, ownerCheckAt);
+                ownerCheckBasis, ownerCheckAt, null);
+    }
+
+    /**
+     * Evidence on paper as it is stored.
+     *
+     * @param statementVersionOrNull the version of the questions a checker asked; null until it is accepted
+     * @param confirmedAtOrNull      when the landlord was called or met; null until it is accepted
+     */
+    public static OwnerProof loadPaper(String id, String intakeId, ProofBinding binding, String statementVersionOrNull,
+                                       Instant confirmedAtOrNull, Instant withdrawnAt, Instant voidedAt,
+                                       OwnerCheckState ownerCheck, String ownerCheckByUserId, String ownerCheckBasis,
+                                       Instant ownerCheckAt, PaperEvidence evidence) {
+        if (evidence == null) {
+            throw new IllegalArgumentException("Evidence is required.");
+        }
+        return new OwnerProof(id, intakeId, null, binding, null, statementVersionOrNull, confirmedAtOrNull, withdrawnAt,
+                voidedAt, ownerCheck, -1, null, null, 0, ownerCheckByUserId, ownerCheckBasis, ownerCheckAt, evidence);
+    }
+
+    /** Whether this is evidence on paper; else it is the proof of an account. */
+    public boolean isPaper() {
+        return evidence != null;
+    }
+
+    /** Whom the proof names as the owner: the account, or the landlord record. */
+    public OwnerRef owner() {
+        return isPaper() ? OwnerRef.party(evidence.partyId()) : OwnerRef.user(userId);
+    }
+
+    /** What its owner's counter has to equal still: the account's losses of sign-in, or the landlord's stops. */
+    public int counter() {
+        return isPaper() ? evidence.partyStops() : signInLosses;
+    }
+
+    /**
+     * Checked, and on paper not cancelled (property-create paper-owner spec 4.1). The check stays a fact, so a proof is
+     * still accepted when it is withdrawn or voided later.
+     */
+    public boolean accepted() {
+        return ownerCheck == OwnerCheckState.DONE && (!isPaper() || evidence.cancelledAtOrNull() == null);
+    }
+
+    /** When the owner's word ended: the later of the withdrawal and the correction; null when neither happened. */
+    public Instant stoppedAtOrNull() {
+        Instant correctedAt = isPaper() ? evidence.correctedAtOrNull() : null;
+        if (withdrawnAt == null || correctedAt == null) {
+            return withdrawnAt == null ? correctedAt : withdrawnAt;
+        }
+        return withdrawnAt.isAfter(correctedAt) ? withdrawnAt : correctedAt;
+    }
+
+    public PaperEvidence evidenceOrNull() {
+        return evidence;
     }
 
     /** Neither withdrawn nor voided: the row the partial unique index of I-3 counts. */
@@ -73,9 +134,17 @@ public final class OwnerProof {
         return withdrawnAt == null && voidedAt == null;
     }
 
-    /** I-3, D5-10: in force, on this binding, and the account has lost no sign-in since. */
-    public boolean isLive(ProofBinding current, int accountSignInLosses) {
-        return inForce() && binding.equals(current) && signInLosses == accountSignInLosses;
+    /**
+     * I-3, D5-10: in force, on this binding, and its owner's counter has not moved since: the account has lost no sign-in,
+     * the landlord has not stopped everything. A negative counter is not known, so it equals nothing.
+     */
+    public boolean isLive(ProofBinding current, int ownerCounter) {
+        return inForce() && binding.equals(current) && sameCounter(ownerCounter);
+    }
+
+    /** Whether the owner's counter is known and has not moved since this proof was made. */
+    public boolean sameCounter(int ownerCounter) {
+        return ownerCounter >= 0 && counter() == ownerCounter;
     }
 
     public void withdraw(Instant now) {
@@ -92,6 +161,7 @@ public final class OwnerProof {
 
     /** A new start replaces any open phrase and zeroes its counter (property-create intake spec 4.6 step 6). */
     public void startCheck(String newPhraseHash, Instant expiresAt, String managerUserId, String basis, Instant now) {
+        requireAccount();
         phraseHash = newPhraseHash;
         phraseExpiresAt = expiresAt;
         phraseFailedAttempts = 0;
@@ -106,11 +176,13 @@ public final class OwnerProof {
     }
 
     public void countWrongPhrase() {
+        requireAccount();
         phraseFailedAttempts++;
     }
 
     /** The starting manager stays as who checked; the hash goes and the expiry stays as the record of a start. */
     public void checkDone(Instant now) {
+        requireAccount();
         ownerCheck = OwnerCheckState.DONE;
         ownerCheckAt = now;
         phraseHash = null;
@@ -118,6 +190,7 @@ public final class OwnerProof {
 
     /** property-create intake spec 4.6 step 6: the proof is void, and the refusal overwrites who, why and when. */
     public void refuse(String managerUserId, String basis, Instant now) {
+        requireAccount();
         ownerCheck = OwnerCheckState.REFUSED;
         ownerCheckByUserId = managerUserId;
         ownerCheckBasis = basis;
@@ -136,6 +209,13 @@ public final class OwnerProof {
                 || (!live && phraseExpiresAt != null && ownerCheck != OwnerCheckState.DONE);
     }
 
+    /** The phrase and the account's losses of sign-in belong to the first kind; evidence on paper has commands of its own. */
+    private void requireAccount() {
+        if (isPaper()) {
+            throw new IllegalStateException("Evidence on paper has no account.");
+        }
+    }
+
     public String getId() {
         return id;
     }
@@ -144,6 +224,7 @@ public final class OwnerProof {
         return intakeId;
     }
 
+    /** Null for evidence on paper. */
     public String getRequestId() {
         return requestId;
     }
@@ -152,6 +233,7 @@ public final class OwnerProof {
         return binding;
     }
 
+    /** Null for evidence on paper: {@link #owner} names the owner of either kind. */
     public String getUserId() {
         return userId;
     }
@@ -177,6 +259,7 @@ public final class OwnerProof {
     }
 
     public int getSignInLosses() {
+        requireAccount();
         return signInLosses;
     }
 
