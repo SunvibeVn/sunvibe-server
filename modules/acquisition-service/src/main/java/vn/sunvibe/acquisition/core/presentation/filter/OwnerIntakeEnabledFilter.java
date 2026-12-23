@@ -33,10 +33,11 @@ import java.util.List;
  * only hides the page.
  * <p>
  * Runs after the correlation id filter, the rate limiter (which still counts these requests, so a burst gets its 429)
- * and Spring Security, so the 404 carries the correlation id and the CORS headers, and before the body limit filter.
+ * and Spring Security, so the 404 carries the correlation id and the CORS headers, and before the filters that bound the
+ * body, so a closed form reads nothing.
  */
 @Component
-@Order(-1)
+@Order(-2)
 public class OwnerIntakeEnabledFilter extends OncePerRequestFilter {
 
     private static final PathPattern INTAKE_PATH = PathPatternParser.defaultInstance.parse(OwnerIntakeController.PATH);

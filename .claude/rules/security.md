@@ -53,9 +53,12 @@ paths:
   server.tomcat.remoteip.internal-proxies matching only Caddy's fixed address, and Caddy replacing or dropping the
   client's forwarding headers; scripts/ops/test-env/smoke.sh checks (c) and (d) prove it on a running stack. Never
   `framework`, which trusts every client's headers. The start-up guard against a wrong setting is still pending (SV-016).
-- A new path filter matches like MVC and Security (PathPattern on RequestPath): UrlPathHelper decodes with the
-  request's charset, which depends on Boot forcing UTF-8 (SV-019; not exploitable with the current config). Check a new
-  filter's order against CORS, rate limit and JWT.
+- A path filter matches like MVC and Security (PathPattern on RequestPath), never with UrlPathHelper, which decodes with
+  the request's charset (SV-019). Check a new filter's order against CORS, rate limit and JWT.
+- `JsonBodyLimitFilter` (app) bounds the body of every POST, PUT and PATCH under `/api/v1`: 16 KiB for `auth` and `me`,
+  1 MiB for the rest, and the contract gets the 413 from the same rule, so a new write needs nothing for either. A filter
+  that closes a route runs before it (order -2 or lower), one with a stricter limit after it (0). A route that takes more
+  than 1 MiB is named in that filter with a limit of its own, and a new one is a security change (SV-053).
 - Uploads follow ADR-011: type and size checked on the server, no path from user input, no public listing. Listing
   photo uploads also follow ADR-013 (`listing-media.md`): survey media stay private, and a listing photo becomes
   public only as the copy ADR-013 decision 4 describes, never by opening a private bucket.
