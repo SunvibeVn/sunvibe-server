@@ -25,8 +25,8 @@ import vn.sunvibe.shared.dto.response.error.ErrorResponse;
  * ;name=value}); every reader after it, a path filter, Spring Security or Spring MVC, decodes those too. So they are read
  * here once, before the first of them. The message of the failure quotes the path, so it goes nowhere.
  * <p>
- * Runs after {@link CorrelationIdFilter}, whose id the answer carries, and before the rate limit. The answer is written
- * here and not by the container's error page, which reads the same path again.
+ * Runs after {@link CorrelationIdFilter}, whose id the answer carries. The answer is written here, before the rate limit
+ * and Spring Security, so it has no CORS headers; no web page of ours sends a path parameter.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 6)

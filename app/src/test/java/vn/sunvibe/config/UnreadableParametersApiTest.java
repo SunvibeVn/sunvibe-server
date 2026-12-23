@@ -33,8 +33,8 @@ import vn.sunvibe.survey.MediaApiTestBase;
 
 /**
  * A request whose parameters cannot be read, in the query or in the path, answers 400 in every module, and neither the
- * answer nor a log line holds a name or a value of a parameter. Real HTTP: the container reads the parameters. The context of the survey media tests,
- * where the inventory intake is on.
+ * answer nor a log line holds a name or a value of a parameter. Real HTTP: the container reads the parameters. The
+ * context of the survey media tests, where the inventory intake is on.
  */
 @ExtendWith(OutputCaptureExtension.class)
 class UnreadableParametersApiTest extends MediaApiTestBase {
@@ -145,6 +145,23 @@ class UnreadableParametersApiTest extends MediaApiTestBase {
 		assertNothingLogged(output);
 	}
 
+	/** The container's error page reads nothing of the request, so what the container refuses itself keeps its status. */
+	@Test
+	void refusalOfTheContainerItself_keepsItsStatusAndIsNotLogged(CapturedOutput output) throws Exception {
+		String charset = "Content-Type: application/json;charset=\"" + MARKER + " q\"";
+
+		assertRefusal(get("/no-such-path;=%zz" + MARKER), "a parameter without a name");
+		assertRefusal(get("/api/v1/staff/owner-leads;%20=%zz" + MARKER), "a blank name");
+		for (String path : List.of("/WEB-INF/x", "/WEB-INF/x;%zz" + MARKER)) {
+			assertContainerRefusal(404, "NOT_FOUND", RawHttp.send(port, "GET", path, List.of(charset), null));
+		}
+		for (String path : List.of("/x", "/x;%zz" + MARKER)) {
+			assertContainerRefusal(405, "METHOD_NOT_ALLOWED", RawHttp.send(port, "TRACE", path, List.of(charset), null));
+		}
+
+		assertNothingLogged(output);
+	}
+
 	private Answer get(String path) throws Exception {
 		List<String> headers = new ArrayList<>(List.of("Origin: " + ORIGIN, "X-Correlation-Id: corr-12345678"));
 		if (!path.contains("/public/")) {
@@ -162,6 +179,13 @@ class UnreadableParametersApiTest extends MediaApiTestBase {
 		assertThat(body.path("message").asString()).isNotBlank();
 		assertThat(body.path("errors").isArray()).isTrue();
 		assertEquals("corr-12345678", body.path("correlationId").asString(), about);
+	}
+
+	/** No filter runs before the container refuses such a request, so the answer has no correlation id. */
+	private void assertContainerRefusal(int status, String code, Answer answer) {
+		assertEquals(status, answer.status());
+		assertThat(answer.body()).doesNotContain(MARKER);
+		assertEquals(code, api.json().readTree(answer.body()).path("code").asString());
 	}
 
 	private static void assertNothingLogged(CapturedOutput output) {

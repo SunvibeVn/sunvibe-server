@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.List;
 
 import org.springframework.boot.webmvc.error.ErrorController;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,6 +32,11 @@ import vn.sunvibe.shared.logging.CorrelationId;
 public class ContainerErrorController implements ErrorController {
 
     private static final String UNREADABLE = "The request body could not be read.";
+    /**
+     * What Spring sets itself for a file name it does not trust. Set here, so that it does not read the name from the
+     * path of a request that may be unreadable.
+     */
+    private static final String FIXED_FILE_NAME = "inline;filename=f.txt";
 
     @RequestMapping("${server.error.path:/error}")
     public ResponseEntity<ErrorResponse<ValidationError>> error(HttpServletRequest request,
@@ -80,6 +86,7 @@ public class ContainerErrorController implements ErrorController {
     private static ResponseEntity<ErrorResponse<ValidationError>> answer(int status, String code, String message,
                                                                          List<ValidationError> errors,
                                                                          String correlationId) {
-        return ResponseEntity.status(status).body(new ErrorResponse<>(code, message, errors, correlationId));
+        return ResponseEntity.status(status).header(HttpHeaders.CONTENT_DISPOSITION, FIXED_FILE_NAME)
+                .body(new ErrorResponse<>(code, message, errors, correlationId));
     }
 }
