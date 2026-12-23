@@ -62,3 +62,7 @@ app:
   jwt:
     # Test-only key (public, committed); never use for real data.
     secret: 07zN1TVoUqmFylsMFQ4pwPMcHxwqc/2EZhI44H9DjEkoXA5YSbHzostN8CNOIUi6
+
+logging:
+  level:
+    vn.sunvibe: DEBUG

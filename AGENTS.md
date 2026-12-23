@@ -13,8 +13,9 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
   MAIL_FROM is unset too; with MAIL_FROM set it fails when mail is sent, like a missing MAIL_PASSWORD. The dev profile has a
   public dev-only JWT_SECRET and empty mail values; env vars win if set.
   Also required outside dev/test: ID_CARD_CRYPTO_KEY and ID_CARD_CRYPTO_INDEX_KEY (two different base64 32-byte keys),
-  ACQUISITION_HASH_KEY and AUTH_OTP_HASH_KEY (base64, at least 32 bytes); each fails startup when missing. The dev profile
-  has dev-only values for them. ID_CARD_CRYPTO_RETIRED_KEYS, ID_CARD_CRYPTO_RETIRED_INDEX_KEYS and
+  ACQUISITION_HASH_KEY and AUTH_OTP_HASH_KEY (base64, at least 32 bytes), and DB_PASSWORD; each fails startup when missing,
+  and outside dev/test/lan also when it is a value of this repository (DeployConfigGuard). The dev profile has dev-only
+  values for them. ID_CARD_CRYPTO_RETIRED_KEYS, ID_CARD_CRYPTO_RETIRED_INDEX_KEYS and
   ID_CARD_CRYPTO_ROTATION_ENABLED are set only while those two keys are rotated (scripts/ops/README.md section 15).
   SMS_PROVIDER is `none` unless set (`log` exists for dev/test only).
   Auth: AUTH_PHONE_MODE is `off` unless set (`legacy-login` needs AUTH_PHONE_LEGACY_LOGIN_UNTIL, `on` needs an SMS provider;
