@@ -45,7 +45,7 @@ public class OwnerIntakeController {
     public static final String PATH = "/api/v1/public/owner-intake-requests";
     static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
     static final String REPLAYED_HEADER = "Idempotent-Replayed";
-    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9_-]{8,64}$");
+    static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9_-]{8,64}$");
 
     private final OwnerIntakeSubmitUseCase submitUseCase;
     private final OwnerIntakeRequestConverter requestConverter;

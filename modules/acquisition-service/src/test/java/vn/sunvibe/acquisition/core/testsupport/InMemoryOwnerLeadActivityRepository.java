@@ -3,6 +3,7 @@ package vn.sunvibe.acquisition.core.testsupport;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
+import vn.sunvibe.acquisition.core.domain.repository.LeadActivitySlice;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 
 import java.time.Instant;
@@ -21,6 +22,7 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
 
     private final List<OwnerLeadActivity> activities = new ArrayList<>();
     private final List<List<String>> latestLookups = new ArrayList<>();
+    private final List<Integer> pageLimits = new ArrayList<>();
 
     public List<OwnerLeadActivity> all() {
         return new ArrayList<>(activities);
@@ -68,11 +70,33 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
     }
 
     @Override
+    public Optional<OwnerLeadActivity> findById(long id) {
+        return activities.stream().filter(activity -> activity.getId() == id).findFirst();
+    }
+
+    @Override
     public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
         return activities.stream()
                 .filter(activity -> activity.getLeadId().equals(leadId))
                 .sorted(Comparator.comparing(OwnerLeadActivity::getOccurredAt).thenComparing(OwnerLeadActivity::getId))
                 .toList();
+    }
+
+    /** The limit of each {@link #findNewestFirst} call, in call order. */
+    public List<Integer> pageLimits() {
+        return new ArrayList<>(pageLimits);
+    }
+
+    @Override
+    public LeadActivitySlice findNewestFirst(OwnerLeadId leadId, Long beforeIdOrNull, int limit) {
+        pageLimits.add(limit);
+        List<OwnerLeadActivity> newestFirst = findByLeadIdOrderByOccurredAt(leadId).reversed();
+        int from = 0;
+        if (beforeIdOrNull != null) {
+            int cursor = newestFirst.stream().map(OwnerLeadActivity::getId).toList().indexOf(beforeIdOrNull);
+            from = cursor < 0 ? newestFirst.size() : cursor + 1;
+        }
+        return new LeadActivitySlice(newestFirst.stream().skip(from).limit(limit).toList(), newestFirst.size());
     }
 
     @Override

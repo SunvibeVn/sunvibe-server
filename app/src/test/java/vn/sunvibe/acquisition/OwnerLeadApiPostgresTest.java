@@ -3,6 +3,7 @@ package vn.sunvibe.acquisition;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.acquisition.AcquisitionApiTestSupport.assertSecurityBody;
 import static vn.sunvibe.acquisition.AcquisitionApiTestSupport.fieldNames;
@@ -1030,6 +1031,21 @@ class OwnerLeadApiPostgresTest {
 		assertEquals(1L, version(lead));
 		assertEquals(NEXT_ACTION, ((Timestamp) jdbc.queryForObject(
 				"select next_action_at from owner_leads where id = ?", Timestamp.class, lead)).toInstant());
+	}
+
+	/** SV-245: without an Idempotency-Key two equal notes are two notes ("called, no answer" twice), never one. */
+	@Test
+	void note_sameTextTwiceWithoutKey_savesTwoRows() throws Exception {
+		String lead = submit(SON_TRA);
+
+		for (int time = 1; time <= 2; time++) {
+			Result result = api.post(sale1, LEADS + "/" + lead + "/activities", Map.of("note", "Gọi không nghe máy"));
+			assertEquals(201, result.status(), result.rawBody());
+			assertNull(result.header("Idempotent-Replayed"));
+		}
+
+		assertEquals(2, count("select count(*) from owner_lead_activities where lead_id = ? and type = 'NOTE_ADDED'",
+				lead));
 	}
 
 	@Test

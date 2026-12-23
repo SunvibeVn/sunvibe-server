@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
  * DTO - PropertyCreateResponse (Record)
  * <p>
  * Immutable response returned to the client after successfully creating a property.
+ * Its text names the id only: Spring MVC prints the body it writes at DEBUG (SV-103).
  */
 public record PropertyCreateResponse(
         String id,                  // PropertyId
@@ -57,4 +58,9 @@ public record PropertyCreateResponse(
         // Message
         String message
 ) {
+
+    @Override
+    public String toString() {
+        return "PropertyCreateResponse[" + id + "]";
+    }
 }

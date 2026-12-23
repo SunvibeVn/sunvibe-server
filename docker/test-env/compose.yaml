@@ -55,10 +55,13 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    mem_limit: 2560m
+    # The heap (1536), a full /tmp (384) and 768 for the rest of the JVM: a tmpfs is memory of the container
+    mem_limit: 2688m
     read_only: true
     tmpfs:
-      - /tmp:size=256m
+      # The survey photo spool holds 16 bodies of 20 MiB at once, 320 (scripts/ops/README.md step B1; SV-069); the rest
+      # is for Tomcat and the JVM. Another spool needs a mount of its own, and as much more mem_limit
+      - /tmp:size=384m
     cap_drop:
       - ALL
     security_opt:
