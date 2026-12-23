@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import org.springframework.web.util.DisconnectedClientHelper;
 import vn.sunvibe.listing.core.application.exception.ListingCursorException;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingPhotoRefusedException;
@@ -52,12 +51,13 @@ import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+
+import static vn.sunvibe.shared.exception.ApiErrorSupport.isClientDisconnect;
 
 /**
  * ADR-010 error bodies of the listing endpoints (listing-publish E06-S1 spec section 4, E06S1-P3). No message quotes a
@@ -343,8 +343,8 @@ public class ListingExceptionHandler {
 
     /**
      * Spring Security exceptions are rethrown so the 401 and 403 keep their own bodies; a Spring MVC error with a client
-     * status keeps its status and headers. A client that went away while an image was sent to it reads no answer and is no
-     * error (E06-S13 spec 5.6). Anything else, an unknown reason code of E05 included, is a server error whose details
+     * status keeps its status and headers. A client that went away while an image or a JSON answer was sent to it reads no
+     * answer and is no error (E06-S13 spec 5.6, SV-285). Anything else, an unknown reason code of E05 included, is a server error whose details
      * stay out of the response; its log line has the exception class and the correlation id only.
      */
     @ExceptionHandler(Exception.class)
@@ -358,8 +358,7 @@ public class ListingExceptionHandler {
                     .headers(springError.getHeaders())
                     .body(ErrorResponse.of(ErrorCode.MALFORMED_REQUEST, "The request cannot be processed.", List.of()));
         }
-        if (e instanceof IOException && DisconnectedClientHelper.isClientDisconnectedException(e)) {
-            // Only an I/O failure can be the client leaving: the helper also matches causes and messages
+        if (isClientDisconnect(e)) {
             log.debug("The client left a listing request: {} (correlationId={})", e.getClass().getName(),
                     CorrelationId.current());
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).build();
