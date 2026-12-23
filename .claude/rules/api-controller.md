@@ -46,6 +46,8 @@ Use `review-policy.md` for evidence/severity; access control is in `security.md`
   2026-10-21.
 - **Mandatory:** a request body is JSON and is read by a converter built from the application's JSON mapper.
   `JsonBodyConfig` (app) leaves out the converter a library adds for another format and refuses a form: both answer 415.
+  A field the body does not declare is ignored and its value passed over (`UnknownFieldModule`), or refused by a strict
+  converter (`FAIL_ON_UNKNOWN_PROPERTIES`); `UnknownFieldTest` holds both for every body.
 - **Mandatory:** the length of a list is checked before its elements. Every list in a request body, nested ones too, states
   its maximum as `@Size(max = n)` on the record component, with the number the brief, the spec or the domain gives. None
   given is a question for whoever decides the brief; a decided technical ceiling says so in a comment
