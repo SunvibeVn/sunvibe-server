@@ -167,6 +167,7 @@ class AcquisitionSchemaPostgresTest {
 		activityColumns.put("reference_id", "character varying(26) NULL");
 		activityColumns.put("reference_no", "integer NULL");
 		activityColumns.put("reference_detail", "character varying(40) NULL");
+		activityColumns.put("completed_next_action_at", "timestamp with time zone NULL");
 		assertEquals(activityColumns, columnsOf("owner_lead_activities"));
 
 		Map<String, String> intentChangeColumns = new LinkedHashMap<>();

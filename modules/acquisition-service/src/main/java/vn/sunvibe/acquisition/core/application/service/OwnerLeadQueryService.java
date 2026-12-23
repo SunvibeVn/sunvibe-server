@@ -114,7 +114,7 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
         }
         PageResult<OwnerLead> page = leads.search(
                 new LeadSearchCriteria(assignee, statuses, Optional.ofNullable(query.wardCodeOrNull()),
-                        Optional.ofNullable(query.requestCodeOrNull())),
+                        Optional.ofNullable(query.requestCodeOrNull()), AppClock.currentUTC()),
                 query.page(), query.size());
 
         List<String> ids = page.items().stream().map(lead -> lead.getId().getValue()).toList();

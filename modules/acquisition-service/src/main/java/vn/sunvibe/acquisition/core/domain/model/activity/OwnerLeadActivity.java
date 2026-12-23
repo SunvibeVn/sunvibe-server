@@ -28,6 +28,7 @@ public final class OwnerLeadActivity {
     private final String toAssigneeId;
     private final String note;
     private final Instant nextActionAt;
+    private final Instant completedNextActionAt;
     private final Instant occurredAt;
     private final String referenceId;
     private final Integer referenceNo;
@@ -49,8 +50,9 @@ public final class OwnerLeadActivity {
 
     private OwnerLeadActivity(Long id, OwnerLeadId leadId, OwnerLeadActivityType type, String actorUserId,
                               OwnerLeadStatus fromStatus, OwnerLeadStatus toStatus, String fromAssigneeId,
-                              String toAssigneeId, String note, Instant nextActionAt, Instant occurredAt,
-                              String referenceId, Integer referenceNo, String referenceDetail) {
+                              String toAssigneeId, String note, Instant nextActionAt,
+                              Instant completedNextActionAt, Instant occurredAt, String referenceId,
+                              Integer referenceNo, String referenceDetail) {
         this.id = required(id, "id");
         this.leadId = required(leadId, "leadId");
         this.type = required(type, "type");
@@ -61,6 +63,7 @@ public final class OwnerLeadActivity {
         this.toAssigneeId = toAssigneeId;
         this.note = note;
         this.nextActionAt = nextActionAt;
+        this.completedNextActionAt = completedNextActionAt;
         this.occurredAt = required(occurredAt, "occurredAt");
         if ((referenceId == null) != (referenceNo == null)) {
             throw new IllegalArgumentException("referenceId and referenceNo come together.");
@@ -78,7 +81,7 @@ public final class OwnerLeadActivity {
      */
     public static OwnerLeadActivity submitted(Long id, OwnerLeadId leadId) {
         return new OwnerLeadActivity(id, leadId, OwnerLeadActivityType.SUBMITTED, null, null, null, null, null, null,
-                null, AppClock.currentUTC(), null, null, null);
+                null, null, AppClock.currentUTC(), null, null, null);
     }
 
     /**
@@ -86,7 +89,8 @@ public final class OwnerLeadActivity {
      */
     public static OwnerLeadActivity autoAssigned(Long id, OwnerLeadId leadId, String toAssigneeId) {
         return new OwnerLeadActivity(id, leadId, OwnerLeadActivityType.AUTO_ASSIGNED, null, OwnerLeadStatus.NEW,
-                OwnerLeadStatus.ASSIGNED, null, toAssigneeId, null, null, AppClock.currentUTC(), null, null, null);
+                OwnerLeadStatus.ASSIGNED, null, toAssigneeId, null, null, null, AppClock.currentUTC(), null, null,
+                null);
     }
 
     /**
@@ -96,7 +100,8 @@ public final class OwnerLeadActivity {
                                          Instant occurredAt) {
         return new OwnerLeadActivity(id, leadId, change.type(), actorUserIdOrNull, change.fromStatus(),
                 change.toStatus(), change.fromAssigneeId(), change.toAssigneeId(), change.note(),
-                change.nextActionAt(), occurredAt, change.referenceId(), change.referenceNo(), null);
+                change.nextActionAt(), change.completedNextActionAt(), occurredAt, change.referenceId(),
+                change.referenceNo(), null);
     }
 
     /**
@@ -106,8 +111,8 @@ public final class OwnerLeadActivity {
     public static OwnerLeadActivity reviewed(long id, OwnerLeadId leadId, String actorUserId, LeadChange change,
                                              String detail, Instant occurredAt) {
         return new OwnerLeadActivity(id, leadId, change.type(), required(actorUserId, "actorUserId"),
-                change.fromStatus(), change.toStatus(), null, null, null, null, occurredAt, change.referenceId(),
-                change.referenceNo(), required(detail, "detail"));
+                change.fromStatus(), change.toStatus(), null, null, null, null, null, occurredAt,
+                change.referenceId(), change.referenceNo(), required(detail, "detail"));
     }
 
     /**
@@ -121,8 +126,8 @@ public final class OwnerLeadActivity {
         if (!INVENTORY_TYPES.contains(type)) {
             throw new IllegalArgumentException("Not an inventory activity type: " + type);
         }
-        return new OwnerLeadActivity(id, leadId, type, actorUserIdOrNull, null, null, null, null, null, null, occurredAt,
-                intakeIdOrNull, intakeNoOrNull, null);
+        return new OwnerLeadActivity(id, leadId, type, actorUserIdOrNull, null, null, null, null, null, null, null,
+                occurredAt, intakeIdOrNull, intakeNoOrNull, null);
     }
 
     /**
@@ -144,7 +149,7 @@ public final class OwnerLeadActivity {
                     + "carry a detail, and they always do.");
         }
         return new OwnerLeadActivity(id, leadId, type, required(actorUserId, "actorUserId"), null, null, null, null,
-                null, null, occurredAt, required(checklistId, "checklistId"), checklistNo, detailOrNull);
+                null, null, null, occurredAt, required(checklistId, "checklistId"), checklistNo, detailOrNull);
     }
 
     /**
@@ -153,10 +158,12 @@ public final class OwnerLeadActivity {
     public static OwnerLeadActivity load(Long id, OwnerLeadId leadId, OwnerLeadActivityType type, String actorUserId,
                                          OwnerLeadStatus fromStatus, OwnerLeadStatus toStatus,
                                          String fromAssigneeId, String toAssigneeId, String note,
-                                         Instant nextActionAt, Instant occurredAt, String referenceId,
-                                         Integer referenceNo, String referenceDetail) {
+                                         Instant nextActionAt, Instant completedNextActionAt,
+                                         Instant occurredAt, String referenceId, Integer referenceNo,
+                                         String referenceDetail) {
         return new OwnerLeadActivity(id, leadId, type, actorUserId, fromStatus, toStatus, fromAssigneeId,
-                toAssigneeId, note, nextActionAt, occurredAt, referenceId, referenceNo, referenceDetail);
+                toAssigneeId, note, nextActionAt, completedNextActionAt, occurredAt, referenceId, referenceNo,
+                referenceDetail);
     }
 
     // ==================== Getters ====================
@@ -199,6 +206,11 @@ public final class OwnerLeadActivity {
 
     public Instant getNextActionAt() {
         return nextActionAt;
+    }
+
+    /** The call-back time this entry ended, or null (acquisition-owner-lead-queue-ui DS-D4). */
+    public Instant getCompletedNextActionAt() {
+        return completedNextActionAt;
     }
 
     public Instant getOccurredAt() {

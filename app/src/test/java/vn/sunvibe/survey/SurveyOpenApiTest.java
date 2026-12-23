@@ -277,7 +277,8 @@ class SurveyOpenApiTest {
 
 	/**
 	 * survey-checklist spec 7.2, survey-media spec 5.3: the History entry of a checklist answer is a
-	 * LeadActivityResponse of five types.
+	 * LeadActivityResponse of five types. It lacks one field: a checklist command ends no call-back, so it does not name
+	 * one (acquisition-owner-lead-queue-ui day-start spec, impact U-7).
 	 */
 	@Test
 	void openApi_checklistHistoryEntry_hasTheActivityFields_andTheFiveChecklistTypes() {
@@ -289,6 +290,7 @@ class SurveyOpenApiTest {
 		List<String> types = new ArrayList<>();
 		checklistEntry.path("properties").path("type").path("enum").forEach(t -> types.add(t.asString()));
 
+		assertTrue(activity.remove("completedNextActionAt"), "LeadActivityResponse has the ended call-back");
 		assertEquals(activity, entry);
 		assertEquals(List.of("CHECKLIST_STARTED", "CHECKLIST_TAKEN_OVER", "CHECKLIST_SAVED", "CHECKLIST_MEDIA_ADDED",
 				"CHECKLIST_MEDIA_REMOVED", "CHECKLIST_SUBMITTED", "CHECKLIST_REVISION_STARTED"), types);
