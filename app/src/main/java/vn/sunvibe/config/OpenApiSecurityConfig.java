@@ -6,9 +6,10 @@ import io.swagger.v3.oas.annotations.security.SecurityScheme;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * The two security schemes of the API contract (auth-browser-session spec §3.11). Operations opt in one by one: the
- * {@code /api/v1/me} endpoints declare {@code bearerAuth}, refresh and logout declare {@code refreshCookie}, and there
- * is no global requirement, so the public {@code /api/v1/auth} endpoints declare none.
+ * The two security schemes of the API contract (auth-browser-session spec §3.11). {@link OpenApiDeclarationConfig}
+ * declares {@code bearerAuth} for every operation the security chain asks a sign-in for, so no controller has to. Refresh
+ * and logout declare {@code refreshCookie} themselves, and there is no global requirement, so the other public operations
+ * declare none.
  */
 @Configuration
 @SecurityScheme(name = "bearerAuth", type = SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")

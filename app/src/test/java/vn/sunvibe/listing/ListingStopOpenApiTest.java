@@ -27,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
  * E06S8-D16, ST-18): explicit operationIds, the tag, each answer's status and the codes and roles its description names,
  * the bodies by reference; every property required, only the five that the server can send null nullable, each nullable
  * reference as {@code anyOf} of its reference and null, every closed list listed, the note's edge bound. The operations
- * declare no security of their own, as every staff operation of the module (the chain requires the Bearer token). Read
+ * declare {@code bearerAuth}, as every operation that needs a sign-in (the shared configuration writes it). Read
  * from {@code /v3/api-docs} with the annotations of {@link ListingPublicationOpenApiTest}, so its context is reused.
  * Pinned before listing-publish E06-S9 (spec section 8.1), which keeps these tests as they are but for the edits its
  * section 8.3 lists.
@@ -88,7 +88,7 @@ class ListingStopOpenApiTest {
 			if (!"[\"Listing\"]".equals(operation.path("tags").toString())) {
 				wrong.add(operationId + " tags " + operation.path("tags"));
 			}
-			if (operation.has("security")) {
+			if (!"[{\"bearerAuth\":[]}]".equals(operation.path("security").toString())) {
 				wrong.add(operationId + " security " + operation.path("security"));
 			}
 			JsonNode responses = operation.path("responses");
