@@ -260,7 +260,7 @@ app:
     intake:
       enabled: ${PROPERTY_INTAKE_ENABLED:false}
     # The legacy POST /api/v1/properties: off in every environment that does not open it itself; while off it answers 404.
-    # Nothing but its own tests calls it, and its input is not bounded.
+    # Nothing but its own tests calls it, so it stays closed.
     direct-create:
       enabled: ${PROPERTY_DIRECT_CREATE_ENABLED:false}
   brokerage:

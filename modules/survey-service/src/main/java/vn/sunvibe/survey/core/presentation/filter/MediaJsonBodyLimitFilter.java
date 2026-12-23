@@ -7,7 +7,7 @@ import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -15,9 +15,12 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
+import org.springframework.http.server.PathContainer;
+import org.springframework.http.server.RequestPath;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.util.UrlPathHelper;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ReadListener;
@@ -29,6 +32,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
+import vn.sunvibe.survey.core.presentation.controller.media.SurveyMediaController;
 import vn.sunvibe.survey.core.presentation.exception.MediaBodyTooLargeException;
 
 /**
@@ -40,15 +44,16 @@ import vn.sunvibe.survey.core.presentation.exception.MediaBodyTooLargeException;
  * it past the counting stream. Modelled on the owner intake's body limit.
  * <p>
  * Runs after the correlation id filter and Spring Security, so the 413 carries the correlation id and a caller without
- * a token gets its 401 first. Only the four JSON paths are filtered; the content upload has its own rules.
+ * a token gets its 401 first. Only these JSON paths are filtered; the content upload has its own rules.
  */
 @Component
 @Order(0)
 public class MediaJsonBodyLimitFilter extends OncePerRequestFilter {
 
-    private static final Pattern FILTERED = Pattern.compile(
-            "^/api/v1/staff/(survey-checklists/[^/]+/media(/[^/]+/deselection)?"
-                    + "|survey-media/[^/]+/(removal|hold|hold-release))/?$");
+    private static final List<PathPattern> FILTERED = Stream.of(SurveyMediaController.CREATE,
+                    SurveyMediaController.DESELECTION, SurveyMediaController.REMOVAL, SurveyMediaController.HOLD,
+                    SurveyMediaController.HOLD_RELEASE)
+            .map(path -> PathPatternParser.defaultInstance.parse(SurveyMediaController.STAFF + path)).toList();
     /** The body types the endpoints read (those of the JSON message converter). */
     private static final List<MediaType> ACCEPTED_TYPES =
             List.of(MediaType.APPLICATION_JSON, new MediaType("application", "*+json"));
@@ -59,10 +64,14 @@ public class MediaJsonBodyLimitFilter extends OncePerRequestFilter {
         this.jsonMapper = jsonMapper;
     }
 
-    /** Decoded, normalised path, the way Spring MVC routes it. */
+    /**
+     * Matched the way Spring MVC and Spring Security match it (security.md, SV-019): path segments decoded as UTF-8 and
+     * matrix parameters dropped; the client's character encoding is not used.
+     */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return !FILTERED.matcher(UrlPathHelper.defaultInstance.getPathWithinApplication(request)).matches();
+        PathContainer path = RequestPath.parse(request.getRequestURI(), request.getContextPath()).pathWithinApplication();
+        return FILTERED.stream().noneMatch(pattern -> pattern.matches(path));
     }
 
     @Override

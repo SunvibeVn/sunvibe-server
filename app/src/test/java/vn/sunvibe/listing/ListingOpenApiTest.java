@@ -66,7 +66,7 @@ class ListingOpenApiTest {
 				"get " + ITEM, "getListing",
 				"get " + BY_AGREEMENT, "getAgreementListings");
 		Map<String, List<String>> answers = Map.of(
-				"createListing", List.of("201", "400", "401", "403", "404", "409", "500"),
+				"createListing", List.of("201", "400", "401", "403", "404", "409", "413", "500"),
 				"getListing", List.of("200", "401", "403", "404"),
 				"getAgreementListings", List.of("200", "401", "403", "404", "500"));
 		Map<String, String> successes = Map.of(

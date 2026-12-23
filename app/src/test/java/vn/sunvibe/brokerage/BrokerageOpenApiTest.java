@@ -117,9 +117,9 @@ class BrokerageOpenApiTest {
 		}
 
 		JsonNode created = post.path("responses");
-		assertEquals(List.of("201", "400", "401", "403", "404", "409"), names(created).stream().sorted().toList());
+		assertEquals(List.of("201", "400", "401", "403", "404", "409", "413"), names(created).stream().sorted().toList());
 		assertEquals("#/components/schemas/BrokerageAgreementCreated", schemaRef(created.path("201")));
-		for (String status : List.of("400", "401", "403", "404", "409")) {
+		for (String status : List.of("400", "401", "403", "404", "409", "413")) {
 			assertEquals("#/components/schemas/ErrorResponse", schemaRef(created.path(status)), status);
 		}
 		JsonNode read = get.path("responses");
@@ -195,9 +195,9 @@ class BrokerageOpenApiTest {
 				put.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 
 		JsonNode written = put.path("responses");
-		assertEquals(List.of("204", "400", "401", "403", "404", "409", "500"), names(written).stream().sorted().toList());
+		assertEquals(List.of("204", "400", "401", "403", "404", "409", "413", "500"), names(written).stream().sorted().toList());
 		assertTrue(written.path("204").path("content").isMissingNode(), written.path("204").toString());
-		for (String status : List.of("400", "401", "403", "404", "409", "500")) {
+		for (String status : List.of("400", "401", "403", "404", "409", "413", "500")) {
 			assertEquals("#/components/schemas/ErrorResponse", schemaRef(written.path(status)), status);
 		}
 		for (String code : List.of("AGREEMENT_NOT_DRAFT", "AGREEMENT_NOT_ELIGIBLE", "CONCURRENT_MODIFICATION")) {
@@ -409,9 +409,10 @@ class BrokerageOpenApiTest {
 				post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 
 		JsonNode responses = post.path("responses");
-		assertEquals(List.of("204", "400", "401", "403", "404", "409", "500"), names(responses).stream().sorted().toList());
+		assertEquals(List.of("204", "400", "401", "403", "404", "409", "413", "500"),
+				names(responses).stream().sorted().toList());
 		assertTrue(responses.path("204").path("content").isMissingNode(), responses.path("204").toString());
-		for (String status : List.of("400", "401", "403", "404", "409", "500")) {
+		for (String status : List.of("400", "401", "403", "404", "409", "413", "500")) {
 			assertEquals("#/components/schemas/ErrorResponse", schemaRef(responses.path(status)), status);
 		}
 		for (String code : List.of("AGREEMENT_NOT_DRAFT", "CONCURRENT_MODIFICATION", "AGREEMENT_VERSION_INCOMPLETE",
@@ -441,9 +442,9 @@ class BrokerageOpenApiTest {
 		Map<String, List<String>> answers = Map.of(
 				"get /api/v1/me/brokerage-agreements listMyBrokerageAgreements", List.of("200", "401", "403", "404", "500"),
 				"post /api/v1/me/brokerage-agreements/confirmations confirmMyBrokerageAgreementVersions",
-				List.of("204", "400", "401", "403", "404", "409", "423", "429", "500"),
+				List.of("204", "400", "401", "403", "404", "409", "413", "423", "429", "500"),
 				"post /api/v1/me/brokerage-agreements/{agreementId}/rejection rejectMyBrokerageAgreementVersion",
-				List.of("204", "400", "401", "403", "404", "409", "429", "500"));
+				List.of("204", "400", "401", "403", "404", "409", "413", "429", "500"));
 		for (Map.Entry<String, List<String>> expected : answers.entrySet()) {
 			String[] parts = expected.getKey().split(" ");
 			JsonNode path = contract.path("paths").path(parts[1]);
@@ -562,9 +563,10 @@ class BrokerageOpenApiTest {
 		assertEquals("#/components/schemas/BrokerageAgreementNewDraftRequest",
 				post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 		JsonNode responses = post.path("responses");
-		assertEquals(List.of("204", "400", "401", "403", "404", "409", "500"), names(responses).stream().sorted().toList());
+		assertEquals(List.of("204", "400", "401", "403", "404", "409", "413", "500"),
+				names(responses).stream().sorted().toList());
 		assertTrue(responses.path("204").path("content").isMissingNode(), responses.path("204").toString());
-		for (String status : List.of("400", "401", "403", "404", "409", "500")) {
+		for (String status : List.of("400", "401", "403", "404", "409", "413", "500")) {
 			assertEquals("#/components/schemas/ErrorResponse", schemaRef(responses.path(status)), status);
 		}
 		for (String code : List.of("AGREEMENT_NEW_DRAFT_NOT_ALLOWED", "CONCURRENT_MODIFICATION", "AGREEMENT_NOT_ELIGIBLE")) {
@@ -605,9 +607,10 @@ class BrokerageOpenApiTest {
 			assertEquals("#/components/schemas/" + requests.get(operation.getValue()),
 					post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 			JsonNode responses = post.path("responses");
-			assertEquals(List.of("204", "400", "401", "403", "404", "409", "500"), names(responses).stream().sorted().toList());
+			assertEquals(List.of("204", "400", "401", "403", "404", "409", "413", "500"),
+					names(responses).stream().sorted().toList());
 			assertTrue(responses.path("204").path("content").isMissingNode(), responses.path("204").toString());
-			for (String status : List.of("400", "401", "403", "404", "409", "500")) {
+			for (String status : List.of("400", "401", "403", "404", "409", "413", "500")) {
 				assertEquals("#/components/schemas/ErrorResponse", schemaRef(responses.path(status)), status);
 			}
 			for (String code : List.of("FORBIDDEN", "AGREEMENT_ACTIVATOR_NOT_INDEPENDENT")) {
@@ -897,10 +900,11 @@ class BrokerageOpenApiTest {
 			assertEquals("#/components/schemas/" + operation.getValue().get(1),
 					post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 			JsonNode responses = post.path("responses");
-			assertEquals(List.of("204", "400", "401", "403", "404", "409", "500"), names(responses).stream().sorted().toList(),
+			assertEquals(List.of("204", "400", "401", "403", "404", "409", "413", "500"),
+					names(responses).stream().sorted().toList(),
 					path);
 			assertTrue(responses.path("204").path("content").isMissingNode(), responses.path("204").toString());
-			for (String status : List.of("400", "401", "403", "404", "409", "500")) {
+			for (String status : List.of("400", "401", "403", "404", "409", "413", "500")) {
 				assertEquals("#/components/schemas/ErrorResponse", schemaRef(responses.path(status)), path + " " + status);
 			}
 			for (String code : List.of("VALIDATION_FAILED", "MALFORMED_REQUEST")) {
@@ -1161,10 +1165,11 @@ class BrokerageOpenApiTest {
 		assertEquals("#/components/schemas/" + requestSchema,
 				post.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
 		JsonNode responses = post.path("responses");
-		assertEquals(List.of("204", "400", "401", "403", "404", "409", "500"), names(responses).stream().sorted().toList(),
+		assertEquals(List.of("204", "400", "401", "403", "404", "409", "413", "500"),
+				names(responses).stream().sorted().toList(),
 				path);
 		assertTrue(responses.path("204").path("content").isMissingNode(), responses.path("204").toString());
-		for (String status : List.of("400", "401", "403", "404", "409", "500")) {
+		for (String status : List.of("400", "401", "403", "404", "409", "413", "500")) {
 			assertEquals("#/components/schemas/ErrorResponse", schemaRef(responses.path(status)), path + " " + status);
 		}
 		assertTrue(responses.path("404").path("description").asString().contains("NOT_FOUND"), path);
