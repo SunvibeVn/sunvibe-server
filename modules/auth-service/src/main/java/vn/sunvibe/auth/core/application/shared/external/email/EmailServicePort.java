@@ -1,5 +1,8 @@
 package vn.sunvibe.auth.core.application.shared.external.email;
 
+import vn.sunvibe.auth.core.application.usecase.staff.StaffNoticeKind;
+import vn.sunvibe.auth.core.domain.model.auth.StaffNoticeDetail;
+
 import java.time.Instant;
 
 /**
@@ -50,4 +53,12 @@ public interface EmailServicePort {
      * @throws vn.sunvibe.auth.core.application.exception.auth.SendingMailFailedException if sending fails
      */
     void sendOwnerNotice(String to, String kind, Instant occurredAt);
+
+    /**
+     * Tells a member of staff about new work (acquisition-owner-lead-queue-ui DS-D10): fixed text with a number, request
+     * codes and one link to a list. Nothing about an owner or a colleague.
+     *
+     * @throws vn.sunvibe.auth.core.application.exception.auth.SendingMailFailedException if sending fails
+     */
+    void sendStaffNotice(String to, StaffNoticeKind kind, StaffNoticeDetail detail);
 }

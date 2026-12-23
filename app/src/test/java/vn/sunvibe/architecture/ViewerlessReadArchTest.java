@@ -15,6 +15,7 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import vn.sunvibe.acquisition.core.application.usecase.inventory.LeadPhoneUseCase;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerStandingUseCase;
 import vn.sunvibe.auth.core.application.usecase.staff.ActiveManagerAccountUseCase;
+import vn.sunvibe.auth.core.application.usecase.staff.StaffNoticeUseCase;
 import vn.sunvibe.auth.core.application.usecase.staff.StaffPhoneUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeUseCase;
@@ -43,7 +44,8 @@ class ViewerlessReadArchTest {
 			PropertyOwnershipUseCase.class, SourceStandingUseCase.class, OwnerStandingUseCase.class,
 			IntakeOriginUseCase.class, UnitLocationUseCase.class, AdvertisingRightUseCase.class, UnitProfileUseCase.class,
 			SurveyVisitDateUseCase.class, SurveyPhotoContentUseCase.class, SourceVisitorsUseCase.class,
-			StaffPhoneUseCase.class, ActiveManagerAccountUseCase.class, LeadPhoneUseCase.class);
+			StaffPhoneUseCase.class, ActiveManagerAccountUseCase.class, LeadPhoneUseCase.class,
+			StaffNoticeUseCase.class);
 
 	private static JavaClasses classes;
 

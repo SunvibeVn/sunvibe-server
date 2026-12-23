@@ -61,6 +61,21 @@ class RegistrationEmailVerificationServiceTest {
         }
 
         @Override
+        public boolean staffShareLeft() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean tryEnterStaff() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean tryChargeStaff() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public void leave() {
             left++;
         }
