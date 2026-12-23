@@ -6,6 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Date;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -17,6 +21,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -245,6 +250,50 @@ class AgreementPaperPersistencePostgresTest {
 		assertDoesNotThrow(() -> setVersion(ownerVersion, OLD_ACTIVATION));
 		assertEquals("HDMG-1", jdbc.queryForObject("SELECT signed_document_number FROM brokerage_agreement_versions"
 				+ " WHERE id = ?", String.class, ownerVersion));
+	}
+
+	/**
+	 * SV-366 (1): the check of scripts/ops/README.md section 7 before a rollback below E05-S11, read from the file: it
+	 * counts each decision that the older code cannot read (an activation or a refusal on a paper record, a refusal with
+	 * one of the two reasons added by that slice) and none that it can. Counted as a difference: the database is shared.
+	 */
+	@Test
+	void readme_rollbackStatement_countsOnlyWhatOlderCodeCannotRead() throws IOException {
+		String statement = rollbackStatement();
+		String refused = "status = 'ACTIVATION_REFUSED', activation_decision = 'REFUSED', " + DECIDED
+				+ ", activation_refusal_type = ";
+		String sent = "sent_at = now() - interval '2 days', ";
+		List<Long> added = new ArrayList<>();
+
+		for (String assignments : List.of(sent + signed(-1), sent + OWNER_CONFIRMATION + ", " + OLD_ACTIVATION,
+				sent + OWNER_CONFIRMATION + ", " + refused + "'DOCUMENT_DIFFERS'",
+				sent + signed(-1) + ", " + PAPER_ACTIVATION, sent + signed(-1) + ", " + refused + "'DOCUMENT_DIFFERS'",
+				sent + OWNER_CONFIRMATION + ", " + refused + "'RECORD_WRONG'",
+				sent + OWNER_CONFIRMATION + ", " + refused + "'OWNER_DENIED'")) {
+			long before = jdbc.queryForObject(statement, Long.class);
+			String agreementId = AgreementFixture.insert(jdbc, ids, ids.generateId(), ids.generateId(), "ACTIVE",
+					"EFFECTIVE");
+			created.add(agreementId);
+			setVersion(versionIdOf(agreementId), assignments);
+			added.add(jdbc.queryForObject(statement, Long.class) - before);
+		}
+
+		assertEquals(List.of(0L, 0L, 0L, 1L, 1L, 1L, 1L), added);
+	}
+
+	/** The one statement that the README gives under the heading, up to the next entry (whitespace as one space). */
+	private static String rollbackStatement() throws IOException {
+		Path fromModule = Path.of("..", "scripts", "ops", "README.md");
+		Path path = Files.exists(fromModule) ? fromModule : Path.of("scripts", "ops", "README.md");
+		String readme = Files.readString(path, StandardCharsets.UTF_8).replaceAll("\\s+", " ");
+		int start = readme.indexOf("- **Agreements before a rollback below E05-S11**");
+		assertTrue(start >= 0, "scripts/ops/README.md lacks the check before a rollback below E05-S11");
+		int next = readme.indexOf(" - **", start);
+		List<String> statements = Pattern.compile("psql \"\\$DATABASE_URL\" -v ON_ERROR_STOP=1 -c \"(SELECT [^\"]+)\"")
+				.matcher(readme.substring(start, next < 0 ? readme.length() : next)).results()
+				.map(match -> match.group(1)).toList();
+		assertEquals(1, statements.size(), statements.toString());
+		return statements.getFirst();
 	}
 
 	/** S11-D3, 5.3: the adapter writes each record and the paper activation, and reads them back equal. */

@@ -127,8 +127,9 @@ Each line has to be true, with its evidence in the record:
 account on, the way back is a corrected release (forward), or a restore, which loses everything written after the backup
 (section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
 the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
-keep one number to one account. For agreements no floor is written down: ask before a rollback. **Switch off, stop every
-instance, then read the floor numbers**; a number read while the API runs does not count.
+keep one number to one account. For agreements only the floor of E05-S11 is written down (section 7, "Agreements before
+a rollback below E05-S11"): ask before a rollback below any other of their slices. **Switch off, stop every instance,
+then read the floor numbers**; a number read while the API runs does not count.
 
 **Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
 
@@ -622,6 +623,17 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 - **The spool** (`app.survey.media.spool-dir`, on tmpfs or a volume outside backups): each instance keeps its bodies
   in a subdirectory named by its instance id and locks it while it runs, so instances may share the directory; set
   `app.survey.media.instance-id` per instance when its logs should name it across restarts.
+- **Agreements before a rollback below E05-S11** (E05-S11 spec S11-D9; SV-366): since E05-S11 staff record how an
+  agreement was signed on paper, and a manager decides on that record. Code older than E05-S11 cannot load an agreement
+  whose version holds such a decision, or a refusal for one of the two reasons that came with it (`RECORD_WRONG`,
+  `OWNER_DENIED`): its detail and every command on it answer 500. Count once every instance has stopped. This must answer
+  0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
+  activation_decision IS NOT NULL AND (paper_outcome IS NOT NULL OR activation_refusal_type IN ('RECORD_WRONG',
+  'OWNER_DENIED'));"`
+  A paper record that nobody has decided on yet does not count: the older code reads that agreement, but it cannot
+  activate it nor end its waiting time, so both wait until the slice is deployed again. The columns stay; they do not
+  disturb the older code.
 - **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
