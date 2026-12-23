@@ -4,7 +4,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Size;
 import vn.sunvibe.survey.core.domain.model.checklist.FieldState;
-import vn.sunvibe.survey.core.domain.policy.checklist.TemplateV1Rules;
 
 import java.util.List;
 
@@ -18,7 +17,7 @@ public record ChecklistHazardListFieldInput(
         FieldState state,
         @JsonProperty(required = true)
         @Schema(nullable = true, description = "Present exactly when state is VALUE")
-        @Size(max = TemplateV1Rules.MAX_HAZARDS)
+        @Size(max = 30)
         List<ChecklistHazardInput> value,
         @JsonProperty(required = true)
         @Schema(nullable = true, description = "Present exactly when state is NOT_APPLICABLE, 1..500 characters")

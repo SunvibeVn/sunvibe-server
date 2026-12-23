@@ -55,11 +55,6 @@ public final class TemplateV1Rules {
     /** survey-checklist US-1 AC-3: a space code is 1..20 of these characters. */
     private static final Pattern SPACE_CODE = Pattern.compile("[A-Za-z0-9 ._/-]{1,20}");
     public static final int MAX_SPACES = 50;
-    /** Each {@code AmenityCode} at most once at one level. */
-    public static final int MAX_AMENITY_ITEMS = 18;
-    public static final int MAX_OTHER_ITEMS = 20;
-    public static final int MAX_FEES = 10;
-    public static final int MAX_HAZARDS = 30;
     private static final BigDecimal MIN_AREA = new BigDecimal("0.1");
     private static final BigDecimal MAX_AREA = new BigDecimal("99999.9");
 

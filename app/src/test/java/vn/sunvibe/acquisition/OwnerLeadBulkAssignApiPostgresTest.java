@@ -486,6 +486,18 @@ class OwnerLeadBulkAssignApiPostgresTest {
 		return item;
 	}
 
+	/** Request bodies are JSON. */
+	@Test
+	void assignLeads_bodyInAnotherFormat_415() throws Exception {
+		Result result = api.send(api.request(saleLeader, ASSIGNMENTS)
+				.header("Content-Type", "application/yaml")
+				.POST(HttpRequest.BodyPublishers.ofString("assigneeUserId: " + sale2.userId() + "\nleads: []\n"))
+				.build());
+
+		assertEquals(415, result.status(), result.rawBody());
+		assertEquals("MALFORMED_REQUEST", result.body().path("code").asString(), result.rawBody());
+	}
+
 	/** The length of the list is checked before its elements: what follows the first one too many is not looked at. */
 	@Test
 	void assignLeads_listAboveItsMaximum_answersItsLengthOnly() throws Exception {

@@ -23,6 +23,8 @@ import java.util.Set;
 /** The body rules of G4 and G5 (survey-checklist spec 4.6, 4.6.1; BR-16, BR-17, BR-18). */
 final class ConditionSafetyRules {
 
+    static final int MAX_HAZARDS = 30;
+
     private ConditionSafetyRules() {
     }
 
@@ -112,7 +114,7 @@ final class ConditionSafetyRules {
      * with OWNER_REPORTED_FIXED. The report date range needs the chain and is checked at save step 9 (survey-checklist spec A-7).
      */
     private static List<Hazard> hazards(BodyChecker check, String path, List<Hazard> hazards) {
-        if (check.list(path, hazards, TemplateV1Rules.MAX_HAZARDS, "hazards") == null) {
+        if (check.list(path, hazards, MAX_HAZARDS, "hazards") == null) {
             return null;
         }
         Set<String> ids = new HashSet<>();

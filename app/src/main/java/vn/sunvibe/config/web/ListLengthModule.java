@@ -1,5 +1,7 @@
 package vn.sunvibe.config.web;
 
+import java.util.List;
+
 import org.springframework.stereotype.Component;
 
 import jakarta.validation.constraints.Size;
@@ -21,9 +23,10 @@ import tools.jackson.databind.type.CollectionType;
 /**
  * The length of a list is checked before its elements (api-controller.md): a list with {@code @Size(max = n)} in a request
  * body is read up to its element n + 1, and the rest of it is passed over. That one element more is what the length check
- * needs to refuse the list, so a list within its limit is read whole and a longer one keeps its 400.
+ * needs to refuse the list, so a list within its limit is read whole and a longer one is refused with 400.
  * <p>
- * Boot adds the module to the application's JSON mapper, so it holds for the strict converters built from that mapper too.
+ * Boot adds the module to the application's JSON mapper, so it holds for the strict converters built from that mapper too,
+ * and {@link JsonBodiesConfig} lets no other converter read a body.
  * The annotation must be one something checks: {@code @Valid} on the body, or the rules of the domain as for the survey
  * checklist. {@code RequestListLengthTest} holds that for every body.
  */
@@ -36,12 +39,14 @@ public class ListLengthModule extends SimpleModule {
             @Override
             public ValueDeserializer<?> modifyCollectionDeserializer(DeserializationConfig config, CollectionType type,
                     BeanDescription.Supplier bean, ValueDeserializer<?> deserializer) {
-                return new LimitedList(deserializer, type, Integer.MAX_VALUE);
+                // The size of a set is that of its distinct elements, which only the whole of it tells
+                return List.class.isAssignableFrom(type.getRawClass())
+                        ? new LimitedList(deserializer, type, Integer.MAX_VALUE) : deserializer;
             }
         });
     }
 
-    /** Knows its limit once it is asked for the list of a property; without one it reads as before. */
+    /** Knows its limit once it is asked for the list of a property; without one the whole list is read. */
     private static final class LimitedList extends DelegatingDeserializer {
 
         private final JavaType listType;

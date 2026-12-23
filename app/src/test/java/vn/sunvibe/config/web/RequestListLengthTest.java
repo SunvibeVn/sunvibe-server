@@ -3,18 +3,22 @@ package vn.sunvibe.config.web;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
-import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -24,11 +28,13 @@ import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.MethodParameter;
+import org.springframework.http.HttpEntity;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -40,13 +46,17 @@ import jakarta.validation.constraints.Size;
 /**
  * The length of a list is checked before its elements, for every request body of the API (api-controller.md): each list
  * states its maximum, the converters of Spring MVC read no more than one element above it, and a check refuses the list.
- * The bodies come from the controllers, so a new one is held to this without an entry here.
+ * Bodies are JSON, the one format those converters are built for. The bodies come from the controllers, so a new one is
+ * held to this without an entry here; a shape this test does not know turns it red.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class RequestListLengthTest {
 
-	/** Refused by the rules of the domain, not by {@code @Valid}: {@code ChecklistListLimitsTest} holds each of them. */
+	/**
+	 * Refused by the survey module itself, not by {@code @Valid}: {@code ChecklistListLimitsTest} holds each list of a
+	 * group, {@code SurveyChecklistReviewDecideTest} the marks of a decision.
+	 */
 	private static final List<String> REFUSED_BY_THE_DOMAIN = List.of("ChecklistDecisionRequest.rejectedEvidence",
 			"ChecklistSaveAmenitiesRequest.content.otherItems", "ChecklistSaveAmenitiesRequest.content.sharedItems",
 			"ChecklistSaveAmenitiesRequest.content.spaces", "ChecklistSaveAmenitiesRequest.content.spaces.items",
@@ -54,6 +64,9 @@ class RequestListLengthTest {
 			"ChecklistSaveIdentificationRequest.content.spaces", "ChecklistSavePartsRequest.content.spaces",
 			"ChecklistSaveSafetyRequest.content.hazards.value", "ChecklistSaveTermsRequest.content.common.otherFees.value",
 			"ChecklistSaveTermsRequest.content.spaces", "ChecklistSaveTermsRequest.content.spaces.spaceFees.value");
+
+	private static final Set<Class<?>> SCALARS = Set.of(String.class, Boolean.class, Integer.class, Long.class,
+			Double.class, BigDecimal.class);
 
 	@Autowired
 	private RequestMappingHandlerMapping requestMappingHandlerMapping;
@@ -75,6 +88,28 @@ class RequestListLengthTest {
 				.containsExactlyInAnyOrderElementsOf(REFUSED_BY_THE_DOMAIN);
 	}
 
+	/** A converter of another format has a mapper of its own, which knows no maximum and none of the strict settings. */
+	@Test
+	void everyBody_isReadAsJsonOnly() {
+		Set<String> others = new TreeSet<>();
+		for (MethodParameter parameter : bodies()) {
+			Class<?> body = parameter.getParameterType();
+			for (HttpMessageConverter<?> converter : adapter.getMessageConverters()) {
+				for (MediaType type : converter.getSupportedMediaTypes(body)) {
+					MediaType concrete = type.isConcrete() ? type : MediaType.valueOf("application/x-any");
+					if (converter.canRead(body, concrete) && !isJson(concrete)) {
+						others.add(converter.getClass().getSimpleName() + " reads " + concrete);
+					}
+				}
+			}
+		}
+		assertThat(others).isEmpty();
+	}
+
+	private static boolean isJson(MediaType type) {
+		return type.getSubtype().equals("json") || type.getSubtype().endsWith("+json");
+	}
+
 	/** One test per list, named by its body and path. */
 	@TestFactory
 	Stream<DynamicTest> list_isReadWholeUpToItsMaximum_andOneElementFurther() {
@@ -86,7 +121,7 @@ class RequestListLengthTest {
 			if (list.validated()) {
 				assertThat(validator.validate(over).stream()
 						.filter(violation -> violation.getConstraintDescriptor().getAnnotation() instanceof Size)
-						.map(violation -> violation.getPropertyPath().toString()).toList())
+						.map(violation -> violation.getPropertyPath().toString().replaceAll("\\[\\d*]", "")).toList())
 						.contains(String.join(".", list.path()));
 			}
 		}));
@@ -104,50 +139,71 @@ class RequestListLengthTest {
 
 	private Stream<BodyList> lists() {
 		Map<String, BodyList> found = new TreeMap<>();
-		for (HandlerMethod handler : requestMappingHandlerMapping.getHandlerMethods().values()) {
-			for (MethodParameter parameter : handler.getMethodParameters()) {
-				if (parameter.hasParameterAnnotation(RequestBody.class)) {
-					List<BodyList> lists = new ArrayList<>();
-					collect(parameter.getParameterType(), parameter.getParameterType(), List.of(),
-							parameter.hasParameterAnnotation(Valid.class), lists);
-					lists.forEach(list -> found.put(list.name(), list));
-				}
-			}
+		for (MethodParameter parameter : bodies()) {
+			List<BodyList> lists = new ArrayList<>();
+			collect(parameter.getParameterType(), parameter.getGenericParameterType(), List.of(),
+					parameter.hasParameterAnnotation(Valid.class), lists);
+			lists.forEach(list -> found.put(list.name(), list));
 		}
 		assertThat(found).isNotEmpty();
 		return found.values().stream();
 	}
 
-	private static void collect(Class<?> body, Class<?> type, List<String> path, boolean validated,
-			List<BodyList> lists) {
-		if (!type.isRecord()) {
-			return;
-		}
-		for (RecordComponent component : type.getRecordComponents()) {
-			List<String> at = Stream.concat(path.stream(), Stream.of(component.getName())).toList();
-			Class<?> raw = component.getType();
-			assertThat(raw.isArray() || Map.class.isAssignableFrom(raw))
-					.as(body.getSimpleName() + "." + String.join(".", at) + " is a list or an object").isFalse();
-			if (Collection.class.isAssignableFrom(raw)) {
-				Size size = annotation(component, Size.class);
-				lists.add(new BodyList(body, at, size == null || size.max() == Integer.MAX_VALUE ? null : size.max(),
-						validated));
-				collect(body, elementType(component), at, validated, lists);
-			} else {
-				collect(body, raw, at, validated, lists);
+	private List<MethodParameter> bodies() {
+		List<MethodParameter> bodies = new ArrayList<>();
+		for (HandlerMethod handler : requestMappingHandlerMapping.getHandlerMethods().values()) {
+			for (MethodParameter parameter : handler.getMethodParameters()) {
+				assertThat(HttpEntity.class.isAssignableFrom(parameter.getParameterType())
+						|| parameter.hasParameterAnnotation(RequestPart.class))
+						.as(handler + " takes its body as a @RequestBody").isFalse();
+				if (parameter.hasParameterAnnotation(RequestBody.class)) {
+					bodies.add(parameter);
+				}
 			}
 		}
+		assertThat(bodies).isNotEmpty();
+		return bodies;
 	}
 
-	private static <A extends Annotation> A annotation(RecordComponent component, Class<A> type) {
-		Method accessor = component.getAccessor();
-		return accessor.getAnnotation(type);
+	/** Every member down to the scalars; a type outside the shapes named here is refused, not passed over. */
+	private static void collect(Class<?> body, Type type, List<String> path, boolean validated, List<BodyList> lists) {
+		Class<?> raw = raw(type);
+		String name = body.getSimpleName() + "." + String.join(".", path);
+		if (raw == Optional.class) {
+			collect(body, argument(type), path, validated, lists);
+		} else if (raw.isRecord()) {
+			for (RecordComponent component : raw.getRecordComponents()) {
+				List<String> at = Stream.concat(path.stream(), Stream.of(component.getName())).toList();
+				if (component.getType() == List.class) {
+					Size size = component.getAccessor().getAnnotation(Size.class);
+					lists.add(new BodyList(body, at,
+							size == null || size.max() == Integer.MAX_VALUE ? null : size.max(), validated));
+					collect(body, argument(component.getGenericType()), at, validated, lists);
+				} else {
+					collect(body, component.getGenericType(), at, validated, lists);
+				}
+			}
+		} else if (path.isEmpty() && raw.getPackageName().startsWith("vn.sunvibe.")) {
+			// A body that is an ordinary class: its fields, none of them a list
+			for (Field field : raw.getDeclaredFields()) {
+				if (!Modifier.isStatic(field.getModifiers())) {
+					collect(body, field.getGenericType(), List.of(field.getName()), validated, lists);
+				}
+			}
+		} else {
+			assertThat(raw.isPrimitive() || raw.isEnum() || SCALARS.contains(raw)
+					|| raw.getPackageName().equals("java.time"))
+					.as(name + " (" + type + ") is a scalar, a record or a List of them").isTrue();
+		}
 	}
 
-	private static Class<?> elementType(RecordComponent component) {
-		Type element = ((ParameterizedType) component.getGenericType()).getActualTypeArguments()[0];
-		return element instanceof ParameterizedType parameterized ? (Class<?>) parameterized.getRawType()
-				: (Class<?>) element;
+	private static Class<?> raw(Type type) {
+		return type instanceof ParameterizedType parameterized ? (Class<?>) parameterized.getRawType()
+				: (Class<?>) type;
+	}
+
+	private static Type argument(Type type) {
+		return ((ParameterizedType) type).getActualTypeArguments()[0];
 	}
 
 	// ==================== one body, read as Spring MVC reads it ====================
@@ -174,15 +230,17 @@ class RequestListLengthTest {
 	/** Every member is null but those on the path; the last of them is a list of that many elements. */
 	private static String object(Class<?> type, List<String> path, int elements) {
 		return Stream.of(type.getRecordComponents()).map(component -> {
+			Type member = component.getType() == Optional.class ? argument(component.getGenericType())
+					: component.getGenericType();
 			String value;
 			if (path.isEmpty() || !component.getName().equals(path.getFirst())) {
-				value = component.getType() == boolean.class ? "false" : component.getType().isPrimitive() ? "0" : "null";
-			} else if (!Collection.class.isAssignableFrom(component.getType())) {
-				value = object(component.getType(), path.subList(1, path.size()), elements);
+				value = member == boolean.class ? "false" : component.getType().isPrimitive() ? "0" : "null";
+			} else if (raw(member) != List.class) {
+				value = object(raw(member), path.subList(1, path.size()), elements);
 			} else if (path.size() == 1) {
-				value = "[" + String.join(",", Collections.nCopies(elements, element(elementType(component)))) + "]";
+				value = "[" + String.join(",", Collections.nCopies(elements, element(raw(argument(member))))) + "]";
 			} else {
-				value = "[" + object(elementType(component), path.subList(1, path.size()), elements) + "]";
+				value = "[" + object(raw(argument(member)), path.subList(1, path.size()), elements) + "]";
 			}
 			return "\"" + component.getName() + "\":" + value;
 		}).collect(Collectors.joining(",", "{", "}"));
@@ -201,8 +259,8 @@ class RequestListLengthTest {
 			Object owner = value instanceof List<?> outer ? outer.getFirst() : value;
 			Method accessor = owner.getClass().getMethod(name);
 			accessor.setAccessible(true);
-			value = accessor.invoke(owner);
+			value = accessor.invoke(owner) instanceof Optional<?> optional ? optional.orElseThrow() : accessor.invoke(owner);
 		}
-		return ((Collection<?>) value).size();
+		return ((List<?>) value).size();
 	}
 }
