@@ -94,6 +94,23 @@ class DuplicateSignalTest {
         assertEquals("A1205", DuplicateSignal.normalizedCode(" a-12.05 "));
     }
 
+    /** SV-248: a code with Vietnamese letters keeps them, and its marks tell two flats apart. */
+    @Test
+    void normalizedCode_vietnameseLetters_areKept() {
+        assertEquals("PHÒNG101", DuplicateSignal.normalizedCode("phòng 101"));
+        assertEquals("ĐÔI2", DuplicateSignal.normalizedCode("Đôi-2"));
+    }
+
+    @Test
+    void signal_apartmentsWithVietnameseCodes_meetOnlyOnTheSameCode() {
+        assertEquals(Optional.of(CaseSignal.ADDRESS), DuplicateSignal.hit(
+                place(AssetType.APARTMENT, "1 bach dang", null, null, "Phòng 101"),
+                place(AssetType.APARTMENT, "1 bach dang", null, null, "PHÒNG-101")));
+        assertEquals(Optional.empty(), DuplicateSignal.hit(
+                place(AssetType.APARTMENT, "1 bach dang", null, null, "Tầng trệt"),
+                place(AssetType.APARTMENT, "1 bach dang", null, null, "Tầng trên")));
+    }
+
     private static Place place(AssetType type, String address, Double latitude, Double longitude, String... codes) {
         return new Place(type, address, latitude, longitude, Set.of(codes));
     }

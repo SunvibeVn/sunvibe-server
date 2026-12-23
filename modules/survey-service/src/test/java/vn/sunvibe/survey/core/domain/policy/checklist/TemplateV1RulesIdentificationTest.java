@@ -201,6 +201,15 @@ class TemplateV1RulesIdentificationTest {
                 "content.spaces.1.code");
     }
 
+    /** Every character a code could hold before SV-248 is still kept as typed. */
+    @Test
+    void spaces_codeOfPlainCharacters_isKeptAsTyped() {
+        for (String code : List.of("A1", "p.101", "B_2/3-4", "Can ho 12", "ABCDEFGHIJKLMNOPQRST", "uvwxyzUVWXYZ",
+                "9876543210")) {
+            assertEquals(code, codeOf(code), code);
+        }
+    }
+
     /** Review Focus 5: a Vietnamese space code is refused with the allowed characters. */
     @Test
     void identification_codeWithVietnameseLetters_isRefused() {
@@ -343,6 +352,13 @@ class TemplateV1RulesIdentificationTest {
     private static SourcedField<ObservedLocation> sourced(ChecklistSource source, LocalDate confirmedOn,
                                                           String receiver, String relay) {
         return new SourcedField<>(FieldState.VALUE, ADDRESS, null, source, confirmedOn, receiver, relay);
+    }
+
+    /** The code as it is stored when the only space is sent with this one. */
+    private static String codeOf(String typed) {
+        IdentificationContent stored = (IdentificationContent) TemplateV1Rules.checkAndNormalise(
+                withSpaces(RentalScope.WHOLE, observedSpace(SPACE_1, typed)), TODAY);
+        return stored.spaces().get(0).code();
     }
 
     static void assertPaths(GroupContent content, String... expected) {
