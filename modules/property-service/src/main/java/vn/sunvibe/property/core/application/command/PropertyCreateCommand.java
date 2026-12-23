@@ -12,6 +12,7 @@ import java.util.List;
  * Represents the command to create a new property.
  * Created from PropertyCreateRequest by the Controller.
  * Handled by PropertyCreateUseCase.
+ * Its text names the caller only: the rest is what the client typed (SV-103).
  */
 public record PropertyCreateCommand(
         // ==================== Basic Information ====================
@@ -93,6 +94,11 @@ public record PropertyCreateCommand(
                 district != null && !district.isBlank();
     }
 
+    @Override
+    public String toString() {
+        return "PropertyCreateCommand[by " + actorUserId + "]";
+    }
+
     /**
      * Record DTO cho image data
      */
@@ -107,6 +113,11 @@ public record PropertyCreateCommand(
             if (displayOrder == null) {
                 displayOrder = 0;
             }
+        }
+
+        @Override
+        public String toString() {
+            return "ImageData[]";
         }
     }
 }

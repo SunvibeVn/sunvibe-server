@@ -10,7 +10,8 @@ import java.util.List;
  * DTO - PropertyCreateRequest (Record)
  * <p>
  * Immutable data carrier for the create property request.
- * Records automatically generate: constructor, getters, equals, hashCode, toString.
+ * Its text names no value, nor does an image's: Spring MVC prints the body it read at DEBUG, and a title, a caption or an
+ * address is the client's (SV-103).
  */
 public record PropertyCreateRequest(
         @NotBlank(message = "PropertyCode cannot be null")
@@ -117,6 +118,11 @@ public record PropertyCreateRequest(
                 ruleCategories, amenityTypes, images);
     }
 
+    @Override
+    public String toString() {
+        return "PropertyCreateRequest[]";
+    }
+
     /**
      * Record DTO cho image request
      */
@@ -139,6 +145,11 @@ public record PropertyCreateRequest(
             if (displayOrder == null) {
                 displayOrder = 0;
             }
+        }
+
+        @Override
+        public String toString() {
+            return "PropertyImageRequest[]";
         }
     }
 }
