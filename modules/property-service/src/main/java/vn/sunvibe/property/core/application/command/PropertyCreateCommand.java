@@ -117,7 +117,7 @@ public record PropertyCreateCommand(
 
         @Override
         public String toString() {
-            return "ImageData[]";
+            return "ImageData[hidden]";
         }
     }
 }

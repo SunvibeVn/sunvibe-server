@@ -24,6 +24,7 @@ import vn.sunvibe.property.core.domain.model.property.vo.PropertyCode;
 import vn.sunvibe.property.core.presentation.converter.PropertyCreateRequestConverter;
 import vn.sunvibe.property.core.presentation.converter.PropertyCreateResponseConverter;
 import vn.sunvibe.property.core.presentation.dto.request.PropertyCreateRequest;
+import vn.sunvibe.property.core.presentation.dto.response.PropertyCreateResponse;
 import vn.sunvibe.property.core.testsupport.InMemoryPropertyDomainRepository;
 import vn.sunvibe.shared.security.AuthenticatedUser;
 
@@ -142,7 +143,7 @@ class PropertyCreateLogTest {
         assertEquals("Property code already exists.", thrown.getMessage());
     }
 
-    /** Spring MVC prints the body it read at DEBUG. */
+    /** Spring MVC prints the body it read, and the one it writes, at DEBUG. */
     @Test
     void requestAndCommand_toString_holdNoTextOfTheClient() {
         PropertyCreateRequest.PropertyImageRequest image = new PropertyCreateRequest.PropertyImageRequest(
@@ -153,10 +154,19 @@ class PropertyCreateLogTest {
         PropertyCreateCommand command = new PropertyCreateRequestConverter().toCommand(typed,
                 "01CALLER000000000000000000");
 
-        assertEquals("PropertyCreateRequest[]", typed.toString());
-        assertEquals("PropertyImageRequest[]", image.toString());
+        assertEquals("PropertyCreateRequest[hidden]", typed.toString());
+        assertEquals("PropertyImageRequest[hidden]", image.toString());
         assertEquals("PropertyCreateCommand[by 01CALLER000000000000000000]", command.toString());
-        assertEquals("ImageData[]", command.images().get(0).toString());
+        assertEquals("ImageData[hidden]", command.images().get(0).toString());
+    }
+
+    @Test
+    void response_toString_namesTheIdOnly() {
+        PropertyCreateResponse response = new PropertyCreateResponse("01PROPERTY0000000000000000", CODE, TITLE, TITLE,
+                TITLE, TITLE, TITLE, TITLE, TITLE, "STUDIO", 1, 1, 35.0, new BigDecimal("5000000"),
+                new BigDecimal("5000000"), 6, "DRAFT", TITLE, null, "01CALLER000000000000000000", 0, 0, 0, "Created");
+
+        assertEquals("PropertyCreateResponse[01PROPERTY0000000000000000]", response.toString());
     }
 
     private List<ILoggingEvent> errors() {

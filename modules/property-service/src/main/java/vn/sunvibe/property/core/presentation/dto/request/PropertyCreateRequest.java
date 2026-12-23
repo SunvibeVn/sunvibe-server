@@ -120,7 +120,7 @@ public record PropertyCreateRequest(
 
     @Override
     public String toString() {
-        return "PropertyCreateRequest[]";
+        return "PropertyCreateRequest[hidden]";
     }
 
     /**
@@ -149,7 +149,7 @@ public record PropertyCreateRequest(
 
         @Override
         public String toString() {
-            return "PropertyImageRequest[]";
+            return "PropertyImageRequest[hidden]";
         }
     }
 }
