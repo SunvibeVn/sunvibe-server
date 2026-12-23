@@ -184,6 +184,25 @@ class OwnerIntakeRequestValidationTest {
         assertEquals(Set.of("email"), fields);
     }
 
+    /** The message of an address of up to 254 characters that is refused, whichever rule refuses it. */
+    @Test
+    void validate_malformedEmail_reportsTheFormatMessage() {
+        for (String email : List.of("lan", "lan@", "@b.vn", "a@b", "a b@c.vn", "a@b c.vn", ".a@b.vn", "a@-b.vn",
+                "a@b..vn", "a@b.vn.", "a".repeat(65) + "@b.vn", "a@" + "b".repeat(64) + ".vn",
+                "a@" + "\u00E9".repeat(200) + ".vn")) {
+            assertEquals(Set.of("Email is not a valid email address."),
+                    messagesOn("email", VALIDATOR.validate(valid().with(x -> x.email = email).build())), email);
+        }
+    }
+
+    @Test
+    void validate_unusualButWellFormedEmail_isAccepted() {
+        for (String email : List.of("", "\"lan nguyen\"@b.vn", "l\u00E0n@b.vn", "lan@b\u00E9.vn", "lan@\u0111\u00E0.vn",
+                "a@1.2.3.4", "a".repeat(64) + "@b.vn", "a@" + "b".repeat(63) + ".vn")) {
+            assertEquals(Set.of(), fields(valid().with(x -> x.email = email).build()), email);
+        }
+    }
+
     @Test
     void validate_refusedEmails_reportEmail() {
         for (String email : List.of("lan", "lan@", "@b.vn", "a@b", "a@b.vn@", "a@a" + ".a".repeat(7_000))) {
