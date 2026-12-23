@@ -18,6 +18,7 @@ record OwnerNoticeText(String subject, String sentence, String closing) {
             .withZone(ZoneId.of("Asia/Ho_Chi_Minh"));
     private static final String IF_NOT_YOU = "If this was not you, contact 43space and change your password.";
     private static final String IF_NOT_EXPECTED = "If you did not expect this, contact 43space.";
+    private static final String IF_NOT_RIGHT = "If this is not right, contact 43space.";
 
     static OwnerNoticeText of(String kind) {
         return switch (OwnerNoticeKind.valueOf(kind)) {
@@ -35,6 +36,9 @@ record OwnerNoticeText(String subject, String sentence, String closing) {
             case AGREEMENT_ACTIVATED -> new OwnerNoticeText("A brokerage agreement is in effect",
                     "A brokerage agreement you confirmed was signed and activated by 43space."
                             + " Sign in to your 43space account to read it.", IF_NOT_EXPECTED);
+            // property-create BR-30 (paper-owner spec 9.1): staff recorded it, so nothing about the account or its password.
+            case OWNER_WITHDRAWAL_RECORDED -> new OwnerNoticeText("A property withdrawal was recorded",
+                    "43space recorded that you withdrew a property.", IF_NOT_RIGHT);
         };
     }
 
