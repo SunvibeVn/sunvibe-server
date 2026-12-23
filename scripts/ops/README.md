@@ -297,17 +297,18 @@ else within 60 minutes.
 **Cannot be undone:** what visitors and search engines copied. Before a server rollback below E06-S7: section 7, "The
 public read after a rollback".
 
-## E. Listing photos on (SV-390, SV-393); only in releases that hold E06-S12
+## E. Listing photos on (SV-390, SV-393); only in releases that hold E06-S13
 
-On 2026-12-22 this code is on `staging` and not on `main`: `q listing-photos-status.sql` prints
-`listing_photo_tables|missing` on a release without it, and then there is nothing to turn on.
+`q listing-photos-status.sql` prints `listing_photo_tables|missing` on a release without listing photos, and then there
+is nothing to turn on.
 
-**Before the deploy that brings it.** The same query: `survey_media_variants` is at most 1,000,000. `V202612211105`
+**Before the deploy that brings E06-S12.** The same query: `survey_media_variants` is at most 1,000,000. `V202612211105`
 builds a plain index on that table, and new photo copies wait meanwhile; above that number the owner decides first.
 
 **Conditions:**
 
-- **Every instance runs that release and no older one can come back.** An older one cannot read the new photo states.
+- **Every instance runs E06-S13 or a later version, and no older one can come back** (section 7, "One version before
+  listing photo uploads are turned on").
 - Two private buckets of the listing's own, with a quarantine that expires after one day, and an access key that reaches
   only them. The API does not start when a bucket or the key is the survey's.
 - The release holds the fix of SV-396 (none does on 2026-12-22): the clean-up of listing photos deletes every stored
@@ -343,8 +344,9 @@ and networks (section 7, "The two image processors apart").
 
 **Go back.** `APP_LISTING_MEDIA_UPLOADENABLED=false` and restart. Wait until `received_not_finished` is 0, then
 `APP_LISTING_MEDIA_PROCESSINGENABLED=false` and restart: turned off first, processing leaves photos that end as failed
-after 50 minutes. A run that is working when the API stops goes on with further photos (SV-393), so stop the API only at
-0 as well. After a restore of the database, keep uploads and processing off and `APP_LISTING_MEDIA_STORE` at `none`
+after 50 minutes. When the API stops, it begins no further photo and gives the one in hand 10 seconds. What is left waits
+for the next start and fails once it is 50 minutes old, so wait for 0 before a longer stop too. After a restore of the
+database, keep uploads and processing off and `APP_LISTING_MEDIA_STORE` at `none`
 until the stored keys were compared with the rows: section 4 covers survey photos only.
 
 **Cannot be undone:** with `photo_rows` above 0 no server older than E06-S11 runs on this database again, with
@@ -613,6 +615,36 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      rollback all three must be 0: `SELECT (SELECT count(*) FROM survey_checklist_requalifications) AS rows, (SELECT count(*) FROM
      survey_checklists WHERE requalified_at IS NOT NULL) AS marks, (SELECT count(*) FROM owner_lead_activities WHERE
      type = 'REQUALIFICATION_MARKED') AS history;`
+- **The deploy of the photo review (`V202612221000` to `V202612221007`; listing-publish E06-S13; SV-424):** stop every
+  old API instance before the new one starts; no overlap. Code older than E06-S13 cannot read what the new code writes
+  ("Listing photos before a rollback below E06-S13" below), and it asks neither for the health of the intake nor for the
+  mark of a photo. The files add columns, checks, one index and two tables; each waits at most 5 s for a lock, then it
+  rolls back, and a restart retries it. `V202612221001` builds its index while writes to `listing_revision_photos` wait.
+  The run times were not measured. A first start on an empty database needs step 2 only.
+  1. After the stop, before the start: `SELECT count(*) FROM listing_revision_photos;`. The index was judged short to
+     build because this table holds a few test photos at most. If it holds many, take the build time to the owner first.
+  2. After the start: `files` must be 8, `not_validated` 0, `cover_index` 1 and `health_rows` 1:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM flyway_schema_history WHERE success AND
+     version BETWEEN '202612221000' AND '202612221007') AS files, (SELECT count(*) FROM pg_constraint WHERE NOT
+     convalidated) AS not_validated, (SELECT count(*) FROM pg_index WHERE indexrelid =
+     'uq_listing_revision_photos_cover'::regclass AND indisvalid AND indisunique) AS cover_index, (SELECT count(*) FROM
+     listing_media_health) AS health_rows;"`
+     The health row starts paused with `NOT_STARTED`; the first clean sweep opens the intake (the health entry below).
+- **A deploy that stops at a `VALIDATE CONSTRAINT` file** (`V202611201102`, `V202611230901` and every other file of that
+  kind; SV-333, SV-337): the start fails with `check constraint "<name>" of relation "<table>" is violated by some row`
+  (23514). A lock timeout (55P03) is not this case: start again. The failed file rolled back and is not in the history;
+  the files before it stay applied. So the rule already refuses every new row that breaks it, and every change of an old
+  row that leaves it broken; only the old rows were not proven. No such row is known, and an empty database has none.
+  1. Do not start the new instance again yet, and edit neither the file, the constraint nor `flyway_schema_history`. The
+     release before may serve meanwhile only where this section allows it on the newer schema.
+  2. Read the rules that are not validated:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass AS table_name, conname,
+     pg_get_constraintdef(oid) AS rule FROM pg_constraint WHERE NOT convalidated ORDER BY 1, 2;"`
+  3. Find the rows that break the named one: `SELECT id FROM <table> WHERE NOT (<what stands in its CHECK>);`, with the
+     table's own key where it has no `id`. A rule that comes to NULL holds, so this finds exactly the failing rows.
+  4. Take the rows to the owner: which code wrote them, and what is true of them. A new migration file does not help this
+     database, because it would run after the file that fails. Correct the rows as decided, in one transaction with the
+     query of step 3 at its end, which must find none; then start the new instance, which runs the file again.
 - **The processor at start-up:** each API instance retries the processor self-probe every 5 s for about a minute
   before it records a PROCESSOR pause and runs without a worker. The worker then starts by itself, with no restart,
   within a minute of the first processor probe of that instance that passes; the log says `this instance now
@@ -626,10 +658,20 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
   nothing.
+  The same step follows a rollback below E07-S3: that code writes the rows without `visited_on` (`V202612121000`). Delete
+  after the last older instance has stopped and before the first new one starts:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM listing_public_fingerprints;"`
+  Then this must answer 0:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_public_fingerprints;"`
 - **Pause and urgent unpublish after a rollback** (listing-publish E06-S8 spec section 5.5): code older than E06-S8 has
   no command that leaves Paused or Urgently unpublished (its put live answers `reasons.LISTING_STATE`); resume or
   reinstate such listings before the rollback; code from E06-S9 on archives them with the agreement's end or by a
   person. The two tables `listing_pauses` and `listing_takedowns` stay; nothing reads them in the older code.
+  Read this before the rollback, while the newer code still runs, and once more when every instance has stopped:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT state, count(*) FROM listings WHERE state IN ('PAUSED',
+  'URGENTLY_UNPUBLISHED') GROUP BY state ORDER BY state;"`
+  No row is the aim. A listing that stays in it is off the website until the slice is deployed again; its record is then
+  still open and it can be resumed or reinstated as before, so the deploy after the rollback needs no step.
 - **The archive and the takedown mark after a rollback** (listing-publish E06-S9 spec section 5.5): code older than
   E06-S9 reads `ARCHIVED` as before and never reads `listing_archives` or `listing_takedown_handlings`, but it does not
   refuse an approval of a marked listing. Before the rollback, list the open marks with
