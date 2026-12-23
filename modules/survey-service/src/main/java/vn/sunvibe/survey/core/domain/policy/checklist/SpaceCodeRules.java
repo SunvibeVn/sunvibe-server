@@ -9,8 +9,8 @@ import java.util.regex.Pattern;
 
 /**
  * The code of a surveyed space: what it may hold, and when two codes are one (survey-checklist US-1 AC-3, SV-248,
- * SV-445). The code is kept as typed, in NFC and trimmed; only {@link #key} folds it. The web app holds the same rule and
- * tests it with the same table ({@code checklist/space-codes.json} of the tests).
+ * SV-445). The code is kept as typed, in NFC and trimmed; only {@link #key} folds it. The cases are the table
+ * {@code checklist/space-codes.json} of the tests, which is written for the web app's test as well.
  */
 final class SpaceCodeRules {
 
@@ -27,6 +27,7 @@ final class SpaceCodeRules {
             + "ÀÁÂÃÈÉÊÌÍÒÓÔÕÙÚÝàáâãèéêìíòóôõùúýĂăĐđĨĩŨũƠơƯưẠ-ỹ-]{1," + MAX_CODE + "}");
     private static final Pattern LETTER_OR_DIGIT = Pattern.compile("[\\p{L}\\p{N}]");
     private static final Pattern SPACES = Pattern.compile(" +");
+    private static final Pattern SEPARATORS = Pattern.compile("[._/-]");
     /** The five Vietnamese tone marks; the hat, breve and horn make another letter and are not among them. */
     private static final Pattern TONES = Pattern.compile("[\\u0300\\u0301\\u0303\\u0309\\u0323]");
     /** Vowels in a row with their marks, in lower-case NFD. */
@@ -48,7 +49,7 @@ final class SpaceCodeRules {
             return null;
         }
         if (holdsPhoneNumber(code)) {
-            check.add(path, path + " must not contain a phone number.");
+            check.add(path, path + " looks like it holds a phone number: write a shorter code.");
             return null;
         }
         return code;
@@ -71,10 +72,10 @@ final class SpaceCodeRules {
     }
 
     /**
-     * In a code {@code /} and {@code _} separate digits as a space does, which finds every number the code as typed holds
-     * and more. Free text keeps the narrower rule of the detector: dates and ranges are written with a slash there.
+     * In a code every separator stands between digits as a space does, so a room number beside a phone number does not
+     * hide it. This finds every number the code as typed holds. Free text keeps the detector's own rule.
      */
     private static boolean holdsPhoneNumber(String code) {
-        return PhoneNumberDetector.containsVietnamesePhoneNumber(code.replace('/', ' ').replace('_', ' '));
+        return PhoneNumberDetector.containsVietnamesePhoneNumber(SEPARATORS.matcher(code).replaceAll(" "));
     }
 }

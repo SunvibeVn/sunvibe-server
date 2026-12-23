@@ -29,13 +29,13 @@ import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.observedSpace;
 
 /**
  * SV-445: when two space codes are one, and what a code needs. The cases are {@code checklist/space-codes.json}, a
- * table the web app's test uses word for word: a change of it is a change of both.
+ * table written for the web app's test too: a change of it is a change of both.
  */
 class SpaceCodeRulesTest {
 
     private static final JsonNode TABLE = table();
     private static final Map<String, String> MESSAGES = Map.of(
-            "phone", " must not contain a phone number.",
+            "phone", " looks like it holds a phone number: write a shorter code.",
             "noLetterOrDigit", " must hold at least one letter or digit.");
     /** The vowels a tone mark can stand on, and the five tone marks. */
     private static final String VOWELS = "aăâeêioôơuưy";
