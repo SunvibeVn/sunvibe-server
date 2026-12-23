@@ -9,9 +9,12 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -39,8 +42,10 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(OutputCaptureExtension.class)
 class FormBodyApiTest {
 
+	private static final String LOGIN = "/api/v1/auth/login";
 	private static final String FORM = "Content-Type: application/x-www-form-urlencoded";
 	private static final String ORIGIN = "Origin: http://localhost:3000";
 
@@ -63,6 +68,23 @@ class FormBodyApiTest {
 		api = new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ulidGenerator);
 	}
 
+	/** The same answer as for any other body that is not JSON, and no line of the log. */
+	@Test
+	void form_whateverTheFieldNames_isAnsweredLikeAnyBodyThatIsNotJson(CapturedOutput output) throws Exception {
+		Answer text = post(LOGIN, "Content-Type: text/plain", "field=1");
+
+		for (String form : List.of("username=a&password=b", "field%0AName=1", "field%C2%85Name=1", "")) {
+			Answer answer = post(LOGIN, FORM, form);
+
+			assertEquals(415, answer.status(), answer.body());
+			assertEquals(withoutCorrelationId(text), withoutCorrelationId(answer));
+			assertEquals("application/json", answer.header("Accept"));
+			assertEquals("http://localhost:3000", answer.header("Access-Control-Allow-Origin"));
+		}
+		assertEquals(415, text.status());
+		assertThat(output.toString()).doesNotContain("Unexpected error").doesNotContain("Name");
+	}
+
 	/** The operations without a body: what they answer to a form is what they answer to no content type. */
 	@Test
 	void form_operationWithoutABody_isAnsweredAsWithoutAContentType() throws Exception {
@@ -81,6 +103,10 @@ class FormBodyApiTest {
 	@Test
 	void form_withoutAToken_isAnswered401() throws Exception {
 		assertEquals(401, post("/api/v1/me/password/change", FORM, "field%0AName=1").status());
+	}
+
+	private static String withoutCorrelationId(Answer answer) {
+		return answer.body().replaceAll("\"correlationId\":\"[^\"]*\"", "");
 	}
 
 	private Answer postAsNewUser(String path, String contentType, String body) throws Exception {
