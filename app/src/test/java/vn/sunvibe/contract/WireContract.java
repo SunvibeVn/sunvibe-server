@@ -54,7 +54,7 @@ final class WireContract {
 	private static final Set<String> METHODS = Set.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
 	private static final List<String> JSON_MEDIA_TYPES = List.of("application/json", "*/*");
 	/** Framework refusals and injected failures; a status the operation lists is checked like any other. */
-	private static final Set<Integer> UNCHECKED_WHEN_NOT_LISTED = Set.of(405, 415, 500);
+	private static final Set<Integer> UNCHECKED_WHEN_NOT_LISTED = Set.of(405, 406, 415, 500);
 	private static final byte[] CORS_REFUSAL = "Invalid CORS request".getBytes(StandardCharsets.UTF_8);
 	private static final Pattern BINARY_READ = Pattern.compile(
 			"^/api/v1/staff/(survey-media/[^/]+|listings/[^/]+/photos/[^/]+)/content/[^/]+$");

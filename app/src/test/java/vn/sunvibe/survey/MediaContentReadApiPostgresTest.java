@@ -159,6 +159,23 @@ class MediaContentReadApiPostgresTest extends MediaApiTestBase {
 		assertTrue(ranged.headers().firstValue("Accept-Ranges").isEmpty());
 	}
 
+	/** The image is not negotiated, and a refusal is JSON, whatever the header says. */
+	@Test
+	void acceptHeader_changesNeitherTheImageNorARefusal() throws Exception {
+		String id = ready(draft());
+
+		for (String accept : List.of("image/jpeg", "image/avif,image/webp,*/*;q=0.8", "application/json", "text/html")) {
+			HttpResponse<byte[]> image = bytes(sale, id, "preview", Map.of("Accept", accept));
+			HttpResponse<byte[]> refusal = bytes(otherSale, id, "preview", Map.of("Accept", accept));
+
+			assertEquals(200, image.statusCode(), accept);
+			assertEquals("image/jpeg", image.headers().firstValue("Content-Type").orElseThrow(), accept);
+			assertArrayEquals(PREVIEW, image.body(), accept);
+			assertEquals(404, refusal.statusCode(), accept);
+			assertTrue(new String(refusal.body(), StandardCharsets.UTF_8).contains("\"NOT_FOUND\""), accept);
+		}
+	}
+
 	@Test
 	void head_405MethodNotAllowed() throws Exception {
 		String id = ready(draft());
