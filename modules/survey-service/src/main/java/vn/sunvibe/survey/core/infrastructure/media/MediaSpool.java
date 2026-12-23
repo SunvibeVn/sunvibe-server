@@ -337,10 +337,10 @@ public class MediaSpool implements MediaBodySpool {
      * the empty directory: a lock won on a file that is no longer the one at the path guards nothing, so it is given
      * back and the directory and the file are made again, a bounded number of times. Only the time another process
      * holds the lock counts against the wait. Leaves {@link #lock} null when the lock is still held at the end, and
-     * throws the last failure when the directory or the file could not be made.
+     * throws when the directory or the file could not be made, or the file did not stay the same.
      */
     private void lockOwnDirectory(Path lockFile) throws IOException {
-        long heldSince = -1;
+        Long heldSince = null;
         int remade = 0;
         IOException failure = null;
         boolean keyed = fileKey(root) != null;
@@ -383,16 +383,18 @@ public class MediaSpool implements MediaBodySpool {
             }
             long pause;
             if (again) {
+                // only time in which another process held the lock counts against the wait
+                heldSince = null;
                 if (++remade > REMAKE_LIMIT) {
                     if (failure != null) {
                         throw failure;
                     }
-                    return;
+                    throw new IOException("The lock file of the survey media spool does not stay the same file.");
                 }
                 pause = failure == null ? 0 : 10;
             } else {
                 long now = System.nanoTime();
-                if (heldSince < 0) {
+                if (heldSince == null) {
                     heldSince = now;
                 } else if (now - heldSince >= LOCK_WAIT.toNanos()) {
                     return;

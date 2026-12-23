@@ -368,6 +368,24 @@ class MediaSpoolTest {
         assertTrue(Files.isRegularFile(dir.resolve(".lock")));
     }
 
+    /**
+     * SV-106: a lock file that goes or changes at every attempt ends the start as a spool that cannot be prepared, not
+     * as an id in use.
+     */
+    @Test
+    void start_lockFileChangesAtEveryAttempt_failsAsNotPrepared() throws Exception {
+        Path root = temp.resolve("spool");
+        MediaSpool spool = new MediaSpool(root, A, () -> now) {
+            @Override
+            java.nio.channels.FileLock tryLock(java.nio.channels.FileChannel channel, Path file) throws IOException {
+                Files.delete(file);
+                return super.tryLock(channel, file);
+            }
+        };
+
+        assertThrows(java.io.UncheckedIOException.class, spool::start);
+    }
+
     /** SV-106: an instance path that cannot become a directory fails the start at once, with its cause. */
     @Test
     void start_instancePathIsAFile_failsWithItsCause() throws Exception {
