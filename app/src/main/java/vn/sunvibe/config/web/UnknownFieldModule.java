@@ -17,7 +17,8 @@ import tools.jackson.databind.module.SimpleModule;
  * Boot adds the module to the application's JSON mapper, so it holds for the converters built from that mapper too. One
  * that refuses an unknown field sets {@code FAIL_ON_UNKNOWN_PROPERTIES} and {@code FAIL_ON_IGNORED_PROPERTIES} on a
  * rebuilt mapper, not on a reader: reading then stops at the name of the field. With the first alone nothing is changed
- * here, or the field would be ignored. {@code UnknownFieldTest} holds both for every request body.
+ * here, or the field would be ignored. Only the names of the properties count then: a body that needs an alias
+ * ({@code @JsonAlias}) has to add it. {@code UnknownFieldTest} holds both for every request body.
  */
 @Component
 public class UnknownFieldModule extends SimpleModule {
