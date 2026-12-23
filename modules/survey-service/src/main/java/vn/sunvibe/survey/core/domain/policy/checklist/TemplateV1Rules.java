@@ -26,6 +26,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.TemplateV1;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsContent;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsSpace;
 import vn.sunvibe.shared.text.PhoneNumberDetector;
+import vn.sunvibe.survey.core.domain.policy.common.SurveyText;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
