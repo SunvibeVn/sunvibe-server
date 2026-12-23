@@ -354,8 +354,8 @@ with the rows: section 4 covers survey photos only.
 
 **Cannot be undone:** the photos and what people did with them. Before any rollback of the server run the counts of
 section 7, "Listing photos before a rollback below E06-S11", "below E06-S12" and "below E06-S13", for each of these slices
-the older release does not hold. A count above 0 means roll forward. `photo_rows` and `finished_photos` above show the
-first two early; no line of that query shows the third.
+the older release does not hold. A count above 0 means roll forward. In `q listing-photos-status.sql`, `photo_rows` shows
+the first early, and `finished_photos` with `received_not_finished` the second; no line shows the third.
 
 ## 1. Containment order for an incident
 
@@ -646,9 +646,9 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   change of an old row that leaves it broken; only the old rows were not proven. No such row is known, and an empty
   database has none.
   1. Stop the new instance (`docker compose ... stop api`): its restart policy would start it again and again. Edit
-     neither the file, the constraint nor `flyway_schema_history`. The release before may serve until step 4: the new code
-     never ran, so it wrote nothing. Not at the checklist review and the requalification deploys above, which change what
-     that release reads: there the API stays down.
+     neither the file, the constraint nor `flyway_schema_history`. The release before may serve until step 4 when it is
+     above every floor of A2, "Going back": the new code never ran, so it wrote nothing. Not at the checklist review and
+     the requalification deploys above, which change what that release reads: there the API stays down.
   2. Read the rules that are not validated:
      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass AS table_name, conname,
      pg_get_constraintdef(oid) AS rule FROM pg_constraint WHERE NOT convalidated ORDER BY 1, 2;"`
@@ -698,10 +698,11 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_public_fingerprints;"`
 - **Pause and urgent unpublish after a rollback** (listing-publish E06-S8 spec section 5.5): code older than E06-S8 has
   no command that leaves Paused or Urgently unpublished (its put live answers `reasons.LISTING_STATE`). Such a listing is
-  off the website and stays off until the slice is deployed again, so a rollback may leave it as it is. Resume or
-  reinstate one only when its own reason is over, never for the rollback: that can put it on the website again. Code from
-  E06-S9 on archives them with the agreement's end or by a person. The two tables `listing_pauses` and `listing_takedowns`
-  stay; nothing reads them in the older code.
+  off the website and stays off until it is resumed or reinstated after the next deploy of the slice, so a rollback may
+  leave it as it is. Resume or reinstate one only when its own reason is over, never for the rollback: that can put it on
+  the website again. (This replaces the advice of that spec section to do it before the rollback.) Code from E06-S9 on
+  archives them with the agreement's end or by a person. The two tables `listing_pauses` and `listing_takedowns` stay;
+  nothing reads them in the older code.
   Once every instance has stopped, keep the answer of this read, to tell the Sale who ask why they cannot resume:
   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT code, state FROM listings WHERE state IN ('PAUSED',
   'URGENTLY_UNPUBLISHED') ORDER BY state, code;"`
