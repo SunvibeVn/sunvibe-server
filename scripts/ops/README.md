@@ -813,6 +813,16 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      'DEAD' AND consumer = 'listing-unit-advertising') AS dead_rows;"`
   After the deploy the public path answers 404 for every listing until its next put live, resume or reinstatement; the switch
   `app.listing.public-read.enabled` (`LISTING_PUBLIC_READ_ENABLED`) is the owner's and stays as it was.
+- **The free hours of a listing after a rollback** (listing-search E07-S9 spec section 5.5): code older than E07-S9 does
+  not know the feature "free hours" of a revision and of its publication (the column `feature_flexible_hours` of
+  `listing_revisions` and `listing_publications`). A rollback needs no count, no deletion and no other step first: the older
+  code reads and writes both tables as before, and the column stays.
+  - Every row the older code inserts reads "no" for the feature: a publication it puts live, and a revision it starts or
+    copies, also from one that has the feature. A row it only updates keeps its value, a saved draft included.
+  - So a choice can be lost, but no wrong claim appears: the public pages then say nothing about the hours of that
+    listing.
+  - Once the new code is back, a publication gets the choice again at the next put live of a revision that has it. A draft
+    started or copied in between does not have it: staff tick the feature again on that draft before they submit it.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)
 
