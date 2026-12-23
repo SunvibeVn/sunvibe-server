@@ -1,8 +1,11 @@
 package vn.sunvibe.survey.core.testsupport;
 
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.core.application.command.common.BasisInput;
 import vn.sunvibe.survey.core.application.command.checklist.IntakeInput;
@@ -32,6 +35,7 @@ import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.external.lead.ViewerAccess;
+import vn.sunvibe.survey.core.application.usecase.checklist.SurveyChecklistCommandUseCase;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentKind;
 import vn.sunvibe.survey.core.domain.model.appointment.SurveyAppointment;
 import vn.sunvibe.survey.core.domain.model.appointment.SurveyAppointmentId;
@@ -128,6 +132,8 @@ public final class ChecklistServiceHarness {
     public final SurveyRecordReader records;
     public final SurveyStateService surveyStates;
     public final SurveyChecklistCommandService commands;
+    /** {@link #commands} behind its {@code @Transactional} annotations, as Spring calls it. */
+    public final SurveyChecklistCommandUseCase commandsAsBean;
     public final ReviewerExclusionLoader exclusions;
     public final ChecklistReviewReader reviewReader;
     public final SurveyChecklistReviewCommandService reviews;
@@ -160,6 +166,10 @@ public final class ChecklistServiceHarness {
                 views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
                 new ChecklistGroupChecks(views, leads), snowflakes), reviewSteps, ulids, snowflakes,
                 new NoTransactions(this::journalBoundary));
+        ProxyFactory proxy = new ProxyFactory(commands);
+        proxy.addAdvice(new TransactionInterceptor(new NoTransactions(this::journalBoundary),
+                new AnnotationTransactionAttributeSource()));
+        commandsAsBean = (SurveyChecklistCommandUseCase) proxy.getProxy();
         reviews = new SurveyChecklistReviewCommandService(
                 new ChecklistSubmitter(checklists, groups, submissions, evidence, loader, views, switches,
                         () -> submissionOn, (contents, frozen) -> contents.keySet() + "|" + frozen, reviewSteps),
