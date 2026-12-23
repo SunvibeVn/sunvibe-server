@@ -25,4 +25,11 @@ class RecordingStatementTest {
         assertEquals("I compared the signed paper document with version 2 of this agreement for this unit" + AFTER_UNIT,
                 RecordingStatement.text(2, null));
     }
+
+    /** SV-248: the code of a surveyed space may hold Vietnamese letters; staff read it as it was typed. */
+    @Test
+    void text_vietnameseCode_asTyped() {
+        assertEquals("I compared the signed paper document with version 2 of this agreement for unit Tầng trệt"
+                + AFTER_UNIT, RecordingStatement.text(2, "Tầng trệt"));
+    }
 }

@@ -6,8 +6,9 @@ import vn.sunvibe.acquisition.core.domain.model.ValueObject;
 import java.util.regex.Pattern;
 
 /**
- * Vietnamese mobile or landline number in one stored form: {@code +84} followed by 9 digits
- * (acquisition-owner-intake BR-2). The same number typed in different ways is therefore the same phone.
+ * Vietnamese phone number of 10 digits in one stored form: {@code +84} followed by 9 digits (acquisition-owner-intake
+ * BR-2). The same number typed in different ways is therefore the same phone. A longer number, such as a landline
+ * number of 11 digits with its area code, is refused.
  */
 public final class PhoneNumber extends ValueObject<PhoneNumber> {
 
