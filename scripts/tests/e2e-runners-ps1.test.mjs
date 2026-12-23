@@ -31,6 +31,7 @@ exit /b 0
 
 const GRADLEW = `@echo off
 echo first line of the API
+echo mail %MAIL_HOST% %MAIL_PORT% %MAIL_SMTP_AUTH% %MAIL_STARTTLS% %MAIL_FROM%
 echo WARNING: a warning of the build 1>&2
 echo SMS code 123456
 exit /b 0
@@ -82,15 +83,25 @@ test("authRunner_apiLog_isUtf8AndHoldsBothStreams", { skip }, () => {
 
   assert.ok(apiLog, output);
   assert.deepEqual(apiLog.toString("utf8").trim().split(/\r?\n/).map((line) => line.trim()),
-    ["first line of the API", "WARNING: a warning of the build", "SMS code 123456"]);
+    ["first line of the API", "mail localhost 1025 false false e2e@sunvibe.test", "WARNING: a warning of the build", "SMS code 123456"]);
 });
 
 test("mediaRunner_composeReportsOnStderr_stillCleansUp", { skip }, () => {
   const result = run("run-e2e-media-api.ps1");
 
   assert.equal(result.status, 0, result.output);
-  assert.equal(result.docker.length, 2, result.docker.join("\n"));
-  assert.match(result.docker[1], / down$/);
+  assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["compose", "rm", "run", "compose", "rm"],
+    result.docker.join("\n"));
+  assert.match(result.docker[3], / down$/);
   assert.deepEqual(result.leftInTemp, [], "the store root is deleted");
   assert.match(result.output, /survey-media e2e: stopped/);
+});
+
+// The owner notice of the inventory intake is a mail (SV-161): without a sender address it never left the API
+test("mediaRunner_api_sendsItsMailToMailpit", { skip }, () => {
+  const result = run("run-e2e-media-api.ps1");
+
+  assert.match(result.output, /mail localhost 1025 false false e2e@sunvibe\.test/);
+  assert.match(result.docker[2], /^run -d --rm --name sunvibe-e2e-mailpit -p 127\.0\.0\.1:1025:1025 -p 127\.0\.0\.1:8025:8025 axllent\/mailpit:/);
+  assert.match(result.docker[4], /^rm -f sunvibe-e2e-mailpit$/);
 });

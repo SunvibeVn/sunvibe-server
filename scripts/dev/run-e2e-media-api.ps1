@@ -6,6 +6,8 @@
 # (published on 127.0.0.1:7300 only). It prints the store root and the profile, never a secret.
 # It serves `npm run e2e:workspace`, so the inventory intake is on and the direct create off, as after turn-on
 # (property-create intake A-11): the inventory-intake project runs behind the photo projects.
+# The API sends its mail to a Mailpit of this run (SMTP on 127.0.0.1:1025, its API and inbox on 127.0.0.1:8025), as
+# run-e2e-auth-api does: there the notice an owner gets for a confirmation arrives (SV-161).
 #
 # Needs: Docker, a local PostgreSQL and the env vars of .env.example in this shell (as for the plain dev run), the two
 # E2E seeds run against that database. Usage: .\scripts\dev\run-e2e-media-api.ps1   (Ctrl+C stops it and cleans up)
@@ -14,6 +16,15 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..\..')
 $compose = 'docker/media-processor/compose.dev.yaml'
 $processorVersion = if ($env:SURVEY_MEDIA_PROCESSOR_VERSION) { $env:SURVEY_MEDIA_PROCESSOR_VERSION } else { 'dev-8.16.1' }
+$mailpit = 'sunvibe-e2e-mailpit'
+$mailpitImage = 'axllent/mailpit:v1.22.3'
+
+# On Windows PowerShell 5.1 a redirected stderr line of a native program is an error record, and 'Stop' ends the script on
+# it (SV-137): this function runs with 'Continue'.
+function Remove-Mailpit {
+    $ErrorActionPreference = 'Continue'
+    docker rm -f $mailpit 2>$null | Out-Null
+}
 
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ('sunvibe-e2e-media.' + [System.Guid]::NewGuid().ToString('N'))
 $store = Join-Path $root 'store'
@@ -24,6 +35,16 @@ try {
     Write-Host "survey-media e2e: profile dev, store root $store, processor $processorVersion on 127.0.0.1:7300"
     docker compose -f $compose up --build -d
     if ($LASTEXITCODE -ne 0) { throw 'the dev processing container did not start' }
+
+    $env:MAIL_HOST = 'localhost'
+    $env:MAIL_PORT = '1025'
+    $env:MAIL_SMTP_AUTH = 'false'
+    $env:MAIL_STARTTLS = 'false'
+    $env:MAIL_FROM = 'e2e@sunvibe.test'
+    Remove-Mailpit
+    docker run -d --rm --name $mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 $mailpitImage | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Mailpit did not start' }
+    Write-Host 'survey-media e2e: Mailpit on 127.0.0.1:8025'
 
     $arguments = @(
         '--spring.profiles.active=dev',
@@ -47,6 +68,7 @@ finally {
     # Compose reports on stderr; under 'Stop' Windows PowerShell 5.1 ends the script on it, before the store is deleted (SV-137)
     $ErrorActionPreference = 'Continue'
     docker compose -f $compose down 2>$null | Out-Null
+    Remove-Mailpit
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
     Write-Host "survey-media e2e: stopped; store root $root deleted"
 }

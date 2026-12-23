@@ -7,6 +7,8 @@
 # (published on 127.0.0.1:7300 only). It prints the store root and the profile, never a secret.
 # It serves `npm run e2e:workspace`, so the inventory intake is on and the direct create off, as after turn-on
 # (property-create intake A-11): the inventory-intake project runs behind the photo projects.
+# The API sends its mail to a Mailpit of this run (SMTP on 127.0.0.1:1025, its API and inbox on 127.0.0.1:8025), as
+# run-e2e-auth-api does: there the notice an owner gets for a confirmation arrives (SV-161).
 #
 # Needs: Docker, a local PostgreSQL and the env vars of .env.example in this shell (as for the plain dev run), the two
 # E2E seeds run against that database. Usage: scripts/dev/run-e2e-media-api.sh   (Ctrl+C stops it and cleans up)
@@ -15,12 +17,15 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 COMPOSE=docker/media-processor/compose.dev.yaml
 PROCESSOR_VERSION=${SURVEY_MEDIA_PROCESSOR_VERSION:-dev-8.16.1}
+MAILPIT=sunvibe-e2e-mailpit
+MAILPIT_IMAGE=axllent/mailpit:v1.22.3
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/sunvibe-e2e-media.XXXXXX")
 mkdir -p "$root/store" "$root/spool"
 
 cleanup() {
   docker compose -f "$COMPOSE" down >/dev/null 2>&1 || true
+  docker rm -f "$MAILPIT" >/dev/null 2>&1 || true
   rm -rf "$root"
   echo "survey-media e2e: stopped; store root $root deleted"
 }
@@ -28,6 +33,11 @@ trap cleanup EXIT INT TERM
 
 echo "survey-media e2e: profile dev, store root $root/store, processor $PROCESSOR_VERSION on 127.0.0.1:7300"
 docker compose -f "$COMPOSE" up --build -d
+
+export MAIL_HOST=localhost MAIL_PORT=1025 MAIL_SMTP_AUTH=false MAIL_STARTTLS=false MAIL_FROM=e2e@sunvibe.test
+docker rm -f "$MAILPIT" >/dev/null 2>&1 || true
+docker run -d --rm --name "$MAILPIT" -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 "$MAILPIT_IMAGE" >/dev/null
+echo "survey-media e2e: Mailpit on 127.0.0.1:8025"
 
 ./gradlew :app:bootRun --args="--spring.profiles.active=dev \
 --app.property.intake.enabled=true \

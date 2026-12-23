@@ -1,0 +1,67 @@
+// Behavior of scripts/dev/run-e2e-media-api.sh: the API it starts sends its mail to Mailpit (SV-161), and what the
+// runner started is gone afterwards. The runner runs from a copy in a temporary folder, with a stub docker first on PATH
+// and a stub gradlew: no container, port or build. The PowerShell twin: e2e-runners-ps1.test.mjs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { REPO_DIR, runHook, writeFile } from "./helpers.mjs";
+
+const DOCKER = `#!/usr/bin/env bash
+echo "$*" >> "$STUB_DOCKER_LOG"
+if [ "$1" = rm ]; then echo "Error response from daemon: No such container" >&2; exit 1; fi
+if [ "$1" = run ] && [ -n "\${STUB_RUN_FAILS:-}" ]; then echo "port is already allocated" >&2; exit 125; fi
+`;
+
+const GRADLEW = `#!/usr/bin/env bash
+echo "mail $MAIL_HOST $MAIL_PORT $MAIL_SMTP_AUTH $MAIL_STARTTLS $MAIL_FROM"
+`;
+
+function run(env = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "sv-e2e-runner-"));
+  try {
+    mkdirSync(join(dir, "temp"));
+    mkdirSync(join(dir, "repo", "scripts", "dev"), { recursive: true });
+    const runner = join(dir, "repo", "scripts", "dev", "run-e2e-media-api.sh");
+    copyFileSync(join(REPO_DIR, "scripts", "dev", "run-e2e-media-api.sh"), runner);
+    chmodSync(writeFile(dir, "bin/docker", DOCKER), 0o755);
+    chmodSync(writeFile(dir, "repo/gradlew", GRADLEW), 0o755);
+    const start = writeFile(dir, "start.sh", 'PATH="$(cd "$(dirname "$0")/bin" && pwd):$PATH" exec bash "$1"\n');
+    const log = writeFile(dir, "docker.log", "");
+    const result = runHook(start, {
+      args: [runner.replaceAll("\\", "/")],
+      env: { STUB_DOCKER_LOG: log.replaceAll("\\", "/"), TMPDIR: join(dir, "temp").replaceAll("\\", "/"), ...env },
+    });
+    return {
+      status: result.status,
+      output: result.stdout + result.stderr,
+      docker: readFileSync(log, "utf8").trim().split("\n"),
+      leftInTemp: readdirSync(join(dir, "temp")),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("mediaRunner_api_sendsItsMailToMailpit_andEverythingIsRemoved", () => {
+  const result = run();
+
+  assert.equal(result.status, 0, result.output);
+  assert.match(result.output, /^mail localhost 1025 false false e2e@sunvibe\.test$/m);
+  assert.deepEqual(result.docker.map((call) => call.split(" ")[0]), ["compose", "rm", "run", "compose", "rm"],
+    result.docker.join("\n"));
+  assert.match(result.docker[2], /^run -d --rm --name sunvibe-e2e-mailpit -p 127\.0\.0\.1:1025:1025 -p 127\.0\.0\.1:8025:8025 axllent\/mailpit:/);
+  assert.match(result.docker[3], / down$/);
+  assert.match(result.docker[4], /^rm -f sunvibe-e2e-mailpit$/);
+  assert.deepEqual(result.leftInTemp, [], "the store root is deleted");
+});
+
+test("mediaRunner_mailpitDoesNotStart_startsNoApiAndCleansUp", () => {
+  const result = run({ STUB_RUN_FAILS: "1" });
+
+  assert.notEqual(result.status, 0, result.output);
+  assert.doesNotMatch(result.output, /^mail /m);
+  assert.match(result.docker.at(-2), / down$/);
+  assert.deepEqual(result.leftInTemp, []);
+});
