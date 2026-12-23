@@ -152,7 +152,8 @@ public class ListingPublicController {
             @Parameter(description = "LATEST_CONFIRMED: the latest confirmation first, then the latest put live;"
                     + " RENT_ASC and RENT_DESC: the monthly rent ascending or descending, then as LATEST_CONFIRMED")
             @RequestParam(name = "sort", defaultValue = "LATEST_CONFIRMED") PublicListOrder sort) {
-        ListingPublicListQuery query = new ListingPublicListQuery(page, province, ward == null ? List.of() : ward, sort);
+        ListingPublicListQuery query = new ListingPublicListQuery(page, province, ward == null ? List.of() : ward, null,
+                null, sort);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(responses.toListResponse(queries.publicListings(query)));

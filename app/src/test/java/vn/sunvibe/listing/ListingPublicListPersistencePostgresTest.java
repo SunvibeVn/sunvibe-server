@@ -221,12 +221,13 @@ class ListingPublicListPersistencePostgresTest {
 
 		assertAll(
 				() -> assertEquals(sortedCodes(haiChau, second, third),
-						sorted(read(new PublicListCriteria("48", List.of(), PublicListOrder.LATEST_CONFIRMED)))),
+						sorted(read(new PublicListCriteria("48", List.of(), null, null,
+								PublicListOrder.LATEST_CONFIRMED)))),
 				() -> assertEquals(sortedCodes(haiChau, second), sorted(read(new PublicListCriteria("48",
-						List.of("20194", "20242"), PublicListOrder.LATEST_CONFIRMED)))),
+						List.of("20194", "20242"), null, null, PublicListOrder.LATEST_CONFIRMED)))),
 				() -> assertEquals(List.of(code(haiChau)), codes(read(new PublicListCriteria(null, List.of("20194"),
-						PublicListOrder.LATEST_CONFIRMED)))),
-				() -> assertEquals(List.of(), codes(read(new PublicListCriteria("01", List.of("20194"),
+						null, null, PublicListOrder.LATEST_CONFIRMED)))),
+				() -> assertEquals(List.of(), codes(read(new PublicListCriteria("01", List.of("20194"), null, null,
 						PublicListOrder.LATEST_CONFIRMED)))));
 	}
 
@@ -239,10 +240,10 @@ class ListingPublicListPersistencePostgresTest {
 
 		assertAll(
 				() -> assertEquals(sortedCodes(withPlace, withoutPlace), sorted(read(PublicListCriteria.NONE))),
-				() -> assertEquals(List.of(code(withPlace)), codes(read(new PublicListCriteria("48", List.of(),
-						PublicListOrder.LATEST_CONFIRMED)))),
+				() -> assertEquals(List.of(code(withPlace)), codes(read(new PublicListCriteria("48", List.of(), null,
+						null, PublicListOrder.LATEST_CONFIRMED)))),
 				() -> assertEquals(List.of(code(withPlace)), codes(read(new PublicListCriteria(null,
-						List.of("20194"), PublicListOrder.LATEST_CONFIRMED)))));
+						List.of("20194"), null, null, PublicListOrder.LATEST_CONFIRMED)))));
 	}
 
 	/**
@@ -252,7 +253,7 @@ class ListingPublicListPersistencePostgresTest {
 	@Test
 	void findPublicListCandidates_rentAscKeyset_noGapNoRepeat() {
 		List<String> seeded = sevenWithEqualRents();
-		PublicListCriteria criteria = new PublicListCriteria(null, List.of(), PublicListOrder.RENT_ASC);
+		PublicListCriteria criteria = new PublicListCriteria(null, List.of(), null, null, PublicListOrder.RENT_ASC);
 		List<PublicListCandidate> whole = tx(() -> listings.findPublicListCandidates(BOUND, criteria, null, 50));
 
 		List<String> walked = walkedTwoAtATime(criteria);
@@ -275,7 +276,7 @@ class ListingPublicListPersistencePostgresTest {
 	@Test
 	void findPublicListCandidates_rentDescKeyset_noGapNoRepeat() {
 		List<String> seeded = sevenWithEqualRents();
-		PublicListCriteria criteria = new PublicListCriteria(null, List.of(), PublicListOrder.RENT_DESC);
+		PublicListCriteria criteria = new PublicListCriteria(null, List.of(), null, null, PublicListOrder.RENT_DESC);
 		List<PublicListCandidate> whole = tx(() -> listings.findPublicListCandidates(BOUND, criteria, null, 50));
 
 		List<String> walked = walkedTwoAtATime(criteria);
@@ -305,7 +306,7 @@ class ListingPublicListPersistencePostgresTest {
 		threeOfAnotherWard();
 
 		for (PublicListOrder order : PublicListOrder.values()) {
-			PublicListCriteria criteria = new PublicListCriteria("48", List.of("20194"), order);
+			PublicListCriteria criteria = new PublicListCriteria("48", List.of("20194"), null, null, order);
 			List<PublicListCandidate> whole = read(criteria);
 
 			List<String> walked = walkedTwoAtATime(criteria);
@@ -316,6 +317,55 @@ class ListingPublicListPersistencePostgresTest {
 					() -> assertEquals(whole.stream().sorted(comparatorOf(order)).map(PublicListCandidate::code).toList(),
 							walked, "every row of the ward once, in order"));
 		}
+	}
+
+	/**
+	 * listing-search E07-S9 spec S9-AC-1 (E07S9-D1; listing-search US-3 AC-2, BR-3): the published monthly rent lies
+	 * between the bounds, both included; each bound works alone; a lower bound above the upper one matches nothing.
+	 */
+	@Test
+	void findPublicListCandidates_rentRange_bothEndsInclusive() {
+		Instant liveAt = now().plusSeconds(10);
+		String justBelow = placed(shown(BOUND, liveAt), "48", "20194", 4_999_999);
+		String lowest = placed(shown(BOUND, liveAt), "48", "20194", 5_000_000);
+		String highest = placed(shown(BOUND, liveAt), "48", "20194", 7_999_999);
+		String justAbove = placed(shown(BOUND, liveAt), "48", "20194", 8_000_000);
+
+		assertAll(
+				() -> assertEquals(sortedCodes(lowest, highest), sorted(read(rentsOf(5_000_000L, 7_999_999L)))),
+				() -> assertEquals(sortedCodes(lowest, highest, justAbove), sorted(read(rentsOf(5_000_000L, null)))),
+				() -> assertEquals(sortedCodes(justBelow, lowest, highest), sorted(read(rentsOf(null, 7_999_999L)))),
+				() -> assertEquals(List.of(), codes(read(rentsOf(7_999_999L, 5_000_000L)))));
+	}
+
+	/**
+	 * S9-AC-2, S9-AC-3 (BR-3 to BR-5): the ward and the rent range hold together on every chunk. Of the rows of
+	 * {@link #findPublicListCandidates_placeWithCursor_noGapNoRepeat()}, only the five of the ward from 6,000,000 to
+	 * 6,500,000 come, walked two at a time in each order, each once and in the order asked for.
+	 */
+	@Test
+	void findPublicListCandidates_placeAndRentWithCursor_noGapNoRepeat() {
+		sevenWithEqualRents();
+		threeOfAnotherWard();
+
+		for (PublicListOrder order : PublicListOrder.values()) {
+			PublicListCriteria criteria = new PublicListCriteria("48", List.of("20194"), 6_000_000L, 6_500_000L, order);
+			List<PublicListCandidate> whole = read(criteria);
+
+			List<String> walked = walkedTwoAtATime(criteria);
+
+			assertAll(order.name(),
+					() -> assertEquals(List.of(6_000_000L, 6_500_000L, 6_500_000L, 6_500_000L, 6_500_000L),
+							whole.stream().map(ListingPublicListPersistencePostgresTest::rentOf).sorted().toList(),
+							"the five rows of the ward in the range, no other"),
+					() -> assertEquals(whole.stream().sorted(comparatorOf(order)).map(PublicListCandidate::code).toList(),
+							walked, "every matching row once, in order"));
+		}
+	}
+
+	/** Every place in the default order, filtered by those rents alone. */
+	private static PublicListCriteria rentsOf(Long fromOrNull, Long toOrNull) {
+		return new PublicListCriteria(null, List.of(), fromOrNull, toOrNull, PublicListOrder.LATEST_CONFIRMED);
 	}
 
 	/**
