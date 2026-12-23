@@ -1,15 +1,20 @@
 package vn.sunvibe.config.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -36,14 +41,17 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
+@ExtendWith(OutputCaptureExtension.class)
 class RequestHeaderCleaningApiTest {
 
+	private static final String OPEN = "/api/v1/public/provinces";
 	private static final String STAFF_ONLY = "/api/v1/staff/owner-leads";
 	private static final String ORIGIN = "http://localhost:3000";
 	/** A control character outside ASCII: a header may carry it, and no text needs it. */
 	private static final String CONTROL = "\u0085";
 	private static final String VIETNAMESE_USER_AGENT = "User-Agent: "
 			+ RawHttp.utf8Bytes("Sunvibe (M\u00e1y c\u1ee7a Th\u1edd)");
+	private static final String LONG_VALUE = "x".repeat(4096);
 
 	@Value("${local.server.port}")
 	private int port;
@@ -63,6 +71,19 @@ class RequestHeaderCleaningApiTest {
 	void users() throws Exception {
 		AcquisitionApiTestSupport api = new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ulidGenerator);
 		sale = api.logIn(api.createUser(UserStatus.ACTIVE, "SALE"));
+	}
+
+	@Test
+	void unreadableToken_isRefusedAndLogsTheExceptionClassOnly(CapturedOutput output) throws Exception {
+		String authorization = "Authorization: Bearer " + CONTROL + LONG_VALUE;
+
+		assertEquals(200, get(OPEN, authorization).status());
+		assertEquals(401, get(STAFF_ONLY, authorization).status());
+
+		assertThat(output.toString().lines().filter(line -> line.contains("Rejected invalid access token: ")))
+				.hasSize(2).allMatch(line -> line.endsWith("Exception"));
+		assertThat(output.toString()).doesNotContain("Cannot set user authentication").doesNotContain("x".repeat(50))
+				.doesNotContain("\tat ");
 	}
 
 	/** A character put into a working token never leaves a working token, wherever it stands. */
@@ -97,6 +118,16 @@ class RequestHeaderCleaningApiTest {
 
 		assertEquals(200, answer.status());
 		assertEquals(ORIGIN, answer.header("Access-Control-Allow-Origin"));
+	}
+
+	@Test
+	void originWithAControlCharacter_isNotAnAllowedOrigin() throws Exception {
+		for (String origin : List.of(ORIGIN + CONTROL, CONTROL + ORIGIN, ORIGIN.replace("host", "hos" + CONTROL))) {
+			Answer answer = get(OPEN, "Origin: " + origin);
+
+			assertEquals(403, answer.status());
+			assertNull(answer.header("Access-Control-Allow-Origin"));
+		}
 	}
 
 	private Answer get(String path, String... headerLines) throws Exception {
