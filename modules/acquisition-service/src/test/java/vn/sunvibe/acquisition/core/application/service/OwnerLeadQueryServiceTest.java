@@ -93,6 +93,30 @@ class OwnerLeadQueryServiceTest {
                 new LeadVisibility(leads), directory, ids);
     }
 
+    /**
+     * acquisition-owner-lead-queue-ui DS-2: every scope puts first the leads whose call-back time has passed when the
+     * request is made; one that comes a minute later changes nothing.
+     */
+    @Test
+    void list_everyScope_comparesWithTheMomentOfTheRequest() {
+        Instant now = Instant.now();
+        OwnerLead mineOverdue = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        OwnerLead mineLater = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        OwnerLead minePlain = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        OwnerLead newOverdue = stored(OwnerLeadStatus.NEW, null, WARD_X);
+        OwnerLead newPlain = stored(OwnerLeadStatus.NEW, null, WARD_X);
+        promise(mineOverdue, now.minusSeconds(60));
+        promise(mineLater, now.plusSeconds(60));
+        promise(newOverdue, now.minusSeconds(120));
+
+        assertEquals(idsOf(mineOverdue, minePlain, mineLater),
+                ids(service.list(OWN_A, query(LeadScope.MINE, Set.of(), null))));
+        assertEquals(idsOf(newOverdue, newPlain),
+                ids(service.list(ALL_LEADER, query(LeadScope.UNASSIGNED, Set.of(), null))));
+        assertEquals(idsOf(newOverdue, mineOverdue, newPlain, minePlain, mineLater),
+                ids(service.list(ALL_LEADER, query(LeadScope.ALL, Set.of(), null))));
+    }
+
     // ==================== requirement changes and survey references (survey-schedule spec 5.3, 7.2) ====================
 
     @Test
@@ -704,6 +728,12 @@ class OwnerLeadQueryServiceTest {
         return lead;
     }
 
+    /** Gives the stored lead a call-back at this time. */
+    private void promise(OwnerLead lead, Instant callBack) {
+        lead.addNote("Call back", callBack, null);
+        leads.save(lead);
+    }
+
     private static LeadListQuery query(LeadScope scope, Set<OwnerLeadStatus> statuses, String wardCode) {
         return new LeadListQuery(scope, statuses, wardCode, null, null, 0, 20);
     }
@@ -714,6 +744,10 @@ class OwnerLeadQueryServiceTest {
 
     private static List<String> ids(PageResult<OwnerLeadSummary> page) {
         return page.items().stream().map(OwnerLeadSummary::id).toList();
+    }
+
+    private static List<String> idsOf(OwnerLead... leads) {
+        return Arrays.stream(leads).map(lead -> lead.getId().getValue()).toList();
     }
 
     private static OwnerLeadSummary summaryOf(PageResult<OwnerLeadSummary> page, OwnerLead lead) {

@@ -291,6 +291,27 @@ class OwnerLeadApiPostgresTest {
 	}
 
 	/**
+	 * acquisition-owner-lead-queue-ui DS-1, DS-2: the lead whose call-back is overdue stands before the newer ones, for
+	 * its assignee and in the whole queue. Its time is older than that of any other lead of this class.
+	 */
+	@Test
+	void list_mineAndAll_overdueLeadFirst() throws Exception {
+		String overdue = submit(SON_TRA);
+		String newer = submit(SON_TRA);
+		assertEquals(201, api.post(sale1, LEADS + "/" + overdue + "/activities",
+				Map.of("note", "Hẹn gọi lại", "nextActionAt", "2020-01-01T02:00:00Z")).status());
+
+		Result mine = okList(sale1, "?scope=mine&size=100");
+		Result all = okList(saleLeader, "?scope=all&size=100");
+
+		for (Result page : List.of(mine, all)) {
+			assertEquals(overdue, ids(page).get(0));
+			assertTrue(ids(page).indexOf(newer) > 0, "the newer lead is after it");
+			assertEquals(ids(page).size(), Set.copyOf(ids(page)).size());
+		}
+	}
+
+	/**
 	 * SV-104 ACQ-05: a page whose first row is past the largest offset the database query takes is a page past the end
 	 * like any other: no items, and the size of the whole list. The page number that still fits answers the same.
 	 */

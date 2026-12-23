@@ -84,12 +84,15 @@ public class OwnerLeadController {
     /**
      * GET /api/v1/staff/owner-leads
      * <p>
-     * One page of the queue, newest first. Listing is not recorded in the access log.
+     * One page of the queue, overdue next actions first, then newest first. Listing is not recorded in the access log.
      */
     @GetMapping
     @Operation(summary = "List owner leads (SALE, SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
             description = "scope=mine (default): leads assigned to the caller; unassigned: status NEW; all: every "
-                    + "lead. A SALE may only use mine. The items hold no phone, email, address or coordinates.")
+                    + "lead. A SALE may only use mine. First come the leads whose nextActionAt is now or earlier, the "
+                    + "longest overdue first, then all others, newest first; ties by id, descending. Each request "
+                    + "compares with its own time, so a lead can move to the front between two pages. The items "
+                    + "hold no phone, email, address or coordinates.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "One page of leads",
                     content = @Content(schema = @Schema(implementation = LeadPageResponse.class))),

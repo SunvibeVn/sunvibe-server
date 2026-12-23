@@ -90,6 +90,8 @@ class AcquisitionQueuePersistencePostgresTest {
 	/** Whole microseconds: PostgreSQL keeps no more, so a stored instant can be compared with the one saved. */
 	private static final Instant T0 = Instant.parse("2026-10-16T08:00:00.123456Z");
 	private static final Instant T1 = Instant.parse("2026-10-17T09:30:00.654321Z");
+	/** A moment at which no lead of these tests is overdue. */
+	private static final Instant BEFORE_EVERY_CALL_BACK = T0.minusSeconds(86_400);
 	private static final String SALE_A = "01SALEA0000000000000000000";
 	private static final String SALE_B = "01SALEB0000000000000000000";
 	private static final String LEADER = "01LEADER000000000000000000";
@@ -266,6 +268,98 @@ class AcquisitionQueuePersistencePostgresTest {
 		assertEquals(ids(data.middle()), ids(ofItsHolder));
 		assertEquals(0, ofSomeoneElse.totalElements());
 		assertEquals(0, unknown.totalElements());
+	}
+
+	/**
+	 * acquisition-owner-lead-queue-ui DS-1: the leads whose call-back time is now or earlier come first, the longest
+	 * overdue first and two of one time by id, whatever their age; then the others, newest first, among them the one
+	 * whose time comes a microsecond later.
+	 */
+	@Test
+	void search_overdueLeads_longestOverdueFirstThenNewest() {
+		OwnerLead plainOld = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		OwnerLead dueNow = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(50), T1));
+		OwnerLead tieOne = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(40),
+				T1.minusSeconds(60)));
+		OwnerLead tieTwo = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(10),
+				T1.minusSeconds(60)));
+		OwnerLead longest = saveLead(lead(OwnerLeadStatus.NEW, null, WARD_2, T0.plusSeconds(20),
+				T1.minusSeconds(3600)));
+		OwnerLead notYet = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(30),
+				T1.plusNanos(1000)));
+		OwnerLead plainNew = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(60)));
+		boolean oneHigher = tieOne.getId().getValue().compareTo(tieTwo.getId().getValue()) > 0;
+
+		PageResult<OwnerLead> page = leads.search(asOf(T1), 0, 10);
+
+		assertEquals(ids(longest, oneHigher ? tieOne : tieTwo, oneHigher ? tieTwo : tieOne, dueNow, plainNew, notYet,
+				plainOld), ids(page));
+		assertEquals(7, page.totalElements());
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-1: page 1 begins with the third overdue lead, then the newest other one. */
+	@Test
+	void search_threeOverduePageSizeTwo_noLeadOnTwoPages() {
+		OwnerLead oldest = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		OwnerLead first = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(1),
+				T1.minusSeconds(30)));
+		OwnerLead second = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(3),
+				T1.minusSeconds(20)));
+		OwnerLead third = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(2),
+				T1.minusSeconds(10)));
+		OwnerLead newest = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(4)));
+
+		List<PageResult<OwnerLead>> pages = List.of(leads.search(asOf(T1), 0, 2), leads.search(asOf(T1), 1, 2),
+				leads.search(asOf(T1), 2, 2));
+
+		assertEquals(ids(first, second), ids(pages.get(0)));
+		assertEquals(ids(third, newest), ids(pages.get(1)));
+		assertEquals(ids(oldest), ids(pages.get(2)));
+		pages.forEach(page -> assertEquals(5, page.totalElements()));
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-2: an overdue lead changes the order under a filter, not what it finds. */
+	@Test
+	void search_overdueWithEachFilter_sameLeadsAndTotalAsBefore() {
+		OwnerLead overdue = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0, T1.minusSeconds(60)));
+		saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(10)));
+		saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_B, WARD_2, T0.plusSeconds(20), T1.minusSeconds(600)));
+		saveLead(lead(OwnerLeadStatus.NEW, null, WARD_2, T0.plusSeconds(30)));
+		saveLead(lead(OwnerLeadStatus.ASSIGNED, SALE_A, WARD_1, T0.plusSeconds(40)));
+
+		assertOverdueFirst(criteria(SALE_A, Set.of(), null), overdue, 3);
+		assertOverdueFirst(criteria(SALE_A, Set.of(OwnerLeadStatus.CONTACTED), null), overdue, 2);
+		assertOverdueFirst(criteria(null, Set.of(), WARD_1), overdue, 3);
+		assertOverdueFirst(criteria(null, Set.of(), null, overdue.getRequestCode().getValue()), overdue, 1);
+	}
+
+	private void assertOverdueFirst(LeadSearchCriteria filters, OwnerLead overdue, int found) {
+		PageResult<OwnerLead> before = leads.search(filters, 0, 10);
+		PageResult<OwnerLead> now = leads.search(asOf(filters, T1), 0, 10);
+
+		assertEquals(found, now.totalElements());
+		assertEquals(before.totalElements(), now.totalElements());
+		assertEquals(Set.copyOf(ids(before)), Set.copyOf(ids(now)));
+		assertEquals(overdue.getId().getValue(), ids(now).get(0));
+		assertEquals(overdue.getId().getValue(), ids(before).get(found - 1), "the oldest of them");
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-3: a promise that is not due yet leaves the lead at its place. */
+	@Test
+	void list_futureCallBack_doesNotMoveTheLead() {
+		OwnerLead promised = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0, T1));
+		OwnerLead newer = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(10)));
+
+		assertEquals(ids(newer, promised), ids(leads.search(asOf(T1.minusSeconds(60)), 0, 10)));
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-3: one minute after its time a new read has it on top. */
+	@Test
+	void list_minuteAfterTheTime_isOnTop() {
+		OwnerLead promised = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0, T1));
+		OwnerLead newer = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0.plusSeconds(10)));
+
+		assertEquals(ids(promised, newer), ids(leads.search(asOf(T1.plusSeconds(60)), 0, 10)));
 	}
 
 	@Test
@@ -645,7 +739,17 @@ class AcquisitionQueuePersistencePostgresTest {
 	private static LeadSearchCriteria criteria(String assignedUserId, Set<OwnerLeadStatus> statuses, String wardCode,
 			String requestCode) {
 		return new LeadSearchCriteria(Optional.ofNullable(assignedUserId), statuses, Optional.ofNullable(wardCode),
-				Optional.ofNullable(requestCode));
+				Optional.ofNullable(requestCode), BEFORE_EVERY_CALL_BACK);
+	}
+
+	/** Every lead, compared with this moment. */
+	private static LeadSearchCriteria asOf(Instant overdueAsOf) {
+		return asOf(criteria(null, Set.of(), null), overdueAsOf);
+	}
+
+	private static LeadSearchCriteria asOf(LeadSearchCriteria filters, Instant overdueAsOf) {
+		return new LeadSearchCriteria(filters.assignedUserId(), filters.statuses(), filters.wardCode(),
+				filters.requestCode(), overdueAsOf);
 	}
 
 	private static List<String> ids(OwnerLead... leads) {
@@ -701,12 +805,17 @@ class AcquisitionQueuePersistencePostgresTest {
 		return lead;
 	}
 
-	/** A long-term-rent lead with only the mandatory fields; the null version makes it a new row. */
 	private OwnerLead lead(OwnerLeadStatus status, String assignedUserId, String wardCode, Instant createdAt) {
+		return lead(status, assignedUserId, wardCode, createdAt, null);
+	}
+
+	/** A long-term-rent lead with only the mandatory fields; the null version makes it a new row. */
+	private OwnerLead lead(OwnerLeadStatus status, String assignedUserId, String wardCode, Instant createdAt,
+			Instant nextActionAt) {
 		return OwnerLead.load(OwnerLeadId.generate(), RequestCode.generate(RANDOM), status,
 				OwnerLeadIntent.LONG_TERM_RENT, OwnerLeadSource.WEB, "Tran Thi B", PhoneNumber.parse("0901234567"),
 				null, "48", "Đà Nẵng", wardCode, "Hải Châu", "12 a", "12 a", Optional.empty(), null,
-				Optional.empty(), null, null, null, saveConsent(), "{}", assignedUserId, null, null, null,
+				Optional.empty(), null, null, null, saveConsent(), "{}", assignedUserId, nextActionAt, null, null,
 				createdAt, createdAt, null, 1);
 	}
 }
