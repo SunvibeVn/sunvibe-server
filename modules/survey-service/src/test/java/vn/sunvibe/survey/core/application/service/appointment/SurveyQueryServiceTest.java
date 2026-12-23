@@ -271,9 +271,11 @@ class SurveyQueryServiceTest {
 
     // ==================== helpers ====================
 
+    private int bookingLeads;
+
     private BookingState booking(String status, String intent, String assignee) {
-        String leadId = "01JLEADC" + Long.toString(System.nanoTime(), 36).toUpperCase().substring(0, 8)
-                + "AAAAAAAAAA";
+        // Not from System.nanoTime(): it has too few digits on a machine that has just started
+        String leadId = String.format("01JLEADC%08dAAAAAAAAAA", ++bookingLeads);
         leads.withLead(leadId, status, intent, 1, assignee, 0L);
         return service.block(ALL_LEADER, leadId).booking();
     }

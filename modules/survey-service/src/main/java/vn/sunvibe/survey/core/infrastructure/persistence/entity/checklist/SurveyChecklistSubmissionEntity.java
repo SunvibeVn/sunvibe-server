@@ -91,4 +91,13 @@ public class SurveyChecklistSubmissionEntity {
 
     @Column(name = "content_sha256", nullable = false, length = 64)
     private String contentSha256;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyChecklistSubmissionEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyChecklistSubmissionEntityBuilder[hidden]";
+        }
+    }
 }

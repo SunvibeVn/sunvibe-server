@@ -41,4 +41,13 @@ public class SurveyChecklistEvidenceEntity {
 
     @Column(name = "full_sha256", nullable = false, length = 64)
     private String fullSha256;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyChecklistEvidenceEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyChecklistEvidenceEntityBuilder[hidden]";
+        }
+    }
 }

@@ -34,4 +34,13 @@ public class SurveyChecklistGroupEntity {
 
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyChecklistGroupEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyChecklistGroupEntityBuilder[hidden]";
+        }
+    }
 }

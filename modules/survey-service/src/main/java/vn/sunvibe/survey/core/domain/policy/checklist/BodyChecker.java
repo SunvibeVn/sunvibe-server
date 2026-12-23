@@ -25,9 +25,6 @@ import java.util.function.BiFunction;
  */
 final class BodyChecker {
 
-    /** Length of the reasons, relay bases and basis texts of survey-checklist spec 4.6 and 5.2. */
-    static final int REASON_MAX = 500;
-
     private final LocalDate today;
     private final List<Violation> violations = new ArrayList<>();
 
@@ -174,7 +171,7 @@ final class BodyChecker {
                     yield null;
                 }
                 noValue(path, field.value());
-                yield Field.notApplicable(text(path + ".naReason", field.naReason(), REASON_MAX));
+                yield Field.notApplicable(text(path + ".naReason", field.naReason(), SurveyText.REASON_MAX));
             }
         };
     }
@@ -262,7 +259,7 @@ final class BodyChecker {
         } else {
             receiver = receivedByUserId;
         }
-        return new Statement(date, receiver, optionalText(path + ".relayBasis", relayBasis, REASON_MAX));
+        return new Statement(date, receiver, optionalText(path + ".relayBasis", relayBasis, SurveyText.REASON_MAX));
     }
 
     /** No date, receiver or relay basis outside an owner statement. */

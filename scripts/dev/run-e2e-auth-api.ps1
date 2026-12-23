@@ -19,6 +19,30 @@ $mailpit = 'sunvibe-e2e-mailpit'
 $mailpitImage = 'axllent/mailpit:v1.22.3'
 $log = 'build/e2e-auth-api.log'
 
+# On Windows PowerShell 5.1 a redirected stderr line of a native program is an error record, and 'Stop' ends the script on
+# it (SV-137): the functions that redirect stderr run with 'Continue'.
+function Remove-Mailpit {
+    $ErrorActionPreference = 'Continue'
+    docker rm -f $mailpit 2>$null | Out-Null
+}
+
+# Shows what the API prints and writes it to the log as UTF-8, which the phone suites read (Tee-Object of 5.1 writes UTF-16).
+function Start-Api {
+    $ErrorActionPreference = 'Continue'
+    $writer = New-Object System.IO.StreamWriter((Join-Path (Get-Location) $log), $false, (New-Object System.Text.UTF8Encoding($false)))
+    $writer.AutoFlush = $true
+    try {
+        & .\gradlew.bat :app:bootRun '--args=--spring.profiles.active=dev' 2>&1 | ForEach-Object {
+            $line = [string]$_
+            $writer.WriteLine($line)
+            Write-Host $line
+        }
+    }
+    finally {
+        $writer.Dispose()
+    }
+}
+
 $env:AUTH_PHONE_MODE = $Mode
 $env:SMS_PROVIDER = 'log'
 $env:MAIL_HOST = 'localhost'
@@ -31,15 +55,15 @@ if ($Mode -eq 'legacy-login') {
 }
 
 try {
-    docker rm -f $mailpit 2>$null | Out-Null
+    Remove-Mailpit
     docker run -d --rm --name $mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 $mailpitImage | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Mailpit did not start' }
 
     New-Item -ItemType Directory -Path 'build' -Force | Out-Null
     Write-Host "auth e2e: profile dev, phone channel $Mode, Mailpit on 127.0.0.1:8025, log $log"
-    & .\gradlew.bat :app:bootRun '--args=--spring.profiles.active=dev' 2>&1 | Tee-Object -FilePath $log
+    Start-Api
 }
 finally {
-    docker rm -f $mailpit 2>$null | Out-Null
+    Remove-Mailpit
     Write-Host 'auth e2e: stopped; Mailpit removed'
 }

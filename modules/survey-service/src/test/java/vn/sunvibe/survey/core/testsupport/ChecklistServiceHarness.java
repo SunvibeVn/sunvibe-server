@@ -154,11 +154,11 @@ public final class ChecklistServiceHarness {
         views = new ChecklistViewAssembler(checklists, groups, takeovers, saves, leads, directory, mediaSets,
                 revisionPhotos, switches, () -> submissionOn, health, reviewReader);
         ChecklistMediaCascade mediaCascade = new ChecklistMediaCascade(mediaSets, media, mediaJobs, selections);
-        commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, accessLogs, leads,
-                directory, loader, views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views,
-                mediaCascade, new ChecklistGroupChecks(checklists, groups, leads), snowflakes), ulids, snowflakes);
         ChecklistReviewSteps reviewSteps = new ChecklistReviewSteps(groups, media, mediaSets, selections, accessLogs,
                 leads, views, snowflakes);
+        commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
+                views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
+                new ChecklistGroupChecks(views, leads), snowflakes), reviewSteps, ulids, snowflakes);
         reviews = new SurveyChecklistReviewCommandService(
                 new ChecklistSubmitter(checklists, groups, submissions, evidence, loader, views, switches,
                         () -> submissionOn, (contents, frozen) -> contents.keySet() + "|" + frozen, reviewSteps),
@@ -170,8 +170,8 @@ public final class ChecklistServiceHarness {
                                 journal.add(entry);
                             }
                         })));
-        requalification = new SurveyChecklistRequalificationCommandService(checklists, requalifications, accessLogs,
-                leads, loader, records, views, snowflakes, new NoTransactions());
+        requalification = new SurveyChecklistRequalificationCommandService(checklists, requalifications, leads,
+                loader, records, views, reviewSteps, new NoTransactions());
         queries = new SurveyChecklistQueryService(checklists, appointments, takeovers, accessLogs, leads, directory,
                 loader, views, reviewReader, exclusions, snowflakes);
         surveys = new SurveyQueryService(appointments, accessLogs, leads, directory, new SurveyBlockAssembler(

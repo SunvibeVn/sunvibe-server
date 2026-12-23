@@ -81,4 +81,13 @@ public class SurveyAppointmentRevisionEntity {
 
     @Column(name = "actor_user_id", nullable = false, length = 26)
     private String actorUserId;
+
+    /** Lombok fills in the rest; its own {@code toString} would print every field. */
+    public static class SurveyAppointmentRevisionEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "SurveyAppointmentRevisionEntityBuilder[hidden]";
+        }
+    }
 }
