@@ -38,7 +38,9 @@ public final class HibernateStatementCounter implements StatementInspector {
 
 	/**
 	 * The statements prepared inside HTTP requests (a thread with a bound Spring request) while {@code work} runs: the
-	 * requests it sends to the test server, which serves them on its own threads.
+	 * requests it sends to the test server, which serves them on its own threads. Hibernate inspects a statement on the
+	 * thread that prepares it, so the request bound to that thread decides. A statement a filter runs after Spring's
+	 * request filter ended the request is not counted.
 	 */
 	public static Measured ofRequests(Work work) throws Exception {
 		return INSTANCE.measure(work, thread -> RequestContextHolder.getRequestAttributes() != null);

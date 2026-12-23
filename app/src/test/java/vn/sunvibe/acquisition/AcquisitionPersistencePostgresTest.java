@@ -33,6 +33,7 @@ import jakarta.persistence.EntityManagerFactory;
 
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.HibernateStatementCounter;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadEntity;
 import vn.sunvibe.acquisition.core.application.shared.lock.IntakeLockPort;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
@@ -64,8 +65,10 @@ import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainReposito
  * The acquisition adapters on a real PostgreSQL 17 (acquisition-owner-intake spec 5.2, lead-queue spec 4): every
  * column of every table written through its domain repository and read back through the repository and with plain
  * SQL, the lookups of the duplicate check, the optimistic lock, the idempotency cleanup and the advisory locks. The
- * schema comes from Flyway only and Hibernate validates it; the annotations are the persistence tests' set (Flyway on,
- * {@code ddl-auto=validate}, {@link vn.sunvibe.PostgresContainerConfig}), so they share one context;
+ * schema comes from Flyway only and Hibernate validates it; the annotations are those of
+ * {@code ChecklistPersistencePostgresTest} (Flyway on, {@code ddl-auto=validate},
+ * {@link vn.sunvibe.PostgresContainerConfig} and {@link HibernateStatementCounter.Config}), so the two share one
+ * context;
  * {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs Docker.
  */
 @SpringBootTest(properties = {
@@ -410,7 +413,7 @@ class AcquisitionPersistencePostgresTest {
 
 		List<OwnerLeadId> open = leads.findOpenIdsByPhone("+84901234567");
 
-		assertEquals(0, statistics.getEntityLoadCount(), "no lead entity is loaded");
+		assertEquals(0, leadLoads(statistics), "no lead entity is loaded");
 		// NEW, ASSIGNED, CONTACTED, ON_HOLD and SURVEY_SCHEDULED (survey-schedule BR-3, W15-15)
 		assertEquals(6, expected.size());
 		assertEquals(expected.stream().map(OwnerLeadId::getValue).sorted().toList(),
@@ -435,7 +438,7 @@ class AcquisitionPersistencePostgresTest {
 		assertFalse(leads.hasDuplicates(duplicate.getId()));
 		assertFalse(leads.hasDuplicates(other.getId()));
 		assertFalse(leads.hasDuplicates(OwnerLeadId.generate()));
-		assertEquals(0, statistics.getEntityLoadCount(), "no lead entity is loaded");
+		assertEquals(0, leadLoads(statistics), "no lead entity is loaded");
 	}
 
 	@Test
@@ -562,6 +565,16 @@ class AcquisitionPersistencePostgresTest {
 	private OwnerLead saveLead(OwnerLead lead) {
 		leads.save(lead);
 		return lead;
+	}
+
+	/**
+	 * The lead entities loaded since the statistics were cleared. Hibernate's statistics belong to the whole application;
+	 * counted for the lead entity alone, the entities a scheduled job loads meanwhile do not count.
+	 */
+	private static long leadLoads(Statistics statistics) {
+		String lead = OwnerLeadEntity.class.getName();
+		assertTrue(List.of(statistics.getEntityNames()).contains(lead), "Hibernate knows the lead entity by that name");
+		return statistics.getEntityStatistics(lead).getLoadCount();
 	}
 
 	/** Hibernate statistics, cleared and switched on; {@link #stopStatistics()} switches them off again. */

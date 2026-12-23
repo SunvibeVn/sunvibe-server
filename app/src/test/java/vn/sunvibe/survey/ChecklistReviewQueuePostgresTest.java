@@ -305,7 +305,7 @@ class ChecklistReviewQueuePostgresTest extends MediaApiTestBase {
 	/**
 	 * S-18: the number of statements does not grow with the rows of the page. Only the request's own statements count:
 	 * the scheduled jobs of the application run on their own threads meanwhile, as the two statements of another thread
-	 * do here during the measured request.
+	 * do here during the measurement.
 	 */
 	@Test
 	void queue_batchedExclusion_fixedQueryCount() throws Exception {
@@ -323,6 +323,7 @@ class ChecklistReviewQueuePostgresTest extends MediaApiTestBase {
 			page.add(queue(reviewerOfOne, 0, 4));
 		});
 
+		assertTrue(forOne > 0, "the request's statements are counted");
 		assertEquals(4, page.get(0).path("items").size());
 		assertEquals(forOne, forFour.statements(), () -> "other threads meanwhile: " + forFour.others());
 		assertEquals(2, forFour.others().stream().filter(line -> line.startsWith(OTHER_THREAD)).count(),
