@@ -90,6 +90,8 @@ logging:
   level:
     vn.sunvibe: DEBUG
     org.springframework.security: INFO
+    # Its warning of a refused resource path writes the whole path, as long as the caller made it
+    org.springframework.web.servlet.resource.ResourceHandlerUtils: ERROR
     org.hibernate.SQL: WARN
 # ── App / Security ────────────────────────────────────────────
 app:

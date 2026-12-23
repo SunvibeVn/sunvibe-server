@@ -38,7 +38,8 @@ paths:
   selects an enum by ordinal.
 - CORS allow-list from app.cors.allowed-origins per profile; allowCredentials=true; never "*".
 - No PII (phone, ID card number, email, address) in logs. The username, when an account has one, is a phone number: log
-  the user id or a fixed reason code (SV-009). Bound any client-controlled value in a log line and strip CR/LF (log injection). ID card numbers
+  the user id or a fixed reason code (SV-009). Bound any client-controlled value in a log line and strip CR/LF
+  (log injection) with LogText.of (shared-service). ID card numbers
   stay encrypted (CryptoService). Keep logServerErrorDetail=false: PostgreSQL error text would log row values.
 - Secrets come from env vars only (${...} placeholders). Never add a literal secret to application*.yml.
 - OTPs compared in Java use MessageDigest.isEqual; passwords go through PasswordEncoder. A new high-entropy token is
