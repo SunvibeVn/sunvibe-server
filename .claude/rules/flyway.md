@@ -15,6 +15,10 @@ paths:
   runs without out-of-order, so an environment that applied a later one refuses to start (SV-107 INF-11).
 - main and staging are synced, and each may hold migrations the other lacks: after git fetch, take a version later than
   the latest of both origin/main and origin/staging.
+- No PR with a migration merges into main while origin/staging holds a migration that origin/main lacks: once main has a
+  later version, the promotion of staging can never pass the history check, because its own migrations are then too
+  early and already applied on staging. Promote staging first. The check does not see this: compare both branches
+  yourself before the merge (SV-107).
 - A green check is not repeated when the base branch moves. If another migration merged meanwhile, update the branch or
   run the check again before the merge. A new file that is now too early is renamed with git mv, but only while it is
   on no shared branch (main, staging); once it is, stop and report it.

@@ -75,7 +75,7 @@ stated condition, Advisory is a suggestion. Preserve module-local types and appr
   separately approved migration. Do not rewrite it as checklist cleanup.
 - **Mandatory:** new main code reads the time from AppClock or a clock port such as MediaClock, not from a direct
   `*.now()`; a bare `LocalDate.now()` also uses the host zone. Direct calls already in the code, for example in
-  PropertyDocument, JWTProvider and MediaSpool, are pre-existing.
+  PropertyDocument and JWTProvider, are pre-existing.
 - **Mandatory:** PostgreSQL stores timestamps to the microsecond: when a time is compared after a database round trip,
   truncate it first (`truncatedTo(ChronoUnit.MICROS)`, as the survey-service clocks do). Bound client-supplied dates
   before arithmetic: a value near `Instant.MAX` overflows into a 500 (SV-033).

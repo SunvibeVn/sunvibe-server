@@ -95,8 +95,9 @@ exactly, so they keep their records and gain no sub-package.
 Presentation may use domain enums, value records and exceptions, wherever they sit, `domain.policy` and
 `domain.repository` included (`PageResult`, for example). It never uses repository interfaces, classes that hold rules,
 or aggregates, except a named allowlist in the test. The list only shrinks, except that splitting an allowlisted class
-replaces its entry with the new classes. The list, with a reason per class, and the check are spec N-14 in
-`NamingConventionArchTest` (`presentation_usesNoRepositoryRulesOrAggregate`).
+replaces its entry with the new classes, and a stricter check may add a class whose use is older than the check
+(`PropertyController`, SV-278). New code never adds an entry. The list, with a reason per class, and the check are spec
+N-14 in `NamingConventionArchTest` (`presentation_usesNoRepositoryRulesOrAggregate`).
 
 ## What each word means
 
