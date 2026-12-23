@@ -209,10 +209,12 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     }
 
     /**
-     * Statements: one agreement read with its versions and their fee rows, one locked lead read, one basis read (the
-     * readiness of the lead's latest completed intake), at most one owner standing read, then the guarded update of the
-     * agreement row with the draft's row and fee rows, and one history insert. It writes nothing else: no access log,
-     * no lead change, no row of another module and no outbox event (brokerage-agreement BR-18; E05-S3 spec S3-D15).
+     * Statements: one agreement read with its versions, fee rows and fee tier rows, one locked lead read, one basis read
+     * (the readiness of the lead's latest completed intake), at most one owner standing read, then the update: the
+     * agreement row's lock, the reads of the merge (the stored rows of the agreement and its versions, with their fee and
+     * tier rows), the guarded update of the agreement row with the draft's row, fee rows and tier rows, and one history
+     * insert. It writes nothing else: no access log, no lead change, no row of another module and no outbox event
+     * (brokerage-agreement BR-18; E05-S3 spec S3-D15).
      * The agreement is read before the lead's lock, since it names the lead; a change committed in between fails the
      * guarded update (E05-S3 spec S3-D3, S3-D4).
      */
@@ -1134,7 +1136,8 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     /**
      * brokerage-agreement US-2 AC-1 (E05-S5 spec S5-D6 step 2, S5-D18): the caller is an eligible owner, the id is well
      * formed, the agreement exists, is the caller's, and holds that version sent to them; else one not-found for every
-     * case, which reads the agreement row by id for every caller.
+     * case. Only an eligible owner with a well-formed id reaches the read of the agreement; it is by id alone, and its
+     * owner is compared after it.
      */
     private BrokerageAgreement boundVersion(String ownerUserId, String agreementId, int versionNo) {
         if (!accounts.eligibleOwner(ownerUserId) || agreementId == null

@@ -10,7 +10,8 @@ public record ChecklistObservedSpaceInput(
         @Schema(description = "ULID; an id not stored yet is a new space")
         String spaceId,
         @JsonProperty(required = true)
-        @Schema(description = "1..20 characters, unique ignoring case")
+        @Schema(description = "1..20 characters counted in Unicode NFC: letters A-Z with Vietnamese marks or without, digits,"
+                + " space and . _ / -; unique ignoring case")
         String code,
         @JsonProperty(required = true)
         @Schema(description = "1..100 characters")

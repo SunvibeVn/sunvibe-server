@@ -68,7 +68,7 @@ class AgreementTerminationTest {
                 () -> new AgreementTermination(TerminationType.UNIT_LET, REPORTED, null, IntroducedBySunvibe.NO,
                         "a".repeat(501), NOW),
                 () -> new AgreementTermination(TerminationType.UNIT_LET, REPORTED, null, IntroducedBySunvibe.NO,
-                        "A‮B", NOW));
+                        "A\u202EB", NOW));
         for (int index = 0; index < refused.size(); index++) {
             assertThrows(IllegalArgumentException.class, refused.get(index), "case " + index);
         }
@@ -119,8 +119,8 @@ class AgreementTerminationTest {
 
     @Test
     void of_noteOver500OrControlOrBidi_refusedOnNote() {
-        for (String bad : List.of("a".repeat(501), " " + "a".repeat(501) + " ", "A\u0000B", "A\u001FB", "A‮B",
-                "A⁦B")) {
+        for (String bad : List.of("a".repeat(501), " " + "a".repeat(501) + " ", "A\u0000B", "A\u001FB", "A\u202EB",
+                "A\u2066B")) {
             assertEquals("note", refused(() -> AgreementTermination.of(TerminationType.OWNER_WITHDREW, REPORTED,
                     WithdrawalChannel.IN_PERSON, null, bad, TODAY, NOW)));
             assertEquals("note", refused(() -> AgreementTermination.of(TerminationType.SUNVIBE_TERMINATED, null, null,

@@ -77,12 +77,12 @@ class ListingStopRequestsTest {
 
     @Test
     void requests_noteOfUnicodeSpacesOnly_oneNoteEntry() {
-        for (String spaces : List.of(" ", "　 ")) {
+        for (String spaces : List.of("\u00A0", "\u3000 ")) {
             assertEquals(List.of("note"), fields(new ListingPauseRequest(3L, "OTHER", spaces)), "pause");
             assertEquals(List.of("note"), fields(new ListingTakedownRequest(3L, "COMPLAINT", spaces)), "takedown");
             assertEquals(List.of("note"), fields(new ListingReinstatementRequest(3L, spaces)), "reinstatement");
         }
-        String longFromSpace = " " + "a".repeat(4000);
+        String longFromSpace = "\u00A0" + "a".repeat(4000);
 
         assertEquals(4001, longFromSpace.length());
         assertEquals(Set.of(Size.class.getSimpleName(), StorableReviewNote.class.getSimpleName()),

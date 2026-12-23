@@ -48,7 +48,7 @@ spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/sunvibe_core}
     username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:12345678}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 20
@@ -88,7 +88,7 @@ logging:
     # log message
     correlation: "[%X{correlationId:-}] [%X{requestId:-}] "
   level:
-    vn.sunvibe: DEBUG
+    vn.sunvibe: INFO
     org.springframework.security: INFO
     # Its warning of a refused resource path writes the whole path, as long as the caller made it
     org.springframework.web.servlet.resource.ResourceHandlerUtils: ERROR

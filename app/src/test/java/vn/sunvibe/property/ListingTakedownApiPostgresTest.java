@@ -170,9 +170,9 @@ class ListingTakedownApiPostgresTest extends ListingStopApiTestBase {
 		String listingId = liveListing().listingId();
 		StopRows before = stopRows(listingId);
 
-		assertValidation(takeDown(sale, listingId, takedownBody(versionOf(listingId), "COMPLAINT", " ")), "note",
+		assertValidation(takeDown(sale, listingId, takedownBody(versionOf(listingId), "COMPLAINT", "\u00A0")), "note",
 				null);
-		assertValidation(takeDown(sale, listingId, takedownBody(versionOf(listingId), "COMPLAINT", "　 ")), "note",
+		assertValidation(takeDown(sale, listingId, takedownBody(versionOf(listingId), "COMPLAINT", "\u3000 ")), "note",
 				null);
 		assertNothingWritten(before, listingId);
 	}

@@ -58,7 +58,7 @@ class PaperRecordTest {
         assertEquals("reason", assertThrows(AgreementContentException.class,
                 () -> PaperRecord.notSigned(USER, AT, "a".repeat(501))).field());
         assertEquals("reason", assertThrows(AgreementContentException.class,
-                () -> PaperRecord.notSigned(USER, AT, "A‮B")).field());
+                () -> PaperRecord.notSigned(USER, AT, "A\u202EB")).field());
         assertEquals("reason", assertThrows(AgreementContentException.class,
                 () -> PaperRecord.notSigned(USER, AT, "A\u0000B")).field());
 

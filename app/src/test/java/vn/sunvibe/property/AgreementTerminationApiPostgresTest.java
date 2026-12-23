@@ -143,7 +143,7 @@ class AgreementTerminationApiPostgresTest extends AgreementStopApiTestBase {
 				List.of("YES", "NO", "UNKNOWN"));
 		assertValidation(terminate(sale, id, unitLet(today().plusDays(1), "YES", null)), "reportedOn", null);
 		assertValidation(terminate(sale, id, unitLet(LocalDate.parse("1999-12-31"), "YES", null)), "reportedOn", null);
-		for (String note : List.of("a".repeat(501), " " + "a".repeat(499) + " ", "A\u0001B", "A‮B")) {
+		for (String note : List.of("a".repeat(501), " " + "a".repeat(499) + " ", "A\u0001B", "A\u202EB")) {
 			Result refused = terminate(sale, id, ownerWithdrew(today(), "EMAIL", note));
 			assertValidation(refused, "note", null);
 			assertFalse(refused.rawBody().contains("aaaaaaaaaa"), refused.rawBody());

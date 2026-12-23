@@ -41,7 +41,10 @@ paths:
   the user id or a fixed reason code (SV-009). Bound any client-controlled value in a log line and strip CR/LF
   (log injection) with LogText.of (shared-service). ID card numbers
   stay encrypted (CryptoService). Keep logServerErrorDetail=false: PostgreSQL error text would log row values.
-- Secrets come from env vars only (${...} placeholders). Never add a literal secret to application*.yml.
+- Secrets come from env vars only (${...} placeholders). Never add a literal secret to application*.yml. The dev-only
+  values of `application-dev.yml` and `application-test.yml` are the exception: `DeployConfigGuard` refuses them outside
+  the profiles dev, test and lan. A new required key goes into its `KEYS`, and a new dev or test value of a key into its
+  fingerprints (`DeployConfigGuardTest` is red otherwise). A refusal names the variable, never its value.
 - OTPs compared in Java use MessageDigest.isEqual; passwords go through PasswordEncoder. A new high-entropy token is
   stored hashed and found by its hash, as refresh, registration and password reset tokens are. A stored one-time code
   goes through OtpHasher (keyed HMAC, AUTH_OTP_HASH_KEY): a plain hash of six digits falls to a reader of the table.
@@ -57,7 +60,7 @@ paths:
   the request's charset (SV-019). Check a new filter's order against CORS, rate limit and JWT.
 - `JsonBodyLimitFilter` (app) bounds the body of a POST, PUT and PATCH under `/api/v1`: 16 KiB for `auth` and `me`, 1 MiB
   for the rest, and the contract gets the 413 from the same rule, so a new write needs nothing for either. A filter that
-  closes a write route runs before it (order -2 or lower). The routes with a rule of their own are named in it: the photo
+  closes a write route it bounds runs before it (order -2 or lower). The routes with a rule of their own are named in it: the photo
   uploads, the routes with a stricter filter and the listing report. A new one there bounds its own body, and is a
   security change (SV-053).
 - Uploads follow ADR-011: type and size checked on the server, no path from user input, no public listing. Listing

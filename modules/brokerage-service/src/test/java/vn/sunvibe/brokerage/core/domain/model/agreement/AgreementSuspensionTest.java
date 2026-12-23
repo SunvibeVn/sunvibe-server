@@ -51,7 +51,7 @@ class AgreementSuspensionTest {
 
     @Test
     void open_noteOver500OrBidi_refusedOnNote() {
-        for (String bad : List.of("a".repeat(501), "A\u0000B", "A\u007FB", "A‪B", "A‏B")) {
+        for (String bad : List.of("a".repeat(501), "A\u0000B", "A\u007FB", "A\u202AB", "A\u200FB")) {
             assertEquals("note", refused(() -> AgreementSuspension.open(ID, AGREEMENT,
                     SuspensionReasonType.SUSPECTED_FRAUD, bad, MANAGER, SUSPENDED_AT)));
         }
@@ -74,7 +74,7 @@ class AgreementSuspensionTest {
                 () -> new AgreementSuspension(ID, AGREEMENT, SuspensionReasonType.COMPLAINT, null, MANAGER, null, null,
                         null, null),
                 () -> new AgreementSuspension(ID, AGREEMENT, SuspensionReasonType.COMPLAINT, null, MANAGER,
-                        SUSPENDED_AT, RELEASER, RELEASED_AT, "A‮B"));
+                        SUSPENDED_AT, RELEASER, RELEASED_AT, "A\u202EB"));
         for (int index = 0; index < partial.size(); index++) {
             assertThrows(IllegalArgumentException.class, partial.get(index), "case " + index);
         }
@@ -104,7 +104,7 @@ class AgreementSuspensionTest {
 
     @Test
     void releaseReason_blankOrOver500_refusedOnReason() {
-        for (String bad : new String[]{null, "", "   ", "a".repeat(501), "A\u0000B", "A⁩B"}) {
+        for (String bad : new String[]{null, "", "   ", "a".repeat(501), "A\u0000B", "A\u2069B"}) {
             assertEquals("reason", refused(() -> AgreementSuspension.releaseReason(bad)), String.valueOf(bad));
         }
         assertEquals(REASON, AgreementSuspension.releaseReason("  " + REASON + "  "));

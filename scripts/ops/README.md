@@ -48,10 +48,11 @@ Each line has to be true, with its evidence in the record:
    file's keys lies apart from the host and from the dumps: without them the stored ID card numbers are lost.
 4. The image is built from the commit to release, which is on `main` with green CI, and passed its check (section 12).
 5. The settings are in the secret store. The API needs `SPRING_PROFILES_ACTIVE=prod` alone (one of `dev`, `test`, `lan`
-   beside it loads public development keys), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (unset, they fall back to a local
-   database and a published password), `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`,
+   beside it stops the start-up), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (the address and the user, unset,
+   fall back to a local database), `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`,
    `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY`, and the mail values of section 9. Every key is made for
-   production; none comes from a test environment.
+   production; none comes from a test environment. The start-up refuses a missing one and one that this repository holds
+   for development (section 9, "The start-up stops on").
 6. The proxy in front of the API replaces the client's `X-Forwarded-*` headers, and the API trusts that one address:
    `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` (section 10 "Shape"; SV-016).
    It also limits the time a request body may take and the requests of one address (SV-070, owner 2026-11-03): a body
@@ -127,8 +128,9 @@ Each line has to be true, with its evidence in the record:
 account on, the way back is a corrected release (forward), or a restore, which loses everything written after the backup
 (section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
 the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
-keep one number to one account. For agreements no floor is written down: ask before a rollback. **Switch off, stop every
-instance, then read the floor numbers**; a number read while the API runs does not count.
+keep one number to one account. For agreements only the floor of E05-S11 is written down (section 7, "Agreements before
+a rollback below E05-S11"): ask before a rollback below any other of their slices. **Switch off, stop every instance,
+then read the floor numbers**; a number read while the API runs does not count.
 
 **Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
 
@@ -297,17 +299,18 @@ else within 60 minutes.
 **Cannot be undone:** what visitors and search engines copied. Before a server rollback below E06-S7: section 7, "The
 public read after a rollback".
 
-## E. Listing photos on (SV-390, SV-393); only in releases that hold E06-S12
+## E. Listing photos on (SV-390, SV-393); only in releases that hold E06-S13
 
-On 2026-12-22 this code is on `staging` and not on `main`: `q listing-photos-status.sql` prints
-`listing_photo_tables|missing` on a release without it, and then there is nothing to turn on.
+`q listing-photos-status.sql` prints `listing_photo_tables|missing` on a release without listing photos, and then there
+is nothing to turn on.
 
-**Before the deploy that brings it.** The same query: `survey_media_variants` is at most 1,000,000. `V202612211105`
+**Before the deploy that brings E06-S12.** The same query: `survey_media_variants` is at most 1,000,000. `V202612211105`
 builds a plain index on that table, and new photo copies wait meanwhile; above that number the owner decides first.
 
 **Conditions:**
 
-- **Every instance runs that release and no older one can come back.** An older one cannot read the new photo states.
+- **Every instance runs E06-S13 or a later version, and no older one can come back** (section 7, "The deploy of the photo
+  review" and "One version before listing photo uploads are turned on").
 - Two private buckets of the listing's own, with a quarantine that expires after one day, and an access key that reaches
   only them. The API does not start when a bucket or the key is the survey's.
 - The release holds the fix of SV-396 (none does on 2026-12-22): the clean-up of listing photos deletes every stored
@@ -333,8 +336,9 @@ builds a plain index on that table, and new photo copies wait meanwhile; above t
 **Command.** All under `APP_LISTING_MEDIA_`: `STORE=s3`, `S3_ENDPOINT` (https), `S3_QUARANTINEBUCKET`, `S3_MEDIABUCKET`,
 `SPOOLDIR`, `SCANNER=clamav`, `CLAMAV_HOST`, `PROCESSOR_KIND=isolated`, `PROCESSOR_HOST`, `PROCESSOR_PORT`,
 `PROCESSOR_VERSION`, `PROCESSINGENABLED=true`, and the key in `LISTING_MEDIA_S3_ACCESS_KEY_ID` and
-`LISTING_MEDIA_S3_SECRET_ACCESS_KEY`. Restart, check, then `APP_LISTING_MEDIA_UPLOADENABLED=true` and restart again. A
-missing or shared part stops the start and is named.
+`LISTING_MEDIA_S3_SECRET_ACCESS_KEY`. Restart, and wait until the intake is open: `intake_paused_since` is empty (section
+7, "The health of the listing photo intake"); until then every upload is refused. Then
+`APP_LISTING_MEDIA_UPLOADENABLED=true` and restart again. A missing or shared part stops the start and is named.
 
 **Check.** Upload a photo that holds a GPS position to a test listing. It becomes ready; `q listing-photos-status.sql`
 says 0 for `ready_without_three_copies`; the three copies, fetched with the listing's key, hold no metadata
@@ -343,13 +347,15 @@ and networks (section 7, "The two image processors apart").
 
 **Go back.** `APP_LISTING_MEDIA_UPLOADENABLED=false` and restart. Wait until `received_not_finished` is 0, then
 `APP_LISTING_MEDIA_PROCESSINGENABLED=false` and restart: turned off first, processing leaves photos that end as failed
-after 50 minutes. A run that is working when the API stops goes on with further photos (SV-393), so stop the API only at
-0 as well. After a restore of the database, keep uploads and processing off and `APP_LISTING_MEDIA_STORE` at `none`
-until the stored keys were compared with the rows: section 4 covers survey photos only.
+after 50 minutes. When the API stops, it begins no further photo and gives the one in hand 10 seconds. What is left waits
+for the next start and fails once it is 50 minutes old, so wait for 0 before a longer stop too. After a restore of the
+database, keep uploads and processing off and `APP_LISTING_MEDIA_STORE` at `none` until the stored keys were compared
+with the rows: section 4 covers survey photos only.
 
-**Cannot be undone:** with `photo_rows` above 0 no server older than E06-S11 runs on this database again, with
-`finished_photos` above 0 none older than E06-S12. The second number can be 0 while `received_not_finished` is not: a
-rollback then loses those photos, because their originals expire in the quarantine; people have to upload them again.
+**Cannot be undone:** the photos and what people did with them. Before any rollback of the server run the counts of
+section 7, "Listing photos before a rollback below E06-S11", "below E06-S12" and "below E06-S13", for each of these slices
+the older release does not hold. A count above 0 means roll forward. In `q listing-photos-status.sql`, `photo_rows` shows
+the first early, and `finished_photos` with `received_not_finished` the second; no line shows the third.
 
 ## 1. Containment order for an incident
 
@@ -613,6 +619,49 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      rollback all three must be 0: `SELECT (SELECT count(*) FROM survey_checklist_requalifications) AS rows, (SELECT count(*) FROM
      survey_checklists WHERE requalified_at IS NOT NULL) AS marks, (SELECT count(*) FROM owner_lead_activities WHERE
      type = 'REQUALIFICATION_MARKED') AS history;`
+- **The deploy of the photo review (`V202612221000` to `V202612221007`; listing-publish E06-S13; SV-424):** stop every
+  old API instance before the new one starts; no overlap. Code older than E06-S13 cannot read what the new code writes
+  ("Listing photos before a rollback below E06-S13" below), and it asks neither for the health of the intake nor for the
+  mark of a photo. The files add columns, checks (one replaces an older one), one index and two tables. Each lock wait is
+  bounded by 5 s; then the file rolls back, and a restart retries it. `V202612221001` builds its index while writes to
+  `listing_revision_photos` wait. The run times were not measured. A first start on an empty database needs step 2 only.
+  1. After the stop, before the start:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_revision_photos;"`
+     The index was judged short to build because this table holds a few test photos at most. If it holds many, take the
+     build time to the owner first. A database from before E06-S11 has no such table: nothing to count here, but this deploy
+     then brings E06-S12 too, so do the check of section E, "Before the deploy that brings E06-S12".
+  2. After the start: `files` must be 8, `not_validated` 0, `cover_index` 1 and `health_rows` 1:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT (SELECT count(*) FROM flyway_schema_history WHERE success AND
+     version BETWEEN '202612221000' AND '202612221007') AS files, (SELECT count(*) FROM pg_constraint WHERE NOT
+     convalidated) AS not_validated, (SELECT count(*) FROM pg_index WHERE indexrelid =
+     'uq_listing_revision_photos_cover'::regclass AND indisvalid AND indisunique) AS cover_index, (SELECT count(*) FROM
+     listing_media_health) AS health_rows;"`
+     With another number keep photo uploads off and find the cause first. The health row starts paused with
+     `NOT_STARTED`. While `APP_LISTING_MEDIA_STORE` is `none` (the default) no sweep runs and the row stays so, which is
+     right until section E. After that the first clean sweep opens the intake (the health entry below).
+- **A deploy that stops at a `VALIDATE CONSTRAINT` file** (`V202611201102`, `V202611230901` and every other file that
+  validates a CHECK; SV-333, SV-337): the start fails with `check constraint "<name>" of relation "<table>" is violated
+  by some row` (23514). A lock timeout (55P03) is not this case: start again. The failed file rolled back and is not in
+  the history; the files before it stay applied. So the rule already refuses every new row that breaks it, and every
+  change of an old row that leaves it broken; only the old rows were not proven. No such row is known, and an empty
+  database has none.
+  1. Stop the new instance (`docker compose ... stop api`): its restart policy would start it again and again. Edit
+     neither the file, the constraint nor `flyway_schema_history`. The release before may serve until step 4 when it is
+     above every floor of A2, "Going back": the new code never ran, so it wrote nothing. Not at the checklist review and
+     the requalification deploys above, which change what that release reads: there the API stays down.
+  2. Read the rules that are not validated:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT conrelid::regclass AS table_name, conname,
+     pg_get_constraintdef(oid) AS rule FROM pg_constraint WHERE NOT convalidated ORDER BY 1, 2;"`
+  3. Find the rows that break a rule: `SELECT id FROM <table> WHERE NOT (<what stands in its CHECK>);`, with the table's
+     own key where it has no `id`. A rule that comes to NULL holds, so this finds exactly the failing rows. Run it for
+     every rule of step 2: PostgreSQL names only the first one that fails.
+  4. Take the rows to the owner: which code wrote them, and what is true of them. A new migration file does not help this
+     database, because it would run after the file that fails. Then stop every instance, take a backup (section 10), keep a
+     copy of the whole old rows, and correct them in one transaction: `BEGIN`, the correction, the queries of step 3, and
+     `COMMIT` only when they find no row, else `ROLLBACK`. Start the new instance, which runs the file again. A later file
+     of this kind can stop it in the same way.
+  A foreign key that such a file validates (`V202611041533`) fails with 23503 instead. The steps are the same, but step 3
+  looks for the rows whose reference has no target.
 - **The processor at start-up:** each API instance retries the processor self-probe every 5 s for about a minute
   before it records a PROCESSOR pause and runs without a worker. The worker then starts by itself, with no restart,
   within a minute of the first processor probe of that instance that passes; the log says `this instance now
@@ -622,14 +671,44 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 - **The spool** (`app.survey.media.spool-dir`, on tmpfs or a volume outside backups): each instance keeps its bodies
   in a subdirectory named by its instance id and locks it while it runs, so instances may share the directory; set
   `app.survey.media.instance-id` per instance when its logs should name it across restarts.
+- **Agreements before a rollback below E05-S11** (E05-S11 spec S11-D9; SV-366): since E05-S11 staff record how an
+  agreement was signed on paper, and a manager decides on that record. Code older than E05-S11 cannot load an agreement
+  whose version holds such a decision, or a refusal for one of the two reasons that came with it (`RECORD_WRONG`,
+  `OWNER_DENIED`): its detail and every command on it answer 500, and so does every page of the agreement list and every
+  read of listings that includes it. Count once every instance has stopped. This must answer 0, otherwise roll forward:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
+  activation_decision IS NOT NULL AND (paper_outcome IS NOT NULL OR activation_refusal_type IN ('RECORD_WRONG',
+  'OWNER_DENIED'));"`
+  A paper record that nobody has decided on yet does not count: the older code reads that agreement, but it cannot
+  activate it nor end its waiting time, so both wait until the slice is deployed again. The columns stay; they do not
+  disturb the older code.
+  The older code also has the landlord's online path that E05-S11 closed: it mails the landlord when an agreement is sent
+  or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts, set
+  `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
+  answer to a version already waiting, so activate nothing until the slice is deployed again.
 - **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
   nothing.
+  The same step follows a rollback below E07-S3. That code does not know `visited_on` (`V202612121000`): a row it changes
+  keeps the old date, so the next run could take a page without the date for one that shows it, and signal nothing. Delete
+  after the last older instance has stopped and before the first new one starts:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM listing_public_fingerprints;"`
+  Then this must answer 0:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM listing_public_fingerprints;"`
 - **Pause and urgent unpublish after a rollback** (listing-publish E06-S8 spec section 5.5): code older than E06-S8 has
-  no command that leaves Paused or Urgently unpublished (its put live answers `reasons.LISTING_STATE`); resume or
-  reinstate such listings before the rollback; code from E06-S9 on archives them with the agreement's end or by a
-  person. The two tables `listing_pauses` and `listing_takedowns` stay; nothing reads them in the older code.
+  no command that leaves Paused or Urgently unpublished (its put live answers `reasons.LISTING_STATE`). Such a listing is
+  off the website and stays off until it is resumed or reinstated after the next deploy of the slice, so a rollback may
+  leave it as it is. Resume or reinstate one only when its own reason is over, never for the rollback: that can put it on
+  the website again. (This replaces the advice of that spec section to do it before the rollback.) Code from E06-S9 on
+  archives them with the agreement's end or by a person. The two tables `listing_pauses` and `listing_takedowns` stay;
+  nothing reads them in the older code.
+  Once every instance has stopped, keep the answer of this read, to tell the Sale who ask why they cannot resume:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT code, state FROM listings WHERE state IN ('PAUSED',
+  'URGENTLY_UNPUBLISHED') ORDER BY state, code;"`
+  Their records are still open when the slice is deployed again, and they can then be resumed or reinstated as before. So
+  they need no step of their own at that deploy, but the fingerprints do ("The listing job after a rollback" above), and
+  below E06-S7 the publications too ("The public read after a rollback" below).
 - **The archive and the takedown mark after a rollback** (listing-publish E06-S9 spec section 5.5): code older than
   E06-S9 reads `ARCHIVED` as before and never reads `listing_archives` or `listing_takedown_handlings`, but it does not
   refuse an approval of a marked listing. Before the rollback, list the open marks with
@@ -801,6 +880,19 @@ arrive. Turn on two-factor sign-in for that account as well.
 | Base URL outside the allow-list: a staging host without `APP_CORS_ALLOWED_ORIGINS`, a staging URL in the production template, or the staging template with its two frontend lines left as written | `app.auth.frontend-base-url is not in app.cors.allowed-origins` |
 | `AUTH_MAIL_MAX_PER_HOUR` is not a number | `NumberFormatException` |
 | `MAIL_USERNAME` and `MAIL_FROM` both unset | `Could not resolve placeholder 'MAIL_USERNAME'` |
+
+It also stops, before it opens the database, on the following (`DeployConfigGuard`, not measured on the bootJar). One message
+names every variable at fault, never a value:
+
+| Mistake | Message |
+|---|---|
+| `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`, `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY` or `DB_PASSWORD` unset or blank, or `LISTING_REPORT_HASH_KEY` set to nothing | `<variable> (<property>) is not set, or holds a placeholder` |
+| One of them still holds a placeholder, `${...}` or the `<...>` of a template | the same |
+| One of the keys is not base64; a quote, a space or a line break around it counts too (remove it, the key stays the same) | `... is not base64` |
+| One of them, or `LISTING_REPORT_HASH_KEY`, holds a value of this repository | `... is a value of this repository for development or tests`, for the password `... for development` |
+| `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
+
+A `JWT_SECRET` that is not base64 or is under 32 bytes stops it in every profile: `JWT_SECRET (app.jwt.secret) must be base64 of at least 32 bytes`.
 
 **It starts and then fails or misleads:**
 

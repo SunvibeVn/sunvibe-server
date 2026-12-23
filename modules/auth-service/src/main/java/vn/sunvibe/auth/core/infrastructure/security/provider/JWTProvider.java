@@ -6,6 +6,7 @@ import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.io.DecodingException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.DisabledException;
@@ -48,6 +49,9 @@ public class JWTProvider implements AccessTokenIssuerPort {
     /** Claim holding the credential version at issue time; the request filter refuses a lower one. */
     public static final String CREDENTIAL_VERSION_CLAIM = "cv";
 
+    /** RFC 7518 section 3.2: a key of HMAC-SHA256 has at least 256 bits. */
+    private static final int MIN_KEY_BYTES = 32;
+
     private final SecretKey signingKey;
     private final Duration lifetime;
 
@@ -58,8 +62,24 @@ public class JWTProvider implements AccessTokenIssuerPort {
     public JWTProvider(@Value("${app.jwt.secret}") String jwtSecretKey,
                        @Value("${app.jwt.expiration.minutes}") long jwtExpirationMinutes) {
         // Always HS256, whatever the key length
-        this.signingKey = new SecretKeySpec(Decoders.BASE64.decode(jwtSecretKey), "HmacSHA256");
+        this.signingKey = signingKey(jwtSecretKey);
         this.lifetime = Duration.ofMinutes(jwtExpirationMinutes);
+    }
+
+    /** Refuses a value that is not base64 or too short, naming the variable and nothing of the value. */
+    private static SecretKey signingKey(String base64Key) {
+        byte[] key;
+        try {
+            key = Decoders.BASE64.decode(base64Key);
+        } catch (DecodingException notBase64) {
+            // Its message quotes the value, so it is no cause of the refusal
+            key = new byte[0];
+        }
+        if (key.length < MIN_KEY_BYTES) {
+            throw new IllegalStateException("JWT_SECRET (app.jwt.secret) must be base64 of at least " + MIN_KEY_BYTES
+                    + " bytes");
+        }
+        return new SecretKeySpec(key, "HmacSHA256");
     }
 
     /**

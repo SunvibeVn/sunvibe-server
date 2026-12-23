@@ -87,8 +87,8 @@ class FeeFormulaTest {
         assertEquals(five, FeeFormula.of(FREE, null, null, "  " + five + "  ").freeReasonOrNull());
 
         List<String> refusedReasons = List.of("", "   ", "a".repeat(501), "Fir\u0000st", "Fir\u007Fst", "Fir\u0085st",
-                "Fir\u009Fst", "Fir\u001Fst", "Fir\nst", "Fir‎st", "Fir‏st", "Fir‪st", "Fir‮st",
-                "Fir⁦st", "Fir⁩st");
+                "Fir\u009Fst", "Fir\u001Fst", "Fir\nst", "Fir\u200Est", "Fir\u200Fst", "Fir\u202Ast", "Fir\u202Est",
+                "Fir\u2066st", "Fir\u2069st");
         for (String reason : refusedReasons) {
             assertEquals("freeReason", refused(() -> FeeFormula.of(FREE, null, null, reason)), reason);
         }
@@ -116,13 +116,13 @@ class FeeFormulaTest {
      */
     @Test
     void freeReason_hiddenCharacterBounds_refusedOrKept() {
-        for (char hidden : new char[]{'\u001F', '\u007F', '\u009F', '‎', '‏', '‪', '‮', '⁦',
-                '⁩'}) {
+        for (char hidden : new char[]{'\u001F', '\u007F', '\u009F', '\u200E', '\u200F', '\u202A', '\u202E', '\u2066',
+                '\u2069'}) {
             String reason = "First" + hidden + "unit";
             assertEquals("freeReason", refused(() -> FeeFormula.of(FREE, null, null, reason)),
                     "U+" + Integer.toHexString(hidden));
         }
-        for (char plain : new char[]{' ', ' ', '⁥', '⁪', ' '}) {
+        for (char plain : new char[]{' ', '\u00A0', '\u2065', '\u206A', '\u202F'}) {
             String reason = "First" + plain + "unit";
             assertEquals(reason, FeeFormula.of(FREE, null, null, reason).freeReasonOrNull(),
                     "U+" + Integer.toHexString(plain));
