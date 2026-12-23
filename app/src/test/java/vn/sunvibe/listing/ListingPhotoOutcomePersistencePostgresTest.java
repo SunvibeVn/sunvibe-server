@@ -35,6 +35,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import vn.sunvibe.EmptyTablePlan;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
@@ -290,25 +291,30 @@ class ListingPhotoOutcomePersistencePostgresTest {
 
 	/**
 	 * Spec 5.4: the hash of a source, the hash of a copy and the waiting photos are found by index in a table that grows.
-	 * SV-393 item 2: the index of the waiting photos holds the very status that the sweep asks for.
+	 * The plans are made on empty copies of the tables, so the rows of other tests do not change them (SV-393). Its
+	 * item 2: the index of the waiting photos holds the very status that the sweep asks for.
 	 */
 	@Test
 	void readsOfTheDuplicateCheckAndSweep_useTheirIndexes() {
-		String ofHolders = genericPlan(ListingPhotoJpaRepository.FIND_UNITS_HOLDING_CONTENT,
-				new Parameter("sha256", "varchar", "'" + "a".repeat(64) + "'"),
-				new Parameter("exceptUnitId", "varchar", "'01JUNIT0000000000000000001'"));
-		String ofWaiting = genericPlan(ListingPhotoJpaRepository.FIND_RECEIVED_BEFORE,
-				new Parameter("before", "timestamptz", "'2026-11-01T00:00:00Z'"),
-				new Parameter("limit", "integer", "500"));
+		String ofHolders = EmptyTablePlan.of(jdbc.getDataSource(),
+				List.of("listing_photos", "listing_photo_variants", "listings"),
+				numbered(ListingPhotoJpaRepository.FIND_UNITS_HOLDING_CONTENT, "sha256", "exceptUnitId"),
+				List.of("'" + "a".repeat(64) + "'", "'01JUNIT0000000000000000001'"));
+		String ofWaiting = EmptyTablePlan.of(jdbc.getDataSource(), List.of("listing_photos"),
+				numbered(ListingPhotoJpaRepository.FIND_RECEIVED_BEFORE, "before", "limit"),
+				List.of("TIMESTAMPTZ '2026-11-01T00:00:00Z'", "500"));
 		Matcher statusAsked = STATUS_LITERAL.matcher(ListingPhotoJpaRepository.FIND_RECEIVED_BEFORE);
 		assertTrue(statusAsked.find(), ListingPhotoJpaRepository.FIND_RECEIVED_BEFORE);
 		String conditionOfWaiting = jdbc.queryForObject("SELECT pg_get_expr(indpred, indrelid) FROM pg_index"
 				+ " WHERE indexrelid = 'idx_listing_photos_received_waiting'::regclass", String.class);
 
 		assertAll(
-				() -> assertTrue(ofHolders.contains("idx_listing_photos_content_sha256"), ofHolders),
-				() -> assertTrue(ofHolders.contains("idx_listing_photo_variants_sha256"), ofHolders),
-				() -> assertTrue(ofWaiting.contains("idx_listing_photos_received_waiting"), ofWaiting),
+				() -> assertTrue(EmptyTablePlan.searches(ofHolders, "idx_listing_photos_content_sha256", "content_sha256"),
+						ofHolders),
+				() -> assertTrue(EmptyTablePlan.searches(ofHolders, "idx_listing_photo_variants_sha256", "sha256"),
+						ofHolders),
+				() -> assertTrue(EmptyTablePlan.searches(ofWaiting, "idx_listing_photos_received_waiting", "received_at"),
+						ofWaiting),
 				() -> assertEquals("((status)::text = '" + statusAsked.group(1) + "'::text)", conditionOfWaiting));
 	}
 
@@ -386,29 +392,13 @@ class ListingPhotoOutcomePersistencePostgresTest {
 		}
 	}
 
-	/** The generic plan of the statement with the types JDBC sends, sequential scans off: an empty table hides nothing. */
-	private String genericPlan(String namedSql, Parameter... parameters) {
+	/** The statement with its named parameters, in this order, as $1, $2 ... */
+	private static String numbered(String namedSql, String... names) {
 		String sql = namedSql;
-		List<String> types = new ArrayList<>();
-		List<String> values = new ArrayList<>();
-		for (Parameter parameter : parameters) {
-			types.add(parameter.type());
-			values.add(parameter.literal());
-			sql = sql.replaceAll(":" + parameter.name() + "\\b", "\\$" + types.size());
+		for (int index = 0; index < names.length; index++) {
+			sql = sql.replaceAll(":" + names[index] + "\\b", "\\$" + (index + 1));
 		}
-		String prepared = "PREPARE listing_photo_plan (" + String.join(", ", types) + ") AS " + sql;
-		return tx(() -> {
-			jdbc.execute("SET LOCAL enable_seqscan = off");
-			jdbc.execute("SET LOCAL plan_cache_mode = force_generic_plan");
-			jdbc.execute(prepared);
-			List<String> plan = jdbc.queryForList("EXPLAIN EXECUTE listing_photo_plan (" + String.join(", ", values) + ")",
-					String.class);
-			jdbc.execute("DEALLOCATE listing_photo_plan");
-			return String.join("\n", plan);
-		});
-	}
-
-	private record Parameter(String name, String type, String literal) {
+		return sql;
 	}
 
 	private static ReceivedSource sourceOf(ListingPhoto photo) {
