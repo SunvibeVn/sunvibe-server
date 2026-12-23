@@ -17,11 +17,14 @@ import vn.sunvibe.property.core.application.command.PropertyCreateCommand;
 import vn.sunvibe.property.core.application.exception.PropertyServiceException;
 import vn.sunvibe.property.core.application.service.PropertyCreateService;
 import vn.sunvibe.property.core.application.shared.external.user.UserDirectoryPort;
+import vn.sunvibe.property.core.domain.exception.PropertyAlreadyExistsException;
 import vn.sunvibe.property.core.domain.exception.PropertyValidationException;
 import vn.sunvibe.property.core.domain.model.property.Property;
+import vn.sunvibe.property.core.domain.model.property.vo.PropertyCode;
 import vn.sunvibe.property.core.presentation.converter.PropertyCreateRequestConverter;
 import vn.sunvibe.property.core.presentation.converter.PropertyCreateResponseConverter;
 import vn.sunvibe.property.core.presentation.dto.request.PropertyCreateRequest;
+import vn.sunvibe.property.core.presentation.dto.response.PropertyCreateResponse;
 import vn.sunvibe.property.core.testsupport.InMemoryPropertyDomainRepository;
 import vn.sunvibe.shared.security.AuthenticatedUser;
 
@@ -122,6 +125,48 @@ class PropertyCreateLogTest {
 
         assertEquals(1, errors().size());
         assertNotNull(errors().get(0).getThrowableProxy());
+    }
+
+    /** Spring logs the thrown error when the rollback fails too, so its message says nothing the client sent. */
+    @Test
+    void service_takenCode_theErrorDoesNotQuoteTheCode() {
+        PropertyCreateService service = new PropertyCreateService(new InMemoryPropertyDomainRepository() {
+            @Override
+            public boolean existsByCode(PropertyCode code) {
+                return true;
+            }
+        }, null, null, anyOwner(), null, null);
+
+        PropertyAlreadyExistsException thrown = assertThrows(PropertyAlreadyExistsException.class,
+                () -> service.execute(validCommand()));
+
+        assertEquals("Property code already exists.", thrown.getMessage());
+    }
+
+    /** Spring MVC prints the body it read, and the one it writes, at DEBUG. */
+    @Test
+    void requestAndCommand_toString_holdNoTextOfTheClient() {
+        PropertyCreateRequest.PropertyImageRequest image = new PropertyCreateRequest.PropertyImageRequest(
+                "https://example.test/0905123456.jpg", "0905123456", TITLE, true, 0);
+        PropertyCreateRequest typed = new PropertyCreateRequest(CODE, TITLE, TITLE, TITLE, TITLE, TITLE, TITLE, TITLE,
+                16.0544, 108.2022, "STUDIO", 1, 1, 35.0, new BigDecimal("5000000"), new BigDecimal("5000000"), 6, TITLE,
+                List.of(), List.of(), List.of(image));
+        PropertyCreateCommand command = new PropertyCreateRequestConverter().toCommand(typed,
+                "01CALLER000000000000000000");
+
+        assertEquals("PropertyCreateRequest[hidden]", typed.toString());
+        assertEquals("PropertyImageRequest[hidden]", image.toString());
+        assertEquals("PropertyCreateCommand[by 01CALLER000000000000000000]", command.toString());
+        assertEquals("ImageData[hidden]", command.images().get(0).toString());
+    }
+
+    @Test
+    void response_toString_namesTheIdOnly() {
+        PropertyCreateResponse response = new PropertyCreateResponse("01PROPERTY0000000000000000", CODE, TITLE, TITLE,
+                TITLE, TITLE, TITLE, TITLE, TITLE, "STUDIO", 1, 1, 35.0, new BigDecimal("5000000"),
+                new BigDecimal("5000000"), 6, "DRAFT", TITLE, null, "01CALLER000000000000000000", 0, 0, 0, "Created");
+
+        assertEquals("PropertyCreateResponse[01PROPERTY0000000000000000]", response.toString());
     }
 
     private List<ILoggingEvent> errors() {

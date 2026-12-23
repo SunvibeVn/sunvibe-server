@@ -9,7 +9,9 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=256m
-      - /run/clamav:size=1m,uid=100,gid=101
+      # clamd runs as root without capabilities: without the mode, Docker mounts this as 755 at a restart and clamd cannot
+      # bind its socket (SV-357)
+      - /run/clamav:size=1m,uid=100,gid=101,mode=1777
     volumes:
       - signatures:/var/lib/clamav:ro
       - ./clamd.conf:/etc/clamav-sunvibe/clamd.conf:ro

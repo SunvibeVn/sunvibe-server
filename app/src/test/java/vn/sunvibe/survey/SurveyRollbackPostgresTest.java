@@ -55,6 +55,8 @@ import vn.sunvibe.survey.core.infrastructure.persistence.adapter.appointment.Sur
 class SurveyRollbackPostgresTest {
 
 	private static final String LEADS = SurveyApiTestSupport.LEADS;
+	/** The port method that fails for the lead the test names. */
+	private static final String SAVE = PortMethods.named(SurveyAppointmentDomainRepository.class, "save");
 
 	/** The lead whose appointment save fails after the real save. */
 	static final AtomicReference<String> FAILING_SAVE_LEAD = new AtomicReference<>();
@@ -70,7 +72,7 @@ class SurveyRollbackPostgresTest {
 			return (SurveyAppointmentDomainRepository) Proxy.newProxyInstance(getClass().getClassLoader(),
 					new Class<?>[] { SurveyAppointmentDomainRepository.class }, (proxy, method, args) -> {
 						Object answer = invoke(real, method, args);
-						if (method.getName().equals("save")
+						if (method.getName().equals(SAVE)
 								&& ((SurveyAppointment) args[0]).getLeadId().equals(FAILING_SAVE_LEAD.get())) {
 							throw new IllegalStateException("Test double: the appointment save failed.");
 						}

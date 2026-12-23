@@ -324,7 +324,7 @@ class MediaReadSlotsHttpStackPostgresTest {
 		Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
 		Logger handlerLogger = (Logger) LoggerFactory.getLogger(SurveyExceptionHandler.class);
 		Level handlerLevel = handlerLogger.getLevel();
-		ListAppender<ILoggingEvent> logs = new ListAppender<>();
+		ListAppender<ILoggingEvent> logs = new CapturedLogs();
 		logs.start();
 		root.addAppender(logs);
 		handlerLogger.setLevel(Level.DEBUG);
@@ -371,14 +371,35 @@ class MediaReadSlotsHttpStackPostgresTest {
 					.filter(event -> correlationId.equals(event.getMDCPropertyMap().get(CorrelationId.MDC_KEY)))
 					.toList();
 			assertTrue(loud.isEmpty(), () -> "WARN or above for the reset request: " + describe(loud));
-			List<ILoggingEvent> anonymousErrors = snapshot(logs).stream()
-					.filter(event -> event.getLevel().isGreaterOrEqual(Level.ERROR))
-					.filter(event -> event.getMDCPropertyMap().get(CorrelationId.MDC_KEY) == null)
-					.toList();
+			List<ILoggingEvent> anonymousErrors = anonymousErrors(snapshot(logs), handler.get(0).getThreadName());
 			assertTrue(anonymousErrors.isEmpty(), () -> "ERROR without a correlation id: " + describe(anonymousErrors));
 		} finally {
 			root.detachAppender(logs);
 			handlerLogger.setLevel(handlerLevel);
+		}
+	}
+
+	/** SV-356: a line counts by the server it came from; the numbers of two servers may start alike (1 and 11). */
+	@Test
+	void anonymousErrors_onlyThoseOfTheServerOfTheRequest() throws Exception {
+		Logger logger = (Logger) LoggerFactory.getLogger(MediaReadSlotsHttpStackPostgresTest.class.getName() + ".own");
+		ListAppender<ILoggingEvent> logs = new CapturedLogs();
+		logs.start();
+		logger.setAdditive(false);
+		logger.addAppender(logs);
+		try {
+			for (String name : List.of("http-nio-auto-1-exec-9", "http-nio-auto-11-exec-1", "http-nio-auto-2-exec-9",
+					"media-1", "http-nio-auto-1-Poller")) {
+				Thread thread = new Thread(() -> logger.error("An error without a correlation id."), name);
+				thread.start();
+				thread.join();
+			}
+
+			assertEquals(List.of("http-nio-auto-1-exec-9", "http-nio-auto-1-Poller"), anonymousErrors(snapshot(logs),
+					"http-nio-auto-1-exec-3").stream().map(ILoggingEvent::getThreadName).toList());
+		} finally {
+			logger.detachAppender(logs);
+			logger.setAdditive(true);
 		}
 	}
 
@@ -397,6 +418,15 @@ class MediaReadSlotsHttpStackPostgresTest {
 		return end < 0 ? head.toString() : head.substring(0, end);
 	}
 
+	/** Logback reads the thread name and the MDC of an event when asked first: here on the thread that logs, not later. */
+	private static final class CapturedLogs extends ListAppender<ILoggingEvent> {
+		@Override
+		protected void append(ILoggingEvent event) {
+			event.prepareForDeferredProcessing();
+			super.append(event);
+		}
+	}
+
 	/** The appender is filled by the server's threads; a copy taken under its lock (AppenderBase.doAppend). */
 	private static List<ILoggingEvent> snapshot(ListAppender<ILoggingEvent> logs) {
 		synchronized (logs) {
@@ -408,6 +438,22 @@ class MediaReadSlotsHttpStackPostgresTest {
 		return snapshot(logs).stream()
 				.filter(event -> event.getLoggerName().equals(SurveyExceptionHandler.class.getName()))
 				.filter(event -> correlationId.equals(event.getMDCPropertyMap().get(CorrelationId.MDC_KEY)))
+				.toList();
+	}
+
+	/**
+	 * The ERROR lines without a correlation id that the server of {@code requestThread} wrote. The root logger also gets
+	 * the lines of the other contexts the test JVM keeps, whose jobs go on (SV-356). Tomcat numbers the servers of one
+	 * JVM in the names of their threads: {@code http-nio-auto-3-exec-1}.
+	 */
+	private static List<ILoggingEvent> anonymousErrors(List<ILoggingEvent> events, String requestThread) {
+		int pool = requestThread.indexOf("-exec-");
+		assertTrue(pool > 0, "a request thread of Tomcat: " + requestThread);
+		String server = requestThread.substring(0, pool + 1);
+		return events.stream()
+				.filter(event -> event.getLevel().isGreaterOrEqual(Level.ERROR))
+				.filter(event -> event.getMDCPropertyMap().get(CorrelationId.MDC_KEY) == null)
+				.filter(event -> event.getThreadName().startsWith(server))
 				.toList();
 	}
 

@@ -56,7 +56,7 @@ public final class GeoPoint extends ValueObject<GeoPoint> {
         BigDecimal lon = longitude.setScale(SCALE, RoundingMode.HALF_UP);
         if (lat.compareTo(MIN_LATITUDE) < 0 || lat.compareTo(MAX_LATITUDE) > 0
                 || lon.compareTo(MIN_LONGITUDE) < 0 || lon.compareTo(MAX_LONGITUDE) > 0) {
-            throw new InvalidIntakeValueException("latitude", "Coordinates are outside the area Sunvibe serves.");
+            throw new InvalidIntakeValueException("latitude", "Coordinates are outside the area 43space serves.");
         }
         return Optional.of(new GeoPoint(lat, lon));
     }
