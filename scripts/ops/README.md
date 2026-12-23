@@ -75,6 +75,44 @@ Each line has to be true, with its evidence in the record:
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
 8. The owner has read the eighteen migrations of the landlord record (C3 names them) and the record holds the date: that
    read is due before the first real data (SV-353).
+9. **PostgreSQL logs an error with its message alone.** `docker/test-env/compose.yaml` starts it with
+   `log_error_verbosity=terse`, `log_min_error_statement=panic` and `log_parameter_max_length_on_error=0`: no detail line,
+   statement or parameter. A database run elsewhere gets the same three for the whole server, logs to stderr only (`terse`
+   does not apply to the CSV and JSON formats), and logs no statement for another reason: no duration, no sample, no
+   level below `warning`, no library that logs statements, such as `auto_explain` and `pgaudit`. The check, as the
+   administrator of the database:
+
+   ```sql
+   SELECT name || '=' || setting FROM pg_settings WHERE name IN ('log_destination', 'log_error_verbosity',
+     'log_min_duration_sample', 'log_min_duration_statement', 'log_min_error_statement', 'log_min_messages',
+     'log_parameter_max_length_on_error', 'log_statement', 'log_transaction_sample_rate') ORDER BY name;
+   -- log_destination=stderr
+   -- log_error_verbosity=terse
+   -- log_min_duration_sample=-1
+   -- log_min_duration_statement=-1
+   -- log_min_error_statement=panic
+   -- log_min_messages=warning
+   -- log_parameter_max_length_on_error=0
+   -- log_statement=none
+   -- log_transaction_sample_rate=0
+   SELECT setdatabase, setrole::regrole, setconfig FROM pg_db_role_setting
+     WHERE setconfig::text ~ 'log_|auto_explain|pgaudit|preload_libraries';
+   -- no row: a setting of one role or one database wins over the server's
+   SELECT current_setting('shared_preload_libraries'), current_setting('session_preload_libraries'),
+     current_setting('local_preload_libraries');
+   -- no library that logs statements; "permission denied" is no answer, ask as a role that may read them
+   ```
+
+   The message itself can still quote an input it cannot read (a value of the wrong type, a statement that does not
+   parse); no setting removes that. So this log is for operators only and is not copied into a ticket.
+
+   The price: no statement stands beside an error, a deadlock does not name its statements, and a refused login does not
+   name its line of `pg_hba.conf`. The time of an error leads to the line of the API's log, which carries the correlation
+   id; on the compose stack PostgreSQL writes UTC and the API Vietnam time, 7 hours later.
+
+   A running server takes the three with a reload when they stand in its configuration (`ALTER SYSTEM SET ...`, then
+   `SELECT pg_reload_conf();`), open connections included; the ones of the compose file are on the command line, so they
+   need a new container.
 
 ### A2. The day
 
@@ -1113,12 +1151,12 @@ root's, so git needs `sudo`) that the pull added that key; only then run
 `sudo /opt/sunvibe/server/scripts/ops/test-env/gen-secrets.sh --new <KEY> /opt/sunvibe/test.env`. A key the pull did not
 add is a lost line: the owner puts back its old value (never the example's `<generated>` line, which the script would fill
 anew). Never empty the env file: an empty file is rebuilt from the example with new values. If the pull changed the
-`postgres` image, read the next paragraph first; if it brought `create_landlord_parties`, do C3 first. Then the build and
-the `up` command of step 6. Flyway migrates at start. Every build leaves an image with the name of its commit: once the
-new one runs, `sudo docker image prune -a -f
---filter "label=org.opencontainers.image.revision"` removes those no container uses (to go back, build the old commit
-again, then check out `main` before the `up`, so that the compose file keeps the current PostgreSQL image; not one from
-before SV-223 once an ID card number is stored, section 15).
+image or the start command of `postgres`, read the paragraph on it below first; if it brought `create_landlord_parties`,
+do C3 first. Then the build and the `up` command of step 6. Flyway migrates at start. Every build leaves an image with
+the name of its commit: once the new one runs,
+`sudo docker image prune -a -f --filter "label=org.opencontainers.image.revision"` removes those no container uses (to go
+back, build the old commit again, then check out `main` before the `up`, so that the compose file keeps the current
+PostgreSQL image; not one from before SV-223 once an ID card number is stored, section 15).
 
 **When the pull changed the PostgreSQL image** (`docker/test-env/compose.yaml`, always a release of version 17): the `up`
 replaces the database container on the same volume, a short outage, without dump and restore. Before it, make a dump, with
@@ -1133,6 +1171,10 @@ incremental backups are used; `backup-db.sh` makes none. The notes count btree o
 17.12 answers "metapage incorrectly indicates that deduplication is safe" for such an index made by an earlier release
 (three of the listing photo tables: `uq_listing_photos_upload_key`, `idx_listing_photos_content_sha256`,
 `idx_listing_photo_variants_sha256`). `REINDEX INDEX <name>` ends the message.
+
+**When the pull changed the start command of `postgres`** (`docker/test-env/compose.yaml`): the `up` replaces the database
+container on the same volume too, a short outage; no dump is needed for it. After it, the queries of line 9 of A1, with `F`
+as above, given to `sudo docker compose $F exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'`.
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
@@ -1457,9 +1499,10 @@ An `index` count that stays while `remaining=0` is a hash without a number. The 
 **A leaked key.** The encryption key with a copy of the database or a backup gives every number. The index key is as serious:
 there are few enough ID card numbers to try them all. A rotation protects the live rows from then on, not the copies that
 are already out, nor what still holds the old values: older backups, `_lost_` volumes (section 10), the freed space in
-the table's own files until `VACUUM FULL users` in a quiet hour, and the log of PostgreSQL. That log gets a hash whenever the
-unique index refuses one: when somebody signs up with a number at the moment the rotation moves it, and at every failed save
-of a `duplicate` account. Delete what the owner does not need. Whether people must be told is the owner's decision.
+the table's own files until `VACUUM FULL users` in a quiet hour, and the log a PostgreSQL wrote without the
+settings of line 9 of A1. Such a log gets a hash whenever the unique index refuses one: when somebody signs up with a
+number at the moment the rotation moves it, and at every failed save of a `duplicate` account. Delete what the owner
+does not need. Whether people must be told is the owner's decision.
 
 **A lost key.**
 
