@@ -69,7 +69,7 @@ finally {
     $ErrorActionPreference = 'Continue'
     docker compose -f $compose down 2>$null | Out-Null
     Remove-Mailpit
-    foreach ($name in $mail.Keys) { [System.Environment]::SetEnvironmentVariable($name, $mailBefore[$name]) }
+    foreach ($name in $mail.Keys) { Set-Item "Env:$name" $mailBefore[$name] }
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
     Write-Host "survey-media e2e: stopped; store root $root deleted"
 }
