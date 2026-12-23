@@ -353,9 +353,10 @@ class AcquisitionPersistencePostgresTest {
 		OwnerLead lead = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.NEW, T0));
 		OwnerLeadActivity later = OwnerLeadActivity.load(202610160002L, lead.getId(),
 				OwnerLeadActivityType.REASSIGNED, OTHER_USER, OwnerLeadStatus.ASSIGNED, OwnerLeadStatus.CONTACTED,
-				ASSIGNEE, OTHER_USER, "Called the owner", T1, T1, null, null, null);
+				ASSIGNEE, OTHER_USER, "Called the owner", T1, null, T1, null, null, null);
 		OwnerLeadActivity earlier = OwnerLeadActivity.load(202610160001L, lead.getId(),
-				OwnerLeadActivityType.SUBMITTED, null, null, null, null, null, null, null, T0, null, null, null);
+				OwnerLeadActivityType.SUBMITTED, null, null, null, null, null, null, null, null, T0, null, null,
+				null);
 
 		activities.save(later);
 		activities.save(earlier);
@@ -434,7 +435,7 @@ class AcquisitionPersistencePostgresTest {
 	void hasDuplicates_leadNamedByADuplicate_isTrueAndNoOtherLeadIs() {
 		OwnerLead original = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.ASSIGNED, T0));
 		OwnerLead duplicate = saveLead(plainLead("0901234568", "b", OwnerLeadStatus.ASSIGNED, T0));
-		duplicate.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null);
+		duplicate.changeStatus(OwnerLeadStatus.DUPLICATE, "Same owner", original.getId(), null, null, null);
 		leads.save(duplicate);
 		OwnerLead other = saveLead(plainLead("0901234569", "c", OwnerLeadStatus.NEW, T0));
 		Statistics statistics = statistics();
@@ -524,7 +525,7 @@ class AcquisitionPersistencePostgresTest {
 		OwnerLead lead = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.NEW, T0));
 		for (long id = 1; id <= 2; id++) {
 			activities.save(OwnerLeadActivity.load(id, lead.getId(), OwnerLeadActivityType.NOTE_ADDED, ASSIGNEE, null,
-					null, null, null, "Called the owner", null, T0, null, null, null));
+					null, null, null, "Called the owner", null, null, T0, null, null, null));
 		}
 		NoteIdempotencyRecord first = new NoteIdempotencyRecord(ASSIGNEE, "key-0001", HASH, 1L, T0);
 		NoteIdempotencyRecord again = new NoteIdempotencyRecord(ASSIGNEE, "key-0001", "b".repeat(64), 2L, T1);

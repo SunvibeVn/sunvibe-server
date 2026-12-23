@@ -198,8 +198,7 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
                 .filter(lead -> criteria.wardCode().map(ward -> ward.equals(lead.getWardCode())).orElse(true))
                 .filter(lead -> criteria.requestCode()
                         .map(code -> code.equals(lead.getRequestCode().getValue())).orElse(true))
-                .sorted(Comparator.comparing(OwnerLead::getCreatedAt).reversed()
-                        .thenComparing(lead -> lead.getId().getValue(), Comparator.reverseOrder()))
+                .sorted(overdueFirstThenNewest(criteria.overdueAsOf()))
                 .toList();
         List<OwnerLead> items = matching.stream()
                 .skip((long) page * size)
@@ -207,6 +206,20 @@ public class InMemoryOwnerLeadRepository implements OwnerLeadDomainRepository {
                 .map(lead -> copy(lead, lead.getVersion()))
                 .toList();
         return new PageResult<>(items, page, size, matching.size());
+    }
+
+    /** The order of the real adapter (acquisition-owner-lead-queue-ui DS-D7). */
+    private static Comparator<OwnerLead> overdueFirstThenNewest(Instant asOf) {
+        Comparator<OwnerLead> longestOverdue = Comparator.comparing(lead -> isOverdue(lead, asOf)
+                ? lead.getNextActionAt() : Instant.MAX);
+        Comparator<OwnerLead> newest = Comparator.comparing(lead -> isOverdue(lead, asOf)
+                ? Instant.MAX : lead.getCreatedAt());
+        return longestOverdue.thenComparing(newest.reversed())
+                .thenComparing(lead -> lead.getId().getValue(), Comparator.reverseOrder());
+    }
+
+    private static boolean isOverdue(OwnerLead lead, Instant asOf) {
+        return lead.getNextActionAt() != null && !lead.getNextActionAt().isAfter(asOf);
     }
 
     private static OwnerLead copy(OwnerLead lead, Long version) {

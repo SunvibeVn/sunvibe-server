@@ -41,11 +41,12 @@ public class OwnerLeadRequestConverter {
 
     public ChangeLeadStatusCommand toCommand(String leadId, ChangeLeadStatusRequest request) {
         return new ChangeLeadStatusCommand(leadId, request.toStatus(), request.expectedVersion(), request.reason(),
-                request.duplicateOfLeadId(), request.note(), request.nextActionAt());
+                request.duplicateOfLeadId(), request.note(), request.nextActionAt(), request.completedNextActionAt());
     }
 
     public AddLeadNoteCommand toCommand(String leadId, AddLeadNoteRequest request, String idempotencyKeyOrNull) {
-        return new AddLeadNoteCommand(leadId, request.note(), request.nextActionAt(), idempotencyKeyOrNull);
+        return new AddLeadNoteCommand(leadId, request.note(), request.nextActionAt(), request.completedNextActionAt(),
+                idempotencyKeyOrNull);
     }
 
     /**
