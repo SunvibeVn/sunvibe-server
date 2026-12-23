@@ -71,7 +71,7 @@ class ClamdIsolationProbeTest {
 						"clamdscan --ping 1 --config-file=/etc/clamav-sunvibe/clamd.conf")
 						.withStartupTimeout(Duration.ofMinutes(5)));
 		clamd.start();
-		neighbour = new GenericContainer<>(DockerImageName.parse("alpine:3.20"))
+		neighbour = new GenericContainer<>(DockerImageName.parse("alpine:3.25"))
 				.withNetwork(internal)
 				.withCommand("sleep", "3600");
 		neighbour.start();
