@@ -46,7 +46,7 @@
 -- survey checklists with their groups, takeovers and saves, survey photos with their sets, jobs and variants, survey
 -- security events, inventory intakes with the properties they created, brokerage agreements that name one of these
 -- leads as a basis lead with their versions, history and access logs, the listings of those agreements with their
--- revisions and history) go with them, and so do the photo read budgets and body slots of the E2E seed accounts. Wards
+-- revisions and history, the landlord records that only these leads name) go with them, and so do the photo read budgets and body slots of the E2E seed accounts. Wards
 -- held by an E2E seed account are freed first (an interrupted admin e2e run); wards of other holders are left as they
 -- are. The change rows the application writes for An Hải stay as history.
 -- It never changes any other lead, consent, user or territory. It refuses, before any change, when another lead
@@ -263,13 +263,30 @@ DELETE FROM brokerage_agreements WHERE id IN (SELECT id FROM seed_agreement_rows
 -- then the intake rows go, children first; a COMPLETED row must name a proof, so it is abandoned before its proof goes.
 CREATE TEMP TABLE seed_intake_rows ON COMMIT DROP AS
     SELECT id, result_property_id FROM inventory_intakes WHERE lead_id IN (SELECT id FROM seed_leads);
-DELETE FROM inventory_intake_events WHERE intake_id IN (SELECT id FROM seed_intake_rows);
-DELETE FROM inventory_suspensions WHERE lead_id IN (SELECT id FROM seed_leads);
-DELETE FROM inventory_duplicate_cases
+-- The landlord records that evidence, ownership rows or history of these leads name (property-create paper-owner spec
+-- 12.2), captured before those rows go.
+CREATE TEMP TABLE seed_landlord_rows ON COMMIT DROP AS
+    SELECT party_id AS id FROM inventory_owner_proofs
+        WHERE party_id IS NOT NULL AND intake_id IN (SELECT id FROM seed_intake_rows)
+    UNION
+    SELECT party_id FROM property_ownerships
+        WHERE party_id IS NOT NULL AND property_id IN (SELECT result_property_id FROM seed_intake_rows)
+    UNION
+    SELECT party_id FROM landlord_party_history WHERE lead_id IN (SELECT id FROM seed_leads);
+CREATE TEMP TABLE seed_case_rows ON COMMIT DROP AS
+    SELECT id FROM inventory_duplicate_cases
     WHERE intake_id IN (SELECT id FROM seed_intake_rows) OR candidate_intake_id IN (SELECT id FROM seed_intake_rows)
        OR candidate_property_id IN (SELECT result_property_id FROM seed_intake_rows);
+DELETE FROM inventory_case_owner_answers
+    WHERE case_id IN (SELECT id FROM seed_case_rows)
+       OR waiting_proof_id IN (SELECT id FROM inventory_owner_proofs
+                               WHERE intake_id IN (SELECT id FROM seed_intake_rows));
+DELETE FROM inventory_intake_events WHERE intake_id IN (SELECT id FROM seed_intake_rows);
+DELETE FROM inventory_suspensions WHERE lead_id IN (SELECT id FROM seed_leads);
+DELETE FROM inventory_duplicate_cases WHERE id IN (SELECT id FROM seed_case_rows);
 DELETE FROM inventory_unit_mappings WHERE intake_id IN (SELECT id FROM seed_intake_rows);
 DELETE FROM inventory_access_logs WHERE lead_id IN (SELECT id FROM seed_leads);
+DELETE FROM inventory_owner_withdrawals WHERE intake_id IN (SELECT id FROM seed_intake_rows);
 UPDATE inventory_intakes SET status = 'ABANDONED', proof_id = NULL WHERE id IN (SELECT id FROM seed_intake_rows);
 DELETE FROM inventory_owner_proofs WHERE intake_id IN (SELECT id FROM seed_intake_rows);
 DELETE FROM inventory_owner_requests WHERE intake_id IN (SELECT id FROM seed_intake_rows);
@@ -277,6 +294,16 @@ DELETE FROM inventory_intakes WHERE id IN (SELECT id FROM seed_intake_rows);
 DELETE FROM units WHERE property_id IN (SELECT result_property_id FROM seed_intake_rows);
 DELETE FROM property_ownerships WHERE property_id IN (SELECT result_property_id FROM seed_intake_rows);
 DELETE FROM properties WHERE id IN (SELECT result_property_id FROM seed_intake_rows);
+-- Last, the landlord records that nothing else names any more; one that another lead uses stays with its history.
+DELETE FROM seed_landlord_rows s
+    WHERE EXISTS (SELECT 1 FROM inventory_owner_proofs p WHERE p.party_id = s.id)
+       OR EXISTS (SELECT 1 FROM property_ownerships o WHERE o.party_id = s.id)
+       OR EXISTS (SELECT 1 FROM inventory_case_owner_answers a
+                  WHERE s.id IN (a.waiting_party_id, a.other_party_id, a.target_party_id))
+       OR EXISTS (SELECT 1 FROM landlord_party_history h
+                  WHERE h.party_id = s.id AND h.lead_id NOT IN (SELECT id FROM seed_leads));
+DELETE FROM landlord_party_history WHERE party_id IN (SELECT id FROM seed_landlord_rows);
+DELETE FROM landlord_parties WHERE id IN (SELECT id FROM seed_landlord_rows);
 
 -- Delete the fixture rows (and only them), children first: the survey rows of the fixture leads, their requirement
 -- changes, then the lead rows.
