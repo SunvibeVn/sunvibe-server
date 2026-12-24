@@ -1,0 +1,123 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/** Who asked for a landlord, and which record it was (property-create paper-owner spec 9.2, and 9.1: no mail). Needs Docker. */
+class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
+
+	private static final String NAME = "Nguyễn Thị Nhật Ký";
+
+	@Override
+	String phonePrefix() {
+		return "0845";
+	}
+
+	private List<Map<String, Object>> rows(String leadId, String action) {
+		return jdbc.queryForList("select user_id, intake_id, party_id from inventory_access_logs where lead_id = ? and action = ?"
+				+ " order by accessed_at, id", leadId, action);
+	}
+
+	@Test
+	void landlord_eachRead_oneRowWithTheRecord() throws Exception {
+		Passed passed = selectedHouse("Log Read");
+		String lead = passed.leadId();
+		landlordOk(sale, lead);
+		assertEquals(1, rows(lead, "LANDLORD_READ").size());
+		assertNull(rows(lead, "LANDLORD_READ").getFirst().get("party_id"), "nothing was recorded");
+
+		recorded(lead, NAME, recordPhone());
+		Object record = evidenceInForce(lead).get("party_id");
+		landlordOk(sale, lead);
+		landlordOk(manager, lead);
+		landlordOk(sale, lead);
+
+		List<Map<String, Object>> rows = rows(lead, "LANDLORD_READ");
+		assertEquals(4, rows.size());
+		assertEquals(List.of(sale.userId(), manager.userId(), sale.userId()),
+				rows.subList(1, 4).stream().map(row -> row.get("user_id")).toList());
+		for (Map<String, Object> row : rows.subList(1, 4)) {
+			assertEquals(record, row.get("party_id"));
+			assertEquals(intakeId(lead), row.get("intake_id"));
+		}
+
+		assertEquals(404, landlord(otherSale, lead).status());
+		blockOk(sale, lead);
+		assertEquals(4, rows(lead, "LANDLORD_READ").size(), "a refused read and the block write none");
+	}
+
+	/** The attempt is stored before anything about the number is asked, so it cannot say more. */
+	@Test
+	void evidence_attemptRow_hasNoRecord() throws Exception {
+		Passed passed = selectedHouse("Log Attempt");
+		String known = recordPhone();
+		paperOwners().record(known);
+
+		recorded(passed.leadId(), NAME, known);
+
+		List<Map<String, Object>> rows = rows(passed.leadId(), "LANDLORD_EVIDENCE_TRIED");
+		assertEquals(1, rows.size());
+		assertEquals(sale.userId(), rows.getFirst().get("user_id"));
+		assertNull(rows.getFirst().get("intake_id"));
+		assertNull(rows.getFirst().get("party_id"));
+	}
+
+	/** Also when a record has that phone: the row of a refused number names nobody. */
+	@Test
+	void refusedPhone_rowHasNoRecord() throws Exception {
+		Passed passed = selectedHouse("Log Refused");
+		String phone = recordPhone();
+		paperOwners().record(phone);
+		TestUser employee = staff("Log Employee", "SALE");
+		jdbc.update("update users set phone_key = ? where id = ?", phone, employee.userId());
+
+		SurveyApiTestSupport.assertError(record(passed.leadId(), NAME, phone), 400, "LANDLORD_CONTACT_NOT_ACCEPTED", "phone");
+
+		List<Map<String, Object>> rows = rows(passed.leadId(), "LANDLORD_PHONE_REFUSED");
+		assertEquals(1, rows.size());
+		assertEquals(intakeId(passed.leadId()), rows.getFirst().get("intake_id"));
+		assertNull(rows.getFirst().get("party_id"));
+	}
+
+	/** The record of the lead's result, never the one that has the typed number. */
+	@Test
+	void otherLandlord_rowNamesTheResultsRecord() throws Exception {
+		Passed passed = house(unique("Log Other Landlord"));
+		onAccountPath(() -> createdHouse(passed, owner()));
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().paperResult(passed.leadId(), record, Instant.now().minusSeconds(3600));
+		paperOwners().withdraw(proof, Instant.now());
+		String known = recordPhone();
+		paperOwners().record(known);
+
+		assertRefused(409, "LANDLORD_NOT_OF_RESULT", record(passed.leadId(), NAME, known));
+
+		List<Map<String, Object>> rows = rows(passed.leadId(), "LANDLORD_NOT_OF_RESULT");
+		assertEquals(1, rows.size());
+		assertEquals(record, rows.getFirst().get("party_id"));
+	}
+
+	/** BR-27, BR-31: a landlord on paper gets no message, and nobody else does either. */
+	@Test
+	void paperCommands_writeNoMail() throws Exception {
+		Passed passed = selectedHouse("Log No Mail");
+		int mails = count("select count(*) from auth_email_notifications");
+
+		recorded(passed.leadId(), NAME, recordPhone());
+		recorded(passed.leadId(), NAME, recordPhone());
+		landlordOk(sale, passed.leadId());
+		assertRefused(409, "CONCURRENT_MODIFICATION", record(sale, passed.leadId(), evidence(NAME, recordPhone(), 99L)));
+
+		assertEquals(mails, count("select count(*) from auth_email_notifications"));
+	}
+}
