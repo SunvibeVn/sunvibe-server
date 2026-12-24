@@ -19,6 +19,11 @@ import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
 import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
+import vn.sunvibe.property.core.domain.model.party.CheckNumber;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyState;
+import vn.sunvibe.property.core.domain.model.party.LeadPhoneReason;
+import vn.sunvibe.property.core.domain.model.party.LeadSender;
 import vn.sunvibe.property.core.domain.model.party.PaperOwnerState;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessReason;
 
@@ -112,6 +117,37 @@ class IntakeContractTest {
 		assertEquals(names(PaperDocumentType.values()), values(schema("LandlordEvidenceRequest").path("documentType")));
 	}
 
+	/** "Not asked" can be said with a refusal only: an acceptance needs the answer, so it is no value of the enum. */
+	@Test
+	void paperCheck_enumsListed() throws IOException {
+		JsonNode accept = schema("PaperCheckRequest");
+		assertEquals(names(CheckMethod.values()), values(accept.path("method")));
+		assertEquals(names(CheckNumber.values()), values(accept.path("numbersUsed").path("items")));
+		assertEquals(names(LeadSender.values()), values(accept.path("leadSentBy")));
+		for (String name : List.of("PaperCheckRefusalRequest", "PaperCheckRefusal")) {
+			assertEquals(names(PaperRefusalReason.values()), values(schema(name).path("reason")), name);
+			List<String> senders = new ArrayList<>(names(LeadSender.values()));
+			senders.add("NOT_ASKED");
+			assertEquals(senders, values(schema(name).path("leadSentBy")), name);
+		}
+		assertEquals(names(PaperDocumentType.values()), values(schema("PaperCheckContext").path("documentType")));
+		assertEquals(names(LandlordPartyState.values()), values(schema("LandlordManaged").path("recordState")));
+	}
+
+	/** The checker's screen says why the lead's phone may not be called, so it needs every reason, in the order of the policy. */
+	@Test
+	void leadPhoneReason_sameAsTheEnum() throws IOException {
+		assertEquals(names(LeadPhoneReason.values()), values(schema("PaperCheckContext").path("leadPhoneReason")));
+	}
+
+	/** What each operation of the check can answer beside 200, by status. */
+	private static void assertCodes(JsonNode responses, String status, String... codes) {
+		String description = responses.path(status).path("description").asString();
+		for (String code : codes) {
+			assertTrue(description.contains(code), code + " in: " + description);
+		}
+	}
+
 	@Test
 	void landlordErrors_onTheirOperations() throws IOException {
 		JsonNode paths = contract().path("paths");
@@ -124,13 +160,29 @@ class IntakeContractTest {
 			assertTrue(evidence.path("409").path("description").asString().contains(code), code);
 		}
 		assertTrue(evidence.path("429").path("description").asString().contains("LANDLORD_EVIDENCE_LIMIT"));
-		for (JsonNode responses : List.of(evidence, read)) {
+		String intake = LANDLORD.substring(0, LANDLORD.lastIndexOf("/"));
+		JsonNode context = paths.path(intake + "/paper-check-context").path("get").path("responses");
+		JsonNode accept = paths.path(intake + "/paper-check").path("post").path("responses");
+		JsonNode refuse = paths.path(intake + "/paper-check/refusal").path("post").path("responses");
+		JsonNode cancel = paths.path(intake + "/paper-check/cancellation").path("post").path("responses");
+		for (JsonNode responses : List.of(evidence, read, context, accept, refuse, cancel)) {
 			for (String status : List.of("401", "403", "404")) {
 				assertEquals("#/components/schemas/ErrorResponse",
 						responses.path(status).path("content").path("*/*").path("schema").path("$ref").asString(), status);
 			}
 		}
-		String intake = LANDLORD.substring(0, LANDLORD.lastIndexOf("/"));
+		for (JsonNode responses : List.of(context, accept, refuse, cancel)) {
+			assertCodes(responses, "403", "OWNER_CHECK_NOT_ALLOWED");
+			assertCodes(responses, "409", "OWNER_PATH_CLOSED", "INTAKE_STATE");
+		}
+		assertCodes(accept, "400", "VALIDATION_FAILED", "PAPER_CHECK_INCOMPLETE", "LANDLORD_CONTACT_NOT_ACCEPTED");
+		assertCodes(accept, "409", "INTAKE_GATE_FAILED", "LANDLORD_PHONE_DIFFERS", "LANDLORD_RECHECK_PENDING",
+				"CONCURRENT_MODIFICATION");
+		assertCodes(refuse, "400", "VALIDATION_FAILED", "PAPER_CHECK_INCOMPLETE");
+		assertCodes(refuse, "409", "CONCURRENT_MODIFICATION");
+		assertCodes(cancel, "400", "VALIDATION_FAILED");
+		assertCodes(cancel, "403", "CASE_NOT_ALLOWED");
+		assertCodes(cancel, "409", "CONCURRENT_MODIFICATION");
 		for (JsonNode account : List.of(paths.path(intake + "/owner-confirmation").path("post"),
 				paths.path(intake + "/owner-check-context").path("get"), paths.path(intake + "/owner-check/start").path("post"),
 				paths.path(intake + "/owner-check/refusal").path("post"))) {
