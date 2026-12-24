@@ -1,0 +1,104 @@
+package vn.sunvibe.property.core.domain.policy.party;
+
+import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
+import vn.sunvibe.property.core.domain.model.party.CheckNumber;
+import vn.sunvibe.property.core.domain.model.party.LeadPhoneReason;
+import vn.sunvibe.property.core.domain.model.party.LeadSender;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * When a call to the landlord or a meeting with them is enough to accept what a paper says (property-create paper-owner spec
+ * 4.4; property-create BR-26, BR-28). It reads facts only and says nothing about who may check.
+ */
+public final class PaperCheckPolicy {
+
+    /** The version of the questions a checker asks; it is stored with the check. */
+    public static final String QUESTION_VERSION = "landlord-check-2026-12";
+
+    private PaperCheckPolicy() {
+    }
+
+    /**
+     * What the checker states.
+     *
+     * @param numbersUsed      the numbers called; null when the body names none, as a meeting has to
+     * @param nameMatchesPaper the name the record will carry is the one on the paper
+     */
+    public record CheckInput(CheckMethod method, Instant contactedAt, Set<CheckNumber> numbersUsed, LeadSender leadSentBy,
+                             boolean nameMatchesPaper) {
+    }
+
+    /**
+     * What is known about the phone of the lead, without the phone.
+     *
+     * @param answered      false when nobody could say anything about it
+     * @param staffPhone    it belongs to a staff account
+     * @param staffSentLead an earlier check of the lead heard that staff sent it
+     * @param dropped       it stopped counting when a landlord record gave up its phone
+     * @param sameAsRecord  it equals the phone the record has now, whatever was typed
+     */
+    public record LeadPhone(boolean answered, boolean staffPhone, boolean staffSentLead, boolean dropped, boolean sameAsRecord) {
+    }
+
+    /** The fields that keep this check from being enough, in the order of the body; empty when it is enough. */
+    public static List<String> violations(CheckInput input, LeadPhone leadPhone, Instant now) {
+        List<String> fields = new ArrayList<>();
+        if (input.contactedAt().isAfter(now)) {
+            fields.add("contactedAt");
+        }
+        if (!numbersAreEnough(input, leadPhone)) {
+            fields.add("numbersUsed");
+        }
+        if (!input.nameMatchesPaper()) {
+            fields.add("nameMatchesPaper");
+        }
+        return List.copyOf(fields);
+    }
+
+    /**
+     * A meeting takes no list of numbers. A call needs an independent number, which is the lead's phone when the landlord sent
+     * the lead or one read on the original document, and the record's phone, unless the lead's phone that served is that phone.
+     */
+    private static boolean numbersAreEnough(CheckInput input, LeadPhone leadPhone) {
+        Set<CheckNumber> numbers = input.numbersUsed();
+        if (input.method() == CheckMethod.IN_PERSON) {
+            return numbers == null;
+        }
+        if (numbers == null) {
+            return false;
+        }
+        boolean leadPhoneServes = numbers.contains(CheckNumber.LEAD_PHONE) && input.leadSentBy() == LeadSender.LANDLORD
+                && unusable(leadPhone).isEmpty();
+        boolean independent = leadPhoneServes || numbers.contains(CheckNumber.ORIGINAL_DOCUMENT_PHONE);
+        boolean recordsPhone = numbers.contains(CheckNumber.LANDLORD_PHONE) || leadPhoneServes && leadPhone.sameAsRecord();
+        return independent && recordsPhone;
+    }
+
+    /** Why the lead's phone never counts as an independent number, the first reason of the enum; empty when it may. */
+    public static Optional<LeadPhoneReason> unusable(LeadPhone leadPhone) {
+        if (!leadPhone.answered()) {
+            return Optional.of(LeadPhoneReason.NO_ANSWER);
+        }
+        if (leadPhone.staffPhone()) {
+            return Optional.of(LeadPhoneReason.STAFF_PHONE);
+        }
+        if (leadPhone.staffSentLead()) {
+            return Optional.of(LeadPhoneReason.STAFF_SENT_LEAD);
+        }
+        return leadPhone.dropped() ? Optional.of(LeadPhoneReason.DROPPED) : Optional.empty();
+    }
+
+    /** Whether a refusal for this reason uses up the one that its checker has on a lead. */
+    public static boolean counts(PaperRefusalReason reason) {
+        return switch (reason) {
+            case DOCUMENT_MISMATCH, LANDLORD_DENIED, OTHER_PERSON, OTHER -> true;
+            case DOCUMENT_MISSING, OUT_OF_SCOPE, PHONE_OUTDATED -> false;
+        };
+    }
+}
