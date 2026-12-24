@@ -90,10 +90,7 @@ public final class LandlordParty {
      * 4.5). Who typed a value changes only with that value. The same instance when nothing changes.
      */
     public LandlordParty corrected(String newFullName, String newPhone, String userId, Instant now) {
-        requireNotInUse();
-        if (discardedAt != null) {
-            throw new IllegalStateException("A discarded landlord record is not corrected.");
-        }
+        requireOpenToChange();
         boolean sameName = Objects.equals(fullName, newFullName);
         boolean samePhone = Objects.equals(phone, newPhone);
         if (sameName && samePhone) {
@@ -106,15 +103,21 @@ public final class LandlordParty {
 
     /** Nobody uses it, so its phone is free for another record; the name and the phone stay for now (BR-23). */
     public LandlordParty discarded(Instant now) {
-        requireNotInUse();
+        requireOpenToChange();
         return new LandlordParty(id, fullName, phone, state, stops, null, null, null, null, createdByUserId, nameByUserId,
                 phoneByUserId, null, null, now, forgottenAt, version + 1, createdAt, now);
     }
 
-    /** A verified contact is changed by a manager, and a record with one, or with a recheck due, is never discarded. */
-    private void requireNotInUse() {
+    /**
+     * A verified contact is changed by a manager, and a record with one, or with a recheck due, is never discarded. A discarded
+     * record stays as it is.
+     */
+    private void requireOpenToChange() {
         if (checkedAt != null || recheckSince != null) {
             throw new IllegalStateException("The landlord record is in use.");
+        }
+        if (discardedAt != null) {
+            throw new IllegalStateException("The landlord record is discarded.");
         }
     }
 

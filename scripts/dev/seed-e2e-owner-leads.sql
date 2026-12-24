@@ -46,9 +46,9 @@
 -- survey checklists with their groups, takeovers and saves, survey photos with their sets, jobs and variants, survey
 -- security events, inventory intakes with the properties they created, brokerage agreements that name one of these
 -- leads as a basis lead with their versions, history and access logs, the listings of those agreements with their
--- revisions and history, the landlord records that only these leads name) go with them, and so do the photo read budgets and body slots of the E2E seed accounts. Wards
--- held by an E2E seed account are freed first (an interrupted admin e2e run); wards of other holders are left as they
--- are. The change rows the application writes for An Hải stay as history.
+-- revisions and history, the landlord records that only these leads name) go with them, and so do the photo read budgets
+-- and body slots of the E2E seed accounts. Wards held by an E2E seed account are freed first (an interrupted admin e2e
+-- run); wards of other holders are left as they are. The change rows the application writes for An Hải stay as history.
 -- It never changes any other lead, consent, user or territory. It refuses, before any change, when another lead
 -- already uses one of the request codes, when a lead outside the fixture names one of these leads as its original
 -- or owns a duplicate link to one, or when ward An Hải is held by someone who is not an E2E seed account.

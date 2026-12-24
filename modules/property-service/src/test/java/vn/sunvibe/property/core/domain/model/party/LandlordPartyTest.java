@@ -139,6 +139,14 @@ class LandlordPartyTest {
         assertThrows(IllegalStateException.class, () -> inUse(null, NOW).discarded(LATER));
     }
 
+    /** The time of the discard is set once. */
+    @Test
+    void discarded_again_throws() {
+        LandlordParty discarded = LandlordParty.create(ID, NAME, PHONE, CREATOR, NOW).discarded(NOW);
+
+        assertThrows(IllegalStateException.class, () -> discarded.discarded(LATER));
+    }
+
     /** Its phone is free for another record from then on; name and phone are erased later (BR-23). */
     @Test
     void discarded_keepsNameAndPhone() {
