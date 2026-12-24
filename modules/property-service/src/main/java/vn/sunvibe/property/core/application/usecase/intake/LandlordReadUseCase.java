@@ -4,5 +4,5 @@ package vn.sunvibe.property.core.application.usecase.intake;
 public interface LandlordReadUseCase {
 
     /** Writes a row of the access log with the record it showed, or without one. */
-    LandlordView read(String leadId, IntakeActor actor);
+    LandlordView read(String leadId, IntakeActor actor, String proofIdOrNull);
 }

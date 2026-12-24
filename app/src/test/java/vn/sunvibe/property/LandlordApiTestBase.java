@@ -155,6 +155,11 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return api.get(caller, base(leadId) + "/landlord");
 	}
 
+	/** The record of this accepted evidence, as a manager may ask for it. */
+	Result landlord(TestUser caller, String leadId, String proofId) throws Exception {
+		return api.get(caller, base(leadId) + "/landlord?proofId=" + proofId);
+	}
+
 	JsonNode landlordOk(TestUser caller, String leadId) throws Exception {
 		Result answer = landlord(caller, leadId);
 		SurveyApiTestSupport.ok(answer);

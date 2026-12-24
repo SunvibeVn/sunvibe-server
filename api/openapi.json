@@ -10291,6 +10291,14 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "description" : "Managers only: another accepted evidence of this lead than the latest; ignored for the lead's assignee and its latest recorder",
+          "in" : "query",
+          "name" : "proofId",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -23637,6 +23645,14 @@
             "type" : [ "string", "null" ],
             "description" : "Null before the first evidence, and when it is no longer kept"
           },
+          "managed" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LandlordManaged"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The record of accepted evidence of this lead, for managers who do not work the lead; null for its assignee, for whoever recorded its latest evidence, and without an acceptance that counts"
+          },
           "phone" : {
             "type" : [ "string", "null" ],
             "description" : "Null before the first evidence, and when it is no longer kept"
@@ -23648,6 +23664,7 @@
           },
           "state" : {
             "type" : "string",
+            "description" : "As in the lead's block: where the latest evidence of the current intake stands, also when managed names another one",
             "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
           }
         }
@@ -24271,6 +24288,33 @@
           }
         },
         "required" : [ "documentDate", "documentType", "fileReference", "fullName", "phone" ]
+      },
+      "LandlordManaged" : {
+        "type" : "object",
+        "properties" : {
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "pendingName" : {
+            "type" : [ "string", "null" ]
+          },
+          "pendingPhone" : {
+            "type" : [ "string", "null" ]
+          },
+          "proofId" : {
+            "type" : "string"
+          },
+          "recheckSince" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "The contact has to be checked again since then"
+          },
+          "recordState" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "STOPPED" ]
+          }
+        }
       },
       "LeadActivityPageResponse" : {
         "type" : "object",

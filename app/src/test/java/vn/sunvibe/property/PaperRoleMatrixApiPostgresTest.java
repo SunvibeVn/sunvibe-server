@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -148,6 +149,23 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(NAME, landlordOk(caller, lead).path("fullName").asString());
 		}
 		assertEquals(4, accessRows(lead, "LANDLORD_READ"));
+	}
+
+	/** The record of accepted evidence: for a leader, a manager and an ADMIN who do not work the lead. */
+	@Test
+	void landlord_managed_byRole() throws Exception {
+		String lead = selectedHouse("Role Managed").leadId();
+		String proof = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now());
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, landlord(survey.user("Managed " + role, role), lead, proof).status(), role);
+		}
+		assertRefused(404, "NOT_FOUND", landlord(otherSale, lead, proof));
+		assertEquals(401, landlord(null, lead, proof).status());
+		assertTrue(landlordOk(sale, lead).path("managed").isNull());
+		for (TestUser caller : List.of(leader, manager, admin, staff("Managed Super", "SUPER_ADMIN"))) {
+			assertEquals(proof, landlordOk(caller, lead).path("managed").path("proofId").asString());
+		}
 	}
 
 	@Test

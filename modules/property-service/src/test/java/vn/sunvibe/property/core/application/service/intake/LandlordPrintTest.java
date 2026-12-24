@@ -101,6 +101,7 @@ class LandlordPrintTest {
         records.addAll(recordsBeside(LandlordEvidenceCommand.class,
                 name -> name.startsWith("Landlord") || name.startsWith("Paper")));
         records.add(LandlordView.class);
+        records.add(LandlordView.Managed.class);
         records.addAll(List.of(PaperCheckContext.class, PaperCheckContext.Signals.class, PaperCheckContext.Refusal.class));
 
         for (Class<?> type : records) {
