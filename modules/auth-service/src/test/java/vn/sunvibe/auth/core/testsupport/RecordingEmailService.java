@@ -2,6 +2,9 @@ package vn.sunvibe.auth.core.testsupport;
 
 import vn.sunvibe.auth.core.application.shared.external.email.EmailServicePort;
 
+import vn.sunvibe.auth.core.application.usecase.staff.StaffNoticeKind;
+import vn.sunvibe.auth.core.domain.model.auth.StaffNoticeDetail;
+
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +48,12 @@ public class RecordingEmailService implements EmailServicePort {
     @Override
     public void sendOwnerNotice(String to, String kind, Instant occurredAt) {
         sent.add(new Mail(kind, to, null));
+    }
+
+    /** The code of a staff notice is the text of its detail. */
+    @Override
+    public void sendStaffNotice(String to, StaffNoticeKind kind, StaffNoticeDetail detail) {
+        sent.add(new Mail(kind.name(), to, detail.text()));
     }
 
     public List<Mail> ofKind(String kind) {

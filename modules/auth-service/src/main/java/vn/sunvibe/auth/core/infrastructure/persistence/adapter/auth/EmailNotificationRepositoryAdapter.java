@@ -29,12 +29,37 @@ public class EmailNotificationRepositoryAdapter implements EmailNotificationRepo
         entity.setCreatedAt(notification.getCreatedAt());
         entity.setAttempts(notification.getAttempts());
         entity.setNextAttemptAt(notification.getNextAttemptAt());
+        entity.setDetail(notification.getDetail());
         jpaRepository.save(entity);
     }
 
     @Override
     public List<EmailNotification> claimDue(Instant now, int limit, Instant claimedUntil) {
-        return jpaRepository.findDueForClaim(now, limit).stream().map(entity -> {
+        return claim(jpaRepository.findDueForClaim(now, limit), claimedUntil);
+    }
+
+    @Override
+    public List<EmailNotification> claimDueStaff(Instant now, int limit, Instant claimedUntil) {
+        return claim(jpaRepository.findDueStaffForClaim(now, limit), claimedUntil);
+    }
+
+    @Override
+    public void releaseStaff(List<Long> ids, Instant claimedUntil, Instant dueAt) {
+        jpaRepository.releaseStaff(ids, claimedUntil, dueAt);
+    }
+
+    @Override
+    public int deleteStaffWrittenBefore(Instant cutoff) {
+        return jpaRepository.deleteStaffWrittenBefore(cutoff);
+    }
+
+    @Override
+    public int countDueStaff(Instant now) {
+        return jpaRepository.countDueStaff(now);
+    }
+
+    private static List<EmailNotification> claim(List<EmailNotificationEntity> locked, Instant claimedUntil) {
+        return locked.stream().map(entity -> {
             entity.setNextAttemptAt(claimedUntil);
             return toDomain(entity);
         }).toList();
@@ -47,6 +72,6 @@ public class EmailNotificationRepositoryAdapter implements EmailNotificationRepo
 
     private static EmailNotification toDomain(EmailNotificationEntity e) {
         return EmailNotification.load(e.getId(), e.getUserId(), e.getKind(), e.getDestination(), e.getCreatedAt(),
-                e.getAttempts(), e.getNextAttemptAt());
+                e.getAttempts(), e.getNextAttemptAt(), e.getDetail());
     }
 }

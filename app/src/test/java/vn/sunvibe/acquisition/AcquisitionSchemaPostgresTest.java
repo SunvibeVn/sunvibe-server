@@ -39,7 +39,7 @@ class AcquisitionSchemaPostgresTest {
 	private static final List<String> ACQUISITION_TABLES = List.of(
 			"consent_records", "owner_leads", "owner_lead_duplicate_candidates", "owner_lead_activities",
 			"owner_lead_access_logs", "owner_intake_idempotency_keys", "sale_territories", "sale_territory_changes",
-			"owner_lead_intent_changes", "owner_lead_note_idempotency_keys");
+			"owner_lead_intent_changes", "owner_lead_note_idempotency_keys", "owner_lead_work_notice_state");
 
 	/** The 12 values of doc 09 (rebuild/09-lifecycle-and-rules.md, OwnerLead). */
 	private static final List<String> LEAD_STATUSES = List.of(
@@ -463,6 +463,35 @@ class AcquisitionSchemaPostgresTest {
 		assertEquals(List.of("user_id"), indexColumns("idx_sale_territories_user_id"));
 		assertEquals(List.of("ward_code"), indexColumns("idx_sale_territory_changes_ward_code"));
 		assertTrue(indexes.contains("owner_lead_duplicate_candidates_pkey"));
+	}
+
+	/** acquisition-owner-lead-queue-ui day-start spec section 8: one row for the whole system, written by the migration. */
+	@Test
+	void schema_workNoticeState_isOneRowThatStartsEmpty() {
+		assertEquals(Map.of(
+				"id", "smallint NOT NULL",
+				"covered_until", "timestamp with time zone NULL",
+				"counted_on", "date NULL",
+				"notices", "integer NOT NULL",
+				"unassigned_notices", "integer NOT NULL"), columnsOf("owner_lead_work_notice_state"));
+		assertEquals(List.of("1 - - 0 0"), jdbc.queryForList("SELECT id || ' ' || coalesce(covered_until::text, '-') || ' '"
+				+ " || coalesce(counted_on::text, '-') || ' ' || notices || ' ' || unassigned_notices"
+				+ " FROM owner_lead_work_notice_state", String.class));
+		assertRejected("INSERT INTO owner_lead_work_notice_state (id) VALUES (2)", "chk_owner_lead_work_notice_state_id");
+		assertRejected("UPDATE owner_lead_work_notice_state SET unassigned_notices = 1",
+				"chk_owner_lead_work_notice_state_notices");
+	}
+
+	@Test
+	void schema_newWorkIndex_holdsTheFiveTypesOnly() {
+		String definition = jdbc.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = ?", String.class,
+				"idx_owner_lead_activities_new_work");
+
+		assertEquals(List.of("occurred_at"), indexColumns("idx_owner_lead_activities_new_work"));
+		for (String type : List.of("SUBMITTED", "AUTO_ASSIGNED", "ASSIGNED", "REASSIGNED", "CHECKLIST_SUBMITTED")) {
+			assertTrue(definition.contains("'" + type + "'"), definition);
+		}
+		assertEquals(5, definition.split("'", -1).length / 2, definition);
 	}
 
 	/** column_name -> "type(length) NULL|NOT NULL" for every column of the table, in ordinal order. */
