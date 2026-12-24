@@ -108,7 +108,8 @@ public class SurveyMediaContentController {
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "MEDIA_SERVER_BUSY (with Retry-After): at once, or "
-                    + "another change holds what this one needs; MEDIA_INTAKE_PAUSED or MEDIA_STORE_UNAVAILABLE: send the same request again later",
+                    + "another change holds what this one needs; MEDIA_INTAKE_PAUSED or "
+                    + "MEDIA_STORE_UNAVAILABLE: send the same request again later",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait, on MEDIA_SERVER_BUSY",
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

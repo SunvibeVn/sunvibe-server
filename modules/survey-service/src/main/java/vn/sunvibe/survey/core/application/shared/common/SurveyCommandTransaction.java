@@ -62,7 +62,7 @@ public class SurveyCommandTransaction {
             }
             log.warn("A {} was refused: {} (correlationId={})", command, waitEnded
                     ? "a row it needs was held for too long" : "it did not end in time", CorrelationId.current());
-            throw new SurveyChangeInProgressException();
+            throw new SurveyChangeInProgressException(e);
         }
     }
 

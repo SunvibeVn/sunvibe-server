@@ -55,11 +55,11 @@ import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 
 /**
- * How long a survey command waits for a row that another transaction holds (SV-461), with two seconds for each wait and
- * five for the whole here: over HTTP, the row held on another connection. The group saves of a checklist have
+ * How long a survey command waits for a row that another transaction holds (SV-461), with three seconds for each wait
+ * and seven for the whole here: over HTTP, the row held on another connection. The group saves of a checklist have
  * {@link SurveyChecklistSaveLockWaitApiPostgresTest}. Needs Docker.
  */
-@TestPropertySource(properties = { "app.survey.command.lock-wait=2s", "app.survey.command.bound=5s" })
+@TestPropertySource(properties = { "app.survey.command.lock-wait=3s", "app.survey.command.bound=7s" })
 @ExtendWith(OutputCaptureExtension.class)
 class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
@@ -182,7 +182,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
 			assertChangeInProgress(refused);
-			assertTrue(millis >= 1_900 && millis < 5_500, "ended after " + millis + " ms");
+			assertTrue(millis >= 2_900 && millis < 6_800, "ended after " + millis + " ms");
 			assertEquals(before, storedRows());
 		}
 
@@ -202,24 +202,26 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 		try (HeldLock lead = hold(LEAD, ready.leadId());
 				HeldLock first = hold("select id from survey_media where id = ? for update", photos.get(0));
 				HeldLock second = hold("select id from survey_media where id = ? for update", photos.get(1));
-				HeldLock third = hold("select id from survey_media where id = ? for update", photos.get(2))) {
+				HeldLock third = hold("select id from survey_media where id = ? for update", photos.get(2));
+				HeldLock fourth = hold("select id from survey_media where id = ? for update", photos.get(3))) {
 			long start = System.nanoTime();
 			CompletableFuture<Result> sent = sent(() -> review.submit(sale, ready.checklistId(), version));
 			releaseAt(start, 1_500, lead);
 			releaseAt(start, 3_000, first);
 			releaseAt(start, 4_500, second);
+			releaseAt(start, 6_000, third);
 			Result refused = sent.get(20, TimeUnit.SECONDS);
 			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
 			assertChangeInProgress(refused);
-			assertTrue(millis >= 3_900 && millis < 6_500, "ended after " + millis + " ms");
+			assertTrue(millis >= 5_500 && millis < 9_000, "ended after " + millis + " ms");
 			assertEquals(before, storedRows());
 		}
 
 		assertEquals(200, review.submit(sale, ready.checklistId(), version).status());
 	}
 
-	/** A deadlock that the database ends, or a statement that somebody cancels, is not a wait that ended. */
+	/** A statement that somebody cancels is not a wait that ended. */
 	@Test
 	void start_cancelledByAnother_keepsItsAnswer() throws Exception {
 		Command start = command(Pressed.START);
@@ -245,7 +247,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			CompletableFuture<Result> sent = sent(command.call());
 			awaitStored(pressed, command);
 			held.awaitBlocked(1);
-			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(6_500));
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(8_500));
 			assertFalse(sent.isDone(), "the answer has no limit");
 			held.connection().rollback();
 
@@ -262,7 +264,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			CompletableFuture<Result> sent = sent(command.call());
 			awaitStored(pressed, command);
 			held.awaitBlocked(1);
-			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(5_500));
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(7_500));
 			cancelTheOneThatWaits();
 
 			assertError(sent.get(20, TimeUnit.SECONDS), 500, "INTERNAL_ERROR", null);
@@ -347,11 +349,12 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
 	/** The claim cannot be given back either: the photo stays as it is until the sweep, which takes 15 minutes. */
 	@Test
-	void photoContent_claimNotGivenBack_isRepairedByTheSweep() throws Exception {
+	void photoContent_claimNotGivenBack_isRepairedByTheSweep(CapturedOutput output) throws Exception {
 		Visit visit = checklists.visited(leader, sale);
 		String checklistId = checklists.started(sale, visit.appointmentId());
 		String photo = media.created(sale, checklistId, PHOTO);
 		String attempt;
+		int logged = output.getAll().length();
 
 		try (RawUpload upload = claimed(photo); HeldLock held = MediaApiTestSupport.holdSet(dataSource, jdbc, checklistId)) {
 			attempt = (String) media.row(photo).get("receive_key");
@@ -359,6 +362,9 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			assertBusy(upload);
 		}
 
+		String lines = output.getAll().substring(logged);
+		assertTrue(lines.contains("A photo claim release was refused"), "the refusal is in the log");
+		assertFalse(lines.contains("Could not release the upload claim"), "a wait that ended is no fault");
 		assertEquals("RECEIVING", media.row(photo).get("status"));
 		assertFalse(MediaApiTestSupport.objectExists(Bucket.QUARANTINE, attempt));
 		assertError(media.put(sale, photo, PHOTO), 409, "MEDIA_UPLOAD_IN_PROGRESS", null);

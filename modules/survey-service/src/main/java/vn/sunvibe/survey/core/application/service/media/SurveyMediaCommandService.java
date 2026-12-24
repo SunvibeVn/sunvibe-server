@@ -157,6 +157,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
                 uploads.releaseInTransaction(target, token);
                 return null;
             });
+        } catch (SurveyChangeInProgressException e) {
+            // In the log already; the row that held up the upload is still held, and the sweep releases the claim
         } catch (RuntimeException e) {
             log.error("Could not release the upload claim of survey photo {}", target.mediaId(), e);
         }
@@ -273,7 +275,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
         try {
             return transaction.run(command, work);
         } catch (SurveyChangeInProgressException e) {
-            throw new MediaServerBusyException(e.getRetryAfterSeconds());
+            throw new MediaServerBusyException(e.getRetryAfterSeconds(), e);
         }
     }
 }

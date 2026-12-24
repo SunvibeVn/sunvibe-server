@@ -82,7 +82,7 @@ public class MediaBodySlots {
                 return slots.take(userId, instance.instanceId(), now, now.plus(SLOT_LIFETIME));
             });
         } catch (SurveyChangeInProgressException e) {
-            throw new MediaServerBusyException(e.getRetryAfterSeconds());
+            throw new MediaServerBusyException(e.getRetryAfterSeconds(), e);
         }
     }
 

@@ -67,8 +67,8 @@ import java.util.Optional;
 
 /**
  * Use Case Implementation - checklist commands (survey-checklist spec 4.5, 4.8, 5.5). Each command is one transaction,
- * which {@link SurveyCommandTransaction} begins and limits: the body is checked first, before it begins, then the lead id by a scalar query and the lead
- * row under a share lock, the caller and the states in the order of survey-checklist spec 5.5, then the survey rows, the
+ * which {@link SurveyCommandTransaction} begins and limits: the body is checked first, before it begins, then the lead
+ * id by a scalar query and the lead row under a share lock, the caller and the states in the order of survey-checklist spec 5.5, then the survey rows, the
  * access log and, last, the lead History entry, which is an activity row only: the lead's version and status never
  * change. The answer is assembled after the writes. A save runs through {@link ChecklistGroupWriter}, and its checks
  * through {@link ChecklistGroupChecks}.

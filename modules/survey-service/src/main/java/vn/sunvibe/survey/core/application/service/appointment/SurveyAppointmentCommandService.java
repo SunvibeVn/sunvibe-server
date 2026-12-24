@@ -72,9 +72,10 @@ import java.util.Optional;
  * Use Case Implementation - SurveyAppointmentCommandService
  * <p>
  * The survey commands of staff (survey-schedule spec 4.6). Each runs in one transaction, which
- * {@link SurveyCommandTransaction} begins and limits, and checks, in the order of survey-schedule spec 5.5: the request values (400, done by the command and the meeting-place check), that the caller sees the lead
- * (404, also for an appointment of a lead they cannot see), the versions (409), the state (409), the values that need
- * stored data (400), the performer and the surveyor's eligibility (422), the no-op (survey-schedule spec A-6). Then
+ * {@link SurveyCommandTransaction} begins and limits, and checks, in the order of survey-schedule spec 5.5: the request
+ * values (400, done by the command and the meeting-place check), that the caller sees the lead (404, also for an
+ * appointment of a lead they cannot see), the versions (409), the state (409), the values that need stored data (400),
+ * the performer and the surveyor's eligibility (422), the no-op (survey-schedule spec A-6). Then
  * the lead row is moved and flushed first and the survey rows written after (lock order), and the answer carries the
  * whole survey block, the lead's new state and its History entry; every answer writes one survey access-log row
  * (survey-schedule spec A-13).

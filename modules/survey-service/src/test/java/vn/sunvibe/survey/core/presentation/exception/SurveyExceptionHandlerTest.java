@@ -619,7 +619,7 @@ class SurveyExceptionHandlerTest {
 
     @Test
     void changeInProgress_is503WithRetryAfterAndNoField() throws Exception {
-        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new SurveyChangeInProgressException());
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new SurveyChangeInProgressException(new CannotAcquireLockException("held")));
 
         assertCode(response, 503, "CHANGE_IN_PROGRESS", null);
         assertEquals("2", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));

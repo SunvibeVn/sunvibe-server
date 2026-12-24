@@ -13,8 +13,8 @@ public class SurveyChangeInProgressException extends RuntimeException {
     private static final long serialVersionUID = 1L;
     private static final long RETRY_AFTER_SECONDS = 2;
 
-    public SurveyChangeInProgressException() {
-        super("Somebody is changing this right now. Nothing was stored. Try again.");
+    public SurveyChangeInProgressException(Throwable cause) {
+        super("Somebody is changing this right now. Nothing was stored. Try again.", cause);
     }
 
     public long getRetryAfterSeconds() {
