@@ -4,17 +4,23 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import vn.sunvibe.auth.core.application.exception.auth.SendingMailFailedException;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerNoticeKind;
+import vn.sunvibe.auth.core.application.usecase.staff.StaffNoticeKind;
+import vn.sunvibe.auth.core.domain.model.auth.StaffNoticeDetail;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -288,5 +294,69 @@ class EmailServiceTest {
                 () -> service.sendRegistrationCodeEmail(ADDRESS, "123456"));
 
         assertFalse(failed.getMessage().contains(ADDRESS));
+    }
+
+    /** acquisition-owner-lead-queue-ui spec section 5: the three staff notices, word for word, with one link each. */
+    @ParameterizedTest
+    @MethodSource("staffNotices")
+    void staffNotice_eachKind_subjectAndText(StaffNoticeKind kind, String subject, String text) throws Exception {
+        StaffNoticeDetail detail = StaffNoticeDetail.of(List.of("SV-7K3M-Q9TX", "SV-7K3M-Q9TY"));
+        for (String base : List.of(BASE_URL, BASE_URL + "/")) {
+            outbox.sent.clear();
+
+            new EmailService(outbox, FROM, base).sendStaffNotice(ADDRESS, kind, detail);
+
+            MimeMessage message = outbox.sent.getFirst();
+            assertEquals(subject, message.getSubject());
+            assertEquals(text, message.getContent());
+            assertEquals(FROM, message.getFrom()[0].toString());
+            assertEquals(ADDRESS, message.getAllRecipients()[0].toString());
+        }
+    }
+
+    static Stream<Arguments> staffNotices() {
+        return Stream.of(
+                Arguments.of(StaffNoticeKind.LEAD_ASSIGNED, "New leads for you",
+                        "You have 2 new lead(s) in 43space: SV-7K3M-Q9TX, SV-7K3M-Q9TY. Open your leads: "
+                                + BASE_URL + "/workspace/owner-leads?scope=mine"),
+                Arguments.of(StaffNoticeKind.SURVEY_REVIEW_WAITING, "Surveys waiting for review",
+                        "2 survey(s) in 43space wait for a review, leads SV-7K3M-Q9TX, SV-7K3M-Q9TY. Open them: "
+                                + BASE_URL + "/workspace/surveys?scope=all&tab=reviews"),
+                Arguments.of(StaffNoticeKind.LEAD_UNASSIGNED, "New leads to assign",
+                        "2 new lead(s) in 43space have no assignee: SV-7K3M-Q9TX, SV-7K3M-Q9TY. Open them: "
+                                + BASE_URL + "/workspace/owner-leads?scope=all&status=NEW"));
+    }
+
+    @Test
+    void staffNotice_twentyLeads_tenCodesAndTheRest() throws Exception {
+        List<String> codes = "23456789ABCDEFGHJKLM".chars().mapToObj(c -> "SV-7K3M-Q9T" + (char) c).toList();
+
+        service.sendStaffNotice(ADDRESS, StaffNoticeKind.LEAD_ASSIGNED, StaffNoticeDetail.of(codes));
+
+        assertEquals("You have 20 new lead(s) in 43space: " + String.join(", ", codes.subList(0, 10))
+                + " and 10 more. Open your leads: " + BASE_URL + "/workspace/owner-leads?scope=mine",
+                outbox.sent.getFirst().getContent());
+    }
+
+    @Test
+    void staffNotice_log_namesNoCodeAndNoAddress(CapturedOutput output) {
+        StaffNoticeDetail detail = StaffNoticeDetail.of(List.of("SV-7K3M-Q9TX"));
+        service.sendStaffNotice(ADDRESS, StaffNoticeKind.LEAD_ASSIGNED, detail);
+        outbox.failing = true;
+        assertThrows(SendingMailFailedException.class,
+                () -> service.sendStaffNotice(ADDRESS, StaffNoticeKind.LEAD_ASSIGNED, detail));
+
+        assertTrue(output.getOut().contains("auth.mail.sent kind=staff-notice"), output.getOut());
+        assertTrue(output.getOut().contains("auth.mail.failed kind=staff-notice"), output.getOut());
+        assertFalse(output.getAll().contains(ADDRESS));
+        assertFalse(output.getAll().contains("SV-7K3M"));
+    }
+
+    @Test
+    void staffNoticeText_toString_namesNoCode() {
+        String shown = StaffNoticeText.of(StaffNoticeKind.LEAD_ASSIGNED, StaffNoticeDetail.of(List.of("SV-7K3M-Q9TX")),
+                "https://www.sunvibe.vn").toString();
+
+        assertFalse(shown.contains("SV-7K3M-Q9TX"), shown);
     }
 }

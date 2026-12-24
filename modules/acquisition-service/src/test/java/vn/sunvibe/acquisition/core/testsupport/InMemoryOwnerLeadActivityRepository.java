@@ -1,6 +1,7 @@
 package vn.sunvibe.acquisition.core.testsupport;
 
 import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivity;
+import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
 import vn.sunvibe.acquisition.core.domain.repository.LeadActivitySlice;
@@ -10,6 +11,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,7 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
     private final List<OwnerLeadActivity> activities = new ArrayList<>();
     private final List<List<String>> latestLookups = new ArrayList<>();
     private final List<Integer> pageLimits = new ArrayList<>();
+    private final List<Integer> newWorkLimits = new ArrayList<>();
 
     public List<OwnerLeadActivity> all() {
         return new ArrayList<>(activities);
@@ -114,5 +117,28 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
                 .filter(activity -> activity.getLeadId().equals(leadId) && activity.getToStatus() == toStatus)
                 .map(OwnerLeadActivity::getOccurredAt)
                 .max(Comparator.naturalOrder());
+    }
+
+    /** The limit of each {@link #findNewWork} call, in call order. */
+    public List<Integer> newWorkLimits() {
+        return new ArrayList<>(newWorkLimits);
+    }
+
+    @Override
+    public List<OwnerLeadActivity> findNewWork(Instant after, Instant upTo, int limit) {
+        newWorkLimits.add(limit);
+        Set<OwnerLeadActivityType> types = EnumSet.of(OwnerLeadActivityType.SUBMITTED, OwnerLeadActivityType.AUTO_ASSIGNED,
+                OwnerLeadActivityType.ASSIGNED, OwnerLeadActivityType.REASSIGNED,
+                OwnerLeadActivityType.CHECKLIST_SUBMITTED);
+        List<OwnerLeadActivity> found = activities.stream()
+                .filter(activity -> types.contains(activity.getType()) && activity.getOccurredAt().isAfter(after)
+                        && !activity.getOccurredAt().isAfter(upTo))
+                .sorted(Comparator.comparing(OwnerLeadActivity::getOccurredAt).thenComparing(OwnerLeadActivity::getId))
+                .toList();
+        if (found.size() <= limit) {
+            return found;
+        }
+        Instant last = found.get(limit - 1).getOccurredAt();
+        return found.stream().filter(activity -> !activity.getOccurredAt().isAfter(last)).toList();
     }
 }
