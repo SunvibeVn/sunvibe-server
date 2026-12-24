@@ -39,6 +39,7 @@ import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.databind.DeserializationFeature;
@@ -48,6 +49,7 @@ import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReadOnlyException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
@@ -271,17 +273,24 @@ class SurveyExceptionHandlerTest {
                 handle(new SurveyConcurrentModificationException("expectedLeadVersion")).getBody().message());
     }
 
+    /** Jackson has two exceptions for it: for a field nobody declared, and for one it was told to refuse. */
     @Test
     void unknownKey_is400OnItsPath() throws Exception {
+        String body = "{\"content\":{\"name\":\"x\",\"secret\":\"0905123456\"}}";
         JsonMapper strict = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
-        JacksonException unknown = assertThrows(JacksonException.class,
-                () -> strict.readValue("{\"content\":{\"name\":\"x\",\"secret\":\"0905123456\"}}", Outer.class));
+        JsonMapper told = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_IGNORED_PROPERTIES)
+                .withConfigOverride(Inner.class,
+                        override -> override.setIgnorals(JsonIgnoreProperties.Value.forIgnoredProperties("secret")))
+                .build();
+        for (JsonMapper mapper : List.of(strict, told)) {
+            JacksonException unknown = assertThrows(JacksonException.class, () -> mapper.readValue(body, Outer.class));
 
-        ResponseEntity<ErrorResponse<ValidationError>> response = handle(
-                new HttpMessageNotReadableException("JSON parse error", unknown, INPUT));
+            ResponseEntity<ErrorResponse<ValidationError>> response = handle(
+                    new HttpMessageNotReadableException("JSON parse error", unknown, INPUT));
 
-        assertCode(response, 400, "VALIDATION_FAILED", "content.secret");
-        assertEquals("content.secret is not a known field.", response.getBody().errors().get(0).message());
+            assertCode(response, 400, "VALIDATION_FAILED", "content.secret");
+            assertEquals("content.secret is not a known field.", response.getBody().errors().get(0).message());
+        }
     }
 
     @Test
@@ -567,6 +576,14 @@ class SurveyExceptionHandlerTest {
             assertCode(response, 429, "RATE_LIMITED", field);
             assertEquals("600", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER), field);
         }
+    }
+
+    @Test
+    void checklistRateLimited_is429WithRetryAfterAndNoField() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new ChecklistRateLimitedException(7));
+
+        assertCode(response, 429, "RATE_LIMITED", null);
+        assertEquals("7", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
     }
 
     @Test

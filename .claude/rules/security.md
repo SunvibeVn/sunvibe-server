@@ -44,7 +44,10 @@ paths:
 - Secrets come from env vars only (${...} placeholders). Never add a literal secret to application*.yml. The dev-only
   values of `application-dev.yml` and `application-test.yml` are the exception: `DeployConfigGuard` refuses them outside
   the profiles dev, test and lan. A new required key goes into its `KEYS`, and a new dev or test value of a key into its
-  fingerprints (`DeployConfigGuardTest` is red otherwise). A refusal names the variable, never its value.
+  fingerprints (`DeployConfigGuardTest` is red otherwise). No two of these keys, the database password, the mail
+  password, the service keys and the retired ID card keys hold one value, except that the listing report key may equal the
+  acquisition key; the guard refuses it. A refusal names the
+  variable, never its value.
 - OTPs compared in Java use MessageDigest.isEqual; passwords go through PasswordEncoder. A new high-entropy token is
   stored hashed and found by its hash, as refresh, registration and password reset tokens are. A stored one-time code
   goes through OtpHasher (keyed HMAC, AUTH_OTP_HASH_KEY): a plain hash of six digits falls to a reader of the table.
@@ -56,6 +59,8 @@ paths:
   server.tomcat.remoteip.internal-proxies matching only Caddy's fixed address, and Caddy replacing or dropping the
   client's forwarding headers; scripts/ops/test-env/smoke.sh checks (c) and (d) prove it on a running stack. Never
   `framework`, which trusts every client's headers. The start-up guard against a wrong setting is still pending (SV-016).
+- ChecklistSaveLimiter is in memory and per instance too, but keys on the user id: the checklist saves of a minute and
+  those in progress (app.survey.checklist).
 - A path filter matches like MVC and Security (PathPattern on RequestPath), never with UrlPathHelper, which decodes with
   the request's charset (SV-019). Check a new filter's order against CORS, rate limit and JWT.
 - `JsonBodyLimitFilter` (app) bounds the body of a POST, PUT and PATCH under `/api/v1`: 16 KiB for `auth` and `me`, 1 MiB

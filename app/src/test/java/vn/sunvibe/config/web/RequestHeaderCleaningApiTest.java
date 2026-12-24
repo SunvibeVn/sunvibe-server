@@ -129,7 +129,10 @@ class RequestHeaderCleaningApiTest {
 		}
 	}
 
-	/** The answer repeats what these three hold; the server can write it, and no line of the log holds it. */
+	/**
+	 * The answer repeats what the two headers of a preflight hold; the server can write it, and no line of the log holds it.
+	 * The parameter of an accepted form is not repeated ({@link AcceptHeaderFilter}).
+	 */
 	@Test
 	void valueTheAnswerRepeats_isWrittenAndNotLogged(CapturedOutput output) throws Exception {
 		String value = "a" + CONTROL + LONG_VALUE;
@@ -146,7 +149,7 @@ class RequestHeaderCleaningApiTest {
 		assertEquals(200, method.status());
 		assertThat(method.header("Access-Control-Allow-Methods")).isEqualTo(repeated);
 		assertEquals(200, accept.status());
-		assertThat(accept.header("Content-Type")).startsWith("application/json").contains(repeated);
+		assertEquals("application/json", accept.header("Content-Type"));
 	}
 
 	private Answer get(String path, String... headerLines) throws Exception {

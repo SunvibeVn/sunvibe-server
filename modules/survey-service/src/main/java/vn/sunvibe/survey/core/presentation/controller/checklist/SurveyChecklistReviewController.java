@@ -67,7 +67,8 @@ public class SurveyChecklistReviewController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "One page of the queue",
                     content = @Content(schema = @Schema(implementation = ChecklistReviewQueueResponse.class))),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: page or size",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: page or size"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

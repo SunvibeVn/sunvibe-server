@@ -83,7 +83,8 @@ public class SurveyMediaController {
                     content = @Content(schema = @Schema(implementation = ChecklistMediaResponse.class))),
             @ApiResponse(responseCode = "204", description = "Nothing changed since knownVersion",
                     content = @Content),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on knownVersion (malformed)",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on knownVersion (malformed)"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
