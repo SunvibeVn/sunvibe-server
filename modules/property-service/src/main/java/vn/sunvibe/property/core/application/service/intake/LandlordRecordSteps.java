@@ -21,9 +21,12 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Which landlord record evidence belongs to, what a check changes on it, and when a record that nobody uses ends
@@ -108,6 +111,13 @@ public class LandlordRecordSteps {
         recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTED, waiting, basis, check, userId, now);
     }
 
+    /** An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now. */
+    void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
+        Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        store(party, party.verificationReadAgain(proofs.firstCheckNotBy(party.getId().getValue(), notByThem).orElse(null), now));
+        recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTANCE_CANCELLED, cancelled, basis, null, userId, now);
+    }
 
     /** A record on which nothing changes keeps its version, so one call may serve two homes. */
     private void store(LandlordParty before, LandlordParty after) {

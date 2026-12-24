@@ -1,5 +1,6 @@
 package vn.sunvibe.property.core.application.usecase.intake;
 
+import vn.sunvibe.property.core.application.command.PaperCancellationCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 
@@ -14,4 +15,7 @@ public interface PaperCheckUseCase {
 
     /** The evidence is over; a reason that counts is given once by a person on a lead. */
     IntakeBlockView refuse(String leadId, IntakeActor actor, PaperRefusalCommand command);
+
+    /** The acceptance named the wrong person: it never counts again. Only before the intake is completed. */
+    IntakeBlockView cancel(String leadId, IntakeActor actor, PaperCancellationCommand command);
 }

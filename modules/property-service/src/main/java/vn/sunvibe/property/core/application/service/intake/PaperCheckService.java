@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.sunvibe.property.core.application.command.PaperCancellationCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.application.exception.IntakeError;
@@ -83,6 +84,12 @@ public class PaperCheckService implements PaperCheckUseCase {
     public IntakeBlockView refuse(String leadId, IntakeActor actor, PaperRefusalCommand command) {
         String basis = LandlordText.basis(command.basis());
         return run(leadId, actor, () -> refuseLocked(leadId, actor, command, basis));
+    }
+
+    @Override
+    public IntakeBlockView cancel(String leadId, IntakeActor actor, PaperCancellationCommand command) {
+        String basis = LandlordText.basis(command.basis());
+        return run(leadId, actor, () -> cancelLocked(leadId, actor, command, basis));
     }
 
     private IntakeBlockView run(String leadId, IntakeActor actor, Supplier<Outcome> command) {
@@ -205,6 +212,36 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (!CurrentRowPolicy.versionMatches(expected, row.getVersion())) {
             throw refused(IntakeError.CONCURRENT_MODIFICATION);
         }
+    }
+
+    /** Only while nothing was built with it: a completed row, on whatever lead, names what it was completed with for good. */
+    private Outcome cancelLocked(String leadId, IntakeActor actor, PaperCancellationCommand command, String basis) {
+        Instant now = IntakeCommandSupport.now();
+        Opened opened = open(leadId, actor, command.proofId(), now);
+        if (!opened.allowed()) {
+            return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
+        }
+        if (!checkers.independentOfBothSides(actor, opened.proof().getIntakeId())) {
+            return denied(leadId, opened.proof(), IntakeError.CASE_NOT_ALLOWED);
+        }
+        Held held = hold(opened.proof());
+        OwnerProof proof = held.proof();
+        InventoryIntake row = rowOf(opened.state(), proof);
+        if (!proof.accepted() || row.getStatus() == IntakeStatus.COMPLETED || intakes.completedRowNames(proof.getId())) {
+            throw refused(IntakeError.INTAKE_STATE);
+        }
+        requireVersion(row, command.expectedVersion());
+        requireVersion(held.party(), command.landlordVersion());
+        boolean stood = proof.inForce();
+        proof.cancelAcceptance(actor.userId(), basis, now);
+        proofs.save(proof);
+        if (stood) {
+            support.settle(opened.state(), now);
+            letGo(row, now);
+        }
+        recordSteps.afterCancellation(held.party(), proof, basis, actor.userId(), now);
+        recordSteps.discardUnused(Set.of(proof.owner().id()), leadId, actor.userId(), now);
+        return Outcome.done(assembler.block(evaluator.read(opened.state().lead(), now), actor, now));
     }
 
     /** What the commands open with: a lead the caller sees, evidence on it, and whether they are independent of both. */

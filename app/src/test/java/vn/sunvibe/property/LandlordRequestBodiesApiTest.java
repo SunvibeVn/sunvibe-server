@@ -92,6 +92,8 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 				"contactedAt", "leadSentBy", "nameMatchesPaper", "questionVersion", "basis", "expectedVersion")));
 		bodies.add(new CheckBody("/paper-check/refusal", refusal(evidenceOfCheck, "DOCUMENT_MISSING", 99), List.of("proofId", "reason",
 				"leadSentBy", "basis", "expectedVersion")));
+		bodies.add(new CheckBody("/paper-check/cancellation", cancellation(evidenceOfCheck, 99, 99), List.of("proofId",
+				"landlordVersion", "basis", "expectedVersion")));
 		return bodies;
 	}
 

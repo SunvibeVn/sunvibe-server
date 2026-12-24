@@ -241,6 +241,32 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return answer.body();
 	}
 
+	/** An acceptance is cancelled, as a whole body. */
+	static Map<String, Object> cancellation(String proofId, long landlordVersion, long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", landlordVersion);
+		body.put("basis", "The call reached another person");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	static Map<String, Object> cancellation(JsonNode context) {
+		return cancellation(context.path("proofId").asString(), context.path("landlordVersion").asLong(),
+				context.path("version").asLong());
+	}
+
+	Result cancelPaper(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/paper-check/cancellation", body);
+	}
+
+	/** This checker cancels the latest acceptance; the answer must be 200. */
+	JsonNode paperCancelled(TestUser caller, String leadId) throws Exception {
+		Result answer = cancelPaper(caller, leadId, cancellation(checkContextOk(caller, leadId)));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
 	/** What a check path does for this caller about evidence of the lead. */
 	interface CheckCall {
 		Result send(TestUser caller, String leadId, String proofId) throws Exception;
@@ -252,6 +278,7 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		paths.put("paper-check-context", (caller, leadId, proofId) -> checkContext(caller, leadId));
 		paths.put("paper-check", (caller, leadId, proofId) -> accept(caller, leadId, meeting(proofId, 99, 99)));
 		paths.put("paper-check/refusal", (caller, leadId, proofId) -> refusePaper(caller, leadId, refusal(proofId, "OTHER", 99)));
+		paths.put("paper-check/cancellation", (caller, leadId, proofId) -> cancelPaper(caller, leadId, cancellation(proofId, 99, 99)));
 		return paths;
 	}
 

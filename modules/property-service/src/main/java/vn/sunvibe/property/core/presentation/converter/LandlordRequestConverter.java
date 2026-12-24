@@ -2,9 +2,11 @@ package vn.sunvibe.property.core.presentation.converter;
 
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
+import vn.sunvibe.property.core.application.command.PaperCancellationCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckCancellationRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRefusalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRequest;
 
@@ -25,6 +27,11 @@ public class LandlordRequestConverter {
 
     public PaperRefusalCommand toCommand(PaperCheckRefusalRequest request) {
         return new PaperRefusalCommand(request.proofId(), request.reason(), request.leadSentBy().name(), request.basis(),
+                request.expectedVersion());
+    }
+
+    public PaperCancellationCommand toCommand(PaperCheckCancellationRequest request) {
+        return new PaperCancellationCommand(request.proofId(), request.landlordVersion(), request.basis(),
                 request.expectedVersion());
     }
 }

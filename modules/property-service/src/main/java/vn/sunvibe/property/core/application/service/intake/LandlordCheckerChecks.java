@@ -7,6 +7,9 @@ import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorPort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
+import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
+import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
@@ -15,7 +18,10 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.EvidenceFacts;
+import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
@@ -24,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -42,6 +49,8 @@ class LandlordCheckerChecks {
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
+    private final DuplicateCaseDomainRepository cases;
+    private final InventoryReadRepository inventory;
 
     /** @param proofOrNull the evidence to check; without any, or for an account's proof, the work on the lead alone decides */
     boolean mayCheck(IntakeActor actor, IntakeLead lead, OwnerProof proofOrNull) {
@@ -57,6 +66,33 @@ class LandlordCheckerChecks {
         LandlordParty party = parties.findById(LandlordPartyId.of(proofOrNull.owner().id())).orElseThrow();
         return !LandlordCheckerPolicy.excluded(actor.userId(), new EvidenceFacts(worked, visitors, recorders(proofOrNull),
                 party.getCreatedByUserId(), party.getCheckedAt() != null, party.getNameByUserId(), party.getPhoneByUserId()));
+    }
+
+    /**
+     * A manager decided that this intake and another side are one home: whoever worked on either side cancels no acceptance here,
+     * for it would undo what that decision rests on. True when no such decision names the intake.
+     */
+    boolean independentOfBothSides(IntakeActor actor, String intakeId) {
+        return cases.findForIntake(intakeId).stream()
+                .filter(item -> item.getStatus() == CaseStatus.DECIDED && item.getOutcome() == CaseOutcome.SAME_ASSET)
+                .flatMap(this::sides).distinct().allMatch(side -> independentOfSide(actor, side));
+    }
+
+    /** A property stands for the intake it came from; one without was worked by nobody. */
+    private Stream<String> sides(DuplicateCase item) {
+        Stream<String> other = item.onProperty() ? inventory.property(item.getCandidatePropertyId())
+                .map(PropertyFacts::intakeIdOrNull).stream() : Stream.of(item.getCandidateIntakeId());
+        return Stream.concat(Stream.of(item.getIntakeId()), other);
+    }
+
+    private boolean independentOfSide(IntakeActor actor, String intakeId) {
+        InventoryIntake row = intakes.findById(intakeId)
+                .orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
+        IntakeLead lead = leads.systemFacts(List.of(row.getLeadId())).get(row.getLeadId());
+        List<OwnerProof> paper = Stream.concat(Optional.ofNullable(row.getProofId()).flatMap(proofs::findById).stream(),
+                proofs.findInForce(intakeId).stream()).filter(OwnerProof::isPaper).toList();
+        return paper.isEmpty() ? !work.hasWorked(actor.userId(), lead)
+                : paper.stream().allMatch(proof -> mayCheck(actor, lead, proof));
     }
 
     /** Who made or recorded each survey that an intake of the lead stood on; null when one of them has no answer. */

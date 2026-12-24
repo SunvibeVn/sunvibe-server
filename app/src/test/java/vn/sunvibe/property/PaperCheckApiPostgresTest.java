@@ -1212,6 +1212,41 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertMayNotCheck(recorder, lead);
 	}
 
+	/** The contact that a typer may check, because somebody else verified it, is unverified again once that check is cancelled. */
+	@Test
+	void check_typerAfterOtherAcceptanceCancelled_403() throws Exception {
+		String phone = recordPhone();
+		String checked = selectedHouse("Check Typer Checked").leadId();
+		recorded(checked, NAME, phone);
+		String lead = selectedHouse("Check Typer Again").leadId();
+		recorded(lead, NAME, phone);
+		TestUser typer = staff("Check Typer Again", "SALES_MANAGER");
+		jdbc.update("update landlord_parties set phone_by_user_id = ? where id = ?", typer.userId(), partyOf(lead));
+		assertMayNotCheck(typer, lead);
+		accepted(manager, checked);
+		assertMayCheck(typer, lead);
+
+		paperCancelled(manager, checked);
+
+		assertMayNotCheck(typer, lead);
+		assertMayCheck(manager, lead);
+	}
+
+	/** An account's confirmation has its own check. */
+	@Test
+	void check_accountProof_409() throws Exception {
+		Passed passed = house(unique("Check Account Proof"));
+		onAccountPath(() -> proved(passed, owner()));
+		String proof = proofIdOf(passed.leadId());
+
+		for (Result answer : List.of(accept(manager, passed.leadId(), meeting(proof, 0, 0)),
+				refusePaper(manager, passed.leadId(), refusal(proof, "OTHER", 0)),
+				cancelPaper(manager, passed.leadId(), cancellation(proof, 0, 0)))) {
+			assertRefused(409, "OWNER_PATH_CLOSED", answer);
+		}
+		assertEquals(Map.of(), checkRows(passed.leadId()));
+	}
+
 	/** Who made the record is never independent of it, also after others have checked it (PL-22). */
 	@Test
 	void check_creatorAlways_403() throws Exception {
