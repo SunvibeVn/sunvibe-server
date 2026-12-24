@@ -253,6 +253,27 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		paperCancelled(worker, different);
 	}
 
+	/** Also whoever visited for an earlier survey of the other lead; and a home that cannot be read frees nobody (spec 5.2). */
+	@Test
+	void cancel_earlierSurveyorOfOtherSide_403() throws Exception {
+		Passed first = selectedHouse("Cancel Side Survey");
+		TestUser visitor = staff("Cancel Side Visitor", "SALES_MANAGER");
+		jdbc.update("update survey_checklist_submissions set visit_performed_by = ? where checklist_id = ?", visitor.userId(),
+				first.checklistId());
+		fixture.requalify(leader, first.checklistId(), "OTHER");
+		Passed second = fixture.revisit(leader, sale, first.leadId(), "WHOLE", "HOUSE", unique("Cancel Side Survey"), "A1");
+		selected(second.leadId(), second.spaceIds());
+		String surveyed = checked("Cancel Side Surveyed", recordPhone());
+		decidedCase(surveyed, null, second.leadId(), "SAME_ASSET");
+		assertNothingStored(403, "CASE_NOT_ALLOWED", surveyed,
+				() -> cancelPaper(visitor, surveyed, cancellation(checkContextOk(visitor, surveyed))));
+		paperCancelled(manager, surveyed);
+
+		String gone = checked("Cancel Side Gone", recordPhone());
+		decidedCase(gone, UNKNOWN_ID, null, "SAME_ASSET");
+		assertNotCancelled(403, "CASE_NOT_ALLOWED", gone, cancellation(checkContextOk(manager, gone)));
+	}
+
 	/** A decision that this lead and a home, or another lead, are one asset or two. */
 	private void decidedCase(String leadId, String propertyIdOrNull, String otherLeadOrNull, String outcome) {
 		String intake = intakeId(leadId);

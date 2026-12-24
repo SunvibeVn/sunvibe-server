@@ -75,14 +75,16 @@ class LandlordCheckerChecks {
     boolean independentOfBothSides(IntakeActor actor, String intakeId) {
         return cases.findForIntake(intakeId).stream()
                 .filter(item -> item.getStatus() == CaseStatus.DECIDED && item.getOutcome() == CaseOutcome.SAME_ASSET)
-                .flatMap(this::sides).distinct().allMatch(side -> independentOfSide(actor, side));
+                .allMatch(item -> independentOfSide(actor, item.getIntakeId()) && independentOfCandidate(actor, item));
     }
 
-    /** A property stands for the intake it came from; one without was worked by nobody. */
-    private Stream<String> sides(DuplicateCase item) {
-        Stream<String> other = item.onProperty() ? inventory.property(item.getCandidatePropertyId())
-                .map(PropertyFacts::intakeIdOrNull).stream() : Stream.of(item.getCandidateIntakeId());
-        return Stream.concat(Stream.of(item.getIntakeId()), other);
+    /** A property stands for the intake it came from. One that came from none was worked by nobody; one that is gone is not known. */
+    private boolean independentOfCandidate(IntakeActor actor, DuplicateCase item) {
+        if (!item.onProperty()) {
+            return independentOfSide(actor, item.getCandidateIntakeId());
+        }
+        PropertyFacts home = inventory.property(item.getCandidatePropertyId()).orElse(null);
+        return home != null && (home.intakeIdOrNull() == null || independentOfSide(actor, home.intakeIdOrNull()));
     }
 
     private boolean independentOfSide(IntakeActor actor, String intakeId) {
@@ -91,7 +93,7 @@ class LandlordCheckerChecks {
         IntakeLead lead = leads.systemFacts(List.of(row.getLeadId())).get(row.getLeadId());
         List<OwnerProof> paper = Stream.concat(Optional.ofNullable(row.getProofId()).flatMap(proofs::findById).stream(),
                 proofs.findInForce(intakeId).stream()).filter(OwnerProof::isPaper).toList();
-        return paper.isEmpty() ? !work.hasWorked(actor.userId(), lead)
+        return paper.isEmpty() ? mayCheck(actor, lead, null)
                 : paper.stream().allMatch(proof -> mayCheck(actor, lead, proof));
     }
 
