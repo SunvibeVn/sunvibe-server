@@ -25,7 +25,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistReviewReader
 import vn.sunvibe.survey.core.application.shared.appointment.SurveyBlockAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
-import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
+import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveSettings;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.service.checklist.SurveyChecklistReviewCommandService;
@@ -139,7 +139,7 @@ public final class ChecklistServiceHarness {
     public boolean lockWaitEnded;
     public boolean boundReached;
     public Duration ranWhenItFailed;
-    private final ChecklistSaveLockPort saveLocks = new ChecklistSaveLockPort() {
+    private final SurveyLockWaitPort lockWaits = new SurveyLockWaitPort() {
         @Override
         public int boundSeconds() {
             return 10;
@@ -198,13 +198,13 @@ public final class ChecklistServiceHarness {
         views = new ChecklistViewAssembler(checklists, groups, takeovers, saves, leads, directory, mediaSets,
                 revisionPhotos, switches, () -> submissionOn, health, reviewReader);
         ChecklistMediaCascade mediaCascade = new ChecklistMediaCascade(mediaSets, media, mediaJobs, selections,
-                saveLocks);
+                lockWaits);
         ChecklistReviewSteps reviewSteps = new ChecklistReviewSteps(groups, media, mediaSets, selections, accessLogs,
                 leads, views, snowflakes);
         commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
                 views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
-                new ChecklistGroupChecks(views, leads), saveLocks, snowflakes), reviewSteps,
-                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), saveLocks, ulids, snowflakes,
+                new ChecklistGroupChecks(views, leads), lockWaits, snowflakes), reviewSteps,
+                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), lockWaits, ulids, snowflakes,
                 new NoTransactions(this::journalBoundary));
         ProxyFactory proxy = new ProxyFactory(commands);
         proxy.addAdvice(new TransactionInterceptor(new NoTransactions(this::journalBoundary),

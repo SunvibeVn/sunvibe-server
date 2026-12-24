@@ -1,9 +1,9 @@
-package vn.sunvibe.survey.core.application.shared.checklist;
+package vn.sunvibe.survey.core.application.shared.common;
 
 import java.time.Duration;
 
 /** How long a checklist group save may take, and how long each of its waits for a lock (SV-452). */
-public interface ChecklistSaveLockPort {
+public interface SurveyLockWaitPort {
 
     /** The timeout of a save's transaction in seconds, for the transaction manager: several waits do not add up beyond it. */
     int boundSeconds();

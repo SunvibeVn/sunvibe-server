@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.persistence.adapter.checklist;
+package vn.sunvibe.survey.core.infrastructure.persistence.adapter.common;
 
 import org.hibernate.TransactionException;
 import org.springframework.beans.factory.annotation.Value;
@@ -7,7 +7,7 @@ import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
+import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 
 import javax.sql.DataSource;
 import java.sql.SQLException;
@@ -15,12 +15,12 @@ import java.time.Duration;
 import java.util.function.Predicate;
 
 /**
- * {@link ChecklistSaveLockPort} with PostgreSQL's {@code lock_timeout} and {@code statement_timeout}, which end with the
+ * {@link SurveyLockWaitPort} with PostgreSQL's {@code lock_timeout} and {@code statement_timeout}, which end with the
  * transaction, and the timeout of the transaction manager. PostgreSQL's own timeout of a transaction would close the
  * connection.
  */
 @Component
-public class PostgresChecklistSaveLockAdapter implements ChecklistSaveLockPort {
+public class PostgresSurveyLockWaitAdapter implements SurveyLockWaitPort {
 
     /** SQLSTATE lock_not_available. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
@@ -36,15 +36,15 @@ public class PostgresChecklistSaveLockAdapter implements ChecklistSaveLockPort {
     private final String boundWaitSql;
     private final Duration bound;
 
-    public PostgresChecklistSaveLockAdapter(JdbcTemplate jdbcTemplate,
-            @Value("${app.survey.checklist.save-lock-wait:3s}") Duration wait,
-            @Value("${app.survey.checklist.save-bound:10s}") Duration bound) {
+    public PostgresSurveyLockWaitAdapter(JdbcTemplate jdbcTemplate,
+            @Value("${app.survey.command.lock-wait:3s}") Duration wait,
+            @Value("${app.survey.command.bound:10s}") Duration bound) {
         // PostgreSQL reads 0 as no limit, and a number without a unit is read as milliseconds
         if (wait.compareTo(SHORTEST) < 0 || wait.compareTo(LONGEST) > 0) {
-            throw new IllegalArgumentException("app.survey.checklist.save-lock-wait is 100 ms to 30 s.");
+            throw new IllegalArgumentException("app.survey.command.lock-wait is 100 ms to 30 s.");
         }
         if (bound.compareTo(wait) < 0 || bound.compareTo(LONGEST_BOUND) > 0 || bound.getNano() != 0) {
-            throw new IllegalArgumentException("app.survey.checklist.save-bound is in whole seconds, from save-lock-wait"
+            throw new IllegalArgumentException("app.survey.command.bound is in whole seconds, from lock-wait"
                     + " to 60 s.");
         }
         this.jdbcTemplate = jdbcTemplate;

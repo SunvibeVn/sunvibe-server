@@ -355,6 +355,12 @@ app:
         start-delay: 10s
         interval: 5m
   survey:
+    command:
+      # How long each wait for a lock may last (SV-452), 100 ms to 30 s; then a checklist save is answered 429
+      lock-wait: 3s
+      # How long the transaction may last, in whole seconds, not shorter than lock-wait and at most 60 s; then the same
+      # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer
+      bound: 10s
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
       # a submit also needs uploads on, a decision needs serving on.
@@ -364,11 +370,6 @@ app:
       saves-per-minute: 60
       # How many of them may be in progress at the same time for each user; a page of the web app sends one at a time
       saves-in-progress: 4
-      # How long each wait of a save for a lock may last (SV-452), 100 ms to 30 s; then the save is answered 429
-      save-lock-wait: 3s
-      # How long the transaction of a save may last, in whole seconds, not shorter than save-lock-wait and at most 60 s;
-      # then the same answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer
-      save-bound: 10s
     media:
       # Survey photos (survey-media spec A-1, 5.1): uploads stay off in every committed profile until the owner's
       # go-live act (spec 9.4); with every adapter none no photo can exist and nothing is scheduled.

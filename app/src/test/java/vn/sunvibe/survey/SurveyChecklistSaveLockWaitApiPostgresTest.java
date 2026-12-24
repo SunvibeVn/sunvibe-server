@@ -70,8 +70,8 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 			"spring.jpa.hibernate.ddl-auto=validate",
 			"app.security.rate-limit.enabled=false",
 			"spring.datasource.hikari.connection-init-sql=set deadlock_timeout = '3s'",
-			"app.survey.checklist.save-lock-wait=4s",
-			"app.survey.checklist.save-bound=8s" })
+			"app.survey.command.lock-wait=4s",
+			"app.survey.command.bound=8s" })
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
 @ExtendWith(OutputCaptureExtension.class)

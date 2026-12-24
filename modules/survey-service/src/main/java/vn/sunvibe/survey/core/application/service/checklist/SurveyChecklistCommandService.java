@@ -28,11 +28,11 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
-import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.StartContext;
+import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityType;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
@@ -97,7 +97,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistGroupWriter writer;
     private final ChecklistReviewSteps steps;
     private final ChecklistSaveLimiter saveLimiter;
-    private final ChecklistSaveLockPort saveLocks;
+    private final SurveyLockWaitPort lockWaits;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
     private final TransactionTemplate saveTransaction;
@@ -109,7 +109,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
-                                         ChecklistSaveLimiter saveLimiter, ChecklistSaveLockPort saveLocks,
+                                         ChecklistSaveLimiter saveLimiter, SurveyLockWaitPort lockWaits,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
                                          @Qualifier("Snowflake") IdGenerator<Long> snowflakes,
                                          PlatformTransactionManager transactionManager) {
@@ -124,11 +124,11 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.writer = writer;
         this.steps = steps;
         this.saveLimiter = saveLimiter;
-        this.saveLocks = saveLocks;
+        this.lockWaits = lockWaits;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
         this.saveTransaction = new TransactionTemplate(transactionManager);
-        this.saveTransaction.setTimeout(saveLocks.boundSeconds());
+        this.saveTransaction.setTimeout(lockWaits.boundSeconds());
     }
 
     /**
@@ -267,12 +267,12 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
             return saveTransaction.execute(status -> {
                 // Without the wait for a connection
                 begun[0] = System.nanoTime();
-                saveLocks.boundWait();
+                lockWaits.boundWait();
                 return saveInTransaction(viewer, command, checked, now());
             });
         } catch (RuntimeException e) {
-            boolean waitEnded = saveLocks.isWaitEnded(e);
-            if (!waitEnded && !saveLocks.isBoundReached(e, Duration.ofNanos(System.nanoTime() - begun[0]))) {
+            boolean waitEnded = lockWaits.isWaitEnded(e);
+            if (!waitEnded && !lockWaits.isBoundReached(e, Duration.ofNanos(System.nanoTime() - begun[0]))) {
                 throw e;
             }
             // Said here, so that a row held for long does not hide behind the 429
