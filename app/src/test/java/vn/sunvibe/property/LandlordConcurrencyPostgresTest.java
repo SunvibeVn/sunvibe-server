@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
+import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.ChecklistApiTestSupport;
@@ -598,6 +599,42 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertRefused(403, "CASE_NOT_ALLOWED", decidedFirst.second());
 		assertNull(evidenceInForce(lead).get("cancelled_at"));
 		SurveyApiTestSupport.ok(cancelling(manager, lead).call());
+	}
+
+	/**
+	 * Whoever typed the contact may check while others have verified it. That ends on another lead while their command waits for
+	 * the record, so it is asked again once the record is held (spec 5.2, 6.2).
+	 */
+	@Test
+	void check_typerMayNoLonger_askedAgain() throws Exception {
+		for (String command : List.of("accept", "refuse", "cancel")) {
+			String phone = recordPhone();
+			String record = paperOwners().record(phone);
+			TestUser typer = staff("Race Typer " + command, "SALES_MANAGER");
+			jdbc.update("update landlord_parties set phone_by_user_id = ? where id = ?", typer.userId(), record);
+			String lead = waiting("Race Typer " + command, phone);
+			if (command.equals("cancel")) {
+				accepted(manager, lead);
+			}
+			JsonNode context = checkContextOk(typer, lead);
+			long next = context.path("landlordVersion").asLong() + 1;
+			Callable<Result> check = switch (command) {
+				case "accept" -> () -> accept(typer, lead, with(meeting(context), "landlordVersion", next));
+				case "refuse" -> () -> refusePaper(typer, lead, refusal(context, "OTHER"));
+				default -> () -> cancelPaper(typer, lead, with(cancellation(context), "landlordVersion", next));
+			};
+			Map<String, Object> evidence = evidenceInForce(lead);
+			Future<Result> late;
+			try (Hold otherLead = new Hold(() -> jdbc.update("update landlord_parties set checked_at = null, version = version + 1"
+					+ " where id = ?", record))) {
+				late = executor.submit(check);
+				awaitWaiters(1);
+			}
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", late.get(60, TimeUnit.SECONDS));
+			assertEquals(evidence, evidenceInForce(lead), command);
+			assertNull(party(record).get("checked_at"), command);
+			assertEquals(1, accessRows(lead, DENIED), command);
+		}
 	}
 
 	/** What a withdrawal of the landlord leaves on evidence of another lead is written while a check of it waits (spec 6.1). */

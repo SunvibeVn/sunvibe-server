@@ -112,6 +112,9 @@ public class PaperCheckService implements PaperCheckUseCase {
             throw refused(IntakeError.INTAKE_STATE);
         }
         Held held = hold(state.proofOrNull());
+        if (!stillAllowed(actor, opened)) {
+            return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
+        }
         OwnerProof proof = held.proof();
         LandlordParty party = held.party();
         if (!proof.waitsForCheck() || recordChecks.stopped(party, leadId)) {
@@ -169,6 +172,9 @@ public class PaperCheckService implements PaperCheckUseCase {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
         Held held = hold(opened.proof());
+        if (!stillAllowed(actor, opened)) {
+            return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
+        }
         OwnerProof proof = held.proof();
         if (!proof.waitsForCheck()) {
             throw refused(IntakeError.INTAKE_STATE);
@@ -225,6 +231,9 @@ public class PaperCheckService implements PaperCheckUseCase {
             return denied(leadId, opened.proof(), IntakeError.CASE_NOT_ALLOWED);
         }
         Held held = hold(opened.proof());
+        if (!stillAllowed(actor, opened)) {
+            return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
+        }
         OwnerProof proof = held.proof();
         InventoryIntake row = rowOf(opened.state(), proof);
         if (!proof.accepted() || row.getStatus() == IntakeStatus.COMPLETED || intakes.completedRowNames(proof.getId())) {
@@ -261,6 +270,11 @@ public class PaperCheckService implements PaperCheckUseCase {
         proofs.lockById(evidence.getId()).orElseThrow();
         LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
         return new Held(proofs.findById(evidence.getId()).orElseThrow(), party);
+    }
+
+    /** Asked again once the record is held: until then a command on another lead may end what verified its contact (spec 6.2). */
+    private boolean stillAllowed(IntakeActor actor, Opened opened) {
+        return checkers.mayCheck(actor, opened.state().lead(), opened.proof());
     }
 
     private static void requireVersion(LandlordParty party, long expected) {
