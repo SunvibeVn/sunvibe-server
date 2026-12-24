@@ -11,6 +11,7 @@ import vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyHistoryEntity;
@@ -19,6 +20,7 @@ import vn.sunvibe.property.core.infrastructure.persistence.repository.party.Land
 import vn.sunvibe.property.core.infrastructure.persistence.repository.party.LandlordPartyJpaRepository;
 
 import java.sql.Timestamp;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -57,6 +59,12 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     @Override
     public Optional<LandlordParty> findById(LandlordPartyId id) {
         return jpaRepository.findById(id.getValue()).map(this::read);
+    }
+
+    @Override
+    public List<LandlordStandingFacts> findStandings(Collection<LandlordPartyId> ids) {
+        return ids.isEmpty() ? List.of()
+                : jpaRepository.findStandings(ids.stream().map(LandlordPartyId::getValue).distinct().toList());
     }
 
     @Override

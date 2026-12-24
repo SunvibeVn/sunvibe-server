@@ -255,7 +255,7 @@ public final class ListingRevision {
     /**
      * The parts of this revision that differ from the live revision (listing-publish US-4 AC-2; E06-S6 spec E06S6-D12),
      * in the fixed order of {@link ComparedPart}: the title and the description when the stored texts differ (null
-     * equals only null), the features when any of the thirteen values differs, and the terms exactly when the terms
+     * equals only null), the features when any of the fourteen values differs, and the terms exactly when the terms
      * match rule does not read this snapshot as equal to the live one by value; a change of the source, the pending start
      * date or the capture time alone is no change, and no snapshot differs. Never the photos, which a revision does not
      * hold.

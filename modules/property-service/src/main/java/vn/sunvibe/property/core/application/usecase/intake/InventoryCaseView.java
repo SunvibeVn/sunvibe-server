@@ -27,13 +27,14 @@ public record InventoryCaseView(String caseId,
      * @param kind         PROPERTY or INTAKE
      * @param intakeId     null for a property
      * @param code         the property's code, or the lead's
-     * @param ownerMatches null with no checked proof
+     * @param ownerMatches null when one of the two owners is not known
      */
     @Schema(name = "InventoryCaseCandidate")
     public record Candidate(@Schema(allowableValues = {"PROPERTY", "INTAKE"}) String kind,
                             @Schema(nullable = true) String intakeId, String code, Boundary boundary,
                             List<OwnerRequestSnapshot.Part> units,
-                            @Schema(nullable = true, description = "Null with no checked proof") Boolean ownerMatches) {
+                            @Schema(nullable = true, description = "Null when one of the two owners is not known")
+                            Boolean ownerMatches) {
     }
 
     @Schema(name = "InventoryCaseBoundary")

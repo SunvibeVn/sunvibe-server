@@ -48,7 +48,7 @@ public class ListingPublicResponseConverter {
         return new ListingPublicCardResponse(card.code(), card.urlWords(), card.propertyTypeOrNull(),
                 card.provinceNameOrNull(), card.wardNameOrNull(), card.wardTypeOrNull(), card.bedrooms(),
                 card.bathrooms(), card.areaSqm(), terms.monthlyRent(), terms.mandatoryFees(), card.title(),
-                card.lastConfirmedOn());
+                card.lastConfirmedOn(), card.noSharedLandlord(), card.flexibleHours(), card.petsAllowed());
     }
 
     /** The staff preview's view to its DTO (E06S7-D9): the same shapes, absent where the revision holds none yet. */

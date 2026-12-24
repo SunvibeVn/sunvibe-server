@@ -6,6 +6,7 @@ import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.text.Normalizer;
 import java.time.Duration;
@@ -70,6 +71,28 @@ class ListingRevisionContentRequestTest {
         assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(DESCRIPTION, refusedDescription(text)));
     }
 
+    /**
+     * listing-search E07-S9 spec 4.3 (E07S9-D4): a request without the free hours, as a screen loaded before the release
+     * sends it, or with null for it, is accepted; every other yes-feature keeps its rule.
+     */
+    @Test
+    void features_flexibleHoursAbsentOrNull_accepted() {
+        String others = """
+                "furnishing":null,"airConditioner":false,"waterHeater":false,"fridge":false,"washingMachine":null,
+                "kitchen":null,"balcony":false,"elevator":false,"motorbikeParking":false,"carParking":false,
+                "internet":false,"pets":null""";
+
+        assertEquals(ACCEPTED, refusedFeatures(others + ",\"noSharedLandlord\":false"));
+        assertEquals(ACCEPTED, refusedFeatures(others + ",\"noSharedLandlord\":false,\"flexibleHours\":null"));
+        assertEquals(ACCEPTED, refusedFeatures(others + ",\"noSharedLandlord\":false,\"flexibleHours\":true"));
+        assertEquals(Set.of("features.noSharedLandlord"), refusedFeatures(others + ",\"flexibleHours\":true"));
+    }
+
+    private static Set<String> refusedFeatures(String features) {
+        return refused(JsonMapper.builder().build().readValue("{\"dataVersion\":3,\"title\":null,\"description\":null,"
+                + "\"features\":{" + features + "}}", ListingRevisionContentRequest.class));
+    }
+
     private static String decomposed(String text) {
         return Normalizer.normalize(text, Normalizer.Form.NFD);
     }
@@ -84,10 +107,13 @@ class ListingRevisionContentRequestTest {
 
     private static Set<String> refused(String title, String description) {
         ListingFeaturesInput features = new ListingFeaturesInput("FULL", true, true, true, "PRIVATE", "SHARED", true,
-                true, true, true, true, "ALLOWED", true);
+                true, true, true, true, "ALLOWED", true, true);
+        return refused(new ListingRevisionContentRequest(3L, title, description, features));
+    }
+
+    private static Set<String> refused(ListingRevisionContentRequest request) {
         Set<String> fields = new TreeSet<>();
-        for (ConstraintViolation<?> violation : VALIDATOR.validate(
-                new ListingRevisionContentRequest(3L, title, description, features))) {
+        for (ConstraintViolation<?> violation : VALIDATOR.validate(request)) {
             fields.add(violation.getPropertyPath().toString());
         }
         return fields;

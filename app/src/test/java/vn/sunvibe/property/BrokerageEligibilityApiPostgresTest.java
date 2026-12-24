@@ -341,6 +341,18 @@ class BrokerageEligibilityApiPostgresTest extends IntakeApiTestBase {
 		assertEveryUnitContains(answer(sale, ended.leadId()), "OWNER");
 	}
 
+	/** Pin (property-create paper-owner): a home that names no user as its owner gets no agreement (brokerage-agreement BR-4). */
+	@Test
+	void eligibility_propertyWithoutUserOwner_owner() throws Exception {
+		Done done = done();
+		jdbc.update("delete from property_ownerships where property_id = ? and relation_type = 'OWNER'", done.propertyId());
+		jdbc.update("update properties set owner_id = null where id = ?", done.propertyId());
+
+		JsonNode answer = answer(sale, done.leadId());
+
+		assertEveryUnitContains(answer, "OWNER");
+	}
+
 	@Test
 	void eligibility_ownerTakesStaffRole_basisPropertyOwner_untilRoleEnds() throws Exception {
 		Done done = done();

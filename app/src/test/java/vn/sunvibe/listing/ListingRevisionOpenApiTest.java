@@ -28,8 +28,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The seven revision operations and their schemas in the contract (listing-publish E06-S2 spec section 4, E06S2-D1,
- * E06S2-D17, E06S2-D20; RD-3, RD-12): explicit operationIds and answers, every property required, nullable exactly where
- * section 4 says "or null", every closed list listed, and no request that could type a term. Read from
+ * E06S2-D17, E06S2-D20; RD-3, RD-12): explicit operationIds and answers, every property required but the free hours of a
+ * save (listing-search E07-S9 spec 4.3), nullable exactly where section 4 says "or null", every closed list listed, and
+ * no request that could type a term. Read from
  * {@code /v3/api-docs} with the annotations of {@link ListingOpenApiTest}, which stays untouched (plan E06S2-P1), so its
  * context is reused.
  */
@@ -44,9 +45,11 @@ class ListingRevisionOpenApiTest {
 	private static final List<String> STATUSES = List.of("DRAFT", "PENDING_REVIEW", "NEEDS_CHANGES", "REJECTED",
 			"APPROVED", "LIVE", "REPLACED", "CANCELLED");
 	private static final List<String> FEATURE_NAMES = List.of("airConditioner", "balcony", "carParking", "elevator",
-			"fridge", "furnishing", "internet", "kitchen", "motorbikeParking", "noSharedLandlord", "pets", "washingMachine",
-			"waterHeater");
+			"flexibleHours", "fridge", "furnishing", "internet", "kitchen", "motorbikeParking", "noSharedLandlord", "pets",
+			"washingMachine", "waterHeater");
 	private static final Set<String> NULLABLE_FEATURES = Set.of("furnishing", "kitchen", "pets", "washingMachine");
+	/** The one property that is not required, and nullable too: listing-search E07-S9 spec 4.3 (E07S9-D4). */
+	private static final Map<String, String> OPTIONAL = Map.of("ListingFeaturesInput", "flexibleHours");
 
 	@Value("${local.server.port}")
 	private int port;
@@ -71,7 +74,8 @@ class ListingRevisionOpenApiTest {
 		schema(properties, nullable, "ListingRevisionCommand", List.of("dataVersion"));
 		schema(properties, nullable, "ListingRevisionContent", List.of("dataVersion", "description", "features", "title"),
 				"description", "title");
-		schema(properties, nullable, "ListingFeaturesInput", FEATURE_NAMES, NULLABLE_FEATURES.toArray(String[]::new));
+		schema(properties, nullable, "ListingFeaturesInput", FEATURE_NAMES, "flexibleHours", "furnishing", "kitchen",
+				"pets", "washingMachine");
 		schema(properties, nullable, "ListingTermsCapture", List.of("dataVersion", "source"));
 		schema(properties, nullable, "ListingRevisionChange", List.of("dataVersion", "listingId", "revisionNo", "status"));
 		schema(properties, nullable, "ListingRevisionDetail", List.of("createdAt", "dataVersion", "description",
@@ -101,7 +105,9 @@ class ListingRevisionOpenApiTest {
 			JsonNode schema = schemas.path(expected.getKey());
 			assertEquals(expected.getValue(), names(schema.path("properties")).stream().sorted().toList(),
 					expected.getKey());
-			assertEquals(expected.getValue(), requiredOf(schema), expected.getKey() + " " + schema);
+			List<String> required = expected.getValue().stream()
+					.filter(name -> !name.equals(OPTIONAL.get(expected.getKey()))).toList();
+			assertEquals(required, requiredOf(schema), expected.getKey() + " " + schema);
 			Set<String> nullableNow = new TreeSet<>();
 			schema.path("properties").properties().forEach(property -> {
 				if (isNullable(property.getValue())) {
@@ -121,6 +127,10 @@ class ListingRevisionOpenApiTest {
 		assertEquals("date",
 				schemas.path("ListingPendingTerms").path("properties").path("startDate").path("format").asString());
 		assertEquals("date-time", detail.path("createdAt").path("format").asString());
+		assertEquals("[\"boolean\",\"null\"]", schemas.path("ListingFeaturesInput").path("properties")
+				.path("flexibleHours").path("type").toString());
+		assertEquals("boolean", schemas.path("ListingFeatures").path("properties").path("flexibleHours").path("type")
+				.asString());
 	}
 
 	@Test

@@ -99,6 +99,7 @@ public class ListingEntityMapper {
                 .featureInternet(features.internet())
                 .featurePets(features.petsOrNull())
                 .featureNoSharedLandlord(features.noSharedLandlord())
+                .featureFlexibleHours(features.flexibleHours())
                 .submittedAt(revision.submittedAtOrNull())
                 .submittedBy(revision.submittedByOrNull())
                 .copiedFromRevisionNo(revision.copiedFromRevisionNoOrNull())
@@ -176,7 +177,8 @@ public class ListingEntityMapper {
                 entity.isFeatureAirConditioner(), entity.isFeatureWaterHeater(), entity.isFeatureFridge(),
                 entity.getFeatureWashingMachine(), entity.getFeatureKitchen(), entity.isFeatureBalcony(),
                 entity.isFeatureElevator(), entity.isFeatureMotorbikeParking(), entity.isFeatureCarParking(),
-                entity.isFeatureInternet(), entity.getFeaturePets(), entity.isFeatureNoSharedLandlord());
+                entity.isFeatureInternet(), entity.getFeaturePets(), entity.isFeatureNoSharedLandlord(),
+                entity.isFeatureFlexibleHours());
         RevisionContent content = new RevisionContent(entity.getTitle(), entity.getDescription(), features);
         return ListingRevision.load(entity.getId(), entity.getRevisionNo(), entity.getStatus(), entity.getCreatedBy(),
                 entity.getCreatedAt(), entity.getUpdatedAt(), content, terms(entity, feeRows), unit(entity),
@@ -329,6 +331,7 @@ public class ListingEntityMapper {
                 .featureInternet(features.internet())
                 .featurePets(features.petsOrNull())
                 .featureNoSharedLandlord(features.noSharedLandlord())
+                .featureFlexibleHours(features.flexibleHours())
                 .wentLiveAt(publication.wentLiveAt())
                 .unitId(publication.unitId())
                 .agreementId(publication.agreementId())
@@ -373,7 +376,8 @@ public class ListingEntityMapper {
                 entity.isFeatureAirConditioner(), entity.isFeatureWaterHeater(), entity.isFeatureFridge(),
                 entity.getFeatureWashingMachine(), entity.getFeatureKitchen(), entity.isFeatureBalcony(),
                 entity.isFeatureElevator(), entity.isFeatureMotorbikeParking(), entity.isFeatureCarParking(),
-                entity.isFeatureInternet(), entity.getFeaturePets(), entity.isFeatureNoSharedLandlord());
+                entity.isFeatureInternet(), entity.getFeaturePets(), entity.isFeatureNoSharedLandlord(),
+                entity.isFeatureFlexibleHours());
         return new ListingPublication(entity.getListingId(), entity.getCode(), entity.getUnitId(),
                 entity.getAgreementId(), entity.getTransactionType().name(), entity.getPropertyType(),
                 entity.getProvinceCode(), entity.getWardCode(), entity.getBedrooms(), entity.getBathrooms(),

@@ -35,9 +35,10 @@ public final class CurrentRowPolicy {
      * @param proofLive         the row has a live proof (I-3)
      * @param caseOpenOrWaiting a case of the row is undecided, or holds it
      * @param waiting           a DECIDED SAME_ASSET holds the row
+     * @param paperProofInForce evidence on paper is in force on the row, checked or not, so no request has to be answered
      */
     public record RowFacts(boolean sourceLive, boolean requestExpired, boolean proofLive, boolean caseOpenOrWaiting,
-                           boolean waiting) {
+                           boolean waiting, boolean paperProofInForce) {
     }
 
     /** property-create intake spec 4.1: the current unmarked PASSED, not EVIDENCE_GONE, in the lead's current cycle, on an open lead. */
@@ -73,7 +74,7 @@ public final class CurrentRowPolicy {
         if (!facts.sourceLive()) {
             return Optional.empty();
         }
-        if (stored == IntakeStatus.AWAITING_OWNER && facts.requestExpired()) {
+        if (stored == IntakeStatus.AWAITING_OWNER && facts.requestExpired() && !facts.paperProofInForce()) {
             return Optional.of(IntakeStatus.DRAFT);
         }
         boolean confirmed = stored == IntakeStatus.OWNER_CONFIRMED || stored == IntakeStatus.CASE_OPEN;

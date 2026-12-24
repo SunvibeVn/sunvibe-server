@@ -8,8 +8,6 @@ import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSource;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceStandingFacts;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceStandingPort;
-import vn.sunvibe.property.core.application.shared.external.user.OwnerStandingFacts;
-import vn.sunvibe.property.core.application.shared.external.user.OwnerStandingPort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
@@ -20,6 +18,8 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerStanding;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessPolicy;
@@ -68,7 +68,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
     private final SourceStandingPort sourceStandings;
     private final IntakeSuspensionDomainRepository suspensions;
     private final OwnerProofDomainRepository proofs;
-    private final OwnerStandingPort ownerStandings;
+    private final IntakeOwners owners;
     private final DuplicateCaseDomainRepository cases;
 
     @Override
@@ -106,23 +106,26 @@ public class UnitIntakeService implements UnitIntakeUseCase {
         Map<String, SourceStandingFacts> sources = cycles.isEmpty() ? Map.of() : sourceStandings.standings(cycles);
         Map<String, List<IntakeSuspension>> suspensionsByLead = suspensions.findByLeadIds(leadIds).stream()
                 .collect(Collectors.groupingBy(IntakeSuspension::getLeadId));
-        // 9. the proofs the rows name; 10. the properties; 11. the standing of their owners and of the proofs' accounts
+        // 9. the proofs the rows name; 10. the properties; 11. the OWNER holders valid today of each (brokerage-agreement
+        // BR-3 (e)), which also name the landlord record that owns a home; 12. the standing of the owners of the homes and of
+        // the proofs, each kind of owner in one read
         Map<String, OwnerProof> proofById = byKey(proofs.findByIds(completed.stream().map(InventoryIntake::getProofId)
                 .filter(Objects::nonNull).distinct().toList()), OwnerProof::getId);
         Map<String, InventoryReadRepository.PropertyFacts> propertiesById = byKey(
                 inventory.properties(completedByProperty.keySet()), InventoryReadRepository.PropertyFacts::id);
-        Set<String> userIds = new TreeSet<>();
-        propertiesById.values().stream().map(InventoryReadRepository.PropertyFacts::ownerId).filter(Objects::nonNull)
-                .forEach(userIds::add);
-        proofById.values().forEach(proof -> userIds.add(proof.getUserId()));
-        Map<String, OwnerStandingFacts> standings = userIds.isEmpty() ? Map.of()
-                : ownerStandings.ownerStandings(List.copyOf(userIds));
-        // 12. the OWNER holders valid today of the properties with an owner (brokerage-agreement BR-3 (e))
-        Map<String, List<String>> ownersByProperty = inventory.currentOwnerIdsOf(propertiesById.values().stream()
-                        .filter(property -> property.ownerId() != null).map(InventoryReadRepository.PropertyFacts::id).toList(),
+        Map<String, List<OwnerRef>> holdersByProperty = inventory.currentOwnersOf(propertiesById.keySet(),
                 IntakeCommandSupport.today(now));
-        // 13. the dispute rows, as IntakeDisputes reads them per property (E05S6b-P1, P9)
-        Disputes disputes = disputes(completedByProperty);
+        Map<String, OwnerRef> ownerByProperty = new HashMap<>();
+        propertiesById.values().forEach(property -> ownerByProperty.put(property.id(), OwnerRef.ofProperty(property.ownerId(),
+                holdersByProperty.getOrDefault(property.id(), List.of()))));
+        IntakeOwners.Standings standings = owners.standings(
+                ownerByProperty.values().stream().filter(Objects::nonNull).collect(Collectors.toSet()),
+                proofById.values().stream().map(OwnerProof::owner).collect(Collectors.toSet()));
+        // 13. the dispute rows, as IntakeDisputes reads them per property (E05S6b-P1, P9), and the evidence of the leads on
+        // the homes of landlord records
+        Disputes disputes = disputes(completedByProperty, completedByProperty.entrySet().stream()
+                .filter(home -> ownerByProperty.get(home.getKey()) != null && ownerByProperty.get(home.getKey()).isParty())
+                .flatMap(home -> home.getValue().stream()).map(InventoryIntake::getLeadId).collect(Collectors.toSet()));
 
         Map<String, List<UnitIntakeView.IntakeEntry>> entriesByUnit = new HashMap<>();
         Map<String, Set<String>> unitsByIntake = IntakeReadiness.unitsByIntake(mapped);
@@ -130,14 +133,12 @@ public class UnitIntakeService implements UnitIntakeUseCase {
             String propertyId = row.getResultPropertyId();
             IntakeLead lead = leadsById.get(row.getLeadId());
             SourceStandingFacts source = answered(sources, lead.leadId());
-            InventoryReadRepository.PropertyFacts property = propertiesById.get(propertyId);
-            String owner = property == null ? null : property.ownerId();
-            OwnerStandingFacts standing = owner == null ? new OwnerStandingFacts(false, -1) : answered(standings, owner);
+            OwnerRef owner = ownerByProperty.get(propertyId);
+            OwnerStanding standing = standings.ownerOfHome(owner);
             List<IntakeSuspension> leadSuspensions = suspensionsByLead.getOrDefault(lead.leadId(), List.of());
-            boolean stands = IntakeReadiness.proofStands(proofOf(row, proofById),
-                    userId -> answered(standings, userId).signInLosses());
+            boolean stands = IntakeReadiness.proofStands(proofOf(row, proofById), owner, standings::counterOf);
             ReadinessPolicy.Result result = ReadinessPolicy.of(IntakeReadiness.readinessFacts(lead, source.revisionIdOrNull(),
-                    source.reasonOrNull(), source.markedRevisions(), leadSuspensions, row, stands, standing.eligible()));
+                    source.reasonOrNull(), source.markedRevisions(), leadSuspensions, row, stands, standing));
             List<InventoryIntake> onProperty = completedByProperty.get(propertyId);
             Map<String, OwnerProof> proofByRow = new HashMap<>();
             onProperty.forEach(completedRow -> proofByRow.put(completedRow.getId(), proofOf(completedRow, proofById)));
@@ -146,12 +147,15 @@ public class UnitIntakeService implements UnitIntakeUseCase {
                     .forEach(leadId -> marksByLead.put(leadId, answered(sources, leadId).markedRevisions()));
             List<DuplicateCase> naming = disputes.namingByProperty().getOrDefault(propertyId, List.of());
             boolean holdsAlone = IntakeReadiness.ownerHoldsAlone(owner,
-                    () -> ownersByProperty.getOrDefault(propertyId, List.of()));
+                    () -> holdersByProperty.getOrDefault(propertyId, List.of()));
             boolean disputed = IntakeDisputes.ownerDisputedOf(disputes.casesNamingByProperty().get(propertyId),
                     disputes::intake, disputes::proofsOfLead, owner);
             boolean ruledOut = IntakeDisputes.resultRuledOutOf(naming, () -> onProperty, disputes::intake, lead.leadId());
-            UnitStopPolicy.Facts stops = IntakeReadiness.stopFacts(lead.leadId(), owner, standing.eligible(), onProperty,
-                    unitsByIntake, proofByRow, marksByLead, suspensionsByLead, holdsAlone, disputed, ruledOut);
+            Instant laterCheckAt = IntakeReadiness.laterCheckAt(owner, standing, onProperty, leadsOfHome -> leadsOfHome.stream()
+                    .flatMap(leadId -> disputes.proofsOfLead(leadId).stream()).toList());
+            UnitStopPolicy.Facts stops = IntakeReadiness.stopFacts(lead.leadId(), owner, standing, onProperty,
+                    unitsByIntake, proofByRow, marksByLead, suspensionsByLead, holdsAlone, disputed, ruledOut,
+                    laterCheckAt);
             List<UnitMapping> rowMappings = mapped.stream().filter(mapping -> mapping.intakeId().equals(row.getId())).toList();
             for (IntakeBlockView.ReadinessUnit unit : IntakeReadiness.readinessUnits(row, rowMappings, unitsById,
                     leadSuspensions, stops)) {
@@ -170,9 +174,12 @@ public class UnitIntakeService implements UnitIntakeUseCase {
      * The dispute rows of the properties, loaded as {@link IntakeDisputes} reads them for one: the cases naming each
      * property, the cases of its COMPLETED results, which a result won (brokerage-agreement BR-3 (c) through a winner's
      * case, E05S6b-P9); the intakes a decided SAME_ASSET case of either list waits on and those a DIFFERENT_ASSET ruling
-     * of the naming list names; and the proofs of the waiting intakes' leads.
+     * of the naming list names; and the accepted proofs of the waiting intakes' leads, in one statement with those of the
+     * leads on the homes of landlord records.
+     *
+     * @param leadsOnRecordHomes the leads with a COMPLETED result on the home of a landlord record
      */
-    private Disputes disputes(Map<String, List<InventoryIntake>> completedByProperty) {
+    private Disputes disputes(Map<String, List<InventoryIntake>> completedByProperty, Set<String> leadsOnRecordHomes) {
         Map<String, List<DuplicateCase>> namingByProperty = cases.findNamingProperties(completedByProperty.keySet()).stream()
                 .collect(Collectors.groupingBy(DuplicateCase::getCandidatePropertyId));
         // a case is filed under both of its intakes, so the lookup of one answers what findForIntake answers for it
@@ -200,8 +207,10 @@ public class UnitIntakeService implements UnitIntakeUseCase {
         Set<String> wanted = new TreeSet<>(waiting);
         wanted.addAll(ruled);
         Map<String, InventoryIntake> intakesById = byKey(intakes.findByIds(wanted), InventoryIntake::getId);
-        Map<String, List<OwnerProof>> proofsByLead = proofs.findByLeadIds(waiting.stream().map(intakesById::get)
-                        .filter(Objects::nonNull).map(InventoryIntake::getLeadId).distinct().toList()).stream()
+        Set<String> leadsWithProofs = new TreeSet<>(leadsOnRecordHomes);
+        waiting.stream().map(intakesById::get).filter(Objects::nonNull).map(InventoryIntake::getLeadId)
+                .forEach(leadsWithProofs::add);
+        Map<String, List<OwnerProof>> proofsByLead = proofs.findAcceptedByLeadIds(leadsWithProofs).stream()
                 .collect(Collectors.groupingBy(proof -> proof.getBinding().leadId()));
         return new Disputes(namingByProperty, casesNamingByProperty, intakesById, proofsByLead);
     }

@@ -3,8 +3,8 @@ package vn.sunvibe.property.core.domain.policy.intake;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
-import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 
 import java.time.Instant;
 import java.util.Comparator;
@@ -40,10 +40,10 @@ public final class CasePolicy {
      *
      * @param live                   open, with a live source and proof, on the pair's scope; a COMPLETED winner is live too
      * @param completed              the row is COMPLETED
-     * @param checkedProofUserOrNull the user of its live proof whose check is DONE
+     * @param checkedOwnerOrNull     whom its live proof names, when that proof is accepted
      * @param resultPropertyIdOrNull its result, when COMPLETED
      */
-    public record Side(String intakeId, boolean live, boolean completed, String checkedProofUserOrNull,
+    public record Side(String intakeId, boolean live, boolean completed, OwnerRef checkedOwnerOrNull,
                        String resultPropertyIdOrNull) {
     }
 
@@ -54,7 +54,7 @@ public final class CasePolicy {
      * @param candidateOrNull     the side of {@code candidate_intake_id}
      * @param propertyOwnerOrNull the owner of the property the case names, directly or as a completed winner's result
      */
-    public record CaseFacts(DuplicateCase row, Side side, Side candidateOrNull, String propertyOwnerOrNull) {
+    public record CaseFacts(DuplicateCase row, Side side, Side candidateOrNull, OwnerRef propertyOwnerOrNull) {
     }
 
     public static Reading read(CaseFacts facts) {
@@ -88,22 +88,23 @@ public final class CasePolicy {
 
     /**
      * Whether a decision shows another owner of the property it names (brokerage-agreement BR-3 (c), E-15; SV-215): it is
-     * a SAME_ASSET decision, and its waiting intake has a proof checked by a manager for an account other than the
-     * property's owner (any account when the property has none) that was in force when the manager ruled or was confirmed
+     * a SAME_ASSET decision, and its waiting intake has an accepted proof of an account or a landlord record other than the
+     * property's owner (any owner when the property's is not known) that was in force when the manager ruled or was confirmed
      * after: neither withdrawn nor voided before the decision, a time equal to it counting as in force. Once shown it stays,
      * also after that proof or its lead dies, until a separate flow exists; a proof that died before the decision showed
      * nothing to the ruling.
      *
      * @param proofs the proofs of the waiting intake's lead; only the waiting intake's own count
      */
-    public static boolean showsAnotherOwner(DuplicateCase row, List<OwnerProof> proofs, String propertyOwnerOrNull) {
+    public static boolean showsAnotherOwner(DuplicateCase row, List<OwnerProof> proofs,
+                                            OwnerRef propertyOwnerOrNull) {
         if (row.getStatus() != CaseStatus.DECIDED || row.getOutcome() != CaseOutcome.SAME_ASSET) {
             return false;
         }
         String waiting = waitingIntake(row);
         Instant decidedAt = row.getDecidedAt();
         return proofs.stream().anyMatch(proof -> waiting.equals(proof.getIntakeId())
-                && proof.getOwnerCheck() == OwnerCheckState.DONE && !proof.getUserId().equals(propertyOwnerOrNull)
+                && proof.accepted() && !OwnerRef.same(proof.owner(), propertyOwnerOrNull)
                 && notBefore(proof.getWithdrawnAt(), decidedAt) && notBefore(proof.getVoidedAt(), decidedAt));
     }
 
@@ -143,11 +144,11 @@ public final class CasePolicy {
         return facts.side().live() && (facts.candidateOrNull() == null || facts.candidateOrNull().live());
     }
 
-    private static Reading byOwner(Side waiting, String ownerOrNull) {
-        if (!waiting.live() || waiting.checkedProofUserOrNull() == null) {
+    private static Reading byOwner(Side waiting, OwnerRef ownerOrNull) {
+        if (!waiting.live() || waiting.checkedOwnerOrNull() == null) {
             return Reading.RELEASED;
         }
-        return waiting.checkedProofUserOrNull().equals(ownerOrNull) ? Reading.FORCED : Reading.WAITING;
+        return OwnerRef.same(waiting.checkedOwnerOrNull(), ownerOrNull) ? Reading.FORCED : Reading.WAITING;
     }
 
     private static Side waiting(CaseFacts facts) {

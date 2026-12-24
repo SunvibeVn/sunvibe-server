@@ -144,6 +144,6 @@ class ListingFreshnessConcurrencyPostgresTest extends ListingRevisionApiTestBase
 	/** No feature chosen, as a command part. */
 	private static RevisionFeaturesInput noFeatures() {
 		return new RevisionFeaturesInput(null, false, false, false, null, null, false, false, false, false, false, null,
-				false);
+				false, false);
 	}
 }

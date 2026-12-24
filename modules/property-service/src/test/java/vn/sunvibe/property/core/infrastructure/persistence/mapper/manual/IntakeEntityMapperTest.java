@@ -1,6 +1,8 @@
 package vn.sunvibe.property.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -22,12 +24,18 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
+import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
 import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.model.intake.SpaceUnitMapping;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
+import vn.sunvibe.property.core.domain.model.party.CheckNumber;
+import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.json.IntakeJsonCodec;
 
 /**
@@ -110,6 +118,54 @@ class IntakeEntityMapperTest {
             assertEquals("checker-1", back.getOwnerCheckByUserId());
             assertEquals("basis-1", back.getOwnerCheckBasis());
             assertEquals(at(5), back.getOwnerCheckAt());
+        }
+    }
+
+    /** Evidence on paper (property-create paper-owner spec 8.4): every column of the second kind keeps its value. */
+    @Nested
+    class PaperProofRow {
+
+        @Test
+        void builder_toString_showsNoValue() {
+            assertEquals("OwnerProofEntityBuilder[hidden]", OwnerProofEntity.builder().nameOnDocument("Record Holder")
+                    .typedPhone("+84990000001").fileReference("HS-2026-00001").toString());
+        }
+
+        @Test
+        void paperProof_everyFieldDistinct_survivesTheRoundTrip() {
+            OwnerProof stored = OwnerProof.loadPaper("proof-1", "intake-1",
+                    new ProofBinding("lead-1", 4, "checklist-1", "scope-1"), "statement-1", at(1), at(2), at(3),
+                    OwnerCheckState.DONE, "checker-1", "basis-1", at(5), new PaperEvidence("party-1", 7,
+                            PaperDocumentType.SALE_CONTRACT, LocalDate.of(2021, 3, 4), "HS-2026-00017", "name-1", "phone-1",
+                            "recorder-1", at(6), CheckMethod.CALL,
+                            List.of(CheckNumber.LANDLORD_PHONE, CheckNumber.LEAD_PHONE), "OTHER_NOT_STAFF",
+                            PaperRefusalReason.OTHER_PERSON, at(7), at(8), "canceller-1", "cancel-1", at(9)));
+
+            OwnerProofEntity entity = mapper.toEntity(stored);
+            OwnerProof back = mapper.toDomain(entity);
+
+            assertEquals("LEAD_PHONE,LANDLORD_PHONE", entity.getNumbersUsed(), "the order of the numbers, not of the caller");
+            assertNull(entity.getUserId());
+            assertNull(entity.getRequestId());
+            assertNull(entity.getSignInLosses());
+            assertEquals(0, entity.getPhraseFailedAttempts());
+            assertTrue(back.isPaper());
+            assertEquals("proof-1", back.getId());
+            assertEquals("intake-1", back.getIntakeId());
+            assertEquals(new ProofBinding("lead-1", 4, "checklist-1", "scope-1"), back.getBinding());
+            assertEquals("statement-1", back.getStatementVersion());
+            assertEquals(at(1), back.getConfirmedAt());
+            assertEquals(at(2), back.getWithdrawnAt());
+            assertEquals(at(3), back.getVoidedAt());
+            assertEquals(OwnerCheckState.DONE, back.getOwnerCheck());
+            assertEquals("checker-1", back.getOwnerCheckByUserId());
+            assertEquals("basis-1", back.getOwnerCheckBasis());
+            assertEquals(at(5), back.getOwnerCheckAt());
+            assertEquals(new PaperEvidence("party-1", 7, PaperDocumentType.SALE_CONTRACT, LocalDate.of(2021, 3, 4),
+                    "HS-2026-00017", "name-1", "phone-1", "recorder-1", at(6), CheckMethod.CALL,
+                    List.of(CheckNumber.LEAD_PHONE, CheckNumber.LANDLORD_PHONE), "OTHER_NOT_STAFF",
+                    PaperRefusalReason.OTHER_PERSON, at(7), at(8), "canceller-1", "cancel-1", at(9)),
+                    back.evidenceOrNull());
         }
     }
 
