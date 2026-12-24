@@ -195,11 +195,12 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
 	/** No wait reaches its own limit, and one statement waits for each of the photos. */
 	@Test
-	void submission_rowsHeldInTurn_endsWithinItsBound() throws Exception {
+	void submission_rowsHeldInTurn_endsWithinItsBound(CapturedOutput output) throws Exception {
 		Ready ready = review.ready(leader, sale);
 		long version = review.version(ready.checklistId());
 		List<String> photos = ready.photos().stream().sorted().toList();
 		String before = storedRows();
+		int logged = output.getAll().length();
 
 		try (HeldLock lead = hold(LEAD, ready.leadId());
 				HeldLock first = hold("select id from survey_media where id = ? for update", photos.get(0));
@@ -216,10 +217,13 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
 			assertChangeInProgress(refused);
-			// As above: half a second under the bound, whose last second is rounded, and longer than one wait may last
+			// As above: half a second under the earliest end, which is the bound without its rounded last second, and longer
+			// than one wait may last
 			assertTrue(millis >= 5_500 && millis < 9_000, "ended after " + millis + " ms");
 			assertEquals(before, storedRows());
 		}
+		assertTrue(output.getAll().substring(logged).contains("A checklist submission was refused: it did not end in time"),
+				"the bound ended it, not the wait for the last row");
 
 		assertEquals(200, review.submit(sale, ready.checklistId(), version).status());
 	}

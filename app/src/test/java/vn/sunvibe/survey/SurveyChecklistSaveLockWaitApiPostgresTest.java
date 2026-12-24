@@ -311,7 +311,8 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 
 			assertError(refused, 429, "RATE_LIMITED", null);
 			assertEquals("2", refused.header("Retry-After"));
-			// As above: half a second under the bound, whose last second is rounded, and longer than one wait may last
+			// As above: half a second under the earliest end, which is the bound without its rounded last second, and longer
+			// than one wait may last
 			assertTrue(millis >= 6_500 && millis < 10_500, "ended after " + millis + " ms");
 			await("a place is still taken", this::everyPlaceIsFree);
 		});
