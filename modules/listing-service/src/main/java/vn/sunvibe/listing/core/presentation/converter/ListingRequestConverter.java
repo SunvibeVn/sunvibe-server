@@ -74,7 +74,7 @@ public class ListingRequestConverter {
                 new RevisionFeaturesInput(features.furnishing(), features.airConditioner(), features.waterHeater(),
                         features.fridge(), features.washingMachine(), features.kitchen(), features.balcony(),
                         features.elevator(), features.motorbikeParking(), features.carParking(), features.internet(),
-                        features.pets(), features.noSharedLandlord()));
+                        features.pets(), features.noSharedLandlord(), features.flexibleHours()));
     }
 
     public TermsCaptureCommand toCommand(String listingId, Integer revisionNoOrNull,

@@ -63,10 +63,29 @@ class ListingPublicKeyedRateLimitApiTest {
 		assertEquals(404, get(KEY, "203.0.113.21", null).statusCode(), "a valid key with its visitor");
 	}
 
+	/**
+	 * S9-AC-9 (ADR-012 decisions 4, 8; SV-391 item 4): the rule matches the path whatever the query is, so a filter or an
+	 * order opens no budget of its own.
+	 */
+	@Test
+	void listGet_filteredAndOrdered_sameVisitorBudget() throws Exception {
+		for (int i = 0; i < 60; i++) {
+			assertNotEquals(429, get(KEY, "203.0.113.30", null).statusCode(), "try " + i);
+		}
+
+		assertRateLimitedWithinTen(KEY, "203.0.113.30", false, "?province=48&sort=RENT_ASC");
+	}
+
 	private void assertRateLimitedWithinTen(String key, String visitorIp, boolean forwardedFor) throws Exception {
+		assertRateLimitedWithinTen(key, visitorIp, forwardedFor, "");
+	}
+
+	/** {@code query} is what stands after the path, its question mark included, or an empty text. */
+	private void assertRateLimitedWithinTen(String key, String visitorIp, boolean forwardedFor, String query)
+			throws Exception {
 		HttpResponse<String> limited = null;
 		for (int i = 0; i < 10 && limited == null; i++) {
-			HttpResponse<String> response = get(key, visitorIp, forwardedFor ? "192.0.2." + (100 + i) : null);
+			HttpResponse<String> response = get(key, visitorIp, forwardedFor ? "192.0.2." + (100 + i) : null, query);
 			if (response.statusCode() == 429) {
 				limited = response;
 			}
@@ -79,8 +98,13 @@ class ListingPublicKeyedRateLimitApiTest {
 	}
 
 	private HttpResponse<String> get(String key, String visitorIp, String forwardedForOrNull) throws Exception {
+		return get(key, visitorIp, forwardedForOrNull, "");
+	}
+
+	private HttpResponse<String> get(String key, String visitorIp, String forwardedForOrNull, String query)
+			throws Exception {
 		HttpRequest.Builder request = HttpRequest.newBuilder(
-						URI.create("http://localhost:" + port + "/api/v1/public/listings"))
+						URI.create("http://localhost:" + port + "/api/v1/public/listings" + query))
 				.timeout(Duration.ofSeconds(30))
 				.header("X-Sunvibe-Service-Key", key)
 				.header("X-Sunvibe-Visitor-Ip", visitorIp)

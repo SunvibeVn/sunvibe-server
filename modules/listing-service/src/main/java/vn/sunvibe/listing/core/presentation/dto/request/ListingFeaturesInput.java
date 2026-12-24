@@ -5,9 +5,10 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 
 /**
- * The thirteen features of a save (listing-publish BR-3; E06-S2 spec E06S2-D5): each option feature one of its codes
+ * The fourteen features of a save (listing-publish BR-3; E06-S2 spec E06S2-D5): each option feature one of its codes
  * or null when not chosen, each yes-feature true or false. An unknown code or a missing yes-feature answers
- * {@code VALIDATION_FAILED} with its field. Unpublished content: its text names nothing.
+ * {@code VALIDATION_FAILED} with its field; only the free hours may be missing or null, as a screen loaded before they
+ * existed sends the save (listing-search E07-S9 spec E07S9-D4). Unpublished content: its text names nothing.
  */
 @Schema(name = "ListingFeaturesInput")
 public record ListingFeaturesInput(
@@ -44,7 +45,10 @@ public record ListingFeaturesInput(
                 allowableValues = {"ALLOWED", "NOT_ALLOWED"}, description = "Pets; null when not stated")
         String pets,
         @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The landlord does not live here")
-        Boolean noSharedLandlord) {
+        Boolean noSharedLandlord,
+        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED, nullable = true, description = "Free hours: no curfew,"
+                + " and nobody watches comings and goings; absent or null keeps the draft's stored value")
+        Boolean flexibleHours) {
 
     @Override
     public String toString() {

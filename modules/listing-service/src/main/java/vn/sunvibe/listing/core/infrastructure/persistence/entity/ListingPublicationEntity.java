@@ -130,6 +130,9 @@ public class ListingPublicationEntity {
     @Column(name = "feature_no_shared_landlord", nullable = false)
     private boolean featureNoSharedLandlord;
 
+    @Column(name = "feature_flexible_hours", nullable = false)
+    private boolean featureFlexibleHours;
+
     @Column(name = "went_live_at", nullable = false)
     private Instant wentLiveAt;
 

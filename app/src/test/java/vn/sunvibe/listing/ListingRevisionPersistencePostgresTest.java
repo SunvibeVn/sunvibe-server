@@ -77,9 +77,9 @@ class ListingRevisionPersistencePostgresTest {
 	private static final String DESCRIPTION = "Phòng sạch sẽ, có cửa sổ lớn.\n"
 			.repeat(5);
 	private static final RevisionFeatures MIXED = new RevisionFeatures(Furnishing.FULL, true, false, true,
-			ShareMode.PRIVATE, ShareMode.SHARED, false, true, false, true, false, Pets.NOT_ALLOWED, true);
+			ShareMode.PRIVATE, ShareMode.SHARED, false, true, false, true, false, Pets.NOT_ALLOWED, true, false);
 	private static final RevisionFeatures EVERY = new RevisionFeatures(Furnishing.BASIC, true, true, true,
-			ShareMode.SHARED, ShareMode.PRIVATE, true, true, true, true, true, Pets.ALLOWED, true);
+			ShareMode.SHARED, ShareMode.PRIVATE, true, true, true, true, true, Pets.ALLOWED, true, true);
 
 	@Autowired
 	private ListingDomainRepository listings;
