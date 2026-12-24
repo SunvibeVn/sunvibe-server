@@ -264,6 +264,10 @@ app:
     # It never runs beside the legacy direct create: both on stops the start-up.
     intake:
       enabled: ${PROPERTY_INTAKE_ENABLED:false}
+      # The paper path of the owner (property-create paper-owner spec 4.8): off in every environment. Before anybody sets it,
+      # scripts/ops/README.md section C4.
+      paper-path:
+        enabled: ${PROPERTY_INTAKE_PAPER_PATH_ENABLED:false}
     # The legacy POST /api/v1/properties: off in every environment that does not open it itself; while off it answers 404.
     # Nothing but its own tests calls it, so it stays closed.
     direct-create:

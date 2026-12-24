@@ -10,6 +10,7 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
 import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
 import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
@@ -35,6 +36,7 @@ public class IntakeBlockAssembler {
     private final InventoryReadRepository inventory;
     private final IntakeUnitMappingDomainRepository mappings;
     private final IntakeReadiness readiness;
+    private final OwnerPathChecks ownerPaths;
 
     public IntakeBlockView block(IntakeState state, IntakeActor actor, Instant now) {
         InventoryIntake row = state.currentOrNull();
@@ -48,7 +50,7 @@ public class IntakeBlockAssembler {
                 work ? state.forcedPropertyId().map(this::code).orElse(null) : null,
                 work ? availability(row) : List.of(),
                 work ? CasePolicy.caseState(state.readings()).name() : CaseState.NONE.name(), result(state),
-                readiness.view(state, now), suspensions(state, actor));
+                readiness.view(state, now), suspensions(state, actor), ownerPaths.of(state).map(OwnerPath::name).orElse(null));
     }
 
     private static IntakeBlockView.Gate gate(IntakeState state) {

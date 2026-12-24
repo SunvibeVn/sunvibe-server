@@ -20,6 +20,9 @@ public interface OwnerProofDomainRepository {
     /** The one proof of the intake neither withdrawn nor voided, live or not. */
     Optional<OwnerProof> findInForce(String intakeId);
 
+    /** Whether the intake has evidence on paper, in any state. */
+    boolean paperProofOnRow(String intakeId);
+
     Optional<OwnerProof> findByRequestId(String requestId);
 
     /** The proofs of the lead, by the time they were recorded or confirmed, then by id. */

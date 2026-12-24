@@ -29,7 +29,9 @@ public record IntakeBlockView(
         @Schema(allowableValues = {"NONE", "OPEN", "WAITING", "DECIDED"}) String caseState,
         @Schema(nullable = true) Result result,
         Readiness readiness,
-        @Schema(description = "Only for manager roles") List<Suspension> suspensions) {
+        @Schema(description = "Only for manager roles") List<Suspension> suspensions,
+        @Schema(nullable = true, description = "How this intake learns who owns the home; null when that is not known",
+                allowableValues = {"ACCOUNT", "PAPER"}) String ownerPath) {
 
     @Schema(name = "IntakeGate")
     public record Gate(boolean ready,

@@ -1,0 +1,206 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import tools.jackson.databind.JsonNode;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/**
+ * What the API tests of the paper path share (property-create paper-owner spec 4.8, 7): the intake tests' users and calls
+ * with the paper switch on, and the ports of {@link LandlordTestPorts}. One more Spring context for all of them. Needs Docker.
+ */
+@Import(LandlordTestPorts.Config.class)
+abstract class LandlordApiTestBase extends IntakeApiTestBase {
+
+	@Autowired
+	LandlordTestPorts ports;
+
+	@Autowired
+	PlatformTransactionManager transactionManager;
+
+	final ExecutorService executor = Executors.newCachedThreadPool();
+
+	/** The users of this class: its attempts are forgotten before each test, its records after the class. */
+	private final List<String> users = new ArrayList<>();
+
+	/** The attempts count for a user over an hour, and a class has one Sale: each test starts without any. */
+	@BeforeEach
+	void forgetAttempts() {
+		for (String user : usersOfClass()) {
+			jdbc.update("delete from inventory_access_logs where user_id = ? and action in ('LANDLORD_EVIDENCE_TRIED',"
+					+ " 'LANDLORD_CONTACT_TRIED')", user);
+		}
+	}
+
+	@AfterEach
+	void resetPorts() {
+		ports.reset();
+	}
+
+	/** Runs before the clean-up of the base, which deletes the records it was handed. */
+	@AfterAll
+	void handOverRecords() {
+		for (String user : usersOfClass()) {
+			deleteAfterClass(jdbc.queryForList("select id from landlord_parties where created_by_user_id = ?", String.class, user));
+		}
+	}
+
+	@AfterAll
+	void stopExecutor() {
+		executor.shutdownNow();
+	}
+
+	private List<String> usersOfClass() {
+		List<String> all = new ArrayList<>(users);
+		for (TestUser user : List.of(sale, otherSale, leader, manager, admin)) {
+			all.add(user.userId());
+		}
+		return all;
+	}
+
+	/** A staff member with these roles, one of the users of this class. */
+	TestUser staff(String fullName, String... roles) throws Exception {
+		TestUser user = survey.user(fullName, roles);
+		users.add(user.userId());
+		return user;
+	}
+
+	/** Runs the helper of an account's flow, which an intake on the paper path refuses; its rows keep their path (4.8). */
+	<T> T onAccountPath(Callable<T> accountFlow) throws Exception {
+		ports.paperPath(false);
+		try {
+			return accountFlow.call();
+		} finally {
+			ports.paperPath(true);
+		}
+	}
+
+	/** A house with its space selected and no owner work yet. */
+	Passed selectedHouse(String text) throws Exception {
+		Passed passed = house(unique(text));
+		selected(passed.leadId(), passed.spaceIds());
+		return passed;
+	}
+
+	String intakeId(String leadId) {
+		return (String) intakeRow(leadId).get("id");
+	}
+
+	// ==================== recording ====================
+
+	/** What the assignee types about this landlord, as a whole body. */
+	static Map<String, Object> evidence(String fullName, String phone, Long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("fullName", fullName);
+		body.put("phone", phone);
+		body.put("documentType", "TITLE_CERTIFICATE");
+		body.put("documentDate", "2020-05-04");
+		body.put("fileReference", "HS-2026-00012");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	Result record(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.put(caller, base(leadId) + "/landlord-evidence", body);
+	}
+
+	/** The assignee records this landlord on the block as it is now. */
+	Result record(String leadId, String fullName, String phone) throws Exception {
+		return record(sale, leadId, evidence(fullName, phone, versionOf(sale, leadId)));
+	}
+
+	/** The same; the answer must be 200. */
+	JsonNode recorded(String leadId, String fullName, String phone) throws Exception {
+		Result answer = record(leadId, fullName, phone);
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** The evidence in force on the lead's latest row. */
+	Map<String, Object> evidenceInForce(String leadId) {
+		return jdbc.queryForMap("select * from inventory_owner_proofs where intake_id = ? and withdrawn_at is null and voided_at is"
+				+ " null", intakeId(leadId));
+	}
+
+	/** The records that have this phone and are not discarded: none or one. */
+	List<Map<String, Object>> recordsWith(String phone) {
+		return jdbc.queryForList("select * from landlord_parties where phone = ? and discarded_at is null", phone);
+	}
+
+	Map<String, Object> party(Object id) {
+		return jdbc.queryForMap("select * from landlord_parties where id = ?", id);
+	}
+
+	List<String> historyOf(Object partyId) {
+		return jdbc.queryForList("select type from landlord_party_history where party_id = ? order by occurred_at, id", String.class,
+				partyId);
+	}
+
+	int attempts(String leadId) {
+		return accessRows(leadId, "LANDLORD_EVIDENCE_TRIED");
+	}
+
+	int accessRows(String leadId, String action) {
+		return count("select count(*) from inventory_access_logs where lead_id = ? and action = ?", leadId, action);
+	}
+
+	/** A row or advisory lock that another connection holds until this is closed. */
+	final class Hold implements AutoCloseable {
+
+		private final CountDownLatch held = new CountDownLatch(1);
+		private final CountDownLatch release = new CountDownLatch(1);
+		private final Future<?> holder;
+
+		Hold(String sql, Object... arguments) throws Exception {
+			this(() -> jdbc.query(sql, (RowCallbackHandler) row -> { }, arguments));
+		}
+
+		/** @param lock takes the lock on the connection of its transaction */
+		Hold(Runnable lock) throws Exception {
+			holder = executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+				lock.run();
+				held.countDown();
+				try {
+					release.await(120, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}));
+			assertTrue(held.await(30, TimeUnit.SECONDS), "the test never took its lock");
+		}
+
+		@Override
+		public void close() throws Exception {
+			release.countDown();
+			holder.get(30, TimeUnit.SECONDS);
+		}
+	}
+
+	/** The lock a recording takes on the number it was sent (paper-owner spec 6.1). */
+	Hold numberHeld(String phone) throws Exception {
+		return new Hold("select pg_advisory_xact_lock(?, hashtext(?))", 0x4C4C504E, phone);
+	}
+}

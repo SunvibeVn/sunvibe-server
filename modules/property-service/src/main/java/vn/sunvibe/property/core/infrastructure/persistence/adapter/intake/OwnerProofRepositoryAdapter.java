@@ -56,6 +56,11 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
+    public boolean paperProofOnRow(String intakeId) {
+        return jpaRepository.existsByIntakeIdAndPartyIdIsNotNull(intakeId);
+    }
+
+    @Override
     public Optional<OwnerProof> findByRequestId(String requestId) {
         return jpaRepository.findByRequestId(requestId).map(this::read);
     }

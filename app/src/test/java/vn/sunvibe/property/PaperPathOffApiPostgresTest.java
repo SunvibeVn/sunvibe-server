@@ -3,6 +3,8 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -119,6 +121,46 @@ class PaperPathOffApiPostgresTest extends IntakeApiTestBase {
 			stages.put(namesAndChanges[i], namesAndChanges[i + 1]);
 		}
 		return stages;
+	}
+
+	// ==================== the path in the block ====================
+
+	private String pathOf(String leadId) throws Exception {
+		return blockOk(sale, leadId).path("ownerPath").asString();
+	}
+
+	@Test
+	void block_ownerPathAccount() throws Exception {
+		Passed passed = house(unique("Path Off"));
+		assertEquals("ACCOUNT", pathOf(passed.leadId()), "before the first selection");
+		selected(passed.leadId(), passed.spaceIds());
+		assertEquals("ACCOUNT", pathOf(passed.leadId()));
+		createdHouse(passed, owner());
+		assertEquals("ACCOUNT", pathOf(passed.leadId()), "the home of a user");
+	}
+
+	/** Evidence as it was recorded while the switch was on, by a Sale the pins below do not ask about. Answers its id. */
+	private String earlierEvidence(String leadId) {
+		Set<String> records = new TreeSet<>();
+		PaperOwnerFixture paper = new PaperOwnerFixture(jdbc, ids, otherSale.userId(), leader.userId(), records);
+		String proof = paper.waiting((String) intakeRow(leadId).get("id"), paper.record(recordPhone()));
+		deleteAfterClass(List.copyOf(records));
+		return proof;
+	}
+
+	/** The switch is off again after evidence was recorded: its row does not turn back to an account. */
+	@Test
+	void paperRow_switchedOff_staysPaper() throws Exception {
+		Passed passed = house(unique("Path Switched Off"));
+		selected(passed.leadId(), passed.spaceIds());
+		String proof = earlierEvidence(passed.leadId());
+		assertEquals("PAPER", pathOf(passed.leadId()));
+
+		jdbc.update("update inventory_owner_proofs set voided_at = ? where id = ?", Timestamp.from(Instant.now()), proof);
+
+		assertEquals("PAPER", pathOf(passed.leadId()), "by evidence that no longer counts, too");
+		assertRefused(409, "OWNER_PATH_CLOSED",
+				requestOwner(sale, passed.leadId(), "nobody@example.com", versionOf(sale, passed.leadId())));
 	}
 
 	// ==================== the account path, stage by stage ====================

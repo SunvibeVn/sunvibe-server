@@ -22,11 +22,13 @@ public enum IntakeError {
     INTAKE_PREVIEW_STALE(409, "The preview is out of date. Reload it."),
     INTAKE_DUPLICATE_CHECK(409, "This intake needs a manager check."),
     INTAKE_ALREADY_COMPLETED(409, "The intake is already completed."),
+    OWNER_PATH_CLOSED(409, "This owner path is closed for this intake."),
     INTAKE_SELECTION_INVALID(400, "The selection does not fit the source."),
     LINK_MAPPING_INVALID(400, "The link is not valid."),
     CONFIRMATION_INVALID(400, "The confirmation is not valid."),
     ACCOUNT_LOCKED(423, "The account is locked for a while."),
-    OWNER_REQUEST_LIMIT(429, "Too many requests for this intake today.");
+    OWNER_REQUEST_LIMIT(429, "Too many requests for this intake today."),
+    LANDLORD_EVIDENCE_LIMIT(429, "Too many attempts. Try again later.");
 
     private final int status;
     private final String message;

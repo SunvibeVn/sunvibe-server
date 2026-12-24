@@ -19,6 +19,8 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
 
     Optional<OwnerProofEntity> findByIntakeIdAndWithdrawnAtIsNullAndVoidedAtIsNull(String intakeId);
 
+    boolean existsByIntakeIdAndPartyIdIsNotNull(String intakeId);
+
     Optional<OwnerProofEntity> findByRequestId(String requestId);
 
     /** Evidence on paper is placed by the time it was recorded: it has no confirmation time until it is accepted. */

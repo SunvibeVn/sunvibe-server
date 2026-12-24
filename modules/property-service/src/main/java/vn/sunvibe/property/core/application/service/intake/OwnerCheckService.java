@@ -57,6 +57,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     private final IntakeOwners owners;
     private final IntakeTrailDomainRepository trail;
     private final IntakeWork work;
+    private final OwnerPathChecks ownerPaths;
 
     /** Not read-only: it writes the access log row (property-create intake spec 4.12). */
     @Override
@@ -67,6 +68,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         IntakeState state = evaluator.read(lead, now);
         requireNotWorked(state, actor);
+        ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED, OwnerCheckState.DONE));
         OwnerProof proof = state.proofOrNull();
         trail.recordAccess(actor.userId(), leadId, state.currentOrNull().getId(), null, CONTEXT_READ, now);
@@ -83,6 +85,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
+        ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED));
         requireProof(state, proofId);
         support.requireVersion(state, expectedVersion);
@@ -107,6 +110,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
         requireNoRefusalBy(actor, leadId);
+        ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED));
         requireProof(state, proofId);
         support.requireVersion(state, expectedVersion);
