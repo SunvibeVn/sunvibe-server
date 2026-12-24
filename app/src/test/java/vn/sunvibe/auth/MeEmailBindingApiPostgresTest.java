@@ -36,7 +36,9 @@ import vn.sunvibe.auth.AuthV1ApiTestSupport.Created;
 import vn.sunvibe.auth.AuthV1ApiTestSupport.Session;
 import vn.sunvibe.auth.core.application.usecase.auth.EmailNotificationDeliveryUseCase;
 import vn.sunvibe.auth.core.application.shared.external.token.AccessTokenIssuerPort;
+import vn.sunvibe.auth.core.application.usecase.staff.StaffNoticeKind;
 import vn.sunvibe.auth.core.domain.model.auth.EmailNotification;
+import vn.sunvibe.auth.core.domain.model.auth.StaffNoticeDetail;
 import vn.sunvibe.auth.core.domain.model.user.enums.UserStatus;
 import vn.sunvibe.auth.core.domain.model.user.vo.UserId;
 import vn.sunvibe.auth.core.domain.repository.auth.EmailNotificationRepository;
@@ -471,5 +473,136 @@ class MeEmailBindingApiPostgresTest {
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 		}
+	}
+
+	private static final java.time.Instant LONG_AGO = java.time.Instant.parse("2026-01-01T05:00:00Z");
+
+	private static StaffNoticeDetail oneLead() {
+		return StaffNoticeDetail.of(List.of("SV-7K3M-Q9TX"));
+	}
+
+	/** A staff notice that is due at {@code at}, on the repository itself, so the hour of the test run does not matter. */
+	private long staffRow(String userId, String kind, java.time.Instant at) {
+		long id = IDS.incrementAndGet() + 9_000_000L;
+		transaction.executeWithoutResult(status -> notifications.save(
+				EmailNotification.staffNotice(id, userId, kind, "staff-" + id + "@example.com", oneLead(), at)));
+		return id;
+	}
+
+	private void noStaffRows() {
+		jdbc.update("DELETE FROM auth_email_notifications WHERE detail IS NOT NULL");
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-24b: the other mails have a claim of their own and never wait behind staff rows. */
+	@Test
+	void claim_ownerNoticeBeforeOlderStaffRows() {
+		noStaffRows();
+		Created user = api.createUser(UserStatus.ACTIVE, "CUSTOMER");
+		for (StaffNoticeKind kind : StaffNoticeKind.values()) {
+			staffRow(user.userId(), kind.name(), LONG_AGO);
+		}
+		long owner = IDS.incrementAndGet() + 9_000_000L;
+		java.time.Instant now = LONG_AGO.plusSeconds(60);
+		transaction.executeWithoutResult(status -> notifications.save(EmailNotification.ownerNotice(owner, user.userId(),
+				"OWNER_CONFIRMED", "owner-" + owner + "@example.com", LONG_AGO.plusSeconds(30))));
+
+		List<EmailNotification> claimed = transaction.execute(status -> notifications.claimDue(now, 1, now.plusSeconds(300)));
+
+		assertEquals(List.of(owner), claimed.stream().map(EmailNotification::getId).toList());
+		assertEquals(3, notifications.countDueStaff(now));
+		noStaffRows();
+		notifications.delete(owner);
+	}
+
+	@Test
+	void claimStaff_kindsInOrder_thenAge() {
+		noStaffRows();
+		Created user = api.createUser(UserStatus.ACTIVE, "SALE_LEADER");
+		java.time.Instant now = LONG_AGO.plusSeconds(600);
+		long unassigned = staffRow(user.userId(), "LEAD_UNASSIGNED", LONG_AGO);
+		long review = staffRow(user.userId(), "SURVEY_REVIEW_WAITING", LONG_AGO.plusSeconds(10));
+		long younger = staffRow(user.userId(), "LEAD_ASSIGNED", LONG_AGO.plusSeconds(30));
+		long older = staffRow(user.userId(), "LEAD_ASSIGNED", LONG_AGO.plusSeconds(20));
+		long later = staffRow(user.userId(), "LEAD_ASSIGNED", now.plusSeconds(1));
+
+		List<EmailNotification> claimed = transaction.execute(status -> notifications.claimDueStaff(now, 3, now.plusSeconds(300)));
+
+		assertEquals(List.of(older, younger, review), claimed.stream().map(EmailNotification::getId).toList());
+		assertEquals(now.plusSeconds(300), claimed.getFirst().getNextAttemptAt());
+		assertEquals(1, notifications.countDueStaff(now), "the unassigned one is left, " + unassigned);
+		Integer deleted = transaction.execute(status -> notifications.deleteStaffWrittenBefore(now));
+		assertEquals(4, deleted.intValue());
+		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM auth_email_notifications WHERE id = ?", Integer.class, later));
+		noStaffRows();
+	}
+
+	/** Two servers claim at the same moment: no row goes to both. */
+	@Test
+	void claimStaff_twoWorkers_noRowTwice() throws Exception {
+		noStaffRows();
+		Created user = api.createUser(UserStatus.ACTIVE, "SALE");
+		for (int i = 0; i < 4; i++) {
+			staffRow(user.userId(), "LEAD_ASSIGNED", LONG_AGO.plusSeconds(i));
+		}
+		java.time.Instant now = LONG_AGO.plusSeconds(60);
+		CountDownLatch claimed = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		List<Long> first = new java.util.concurrent.CopyOnWriteArrayList<>();
+		Thread worker = new Thread(() -> transaction.executeWithoutResult(status -> {
+			notifications.claimDueStaff(now, 2, now.plusSeconds(300)).forEach(n -> first.add(n.getId()));
+			claimed.countDown();
+			await(release);
+		}));
+		worker.start();
+		assertTrue(claimed.await(10, TimeUnit.SECONDS));
+
+		List<Long> second = transaction.execute(status -> notifications.claimDueStaff(now, 5, now.plusSeconds(300)))
+				.stream().map(EmailNotification::getId).toList();
+		release.countDown();
+		worker.join(10_000);
+
+		assertEquals(2, first.size());
+		assertEquals(2, second.size());
+		assertTrue(java.util.Collections.disjoint(first, second));
+		noStaffRows();
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-24b: what was not tried is due again, but not a row claimed anew or deleted. */
+	@Test
+	void releaseStaff_onlyRowsOfThisClaim() {
+		noStaffRows();
+		Created user = api.createUser(UserStatus.ACTIVE, "SALE");
+		long mine = staffRow(user.userId(), "LEAD_ASSIGNED", LONG_AGO);
+		java.time.Instant until = LONG_AGO.plusSeconds(300).plusNanos(123_456_789);
+		transaction.executeWithoutResult(status -> notifications.claimDueStaff(LONG_AGO, 5, until));
+		long claimedAnew = staffRow(user.userId(), "LEAD_ASSIGNED", LONG_AGO.plusSeconds(900));
+		long gone = mine + claimedAnew;
+
+		transaction.executeWithoutResult(status ->
+				notifications.releaseStaff(List.of(mine, claimedAnew, gone), until, LONG_AGO));
+
+		assertEquals(List.of(mine), jdbc.queryForList("SELECT id FROM auth_email_notifications WHERE next_attempt_at = ?",
+				Long.class, java.sql.Timestamp.from(LONG_AGO)));
+		assertEquals(2, jdbc.queryForObject("SELECT count(*) FROM auth_email_notifications WHERE id IN (?, ?, ?)",
+				Integer.class, mine, claimedAnew, gone));
+		noStaffRows();
+	}
+
+	/** acquisition-owner-lead-queue-ui DS-26: the number and the codes are still there for the next try. */
+	@Test
+	void staffRow_afterAFailedTry_hasItsDetail() {
+		noStaffRows();
+		Created user = api.createUser(UserStatus.ACTIVE, "SALE");
+		long id = staffRow(user.userId(), "LEAD_ASSIGNED", LONG_AGO);
+		EmailNotification claimed = transaction.execute(status ->
+				notifications.claimDueStaff(LONG_AGO, 5, LONG_AGO.plusSeconds(300))).getFirst();
+
+		assertTrue(claimed.registerFailure(LONG_AGO));
+		notifications.save(claimed);
+
+		assertEquals("1 SV-7K3M-Q9TX", jdbc.queryForObject("SELECT detail FROM auth_email_notifications WHERE id = ?",
+				String.class, id));
+		assertEquals(1, jdbc.queryForObject("SELECT attempts FROM auth_email_notifications WHERE id = ?", Integer.class, id));
+		noStaffRows();
 	}
 }

@@ -107,7 +107,7 @@ class ListingPublicationConverterTest {
                         new ListingLiveRevisionResponse(1, WENT_LIVE, RevisionFixtures.TITLE,
                                 RevisionFixtures.DESCRIPTION,
                                 new ListingFeaturesResponse("FULL", true, true, true, "PRIVATE", "SHARED", true, true,
-                                        true, true, true, "NOT_ALLOWED", true),
+                                        true, true, true, "NOT_ALLOWED", true, true),
                                 new ListingTermsSnapshotResponse("IN_EFFECT", null, terms.capturedAt(),
                                         responses.toTerms(terms))),
                         List.of("TITLE", "TERMS", "PHOTOS"),

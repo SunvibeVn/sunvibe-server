@@ -12,7 +12,8 @@ import java.time.Instant;
 
 /**
  * Table {@code auth_email_notifications}, created by Flyway migration
- * {@code V202611051010__create_auth_email_notifications.sql}; keep both in sync.
+ * {@code V202611051010__create_auth_email_notifications.sql} and extended by
+ * {@code V202612241030__add_auth_email_notification_detail.sql}; keep them in sync.
  */
 @Getter
 @Setter
@@ -42,5 +43,8 @@ public class EmailNotificationEntity {
 
     @Column(name = "next_attempt_at", nullable = false)
     private Instant nextAttemptAt;
+
+    @Column(name = "detail", length = 200)
+    private String detail;
 
 }

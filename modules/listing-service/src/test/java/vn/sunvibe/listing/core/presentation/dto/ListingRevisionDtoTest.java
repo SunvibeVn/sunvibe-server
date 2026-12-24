@@ -34,9 +34,9 @@ class ListingRevisionDtoTest {
     @Test
     void toString_dtosWithContentOrTerms_hidden() {
         ListingFeaturesInput featuresInput = new ListingFeaturesInput("FULL", true, true, true, "PRIVATE", "SHARED", true,
-                true, true, true, true, "ALLOWED", true);
+                true, true, true, true, "ALLOWED", true, true);
         ListingFeaturesResponse features = new ListingFeaturesResponse("FULL", true, true, true, "PRIVATE", "SHARED",
-                true, true, true, true, true, "ALLOWED", true);
+                true, true, true, true, true, "ALLOWED", true, true);
         ListingRentResponse rent = new ListingRentResponse(8_765_432L, "VND", "MONTH");
         ListingDepositResponse deposit = new ListingDepositResponse("AMOUNT", null, 7_654_321L, "VND");
         ListingFeeResponse fee = new ListingFeeResponse("secret-fee", "AMOUNT", 123_456L, "VND", "PER_KWH");

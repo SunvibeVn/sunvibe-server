@@ -16,13 +16,13 @@ import static vn.sunvibe.listing.core.testsupport.RevisionFixtures.NOW;
 
 /**
  * The parts of a revision that differ from the live revision (listing-publish US-4 AC-2; E06-S6 spec E06S6-D12; PL-12
- * domain half): the title and the description as stored texts, the thirteen features, and the terms by value only, in
+ * domain half): the title and the description as stored texts, the fourteen features, and the terms by value only, in
  * that fixed order; and the two revision times set only through their transitions (E06S6-D6 "Times").
  */
 class ListingRevisionChangedPartsTest {
 
     private static final RevisionFeatures OTHER_FEATURES = new RevisionFeatures(Furnishing.BASIC, true, true, true,
-            ShareMode.PRIVATE, ShareMode.SHARED, true, true, true, true, true, Pets.NOT_ALLOWED, true);
+            ShareMode.PRIVATE, ShareMode.SHARED, true, true, true, true, true, Pets.NOT_ALLOWED, true, true);
 
     @Test
     void changedPartsFrom_titleOnly_title() {
@@ -36,6 +36,17 @@ class ListingRevisionChangedPartsTest {
     void changedPartsFrom_featuresOnly_features() {
         ListingRevision asked = revision(new RevisionContent(RevisionFixtures.TITLE, RevisionFixtures.DESCRIPTION,
                 OTHER_FEATURES), RevisionFixtures.inEffectTerms());
+
+        assertEquals(List.of(ComparedPart.FEATURES), asked.changedPartsFrom(live()));
+    }
+
+    /** listing-search E07-S9 spec 3.9: the live revision's features but for the free hours. */
+    @Test
+    void changedPartsFrom_onlyFlexibleHours_features() {
+        RevisionFeatures withoutFlexibleHours = new RevisionFeatures(Furnishing.FULL, true, true, true,
+                ShareMode.PRIVATE, ShareMode.SHARED, true, true, true, true, true, Pets.NOT_ALLOWED, true, false);
+        ListingRevision asked = revision(new RevisionContent(RevisionFixtures.TITLE, RevisionFixtures.DESCRIPTION,
+                withoutFlexibleHours), RevisionFixtures.inEffectTerms());
 
         assertEquals(List.of(ComparedPart.FEATURES), asked.changedPartsFrom(live()));
     }

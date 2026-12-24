@@ -58,7 +58,8 @@ class ListingPublicListStatementsPostgresTest extends ListingPublicationApiTestB
 	/**
 	 * listing-search E07-S8 spec 5.2, E07S8-D9 (ADR-012 decision 2): the place filters and a rent order add no statement:
 	 * page 1 with one visible listing, asked by its own province and ward in the rent descending order, runs the
-	 * statements {@link #publicListings_oneVisible_measuredCount} measures.
+	 * statements {@link #publicListings_oneVisible_measuredCount} measures. E07-S9 spec 5.1 (E07S9-D1): nor does a rent
+	 * range around its own rent.
 	 */
 	@Test
 	void publicListings_filteredRentOrder_sameMeasuredCount() throws Exception {
@@ -67,13 +68,20 @@ class ListingPublicListStatementsPostgresTest extends ListingPublicationApiTestB
 				String.class, code);
 		String ward = jdbc.queryForObject("select ward_code from listing_publications where code = ?", String.class,
 				code);
-		ListingPublicListQuery query = new ListingPublicListQuery(1, province, List.of(ward), PublicListOrder.RENT_DESC);
+		Long rent = jdbc.queryForObject("select monthly_rent from listing_publications where code = ?", Long.class, code);
+		ListingPublicListQuery query = new ListingPublicListQuery(1, province, List.of(ward), null, null,
+				PublicListOrder.RENT_DESC);
+		ListingPublicListQuery withRents = new ListingPublicListQuery(1, province, List.of(ward), rent, rent,
+				PublicListOrder.RENT_DESC);
 
-		ListingPublicListView[] page = new ListingPublicListView[1];
+		ListingPublicListView[] page = new ListingPublicListView[2];
 		long statements = counter.count(() -> page[0] = publicReads.publicListings(query));
+		long statementsWithRents = counter.count(() -> page[1] = publicReads.publicListings(withRents));
 
 		assertEquals(List.of(code), codesOf(page[0]));
 		assertEquals(MEASURED_LIST, statements);
+		assertEquals(List.of(code), codesOf(page[1]));
+		assertEquals(MEASURED_LIST, statementsWithRents);
 	}
 
 	/**

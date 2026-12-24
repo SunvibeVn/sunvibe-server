@@ -71,6 +71,58 @@ class ListingRevisionDraftApiPostgresTest extends ListingRevisionApiTestBase {
 		assertEquals(second, features(read(listingId, "1")));
 	}
 
+	/**
+	 * listing-search E07-S9 spec 4.3, 5.4 (E07S9-D4): a save without the free hours, or with null for them, keeps the
+	 * draft's stored choice and replaces every other feature; one that names them stores them.
+	 */
+	@Test
+	void save_withoutFlexibleHours_storedValueStays() throws Exception {
+		String listingId = listingInEffect().listingId();
+		assertEquals(200, saveContent(sale, listingId, "1", completeContentBody(dataVersion(listingId))).status());
+		Map<String, Object> notNamed = noFeature();
+		notNamed.remove("flexibleHours");
+		Map<String, Object> named = noFeature();
+		named.put("flexibleHours", null);
+		Map<String, Object> kept = noFeature();
+		kept.put("flexibleHours", true);
+
+		for (Map<String, Object> features : List.of(notNamed, named)) {
+			Result saved = saveContent(sale, listingId, "1", contentBody(dataVersion(listingId), TITLE, DESCRIPTION,
+					features));
+			assertEquals(200, saved.status(), saved.rawBody());
+			assertEquals(kept, features(read(listingId, "1")), features.toString());
+		}
+
+		Result off = saveContent(sale, listingId, "1", contentBody(dataVersion(listingId), TITLE, DESCRIPTION,
+				noFeature()));
+		assertEquals(200, off.status(), off.rawBody());
+		assertEquals(noFeature(), features(read(listingId, "1")));
+	}
+
+	/**
+	 * listing-search E07-S9 spec 5.4 (E07S9-D4), listing BR-3: the kept choice is read behind the data version, so a save
+	 * that does not name the free hours and carries an earlier version is refused and changes nothing.
+	 */
+	@Test
+	void save_withoutFlexibleHoursStaleVersion_refusedNothingStored() throws Exception {
+		String listingId = listingInEffect().listingId();
+		long before = dataVersion(listingId);
+		Map<String, Object> stored = everyFeature();
+		stored.put("flexibleHours", false);
+		assertEquals(200, saveContent(sale, listingId, "1", contentBody(before, TITLE, DESCRIPTION, stored)).status());
+		RevisionRows rows = revisionRows(listingId);
+		Map<String, Object> notNamed = noFeature();
+		notNamed.remove("flexibleHours");
+
+		Result stale = saveContent(sale, listingId, "1", contentBody(before, "Tiêu đề của màn hình cũ", null, notNamed));
+
+		assertCode(409, "CONCURRENT_MODIFICATION", stale);
+		assertEquals(rows, revisionRows(listingId));
+		JsonNode revision = read(listingId, "1");
+		assertEquals(TITLE, revision.path("title").asString());
+		assertEquals(stored, features(revision));
+	}
+
 	/** RD-2: what the revision cannot store answers 400 with its field, and nothing is stored. */
 	@Test
 	void save_textBounds_validationFailedNothingStored() throws Exception {

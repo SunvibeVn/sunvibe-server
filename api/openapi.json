@@ -2965,6 +2965,28 @@
             "minItems" : 0
           }
         }, {
+          "description" : "Only the listings whose published monthly rent, in VND and without a fee or the deposit, is at least this",
+          "in" : "query",
+          "name" : "rentFrom",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64",
+            "maximum" : 999999999999999,
+            "minimum" : 0
+          }
+        }, {
+          "description" : "Only the listings whose published monthly rent, in VND and without a fee or the deposit, is at most this",
+          "in" : "query",
+          "name" : "rentTo",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64",
+            "maximum" : 999999999999999,
+            "minimum" : 0
+          }
+        }, {
           "description" : "LATEST_CONFIRMED: the latest confirmation first, then the latest put live; RENT_ASC and RENT_DESC: the monthly rent ascending or descending, then as LATEST_CONFIRMED",
           "in" : "query",
           "name" : "sort",
@@ -2984,7 +3006,7 @@
                 }
               }
             },
-            "description" : "Up to 20 cards of the shown listings in the province and the wards asked, when given, in the order asked (the latest confirmation first by default, or the monthly rent ascending or descending), with the count of those shown listings up to 1,000 and whether a next page exists",
+            "description" : "Up to 20 cards of the shown listings in the province and the wards asked and with a published monthly rent from rentFrom to rentTo, each when given, in the order asked (the latest confirmation first by default, or the monthly rent ascending or descending), with the count of those shown listings up to 1,000 and whether a next page exists; rentFrom above rentTo matches nothing: count 0",
             "headers" : {
               "Cache-Control" : {
                 "description" : "no-store on every answer of the path",
@@ -3003,7 +3025,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province is repeated, more than 10 wards are given, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value",
+            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province is repeated, more than 10 wards are given, rentFrom or rentTo is not an integer from 0 to 999999999999999, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names the parameter (page, province, ward, rentFrom, rentTo or sort), never the value",
             "headers" : {
               "Cache-Control" : {
                 "description" : "no-store on every answer of the path",
@@ -3063,7 +3085,7 @@
             }
           }
         },
-        "summary" : "One page of the shown listings, filtered by place, in one of three orders",
+        "summary" : "One page of the shown listings, filtered by place and rent, in one of three orders",
         "tags" : [ "Public listing" ]
       }
     },
@@ -25020,6 +25042,10 @@
           "elevator" : {
             "type" : "boolean"
           },
+          "flexibleHours" : {
+            "type" : "boolean",
+            "description" : "Free hours: no curfew, and nobody watches comings and goings; false says nothing about the hours"
+          },
           "fridge" : {
             "type" : "boolean"
           },
@@ -25057,7 +25083,7 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "airConditioner", "balcony", "carParking", "elevator", "fridge", "furnishing", "internet", "kitchen", "motorbikeParking", "noSharedLandlord", "pets", "washingMachine", "waterHeater" ]
+        "required" : [ "airConditioner", "balcony", "carParking", "elevator", "flexibleHours", "fridge", "furnishing", "internet", "kitchen", "motorbikeParking", "noSharedLandlord", "pets", "washingMachine", "waterHeater" ]
       },
       "ListingFeaturesInput" : {
         "type" : "object",
@@ -25073,6 +25099,10 @@
           },
           "elevator" : {
             "type" : "boolean"
+          },
+          "flexibleHours" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Free hours: no curfew, and nobody watches comings and goings; absent or null keeps the draft's stored value"
           },
           "fridge" : {
             "type" : "boolean"
@@ -25840,6 +25870,10 @@
             "type" : "string",
             "description" : "The public code, TD- and two groups of four"
           },
+          "flexibleHours" : {
+            "type" : "boolean",
+            "description" : "True when the live version says that the hours are free: no curfew, and nobody watches comings and goings; false says nothing about the hours"
+          },
           "lastConfirmedOn" : {
             "type" : "string",
             "format" : "date",
@@ -25854,6 +25888,14 @@
           },
           "monthlyRent" : {
             "$ref" : "#/components/schemas/ListingRent"
+          },
+          "noSharedLandlord" : {
+            "type" : "boolean",
+            "description" : "True when the live version says that the landlord does not live here"
+          },
+          "petsAllowed" : {
+            "type" : "boolean",
+            "description" : "True when the live version allows pets; false both when it does not and when it does not say"
           },
           "propertyType" : {
             "type" : [ "string", "null" ],
@@ -25882,14 +25924,14 @@
             "enum" : [ "WARD", "COMMUNE", "SPECIAL_ZONE", null ]
           }
         },
-        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "lastConfirmedOn", "mandatoryFees", "monthlyRent", "propertyType", "provinceName", "title", "urlWords", "wardName", "wardType" ]
+        "required" : [ "areaSqm", "bathrooms", "bedrooms", "code", "flexibleHours", "lastConfirmedOn", "mandatoryFees", "monthlyRent", "noSharedLandlord", "petsAllowed", "propertyType", "provinceName", "title", "urlWords", "wardName", "wardType" ]
       },
       "ListingPublicList" : {
         "type" : "object",
         "properties" : {
           "cards" : {
             "type" : "array",
-            "description" : "The page's cards, 0 to 20, newest confirmation first",
+            "description" : "The page's cards, 0 to 20, in the order asked for",
             "items" : {
               "$ref" : "#/components/schemas/ListingPublicCard"
             },
