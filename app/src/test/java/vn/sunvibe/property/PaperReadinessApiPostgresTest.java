@@ -2,15 +2,18 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -119,6 +122,17 @@ class PaperReadinessApiPostgresTest extends IntakeApiTestBase {
 
 	private UnitIntakeParity parity() {
 		return new UnitIntakeParity(unitIntakes, readiness, jdbc);
+	}
+
+	/**
+	 * One set read of every unit of these leads, and of a lead with a user's home, says for each lead what its block says. A
+	 * story names every lead with a result on its homes: the set read answers them all.
+	 */
+	private Step inOneCall() throws Exception {
+		Passed ofUser = house(unique("User Beside"));
+		createdHouse(ofUser, owner());
+		return expected -> parity().check(Stream.concat(Stream.of(ofUser.leadId()), Arrays.stream(expected).map(Read::leadId))
+				.toArray(String[]::new));
 	}
 
 	// ==================== homes ====================
@@ -387,17 +401,18 @@ class PaperReadinessApiPostgresTest extends IntakeApiTestBase {
 		PaperOwnerFixture paper = paperOwners();
 		Home home = home(paper);
 		paper.withdraw(home.firstProof(), stopped);
+		Read withdrawn = suspended(home.first(), NONE, "OWNER_NOT_CONFIRMED");
 		String later = paper.accepted(rowOf(home.first()), home.record(), afterTheStop);
-		step.reads(usable(home.second()));
+		step.reads(withdrawn, usable(home.second()));
 
 		paper.cancel(later, Instant.now());
-		step.reads(usable(home.second(), "PROPERTY_STOP"));
+		step.reads(withdrawn, usable(home.second(), "PROPERTY_STOP"));
 
 		paper.accepted(rowOf(home.first()), home.record(), afterTheStop);
-		step.reads(usable(home.second()));
+		step.reads(withdrawn, usable(home.second()));
 		paper.stopAll(home.record());
 		paper.active(home.record());
-		step.reads(suspended(home.second(), STOP, "OWNER_NOT_CONFIRMED"));
+		step.reads(withdrawn, suspended(home.second(), STOP, "OWNER_NOT_CONFIRMED"));
 	}
 
 	private void laterCheckOnAnotherHome(Step step) throws Exception {
@@ -407,7 +422,8 @@ class PaperReadinessApiPostgresTest extends IntakeApiTestBase {
 
 		Single another = single(paper, home.record(), afterTheStop);
 
-		step.reads(usable(home.second(), "PROPERTY_STOP"), usable(another.lead()));
+		step.reads(suspended(home.first(), NONE, "OWNER_NOT_CONFIRMED"), usable(home.second(), "PROPERTY_STOP"),
+				usable(another.lead()));
 	}
 
 	/** The rival's case is written by SQL: a rival that an account confirmed would dispute the home by itself. */
@@ -577,6 +593,113 @@ class PaperReadinessApiPostgresTest extends IntakeApiTestBase {
 	}
 
 	// ==================== a set of units ====================
+
+	@Test
+	void acceptedPaper_usable_forUnitsMatches() throws Exception {
+		acceptedPaper(inOneCall());
+	}
+
+	@Test
+	void staffPhone_pauses_endsAlone_forUnitsMatches() throws Exception {
+		staffPhone(inOneCall());
+	}
+
+	@Test
+	void recordStopped_everyResultPauses_forUnitsMatches() throws Exception {
+		recordStopped(inOneCall());
+	}
+
+	@Test
+	void recordActiveAgain_oldPaperStaysDead_forUnitsMatches() throws Exception {
+		recordActiveAgain(inOneCall());
+	}
+
+	@Test
+	void recheck_pauses_endsAlone_forUnitsMatches() throws Exception {
+		recheck(inOneCall());
+	}
+
+	@Test
+	void unknownOwner_suspended_forUnitsMatches() throws Exception {
+		unknownOwner(inOneCall());
+	}
+
+	@Test
+	void resultNamesUnacceptedPaper_notConfirmed_forUnitsMatches() throws Exception {
+		resultNamesUnacceptedPaper(inOneCall());
+	}
+
+	@Test
+	void resultNamesPaperOfAnotherRecord_notConfirmed_forUnitsMatches() throws Exception {
+		resultNamesPaperOfAnotherRecord(inOneCall());
+	}
+
+	@Test
+	void resultNamesAnAccountProofOnARecordsHome_notConfirmed_forUnitsMatches() throws Exception {
+		resultNamesAnAccountProof(inOneCall());
+	}
+
+	@Test
+	void withdrawal_otherLeads_laterCheckOnly_forUnitsMatches() throws Exception {
+		stopOfOneProof(inOneCall(), PaperOwnerFixture::withdraw);
+	}
+
+	@Test
+	void correction_otherLeads_laterCheckOnly_forUnitsMatches() throws Exception {
+		stopOfOneProof(inOneCall(), PaperOwnerFixture::correct);
+	}
+
+	@Test
+	void laterCheck_onTheLeadItself_counts_forUnitsMatches() throws Exception {
+		laterCheckOnTheLeadItself(inOneCall());
+	}
+
+	@Test
+	void laterCheck_staysWhenItsLeadCloses_forUnitsMatches() throws Exception {
+		laterCheckWhoseLeadCloses(inOneCall());
+	}
+
+	@Test
+	void laterCheck_onALaterRowOfTheLead_counts_forUnitsMatches() throws Exception {
+		laterCheckOnALaterRow(inOneCall());
+	}
+
+	@Test
+	void laterCheck_cancelledOrOlderThanTheLastStop_doesNotCount_forUnitsMatches() throws Exception {
+		laterCheckThatEnds(inOneCall());
+	}
+
+	@Test
+	void laterCheck_onAnotherHomeOfTheRecord_doesNotCount_forUnitsMatches() throws Exception {
+		laterCheckOnAnotherHome(inOneCall());
+	}
+
+	@Test
+	void laterCheck_ofALeadWithoutResult_doesNotCount_forUnitsMatches() throws Exception {
+		laterCheckOfALeadWithoutResult(inOneCall());
+	}
+
+	@Test
+	void acceptedPaperOfAnotherOwner_disputesTheHome_forUnitsMatches() throws Exception {
+		acceptedPaperOfAnotherOwner(inOneCall());
+	}
+
+	@Test
+	void usersHomeWithARecordRow_stops_forUnitsMatches() throws Exception {
+		usersHomeWithARecordRow(inOneCall());
+	}
+
+	@Test
+	void portSilent_closes_forUnitsMatches() throws Exception {
+		portSilent(inOneCall());
+	}
+
+	@Test
+	void portFails_readEnds_forUnitsThrows() throws Exception {
+		Home home = portFails();
+
+		assertThrows(IllegalStateException.class, () -> unitIntakes.forUnits(List.of(home.unitId())));
+	}
 
 	@Test
 	void stoppedRecordBesideAUsersHome_onlyTheUsersIsUsable() throws Exception {
