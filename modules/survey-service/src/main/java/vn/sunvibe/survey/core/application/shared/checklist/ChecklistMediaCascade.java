@@ -153,6 +153,7 @@ public class ChecklistMediaCascade {
             return;
         }
         boolean changed = false;
+        lockWaits.boundWait();
         for (SurveyMedia photo : media.lockForUpdate(ids)) {
             if (photo.getStatus() == MediaStatus.AWAITING_CONTENT || photo.getStatus() == MediaStatus.RECEIVING) {
                 photo.expire(now);

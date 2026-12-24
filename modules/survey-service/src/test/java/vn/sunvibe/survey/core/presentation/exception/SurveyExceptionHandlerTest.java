@@ -68,6 +68,7 @@ import vn.sunvibe.survey.core.application.exception.media.MediaRateLimitedExcept
 import vn.sunvibe.survey.core.application.exception.media.MediaUploadDisabledException;
 import vn.sunvibe.survey.core.application.exception.media.MediaUploadKeyReusedException;
 import vn.sunvibe.survey.core.application.exception.appointment.NoCurrentVisitException;
+import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyLeadNotFoundException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyNotAllowedException;
@@ -614,6 +615,15 @@ class SurveyExceptionHandlerTest {
                 "MEDIA_UPLOAD_IN_PROGRESS", null);
         assertCode(handle(new MediaUploadStateException(MediaUploadStateException.Kind.CONTENT_ALREADY_RECEIVED)),
                 409, "MEDIA_CONTENT_ALREADY_RECEIVED", null);
+    }
+
+    @Test
+    void changeInProgress_is503WithRetryAfterAndNoField() throws Exception {
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new SurveyChangeInProgressException());
+
+        assertCode(response, 503, "CHANGE_IN_PROGRESS", null);
+        assertEquals("2", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+        assertEquals("Somebody is changing this right now. Nothing was stored. Try again.", response.getBody().message());
     }
 
     @Test

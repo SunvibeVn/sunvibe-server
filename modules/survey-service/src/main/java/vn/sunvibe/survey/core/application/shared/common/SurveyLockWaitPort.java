@@ -2,16 +2,24 @@ package vn.sunvibe.survey.core.application.shared.common;
 
 import java.time.Duration;
 
-/** How long a checklist group save may take, and how long each of its waits for a lock (SV-452). */
+/** How long a survey command may take, and how long each of its waits for a lock (SV-452, SV-461). */
 public interface SurveyLockWaitPort {
 
-    /** The timeout of a save's transaction in seconds, for the transaction manager: several waits do not add up beyond it. */
+    /** The timeout of a command's transaction in seconds, for the transaction manager: several waits do not add up beyond it. */
     int boundSeconds();
+
+    /**
+     * {@link #boundWait()} as the first act of a command's transaction; the timeout ends with this transaction and is not
+     * passed on to the next one of the same request.
+     *
+     * @throws IllegalStateException without an active transaction
+     */
+    void begin();
 
     /**
      * Limits every wait for a lock from here to the end of the current transaction, each on its own, and every statement
      * to the time the transaction has left now. The transaction manager rounds that time, near the end to no limit at all,
-     * so a save calls this again before each lock that it may reach late.
+     * so a command calls this again before each lock that it may reach late.
      *
      * @throws IllegalStateException without an active transaction
      */

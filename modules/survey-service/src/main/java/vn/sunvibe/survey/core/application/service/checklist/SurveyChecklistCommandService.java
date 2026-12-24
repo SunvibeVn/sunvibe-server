@@ -1,22 +1,16 @@
 package vn.sunvibe.survey.core.application.service.checklist;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.shared.generator.id.IdGenerator;
-import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.shared.time.AppClock;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
 import vn.sunvibe.survey.core.application.command.checklist.StartChecklistCommand;
 import vn.sunvibe.survey.core.application.command.checklist.TakeOverChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
+import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyorIneligibleException;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistStartResult;
@@ -32,7 +26,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssemble
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.StartContext;
-import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityType;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
@@ -62,7 +56,6 @@ import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDomainR
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistGroupDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistTakeoverDomainRepository;
 
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -73,18 +66,15 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Use Case Implementation - checklist commands (survey-checklist spec 4.5, 4.8, 5.5). Each command is one transaction:
- * the body is checked first (for a save before the transaction begins), then the lead id by a scalar query and the lead
+ * Use Case Implementation - checklist commands (survey-checklist spec 4.5, 4.8, 5.5). Each command is one transaction,
+ * which {@link SurveyCommandTransaction} begins and limits: the body is checked first, before it begins, then the lead id by a scalar query and the lead
  * row under a share lock, the caller and the states in the order of survey-checklist spec 5.5, then the survey rows, the
  * access log and, last, the lead History entry, which is an activity row only: the lead's version and status never
  * change. The answer is assembled after the writes. A save runs through {@link ChecklistGroupWriter}, and its checks
  * through {@link ChecklistGroupChecks}.
  */
 @Service
-@Transactional
 public class SurveyChecklistCommandService implements SurveyChecklistCommandUseCase {
-
-    private static final Logger log = LoggerFactory.getLogger(SurveyChecklistCommandService.class);
 
     private final SurveyChecklistDomainRepository checklists;
     private final SurveyChecklistGroupDomainRepository groups;
@@ -97,10 +87,9 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistGroupWriter writer;
     private final ChecklistReviewSteps steps;
     private final ChecklistSaveLimiter saveLimiter;
-    private final SurveyLockWaitPort lockWaits;
+    private final SurveyCommandTransaction transaction;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
-    private final TransactionTemplate saveTransaction;
 
     public SurveyChecklistCommandService(SurveyChecklistDomainRepository checklists,
                                          SurveyChecklistGroupDomainRepository groups,
@@ -109,10 +98,9 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
-                                         ChecklistSaveLimiter saveLimiter, SurveyLockWaitPort lockWaits,
+                                         ChecklistSaveLimiter saveLimiter, SurveyCommandTransaction transaction,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
-                                         @Qualifier("Snowflake") IdGenerator<Long> snowflakes,
-                                         PlatformTransactionManager transactionManager) {
+                                         @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.checklists = checklists;
         this.groups = groups;
         this.takeovers = takeovers;
@@ -124,11 +112,9 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.writer = writer;
         this.steps = steps;
         this.saveLimiter = saveLimiter;
-        this.lockWaits = lockWaits;
+        this.transaction = transaction;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
-        this.saveTransaction = new TransactionTemplate(transactionManager);
-        this.saveTransaction.setTimeout(lockWaits.boundSeconds());
     }
 
     /**
@@ -143,7 +129,12 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         ReasonBasis intake = command.intakeOrNull() == null ? null : ChecklistInputs.reasonAndBasis("intake.",
                 command.intakeOrNull().reason(), command.intakeOrNull().basis(), violations);
         ChecklistInputs.throwIfAny(violations);
+        return transaction.run("checklist start", () -> startInTransaction(viewer, command, intake));
+    }
 
+    private ChecklistStartResult startInTransaction(SurveyViewer viewer, StartChecklistCommand command,
+                                                    ReasonBasis intake) {
+        List<Violation> violations = new ArrayList<>();
         StartContext context = loader.loadForStart(viewer, command.appointmentId());
         LeadFacts lead = context.lead();
         SurveyAppointment appointment = context.appointment();
@@ -219,7 +210,11 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         }
         ReasonBasis input = ChecklistInputs.reasonAndBasis("", command.reason(), command.basis(), violations);
         ChecklistInputs.throwIfAny(violations);
+        return transaction.run("checklist takeover", () -> takeOverInTransaction(viewer, command, input));
+    }
 
+    private ChecklistTakeoverResult takeOverInTransaction(SurveyViewer viewer, TakeOverChecklistCommand command,
+                                                          ReasonBasis input) {
         CommandContext context = loader.loadForCommand(viewer, command.checklistId(), SecurityAction.TAKEOVER);
         SurveyChecklist checklist = context.checklist();
         if (viewer.userId().equals(checklist.getHolderUserId())) {
@@ -229,6 +224,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
             throw new SurveyConcurrentModificationException("expectedVersion");
         }
         Instant now = now();
+        List<Violation> violations = new ArrayList<>();
         ChecklistDateRules.requireBasisDate("basis.confirmedOn", input.basis().confirmedOn(),
                 context.visitFacts().arrivalDate(), SurveyTimeRules.vietnamDate(now)).ifPresent(violations::add);
         ChecklistInputs.throwIfAny(violations);
@@ -259,25 +255,12 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
      * nothing is stored, and the client sends it again.
      */
     @Override
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistView save(SurveyViewer viewer, SaveChecklistGroupCommand command) {
-        long[] begun = {System.nanoTime()};
         try (ChecklistSaveLimiter.Lease inProgress = saveLimiter.take(viewer.userId())) {
             CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
-            return saveTransaction.execute(status -> {
-                // Without the wait for a connection
-                begun[0] = System.nanoTime();
-                lockWaits.boundWait();
-                return saveInTransaction(viewer, command, checked, now());
-            });
-        } catch (RuntimeException e) {
-            boolean waitEnded = lockWaits.isWaitEnded(e);
-            if (!waitEnded && !lockWaits.isBoundReached(e, Duration.ofNanos(System.nanoTime() - begun[0]))) {
-                throw e;
-            }
-            // Said here, so that a row held for long does not hide behind the 429
-            log.warn("A checklist save was refused: {} (correlationId={})", waitEnded
-                    ? "a row it needs was held for too long" : "it did not end in time", CorrelationId.current());
+            return transaction.run("checklist save", () -> saveInTransaction(viewer, command, checked, now()));
+        } catch (SurveyChangeInProgressException e) {
+            // The page saves by itself and reads the time of a 429
             throw ChecklistRateLimitedException.rowHeld();
         }
     }

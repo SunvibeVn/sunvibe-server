@@ -11,8 +11,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.media.MediaRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.media.MediaServerBusyException;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.domain.policy.media.MediaLimits;
 import vn.sunvibe.survey.core.domain.repository.media.MediaCountersRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaBodySlotDomainRepository;
@@ -36,16 +38,18 @@ public class MediaBodySlots {
     private final SurveyMediaBodySlotDomainRepository slots;
     private final MediaCountersRepository counters;
     private final MediaClock clock;
+    private final SurveyCommandTransaction transaction;
     private final TransactionTemplate ownTransaction;
     private final MediaInstanceSettings instance;
     private final Semaphore instanceBodies;
 
     public MediaBodySlots(SurveyMediaBodySlotDomainRepository slots, MediaCountersRepository counters,
-                          MediaClock clock, PlatformTransactionManager transactionManager,
-                          MediaInstanceSettings instance) {
+                          MediaClock clock, SurveyCommandTransaction transaction,
+                          PlatformTransactionManager transactionManager, MediaInstanceSettings instance) {
         this.slots = slots;
         this.counters = counters;
         this.clock = clock;
+        this.transaction = transaction;
         this.ownTransaction = new TransactionTemplate(transactionManager);
         this.ownTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.ownTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -55,22 +59,31 @@ public class MediaBodySlots {
 
     /**
      * A user slot (429 RATE_LIMITED field {@code bodies} when the user has all of theirs) and an instance slot (503
-     * MEDIA_SERVER_BUSY when the instance is full), both with {@code Retry-After}.
+     * MEDIA_SERVER_BUSY when the instance is full, or when the user's lock is not free in time), both with
+     * {@code Retry-After}.
      */
     public Lease acquire(String userId) {
-        Long slotId = ownTransaction.execute(status -> {
-            counters.lockUser(userId);
-            Instant now = clock.now();
-            if (MediaLimits.bodiesFull(slots.countLive(userId, now), instance.bodiesPerUser())) {
-                throw new MediaRateLimitedException("bodies", RETRY_AFTER_SECONDS);
-            }
-            return slots.take(userId, instance.instanceId(), now, now.plus(SLOT_LIFETIME));
-        });
+        long slotId = userSlot(userId);
         if (!instanceBodies.tryAcquire()) {
             free(slotId);
             throw new MediaServerBusyException(RETRY_AFTER_SECONDS);
         }
         return new Lease(slotId);
+    }
+
+    private long userSlot(String userId) {
+        try {
+            return transaction.run("photo upload", () -> {
+                counters.lockUser(userId);
+                Instant now = clock.now();
+                if (MediaLimits.bodiesFull(slots.countLive(userId, now), instance.bodiesPerUser())) {
+                    throw new MediaRateLimitedException("bodies", RETRY_AFTER_SECONDS);
+                }
+                return slots.take(userId, instance.instanceId(), now, now.plus(SLOT_LIFETIME));
+            });
+        } catch (SurveyChangeInProgressException e) {
+            throw new MediaServerBusyException(e.getRetryAfterSeconds());
+        }
     }
 
     private void free(long slotId) {

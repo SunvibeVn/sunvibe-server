@@ -1,6 +1,9 @@
 package vn.sunvibe.survey.core.infrastructure.persistence.adapter.common;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.hibernate.TransactionException;
+import org.hibernate.engine.spi.SessionImplementor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.ConnectionHolder;
@@ -35,6 +38,8 @@ public class PostgresSurveyLockWaitAdapter implements SurveyLockWaitPort {
     private final JdbcTemplate jdbcTemplate;
     private final String boundWaitSql;
     private final Duration bound;
+    @PersistenceContext
+    private EntityManager entityManager;
 
     public PostgresSurveyLockWaitAdapter(JdbcTemplate jdbcTemplate,
             @Value("${app.survey.command.lock-wait:3s}") Duration wait,
@@ -55,6 +60,13 @@ public class PostgresSurveyLockWaitAdapter implements SurveyLockWaitPort {
     @Override
     public int boundSeconds() {
         return (int) bound.toSeconds();
+    }
+
+    @Override
+    public void begin() {
+        boundWait();
+        // Hibernate read the timeout when this transaction began, and would give it to every later one of the session
+        entityManager.unwrap(SessionImplementor.class).getTransactionCoordinator().setTimeOut(0);
     }
 
     @Override

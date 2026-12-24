@@ -1,14 +1,13 @@
 package vn.sunvibe.survey.core.application.service.checklist;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.survey.core.application.command.checklist.DecideChecklistCommand;
 import vn.sunvibe.survey.core.application.command.checklist.StartRevisionCommand;
 import vn.sunvibe.survey.core.application.command.checklist.SubmitChecklistCommand;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistDecideResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistRevisionResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistSubmitResult;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyChecklistReviewCommandUseCase;
 
@@ -20,39 +19,39 @@ import vn.sunvibe.survey.core.application.usecase.checklist.SurveyChecklistRevie
  * {@link ChecklistReviewSteps}.
  */
 @Service
-@Transactional
 public class SurveyChecklistReviewCommandService implements SurveyChecklistReviewCommandUseCase {
 
     private final ChecklistSubmitter submitter;
     private final ChecklistRevisionStarter revisionStarter;
     private final ChecklistDecider decider;
+    private final SurveyCommandTransaction transaction;
 
     public SurveyChecklistReviewCommandService(ChecklistSubmitter submitter, ChecklistRevisionStarter revisionStarter,
-                                               ChecklistDecider decider) {
+                                               ChecklistDecider decider, SurveyCommandTransaction transaction) {
         this.submitter = submitter;
         this.revisionStarter = revisionStarter;
         this.decider = decider;
+        this.transaction = transaction;
     }
 
-    /** Submits a revision in this transaction; {@link ChecklistSubmitter#submit} holds the check order. */
+    /** Submits a revision in one transaction; {@link ChecklistSubmitter#submit} holds the check order. */
     @Override
     public ChecklistSubmitResult submit(SurveyViewer viewer, SubmitChecklistCommand command) {
-        return submitter.submit(viewer, command);
+        return transaction.run("checklist submission", () -> submitter.submit(viewer, command));
     }
 
     /**
-     * Decides a submitted revision outside this class's transaction: {@link ChecklistDecider#decide} runs the decision
+     * Decides a submitted revision, not in a transaction of this class: {@link ChecklistDecider#decide} runs the decision
      * and the lead move in one transaction of their own, then builds the answer after it ends (spec 9.5).
      */
     @Override
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistDecideResult decide(SurveyViewer viewer, DecideChecklistCommand command) {
         return decider.decide(viewer, command);
     }
 
-    /** Starts the next revision in this transaction; {@link ChecklistRevisionStarter#startRevision} holds the order. */
+    /** Starts the next revision in one transaction; {@link ChecklistRevisionStarter#startRevision} holds the order. */
     @Override
     public ChecklistRevisionResult startRevision(SurveyViewer viewer, StartRevisionCommand command) {
-        return revisionStarter.startRevision(viewer, command);
+        return transaction.run("checklist revision", () -> revisionStarter.startRevision(viewer, command));
     }
 }

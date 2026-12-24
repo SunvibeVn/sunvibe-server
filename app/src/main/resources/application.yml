@@ -356,7 +356,8 @@ app:
         interval: 5m
   survey:
     command:
-      # How long each wait for a lock may last (SV-452), 100 ms to 30 s; then a checklist save is answered 429
+      # How long each wait of a survey command for a lock may last (SV-452, SV-461), 100 ms to 30 s; then nothing is
+      # stored, and the answer is 503 (429 for a checklist save)
       lock-wait: 3s
       # How long the transaction may last, in whole seconds, not shorter than lock-wait and at most 60 s; then the same
       # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer

@@ -3,6 +3,7 @@ package vn.sunvibe.survey.core.presentation.exception;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -20,6 +21,7 @@ import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
+import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyLeadNotFoundException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyNotAllowedException;
@@ -44,7 +46,7 @@ import static vn.sunvibe.survey.core.presentation.exception.SurveyExceptionHandl
 
 /**
  * The bodies of the request-shape errors (400), a hidden lead (404), a stale version or lock failure (409), a lead
- * state or survey refusal, an ineligible surveyor, and the error bodies the other areas share. Not an advice:
+ * state or survey refusal, an ineligible surveyor, a change in progress (503), and the error bodies the other areas share. Not an advice:
  * {@link SurveyExceptionHandler} is the one survey advice and keeps every {@code @ExceptionHandler} method in its
  * order, so Spring picks the same handler as before (clean-up plan amendment 2026-11-08, SV-272); each method here
  * answers for the handler of the same name.
@@ -174,6 +176,13 @@ final class CommonExceptionHandler {
                 : List.of(ValidationError.of(e.getField(), e.getMessage()));
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
                 .body(ErrorResponse.of(ErrorCode.SURVEYOR_INELIGIBLE, e.getMessage(), errors));
+    }
+
+    /** SV-461: a row the command needs is held by another change; no entry, for the whole request may be sent again. */
+    static ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(SurveyChangeInProgressException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(ErrorCode.CHANGE_IN_PROGRESS, e.getMessage(), List.of()));
     }
 
     /** A stale version; on a checklist version (survey-checklist spec 7.3) the message says the checklist changed. */

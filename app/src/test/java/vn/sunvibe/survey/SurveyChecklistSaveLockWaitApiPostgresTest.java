@@ -383,24 +383,6 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		}
 	}
 
-	/** The limit and the bound belong to the transaction of a save. */
-	@Test
-	void start_rowHeldForLongerThanASaveMayTake_waits() throws Exception {
-		Visit visit = checklists.visited(leader, sale);
-
-		CompletableFuture<Result> started = new TransactionTemplate(transactionManager).execute(status -> {
-			jdbc.queryForList(Held.LEAD.sql, visit.leadId());
-			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(
-					() -> called(() -> checklists.start(sale, visit.appointmentId(), null)));
-			awaitOneWaitsForALock();
-			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(10));
-			assertFalse(sent.isDone());
-			return sent;
-		});
-
-		assertEquals(201, started.get(30, TimeUnit.SECONDS).status());
-	}
-
 	// ==================== fixtures ====================
 
 	private Save save(Held held) throws Exception {

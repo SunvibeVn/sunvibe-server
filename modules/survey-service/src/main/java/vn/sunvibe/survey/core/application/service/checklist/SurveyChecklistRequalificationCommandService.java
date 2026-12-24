@@ -3,8 +3,6 @@ package vn.sunvibe.survey.core.application.service.checklist;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.survey.core.application.command.checklist.RequalifyCommand;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
@@ -16,6 +14,7 @@ import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.ReadContext;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.common.SurveyRecordReader;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadHistoryEntry;
@@ -52,10 +51,9 @@ import java.util.List;
  * (409) → lead status (409) → the basis date against the decision day (400). Only roles that see every lead pass the role
  * gate, so a refusal has no security event to record, and the chain refuses a locked account, so the actor's sign-in is
  * not checked. No text of the mark reaches the lead (survey BR-4). The transaction ends before the answer is built, so
- * the lead row is not held for its reads (submission spec 9.5).
+ * the lead row is not held for its reads (submission spec 9.5), and its limits end with it (SV-461).
  */
 @Service
-@Transactional
 public class SurveyChecklistRequalificationCommandService implements SurveyChecklistRequalificationCommandUseCase {
 
     /** spec A-6. */
@@ -72,7 +70,7 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
     private final SurveyRecordReader records;
     private final ChecklistViewAssembler views;
     private final ChecklistReviewSteps steps;
-    private final TransactionTemplate markTransaction;
+    private final SurveyCommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyChecklistRequalificationCommandService(SurveyChecklistDomainRepository checklists,
@@ -81,6 +79,7 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
                                                         ChecklistContextLoader loader, SurveyRecordReader records,
                                                         ChecklistViewAssembler views,
                                                         ChecklistReviewSteps steps,
+                                                        SurveyCommandTransaction transaction,
                                                         PlatformTransactionManager transactionManager) {
         this.checklists = checklists;
         this.requalifications = requalifications;
@@ -89,16 +88,15 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
         this.records = records;
         this.views = views;
         this.steps = steps;
-        this.markTransaction = new TransactionTemplate(transactionManager);
+        this.transaction = transaction;
         this.answerTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction.setReadOnly(true);
     }
 
     @Override
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistRequalifyResult mark(SurveyViewer viewer, RequalifyCommand command) {
         MarkBody body = markBody(command);
-        Marked marked = markTransaction.execute(status -> markInTransaction(viewer, command, body));
+        Marked marked = transaction.run("checklist requalification", () -> markInTransaction(viewer, command, body));
         LeadFacts after = marked.lead();
         return answerTransaction.execute(status -> new ChecklistRequalifyResult(views.assemble(viewer, after,
                 marked.ofLead(), marked.checklist()), new LeadState(after.leadId(), after.statusName(), after.version(),
