@@ -877,10 +877,11 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     }
 
     /**
-     * The public list's chunk (E07S13-D8, E07S8-D9), filtered and ordered as the adapter's SQL: a stored listing with a
-     * publication row, stored Published, whose summary {@link #findFreshnessSummary} answers is valid and confirmed on or
-     * after the date, in the criteria's province and wards when set (a publication without a place matches no filter),
-     * in the criteria's order, after the cursor. Every call is recorded and counted.
+     * The public list's chunk (E07S13-D8, E07S8-D9, E07S9-D1), filtered and ordered as the adapter's SQL: a stored listing
+     * with a publication row, stored Published, whose summary {@link #findFreshnessSummary} answers is valid and confirmed
+     * on or after the date, in the criteria's province and wards when set (a publication without a place matches no place
+     * filter) and between its rents when set, in the criteria's order, after the cursor. Every call is recorded and
+     * counted.
      */
     @Override
     public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
@@ -893,7 +894,8 @@ public class InMemoryListingRepository implements ListingDomainRepository {
             FreshnessSummary summary = summaries.getOrDefault(publication.listingId(), FreshnessSummary.none());
             if (listing.isEmpty() || listing.get().state() != ListingState.PUBLISHED
                     || !Boolean.TRUE.equals(summary.latestValidOrNull()) || summary.confirmedOnOrNull() == null
-                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter) || !inPlaceOf(publication, criteria)) {
+                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter) || !inPlaceOf(publication, criteria)
+                    || !inRentsOf(publication, criteria)) {
                 continue;
             }
             ListingRow row = toRow(listing.get());
@@ -908,11 +910,22 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                 .toList();
     }
 
-    /** True when the publication is in the criteria's province and one of its wards, each only when set (E07S8-D9). */
+    /**
+     * True when the publication is in the criteria's province and one of its wards, each only when set (E07S8-D9); a
+     * publication without a ward is in none.
+     */
     private static boolean inPlaceOf(ListingPublication publication, PublicListCriteria criteria) {
         return (criteria.provinceCodeOrNull() == null
                 || criteria.provinceCodeOrNull().equals(publication.provinceCodeOrNull()))
-                && (criteria.wardCodes().isEmpty() || criteria.wardCodes().contains(publication.wardCodeOrNull()));
+                && (criteria.wardCodes().isEmpty() || (publication.wardCodeOrNull() != null
+                && criteria.wardCodes().contains(publication.wardCodeOrNull())));
+    }
+
+    /** True when the published monthly rent is between the criteria's bounds, each only when set (E07S9-D1). */
+    private static boolean inRentsOf(ListingPublication publication, PublicListCriteria criteria) {
+        long rent = publication.terms().monthlyRent();
+        return (criteria.rentFromOrNull() == null || rent >= criteria.rentFromOrNull())
+                && (criteria.rentToOrNull() == null || rent <= criteria.rentToOrNull());
     }
 
     /** The order of the list (listing-search BR-4): the rent first for the two rent orders, then the default order. */

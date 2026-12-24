@@ -33,7 +33,7 @@ public final class RevisionFixtures {
     public static final String DESCRIPTION = ("Phòng sạch sẽ, có cửa sổ lớn và"
             + " ban công rộng.").repeat(3);
     public static final RevisionFeatures EVERY_FEATURE = new RevisionFeatures(Furnishing.FULL, true, true, true,
-            ShareMode.PRIVATE, ShareMode.SHARED, true, true, true, true, true, Pets.NOT_ALLOWED, true);
+            ShareMode.PRIVATE, ShareMode.SHARED, true, true, true, true, true, Pets.NOT_ALLOWED, true, true);
 
     private RevisionFixtures() {
     }

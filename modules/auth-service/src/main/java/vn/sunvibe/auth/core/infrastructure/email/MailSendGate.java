@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.auth.core.application.shared.external.email.MailSendGatePort;
+import vn.sunvibe.auth.core.domain.policy.notice.StaffNoticePolicy;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
@@ -25,9 +26,13 @@ public class MailSendGate implements MailSendGatePort {
 
     private final Semaphore bulkhead = new Semaphore(MAX_CONCURRENT_SENDS);
     private final int maxPerHour;
+    private final int staffPerHour;
+    private final int allBesideStaffPerHour;
     private final Supplier<Instant> clock;
     private long window = Long.MIN_VALUE;
+    /** All mail of the hour, the staff notices among it. */
     private int chargedInWindow;
+    private int staffChargedInWindow;
 
     @Autowired
     public MailSendGate(@Value("${app.auth.mail.max-per-hour:300}") int maxPerHour) {
@@ -36,11 +41,17 @@ public class MailSendGate implements MailSendGatePort {
 
     MailSendGate(int maxPerHour, Supplier<Instant> clock) {
         this.maxPerHour = maxPerHour;
+        this.staffPerHour = StaffNoticePolicy.staffPerHour(maxPerHour);
+        this.allBesideStaffPerHour = StaffNoticePolicy.allBesideStaffPerHour(maxPerHour);
         this.clock = clock;
+        if (staffPerHour == 0) {
+            log.warn("auth.mail.staff-off reason=share-zero");
+        }
     }
 
+    /** Under the same lock as {@link #tryEnterStaff()}, whose look at the free places must stay true until it takes one. */
     @Override
-    public boolean tryEnter() {
+    public synchronized boolean tryEnter() {
         boolean entered = bulkhead.tryAcquire();
         if (!entered) {
             log.warn("auth.mail.refused reason=bulkhead");
@@ -50,11 +61,7 @@ public class MailSendGate implements MailSendGatePort {
 
     @Override
     public synchronized boolean tryCharge() {
-        long current = clock.get().getEpochSecond() / SECONDS_PER_WINDOW;
-        if (current != window) {
-            window = current;
-            chargedInWindow = 0;
-        }
+        startWindow();
         if (chargedInWindow >= maxPerHour) {
             log.warn("auth.mail.refused reason=budget");
             return false;
@@ -64,7 +71,37 @@ public class MailSendGate implements MailSendGatePort {
     }
 
     @Override
+    public synchronized boolean staffShareLeft() {
+        startWindow();
+        return staffChargedInWindow < staffPerHour && chargedInWindow < allBesideStaffPerHour;
+    }
+
+    @Override
+    public synchronized boolean tryEnterStaff() {
+        return bulkhead.availablePermits() >= 2 && bulkhead.tryAcquire();
+    }
+
+    @Override
+    public synchronized boolean tryChargeStaff() {
+        if (!staffShareLeft()) {
+            return false;
+        }
+        chargedInWindow++;
+        staffChargedInWindow++;
+        return true;
+    }
+
+    @Override
     public void leave() {
         bulkhead.release();
+    }
+
+    private void startWindow() {
+        long current = clock.get().getEpochSecond() / SECONDS_PER_WINDOW;
+        if (current != window) {
+            window = current;
+            chargedInWindow = 0;
+            staffChargedInWindow = 0;
+        }
     }
 }

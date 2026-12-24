@@ -2,6 +2,7 @@ package vn.sunvibe.listing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -27,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
  * {@code listPublicListings}, GET, tag {@code Public listing}, no {@code security} entry; the query {@code page}, an
  * integer from 1 to 50 with the default 1; the two optional header parameters of the web server; 200
  * {@code ListingPublicList} with the {@code Cache-Control} header, 400, 404, 429 and 500 as {@code ErrorResponse}. The
- * card's properties are exactly its required list, the thirteen names; {@code propertyType} and {@code wardType} list
+ * card's properties are exactly its required list, the sixteen names; {@code propertyType} and {@code wardType} list
  * null among their values as {@code ListingPublic}'s do; the rent and the fees refer to the staff schemas. Read from
  * {@code /v3/api-docs} with the annotations of {@link ListingPublicOpenApiTest}, so its context is reused.
  */
@@ -38,8 +39,8 @@ class ListingPublicListOpenApiTest {
 
 	private static final String LIST_PATH = "/api/v1/public/listings";
 	private static final List<String> CARD_PROPERTIES = List.of("areaSqm", "bathrooms", "bedrooms", "code",
-			"lastConfirmedOn", "mandatoryFees", "monthlyRent", "propertyType", "provinceName", "title", "urlWords",
-			"wardName", "wardType");
+			"flexibleHours", "lastConfirmedOn", "mandatoryFees", "monthlyRent", "noSharedLandlord", "petsAllowed",
+			"propertyType", "provinceName", "title", "urlWords", "wardName", "wardType");
 
 	@Value("${local.server.port}")
 	private int port;
@@ -77,8 +78,9 @@ class ListingPublicListOpenApiTest {
 		});
 		assertEquals(List.of("X-Sunvibe-Service-Key header required false string - - -",
 				"X-Sunvibe-Visitor-Ip header required false string - - -", "page query required false integer 1 50 1",
-				"province query required false string - - -", "sort query required false string - - LATEST_CONFIRMED",
-				"ward query required false array - - -"),
+				"province query required false string - - -", "rentFrom query required false integer 0 999999999999999 -",
+				"rentTo query required false integer 0 999999999999999 -",
+				"sort query required false string - - LATEST_CONFIRMED", "ward query required false array - - -"),
 				parameters.stream().sorted().toList());
 		JsonNode responses = operation.path("responses");
 		assertEquals(List.of("200", "400", "404", "429", "500"), names(responses).stream().sorted().toList());
@@ -104,7 +106,9 @@ class ListingPublicListOpenApiTest {
 	/**
 	 * listing-search E07-S8 spec 4.1, 4.4 (S8-AC-7; E07S8-D7): {@code province} a string of the code's pattern;
 	 * {@code ward} an array of such strings, at most 10, sent as {@code ward=a&ward=b}; {@code sort} the three orders in
-	 * that order, the default {@code LATEST_CONFIRMED}; none required; the five answers as before; the summary of 4.4.
+	 * that order, the default {@code LATEST_CONFIRMED}; none required; the five answers as before. E07-S9 spec 4.1
+	 * (S9-AC-6; E07S9-D1): {@code rentFrom} and {@code rentTo} 64-bit integers, neither required; the summary of 4.1; the
+	 * 200 says what a lower rent above the upper one gives, and the 400 names both parameters.
 	 */
 	@Test
 	void openApi_listPublicListings_filterParameters() {
@@ -131,13 +135,27 @@ class ListingPublicListOpenApiTest {
 								+ sort.path("schema").path("default").asString()));
 		assertEquals(List.of("200", "400", "404", "429", "500"),
 				names(operation.path("responses")).stream().sorted().toList());
-		assertEquals("One page of the shown listings, filtered by place, in one of three orders",
+		assertEquals("One page of the shown listings, filtered by place and rent, in one of three orders",
 				operation.path("summary").asString());
+		for (String name : List.of("rentFrom", "rentTo")) {
+			JsonNode rent = parameter(operation, name);
+			JsonNode schema = rent.path("schema");
+			assertEquals("query false integer int64 0 999999999999999", rent.path("in").asString() + " "
+					+ rent.path("required").asBoolean(false) + " " + schema.path("type").asString() + " "
+					+ schema.path("format").asString() + " " + schema.path("minimum").asString() + " "
+					+ schema.path("maximum").asString(), name);
+		}
+		String shown = operation.path("responses").path("200").path("description").asString();
+		assertTrue(shown.contains("rentFrom above rentTo matches nothing"), shown);
+		String refused = operation.path("responses").path("400").path("description").asString();
+		assertTrue(refused.contains("(page, province, ward, rentFrom, rentTo or sort)"), refused);
 	}
 
 	/**
 	 * E07S13-D6, D7: the card's properties are exactly its required list; nullable exactly the type and the catalog's
-	 * names and kind; the rent and fees by reference; the list's cards at most 20 and its count from 0 to 1,000.
+	 * names and kind; the rent and fees by reference; the list's cards at most 20 and its count from 0 to 1,000. E07-S9
+	 * spec 4.1, 4.2 (S9-AC-6; E07S9-D5; SV-391 item 1): the three conditions are booleans, and the cards come in the order
+	 * asked for.
 	 */
 	@Test
 	void openApi_listingPublicCard_exactRequiredKeys() {
@@ -165,6 +183,10 @@ class ListingPublicListOpenApiTest {
 						properties.path("mandatoryFees").path("type").asString(),
 						properties.path("mandatoryFees").path("items").path("$ref").asString(),
 						properties.path("lastConfirmedOn").path("format").asString()));
+		assertEquals(List.of("boolean", "boolean", "boolean"),
+				List.of(properties.path("noSharedLandlord").path("type").asString(),
+						properties.path("flexibleHours").path("type").asString(),
+						properties.path("petsAllowed").path("type").asString()));
 		JsonNode list = schemas.path("ListingPublicList");
 		JsonNode listProperties = list.path("properties");
 		assertEquals(List.of("cards", "count", "countCapped", "hasNext"), names(listProperties).stream().sorted().toList());
@@ -176,6 +198,8 @@ class ListingPublicListOpenApiTest {
 						listProperties.path("count").path("maximum").asString(),
 						listProperties.path("countCapped").path("type").asString(),
 						listProperties.path("hasNext").path("type").asString()));
+		assertEquals("The page's cards, 0 to 20, in the order asked for",
+				listProperties.path("cards").path("description").asString());
 	}
 
 	/** The operation's one parameter of that name, or a missing node. */

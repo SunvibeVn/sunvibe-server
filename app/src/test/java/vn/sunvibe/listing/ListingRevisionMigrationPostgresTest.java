@@ -265,6 +265,25 @@ class ListingRevisionMigrationPostgresTest {
 		assertEquals(null, row.get("submitted_at"));
 	}
 
+	/**
+	 * listing-search E07-S9 spec 5.5 (E07S9-D3): the application of the release before names no such column, so its insert
+	 * reads false; the column holds no NULL.
+	 */
+	@Test
+	void flexibleHours_columnNotGiven_false() {
+		String listing = insertListingRow(code().value(), "LONG_TERM_RENT", "UNPUBLISHED");
+
+		insertRevision(listing, 1, "DRAFT");
+
+		assertEquals(false, jdbc.queryForObject("SELECT feature_flexible_hours FROM listing_revisions"
+				+ " WHERE listing_id = ?", Boolean.class, listing));
+		Map<String, Object> noValue = new LinkedHashMap<>();
+		noValue.put("feature_flexible_hours", null);
+		DataIntegrityViolationException refusal = assertThrows(DataIntegrityViolationException.class,
+				() -> insertRow(listing, 2, "DRAFT", noValue));
+		assertTrue(String.valueOf(refusal.getMostSpecificCause().getMessage()).contains("feature_flexible_hours"));
+	}
+
 	@Test
 	void checks_everyCheck_validated() {
 		List<Map<String, Object>> rows = jdbc.queryForList("SELECT conname, convalidated FROM pg_constraint"

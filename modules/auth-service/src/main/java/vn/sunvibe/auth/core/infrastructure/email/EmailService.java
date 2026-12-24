@@ -11,6 +11,8 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.auth.core.application.exception.auth.SendingMailFailedException;
 import vn.sunvibe.auth.core.application.shared.external.email.EmailServicePort;
+import vn.sunvibe.auth.core.application.usecase.staff.StaffNoticeKind;
+import vn.sunvibe.auth.core.domain.model.auth.StaffNoticeDetail;
 
 import java.time.Instant;
 
@@ -84,6 +86,12 @@ public class EmailService implements EmailServicePort {
     public void sendOwnerNotice(String to, String kind, Instant occurredAt) {
         OwnerNoticeText notice = OwnerNoticeText.of(kind);
         send("owner-notice", to, notice.subject(), notice.body(occurredAt));
+    }
+
+    @Override
+    public void sendStaffNotice(String to, StaffNoticeKind kind, StaffNoticeDetail detail) {
+        StaffNoticeText notice = StaffNoticeText.of(kind, detail, frontendBaseUrl);
+        send("staff-notice", to, notice.subject(), notice.body());
     }
 
     private void send(String kind, String to, String subject, String text) {

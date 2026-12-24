@@ -14,6 +14,8 @@ public interface LeadSurveyPort {
     /**
      * The survey record of the lead's intent cycle (survey-checklist submission spec 4.7, 4.8, plan PD-3). Asked after
      * the lead row is locked by the command; acquisition passes the cycle, so survey never calls the lead back.
+     * The run of the work notices asks too, without a lock on the lead: it only decides whether a mail is still worth writing
+     * (acquisition-owner-lead-queue-ui DS-D12), and the review queue shows the truth.
      */
     SurveyState surveyState(String leadId, int intentCycle);
 

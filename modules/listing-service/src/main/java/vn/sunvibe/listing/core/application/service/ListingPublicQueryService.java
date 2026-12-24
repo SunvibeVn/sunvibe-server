@@ -17,6 +17,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingConditions;
 import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.ListingUrlWords;
+import vn.sunvibe.listing.core.domain.model.listing.Pets;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.policy.listing.ListingDisplayPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
@@ -117,12 +118,14 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
     }
 
     /**
-     * The public list (listing-search E07-S13 spec E07S13-D7 to D10; E07-S8 spec 5.2, E07S8-D8, D9). The candidates of
-     * the SQL prefilter, confirmed on or after the earliest date that can still hold and published in the query's province
-     * and wards when set, are read in chunks of the set read's bound, in the query's order; each chunk's display facts are read in one set read without a lock, and every entry must be readable, else the whole
-     * read fails (E07S13-D9). The shown ones are kept in order, by the rule of a shown listing over the published terms,
-     * until the 1,001st; a short chunk ends the walk. The page's slice of at most 20 is then read as publications by their
-     * codes, each of which must come back, and its wards once per ward code through the checks of the one-listing read.
+     * The public list (listing-search E07-S13 spec E07S13-D7 to D10; E07-S8 spec 5.2, E07S8-D8, D9; E07-S9 spec 5.1,
+     * E07S9-D1). The candidates of the SQL prefilter, confirmed on or after the earliest date that can still hold and
+     * published in the query's province and wards and between its rents, each when set, are read in chunks of the set
+     * read's bound, in the query's order; each chunk's display facts are read in one set read without a lock, and every
+     * entry must be readable, else the whole read fails (E07S13-D9). The shown ones are kept in order, by the rule of a
+     * shown listing over the published terms, until the 1,001st; a short chunk ends the walk. The page's slice of at most
+     * 20 is then read as publications by their codes, each of which must come back, and its wards once per ward code
+     * through the checks of the one-listing read.
      */
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -133,7 +136,7 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         }
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         List<PublicListCandidate> shown = shownUpToTheCap(new PublicListCriteria(query.provinceCodeOrNull(),
-                query.wardCodes(), query.order()), now);
+                query.wardCodes(), query.rentFromOrNull(), query.rentToOrNull(), query.order()), now);
         int count = Math.min(shown.size(), MAX_COUNTED);
         int from = (page - 1) * PAGE_SIZE;
         int to = Math.min(page * PAGE_SIZE, count);
@@ -143,8 +146,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
     }
 
     /**
-     * E07S13-D8, E07S8-D9: the shown candidates of the criteria's places in the criteria's order, at most
-     * {@code MAX_COUNTED + 1}; every chunk is read with the same criteria.
+     * E07S13-D8, E07S8-D9, E07S9-D1: the shown candidates of the criteria's places and rents in the criteria's order, at
+     * most {@code MAX_COUNTED + 1}; every chunk is read with the same criteria.
      */
     private List<PublicListCandidate> shownUpToTheCap(PublicListCriteria criteria, Instant now) {
         LocalDate bound = FreshnessPolicy.earliestHoldingConfirmedOn(now);
@@ -176,7 +179,10 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         return shown;
     }
 
-    /** E07S13-D6, D10: the cards of the page's slice, in its order, from the publications read by their codes. */
+    /**
+     * E07S13-D6, D10: the cards of the page's slice, in its order, from the publications read by their codes. E07S9-D5
+     * (listing-search BR-7): the three living conditions are those of the publication; pets only when they are allowed.
+     */
     private List<ListingPublicCardView> cardsOf(List<PublicListCandidate> slice) {
         if (slice.isEmpty()) {
             return List.of();
@@ -201,7 +207,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
             cards.add(new ListingPublicCardView(publication.code(), words.value(), publication.propertyTypeOrNull(),
                     ward == null ? null : ward.provinceName(), wardNameOrNull, wardTypeOrNull, publication.bedrooms(),
                     publication.bathrooms(), publication.areaSqm(), publication.terms(), publication.title(),
-                    candidate.freshness().confirmedOnOrNull()));
+                    candidate.freshness().confirmedOnOrNull(), publication.features().noSharedLandlord(),
+                    publication.features().flexibleHours(), publication.features().petsOrNull() == Pets.ALLOWED));
         }
         return cards;
     }

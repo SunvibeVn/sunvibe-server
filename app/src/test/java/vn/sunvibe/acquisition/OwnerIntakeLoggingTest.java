@@ -134,6 +134,11 @@ class OwnerIntakeLoggingTest {
 				public Map<String, Set<String>> findAssigneeIds(Collection<String> leadIds) {
 					return real.findAssigneeIds(leadIds);
 				}
+
+				@Override
+				public List<OwnerLeadActivity> findNewWork(Instant after, Instant upTo, int limit) {
+					return real.findNewWork(after, upTo, limit);
+				}
 			};
 		}
 	}

@@ -60,7 +60,7 @@ class ListingRevisionConverterTest {
     @Test
     void toCommand_content_normalizedTexts() {
         ListingFeaturesInput features = new ListingFeaturesInput("FULL", true, false, true, null, "SHARED", false, true,
-                false, true, false, "ALLOWED", true);
+                false, true, false, "ALLOWED", true, true);
         ListingRevisionContentRequest request = new ListingRevisionContentRequest(3L, "  Phòng mới \u00A0",
                 "Dòng một\r\nDòng hai\r", features);
 
@@ -72,9 +72,23 @@ class ListingRevisionConverterTest {
         assertEquals("Phòng mới", command.titleOrNull());
         assertEquals("Dòng một\nDòng hai", command.descriptionOrNull());
         assertEquals(new RevisionFeaturesInput("FULL", true, false, true, null, "SHARED", false, true, false, true, false,
-                "ALLOWED", true), command.features());
+                "ALLOWED", true, true), command.features());
         assertNull(requests.toCommand("01JLISTING0000000000000001", 2,
                 new ListingRevisionContentRequest(3L, " \u00A0 ", null, features)).titleOrNull());
+    }
+
+    /** listing-search E07-S9 spec 4.3 (E07S9-D4): the free hours reach the command as given, or as null when not given. */
+    @Test
+    void toCommand_flexibleHours_trueFalseOrNotGiven() {
+        for (Boolean given : Arrays.asList(true, false, null)) {
+            ListingFeaturesInput features = new ListingFeaturesInput(null, false, false, false, null, null, false, false,
+                    false, false, false, null, false, given);
+
+            RevisionSaveCommand command = requests.toCommand("01JLISTING0000000000000001", 2,
+                    new ListingRevisionContentRequest(3L, null, null, features));
+
+            assertEquals(given, command.features().flexibleHoursOrNull());
+        }
     }
 
     @Test
@@ -118,7 +132,7 @@ class ListingRevisionConverterTest {
                 () -> assertEquals(RevisionFixtures.TITLE, answer.title()),
                 () -> assertEquals(RevisionFixtures.DESCRIPTION, answer.description()),
                 () -> assertEquals(new ListingFeaturesResponse("FULL", true, true, true, "PRIVATE", "SHARED", true, true,
-                        true, true, true, "NOT_ALLOWED", true), answer.features()),
+                        true, true, true, "NOT_ALLOWED", true, true), answer.features()),
                 () -> assertEquals("IN_EFFECT", answer.termsSnapshot().source()),
                 () -> assertNull(answer.termsSnapshot().pendingStartDate()),
                 () -> assertEquals(RevisionFixtures.NOW, answer.termsSnapshot().capturedAt()),

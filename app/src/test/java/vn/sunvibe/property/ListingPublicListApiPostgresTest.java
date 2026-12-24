@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.net.http.HttpRequest;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,7 +20,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 
 /**
  * The anonymous public list over HTTP on PostgreSQL (listing-search E07-S13 spec section 3, E07S13-D5 to D8, D11;
- * criteria AC-1, AC-6, AC-8, AC-12): shown listings newest confirmation first, each card exactly the thirteen keys of
+ * criteria AC-1, AC-6, AC-8, AC-12): shown listings newest confirmation first, each card exactly the sixteen keys of
  * {@code ListingPublicCard}, {@code no-store}; a token of any kind changes nothing; a page that is not an integer from 1
  * to 50 answers the one 400 entry naming {@code page} and never the value; a repeated page binds its first value and an
  * empty one the default (A-2); other query parameters are ignored; a hidden listing is in no card; HEAD answers 405 to a
@@ -29,8 +30,9 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 
 	private static final String LIST = "/api/v1/public/listings";
-	private static final List<String> CARD_KEYS = List.of("areaSqm", "bathrooms", "bedrooms", "code", "lastConfirmedOn",
-			"mandatoryFees", "monthlyRent", "propertyType", "provinceName", "title", "urlWords", "wardName", "wardType");
+	private static final List<String> CARD_KEYS = List.of("areaSqm", "bathrooms", "bedrooms", "code", "flexibleHours",
+			"lastConfirmedOn", "mandatoryFees", "monthlyRent", "noSharedLandlord", "petsAllowed", "propertyType",
+			"provinceName", "title", "urlWords", "wardName", "wardType");
 	private static final String RENT = "{\"amount\":8000000,\"currency\":\"VND\",\"unit\":\"MONTH\"}";
 
 	@Override
@@ -41,7 +43,8 @@ class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 	/**
 	 * AC-1, E07S13-D6, D8: three shown listings confirmed 1, 3 and 2 days ago come in the order 1, 2, 3; each card holds
 	 * exactly the card's keys with the live revision's values and the confirmation date; the answer has its count fields
-	 * and {@code Cache-Control: no-store}.
+	 * and {@code Cache-Control: no-store}. E07-S9 spec 4.2 (S9-AC-7; E07S9-D5): the live revision has no landlord living
+	 * there and free hours, and its pets value is {@code NOT_ALLOWED}.
 	 */
 	@Test
 	void listGet_visibleListings_orderAndCardFields() throws Exception {
@@ -66,14 +69,16 @@ class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 						"keys " + CARD_KEYS + " " + CARD_KEYS + " " + CARD_KEYS,
 						"urlWords nha-nguyen-can-1-phong-ngu-phuong-hai-chau", "Đà Nẵng Hải Châu WARD",
 						"lastConfirmedOn " + today().minusDays(1), "rent " + RENT, "fees [Electricity, Water]",
-						"title " + TITLE),
+						"title " + TITLE, "conditions true true false"),
 				List.of(String.valueOf(answer.header("Cache-Control")), "answer " + names(answer.body()),
 						"codes " + own.stream().map(card -> card.path("code").asString()).toList(),
 						"keys " + names(own.get(0)) + " " + names(own.get(1)) + " " + names(own.get(2)),
 						"urlWords " + first.path("urlWords").asString(), first.path("provinceName").asString() + " "
 								+ first.path("wardName").asString() + " " + first.path("wardType").asString(),
 						"lastConfirmedOn " + first.path("lastConfirmedOn").asString(),
-						"rent " + first.path("monthlyRent"), "fees " + fees, "title " + first.path("title").asString()));
+						"rent " + first.path("monthlyRent"), "fees " + fees, "title " + first.path("title").asString(),
+						"conditions " + first.path("noSharedLandlord") + " " + first.path("flexibleHours") + " "
+								+ first.path("petsAllowed")));
 		assertTrue(answer.body().path("count").asInt() >= 3, answer.rawBody());
 		assertTrue(answer.body().path("countCapped").isBoolean(), answer.rawBody());
 	}
@@ -241,7 +246,8 @@ class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 	/**
 	 * S8-AC-6 (E07S8-D7, P7; ADR-012 decision 4): a province or ward outside the pattern (an empty value included), a
 	 * repeated province, wards joined by a comma, eleven wards, a sort outside the enum or in other letters: 400
-	 * VALIDATION_FAILED with the one entry naming only its parameter, never a value sent, with {@code no-store}.
+	 * VALIDATION_FAILED with the one entry naming only its parameter, never a value sent, with {@code no-store}. E07-S9
+	 * spec 4.1 (S9-AC-5; E07S9-D1): the same for a rent bound that is no integer, is negative or is above 15 digits.
 	 */
 	@Test
 	void publicList_badValues_400NamesParameterOnly() throws Exception {
@@ -260,6 +266,11 @@ class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 		parameterOf.put(String.join("&", elevenWards), "ward");
 		parameterOf.put("sort=PRICE", "sort");
 		parameterOf.put("sort=rent_asc", "sort");
+		for (String name : List.of("rentFrom", "rentTo")) {
+			for (String value : List.of("abc", "1.5", "-1", "1000000000000000")) {
+				parameterOf.put(name + "=" + value, name);
+			}
+		}
 
 		List<String> expected = new ArrayList<>();
 		List<String> answers = new ArrayList<>();
@@ -277,6 +288,73 @@ class ListingPublicListApiPostgresTest extends ListingPublicReadApiTestBase {
 		}
 
 		assertEquals(expected, answers);
+	}
+
+	// ==================== listing-search E07-S9: the rent range (spec 4.1) ====================
+
+	/**
+	 * listing-search E07-S9 spec 4.1 (S9-AC-1; E07S9-D1; listing-search BR-3): six listings on the edges of the four ranges
+	 * of the price box; each range holds exactly its own, both ends included, in the order asked for.
+	 */
+	@Test
+	void publicList_rentRange_200InOrder() throws Exception {
+		Set<String> codes = new HashSet<>();
+		for (long rent : List.of(7_999_999L, 12_000_000L, 4_999_999L, 8_000_000L, 5_000_000L, 11_999_999L)) {
+			codes.add(publicCodeOf(liveListingAtRent(rent)));
+		}
+
+		List<String> answers = new ArrayList<>();
+		for (String range : List.of("rentTo=4999999", "rentFrom=5000000&rentTo=7999999",
+				"rentFrom=8000000&rentTo=11999999", "rentFrom=12000000")) {
+			for (String sort : List.of("RENT_ASC", "RENT_DESC")) {
+				Result answer = list("?" + range + "&sort=" + sort);
+				answers.add(range + " " + sort + " " + answer.status() + " " + answer.header("Cache-Control") + " "
+						+ rentsOf(ownCards(answer, codes)));
+			}
+		}
+
+		assertEquals(List.of("rentTo=4999999 RENT_ASC 200 no-store [4999999]",
+						"rentTo=4999999 RENT_DESC 200 no-store [4999999]",
+						"rentFrom=5000000&rentTo=7999999 RENT_ASC 200 no-store [5000000, 7999999]",
+						"rentFrom=5000000&rentTo=7999999 RENT_DESC 200 no-store [7999999, 5000000]",
+						"rentFrom=8000000&rentTo=11999999 RENT_ASC 200 no-store [8000000, 11999999]",
+						"rentFrom=8000000&rentTo=11999999 RENT_DESC 200 no-store [11999999, 8000000]",
+						"rentFrom=12000000 RENT_ASC 200 no-store [12000000]",
+						"rentFrom=12000000 RENT_DESC 200 no-store [12000000]"),
+				answers);
+	}
+
+	/** S9-AC-4 (E07S9-D1): a lower rent above the upper one is no error: 200 with count 0 and no card. */
+	@Test
+	void publicList_rentFromAboveTo_200Empty() throws Exception {
+		publicCodeOf(liveListing().listingId());
+
+		Result answer = list("?rentFrom=8000001&rentTo=7999999");
+
+		assertEquals("200 count 0 cards 0 no-store", answer.status() + " count " + answer.body().path("count").asInt(-1)
+				+ " cards " + answer.body().path("cards").size() + " " + answer.header("Cache-Control"));
+	}
+
+	/** S9-AC-4 (E07S9-D1): an empty rent reads as not given; of a repeated one the first value counts. */
+	@Test
+	void publicList_repeatedOrEmptyRent_firstValueOrNone() throws Exception {
+		Set<String> codes = Set.of(publicCodeOf(liveListingAtRent(5_000_000L)),
+				publicCodeOf(liveListingAtRent(9_000_000L)));
+
+		List<String> answers = new ArrayList<>();
+		for (String query : List.of("rentFrom=&rentTo=", "rentFrom=8000000&rentFrom=1",
+				"rentTo=8000000&rentTo=99000000")) {
+			Result answer = list("?" + query + "&sort=RENT_ASC");
+			answers.add(query + " " + answer.status() + " " + rentsOf(ownCards(answer, codes)));
+		}
+
+		assertEquals(List.of("rentFrom=&rentTo= 200 [5000000, 9000000]", "rentFrom=8000000&rentFrom=1 200 [9000000]",
+				"rentTo=8000000&rentTo=99000000 200 [5000000]"), answers);
+	}
+
+	/** The monthly rents of these cards, in their order. */
+	private static List<Long> rentsOf(List<JsonNode> cards) {
+		return cards.stream().map(card -> card.path("monthlyRent").path("amount").asLong()).toList();
 	}
 
 	/** The values of a query, each comma part on its own, empty ones left out. */

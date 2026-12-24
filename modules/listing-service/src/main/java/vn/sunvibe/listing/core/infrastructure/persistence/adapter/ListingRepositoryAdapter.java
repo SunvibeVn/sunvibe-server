@@ -164,6 +164,10 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     private static final String PUBLIC_LIST_PROVINCE = " AND p.province_code = :province";
     /** E07S8-D9: only the publications in one of the wards bound; a publication without a place matches none. */
     private static final String PUBLIC_LIST_WARDS = " AND p.ward_code IN (:wards)";
+    /** listing-search E07-S9 spec 5.1 (E07S9-D1): only the publications whose monthly rent is at least the one bound. */
+    private static final String PUBLIC_LIST_RENT_FROM = " AND p.monthly_rent >= :rentFrom";
+    /** E07S9-D1: only the publications whose monthly rent is at most the one bound. */
+    private static final String PUBLIC_LIST_RENT_TO = " AND p.monthly_rent <= :rentTo";
     /** E07S13-D8: after the cursor in the default order, by the full sort tuple and its directions (spec 5.3's T). */
     private static final String PUBLIC_LIST_AFTER_TUPLE = "(l.freshness_confirmed_on < :c"
             + " OR (l.freshness_confirmed_on = :c AND p.went_live_at < :w)"
@@ -931,10 +935,11 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     }
 
     /**
-     * listing-search E07-S13 spec E07S13-D8, E07-S8 spec 5.3 (E07S8-D9): the first chunk or the chunk after the cursor,
-     * in the province and wards of the criteria when set, by the full sort tuple of the criteria's order; then, when any
-     * row came, the fee rows of all of them in (listing, fee number) order. Native SQL composed of fixed fragments only,
-     * every value bound; each row is mapped by the column readers, which fail closed on a type they do not know.
+     * listing-search E07-S13 spec E07S13-D8, E07-S8 spec 5.3 (E07S8-D9), E07-S9 spec 5.1 (E07S9-D1): the first chunk or
+     * the chunk after the cursor, in the province and wards and between the rents of the criteria, each when set, by the
+     * full sort tuple of the criteria's order; then, when any row came, the fee rows of all of them in (listing, fee
+     * number) order. Native SQL composed of fixed fragments only, every value bound; each row is mapped by the column
+     * readers, which fail closed on a type they do not know.
      */
     @Override
     public List<PublicListCandidate> findPublicListCandidates(LocalDate confirmedOnOrAfter, PublicListCriteria criteria,
@@ -946,6 +951,12 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         }
         if (!criteria.wardCodes().isEmpty()) {
             query.setParameter("wards", criteria.wardCodes());
+        }
+        if (criteria.rentFromOrNull() != null) {
+            query.setParameter("rentFrom", criteria.rentFromOrNull());
+        }
+        if (criteria.rentToOrNull() != null) {
+            query.setParameter("rentTo", criteria.rentToOrNull());
         }
         if (afterOrNull != null) {
             query.setParameter("c", afterOrNull.confirmedOn())
@@ -970,7 +981,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
 
     /**
      * listing-search E07-S8 spec 5.3: the list statement of the criteria, composed of the fixed fragments above only;
-     * no text of the criteria enters it, the province, the wards and the cursor are bound by name.
+     * no value of the criteria enters it, the province, the wards, the rents and the cursor are bound by name.
      */
     private static String publicListStatement(PublicListCriteria criteria, boolean afterCursor) {
         StringBuilder statement = new StringBuilder(PUBLIC_LIST_SELECT);
@@ -979,6 +990,12 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         }
         if (!criteria.wardCodes().isEmpty()) {
             statement.append(PUBLIC_LIST_WARDS);
+        }
+        if (criteria.rentFromOrNull() != null) {
+            statement.append(PUBLIC_LIST_RENT_FROM);
+        }
+        if (criteria.rentToOrNull() != null) {
+            statement.append(PUBLIC_LIST_RENT_TO);
         }
         if (afterCursor) {
             statement.append(switch (criteria.order()) {

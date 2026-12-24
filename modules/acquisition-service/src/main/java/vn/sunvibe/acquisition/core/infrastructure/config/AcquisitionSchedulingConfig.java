@@ -5,7 +5,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Enables the {@code @Scheduled} jobs of the acquisition module (daily clean-up of the owner intake idempotency
- * keys) here, so they do not rely on another module enabling scheduling; enabling it twice is harmless.
+ * keys, the notices of new work) here, so they do not rely on another module enabling scheduling; enabling it twice is harmless.
  */
 @Configuration
 @EnableScheduling
