@@ -7,5 +7,6 @@ gradlew text eol=lf
 *.ps1 text eol=crlf
 *.jar binary
 identifier-corpus.json text eol=lf
+space-codes.json text eol=lf
 # clamd refuses a config file with CRLF line endings, which a checkout on Windows would give it
 docker/clamav/clamd.conf text eol=lf

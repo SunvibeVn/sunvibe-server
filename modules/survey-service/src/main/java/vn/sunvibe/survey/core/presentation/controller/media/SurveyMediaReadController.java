@@ -97,7 +97,8 @@ public class SurveyMediaReadController {
                     content = @Content(mediaType = "image/jpeg", schema = @Schema(type = "string",
                             format = "binary"))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: field variant (not thumbnail, "
-                    + "preview or full) or download (not true or false, or not on full)",
+                    + "preview or full) or download (not true or false, or not on full)"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",

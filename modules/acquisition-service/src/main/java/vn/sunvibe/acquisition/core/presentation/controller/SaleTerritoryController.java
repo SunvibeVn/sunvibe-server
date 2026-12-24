@@ -63,7 +63,8 @@ public class SaleTerritoryController {
             @ApiResponse(responseCode = "200", description = "Every ward of the province",
                     content = @Content(array = @ArraySchema(
                             schema = @Schema(implementation = SaleTerritoryResponse.class)))),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on provinceCode",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on provinceCode"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

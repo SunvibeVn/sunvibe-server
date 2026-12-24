@@ -35,12 +35,37 @@ public final class PhoneNumberDetector {
                     + "(?:8[\\s\\p{Z}\\p{Pd}\\u2212.()]*4|0)(?:[\\s\\p{Z}\\p{Pd}\\u2212.()]*\\d){9,10}"
                     + "(?!\\d)(?![\\p{Pd}\\u2212.]\\d)");
 
+    /** The digits of the shortest number: 0 and nine more. */
+    private static final int FEWEST_DIGITS = 10;
+
     private PhoneNumberDetector() {
+    }
+
+    /** False when the text has fewer digits than a number in every form, so there is nothing to look for. */
+    private static boolean mayHoldEnoughDigits(String text) {
+        int digits = 0;
+        for (int i = 0; i < text.length() && digits < FEWEST_DIGITS; ) {
+            int point = text.codePointAt(i);
+            digits += mostDigits(point);
+            i += Character.charCount(point);
+        }
+        return digits >= FEWEST_DIGITS;
+    }
+
+    /** At most how many digits the character has in the form the patterns read: "\u2152" is "1/10" there. */
+    static int mostDigits(int codePoint) {
+        if (codePoint < 0x80) {
+            return codePoint >= '0' && codePoint <= '9' ? 1 : 0;
+        }
+        return switch (Character.getType(codePoint)) {
+            case Character.DECIMAL_DIGIT_NUMBER, Character.OTHER_NUMBER, Character.OTHER_SYMBOL -> 3;
+            default -> 0;
+        };
     }
 
     /** True when the text holds a Vietnamese phone number; false for null or blank text. */
     public static boolean containsVietnamesePhoneNumber(String text) {
-        if (text == null || text.isBlank()) {
+        if (text == null || !mayHoldEnoughDigits(text)) {
             return false;
         }
         // NFKC turns no-break and thin spaces into plain spaces and full-width digits into ASCII ones, as pasted text
