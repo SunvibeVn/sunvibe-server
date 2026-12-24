@@ -182,7 +182,9 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
 			assertChangeInProgress(refused);
-			assertTrue(millis >= 2_900 && millis < 6_800, "ended after " + millis + " ms");
+			// The lower bound only shows that the wait was real and not refused at once; the database measures the limit
+			// with its own clock, so it stays half a second under it
+			assertTrue(millis >= 2_500 && millis < 6_800, "ended after " + millis + " ms");
 			assertEquals(before, storedRows());
 		}
 
@@ -214,6 +216,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
 			assertChangeInProgress(refused);
+			// As above: half a second under the bound, whose last second is rounded, and longer than one wait may last
 			assertTrue(millis >= 5_500 && millis < 9_000, "ended after " + millis + " ms");
 			assertEquals(before, storedRows());
 		}
