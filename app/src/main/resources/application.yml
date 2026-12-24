@@ -7,8 +7,8 @@ spring:
   jpa:
       hibernate:
         ddl-auto: validate
-      # survey-media spec A-13: open-in-view stays for every endpoint but the two media content streams, through
-      # OpenInViewExceptMediaContentConfig; the server-wide switch is a separate decision
+      # survey-media spec A-13: open-in-view stays for every endpoint but those OpenInViewExceptMediaContentConfig
+      # lists; the server-wide switch is a separate decision
       open-in-view: false
   mvc:
     formcontent:
@@ -92,6 +92,8 @@ logging:
     org.springframework.security: INFO
     # Its warning of a refused resource path writes the whole path, as long as the caller made it
     org.springframework.web.servlet.resource.ResourceHandlerUtils: ERROR
+    # Its warning of an Accept header it cannot read says nothing the refusal of the request does not
+    org.springframework.boot.webmvc.autoconfigure.WelcomePageHandlerMapping: ERROR
     # At INFO these two quote a request line, a header or a cookie the container cannot read
     org.apache.coyote.http11.Http11Processor: WARN
     org.apache.tomcat.util.http.parser.Cookie: WARN
@@ -357,6 +359,16 @@ app:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
       # a submit also needs uploads on, a decision needs serving on.
       submission-enabled: false
+      # The group saves of a checklist (SV-444): this many at once for each user, filled again evenly over a minute; the
+      # seven groups share them, and each application instance counts for itself, like app.security.rate-limit
+      saves-per-minute: 60
+      # How many of them may be in progress at the same time for each user; a page of the web app sends one at a time
+      saves-in-progress: 4
+      # How long each wait of a save for a lock may last (SV-452), 100 ms to 30 s; then the save is answered 429
+      save-lock-wait: 3s
+      # How long the transaction of a save may last, in whole seconds, not shorter than save-lock-wait and at most 60 s;
+      # then the same answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer
+      save-bound: 10s
     media:
       # Survey photos (survey-media spec A-1, 5.1): uploads stay off in every committed profile until the owner's
       # go-live act (spec 9.4); with every adapter none no photo can exist and nothing is scheduled.

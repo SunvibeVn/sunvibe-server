@@ -13,6 +13,7 @@ import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasi
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeView;
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeView.OwnershipHolding;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
+import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnerView;
 
 /** The adapter only copies property-service's completed intake into brokerage's terms (E05-S1 spec 5.5, ADR-009). */
 class PropertyIntakeBasisAdapterTest {
@@ -22,7 +23,8 @@ class PropertyIntakeBasisAdapterTest {
 					new IntakeBlockView.ReadinessUnit("01UNIT2", null, false, List.of("PROPERTY_STOP", "UNIT_STOP"))),
 			List.of("AGREEMENT"));
 	private static final CompletedIntakeView VIEW = new CompletedIntakeView("01INTAKE", "01PROPERTY", READINESS, "O",
-			List.of(new OwnershipHolding("O", "OWNER", "VERIFIED"), new OwnershipHolding("X", "CO_OWNER", "UNVERIFIED")));
+			List.of(new OwnershipHolding("O", "OWNER", "VERIFIED", PropertyOwnerView.user("O")),
+					new OwnershipHolding("X", "CO_OWNER", "UNVERIFIED", PropertyOwnerView.user("X"))), PropertyOwnerView.user("O"));
 
 	private final List<String> calls = new ArrayList<>();
 

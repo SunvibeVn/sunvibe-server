@@ -1,6 +1,9 @@
 package vn.sunvibe.survey.core.application.service.checklist;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import vn.sunvibe.survey.core.application.command.common.BasisInput;
@@ -8,6 +11,7 @@ import vn.sunvibe.survey.core.application.command.common.CorrectionInput;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
 import vn.sunvibe.survey.core.application.command.checklist.TakeOverChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReadOnlyException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
@@ -51,6 +55,8 @@ import vn.sunvibe.survey.core.domain.policy.checklist.CorrectedUnit;
 import vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -59,6 +65,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SPACE_1;
@@ -115,6 +122,204 @@ class SurveyChecklistCommandServiceSaveTest {
         assertPaths(() -> save(SALE_B, ChecklistGroup.IDENTIFICATION, 0L, g1, null),
                 "content.observedAddress.value.wardCode");
         assertEquals(List.of(), h.securityEvents.all());
+    }
+
+    /** The rules that need the body alone run before the transaction, so none is open while a body is checked. */
+    @Test
+    void save_refusedBody_beginsNoTransaction() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+        DimensionsContent bad = new DimensionsContent(List.of(new DimensionsSpace("bad", SourcedField.unknown(),
+                SourcedField.unknown(), SourcedField.unknown(), SourcedField.unknown(), null)));
+
+        assertPaths(() -> h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(),
+                ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, bad)), "content.spaces.0.spaceId");
+        assertPaths(() -> h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(),
+                ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, null)), "content");
+
+        assertEquals(List.of(), h.journal);
+    }
+
+    /**
+     * SV-444: the saves of every group share the sixty of the user, also a refused one and one that changes nothing.
+     * The next is refused before its body is read and before a transaction begins; another user still saves.
+     */
+    @Test
+    void save_pastTheLimitOfTheUser_isRefusedBeforeItsBodyIsRead() {
+        start(SALE_A);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
+        List<ChecklistGroup> groups = ChecklistGroup.stored();
+        // start() saved the identification
+        for (int i = 3; i < 60; i++) {
+            ChecklistGroup group = groups.get(i % groups.size());
+            assertPaths(() -> save(SALE_A, group, 0L, null, null), "content");
+        }
+        h.journalTransactions = true;
+        h.journal.clear();
+
+        for (ChecklistGroup group : groups) {
+            assertThrows(ChecklistRateLimitedException.class, () -> save(SALE_A, group, 0L, null, null));
+        }
+
+        assertEquals(List.of(), h.journal);
+        assertPaths(() -> save(SALE_B, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
+    }
+
+    /** SV-444: a save is in progress from before its body is read; the harness allows one for each user. */
+    @Test
+    void save_whileAnotherOfTheUserIsInProgress_isRefused() {
+        start(SALE_A);
+        List<DimensionsSpace> spaces = new AbstractList<>() {
+            @Override
+            public DimensionsSpace get(int index) {
+                assertThrows(ChecklistRateLimitedException.class, () -> save(SALE_A, ChecklistGroup.PARTS, 0L, null, null));
+                assertPaths(() -> save(SALE_B, ChecklistGroup.PARTS, 0L, null, null), "content");
+                h.journal.add("body:read");
+                return dimensions(SPACE_1).spaces().get(index);
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, new DimensionsContent(spaces), null);
+
+        assertTrue(h.journal.contains("body:read"));
+    }
+
+    /** SV-444: whatever becomes of a save, it is no longer in progress; the harness allows one for each user. */
+    @Test
+    void save_everyOutcome_endsTheSaveInProgress() {
+        start(SALE_A);
+
+        assertPaths(() -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
+        assertThrows(ChecklistNotFoundException.class, () -> h.commands.save(own(SALE_A), new SaveChecklistGroupCommand(
+                "01JUNKNOWNAAAAAAAAAAAAAAAA", ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, dimensions(SPACE_1))));
+        assertThrows(IllegalStateException.class, () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L,
+                new DimensionsContent(new AbstractList<>() {
+                    @Override
+                    public DimensionsSpace get(int index) {
+                        throw new IllegalStateException("unexpected");
+                    }
+
+                    @Override
+                    public int size() {
+                        return 1;
+                    }
+                }), null));
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
+    }
+
+    /** SV-452: a row held for too long ends the save, which may be sent again; the harness allows one in progress. */
+    @Test
+    void save_rowNotFreeInTime_isRefusedForLater_andTheSameSaveIsStoredAfterwards() {
+        start(SALE_A);
+        h.saveFailure = new CannotAcquireLockException("a row");
+        h.lockWaitEnded = true;
+
+        ChecklistRateLimitedException refused = assertThrows(ChecklistRateLimitedException.class,
+                () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null));
+
+        assertEquals(2, refused.getRetryAfterSeconds());
+        h.lockWaitEnded = false;
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+    }
+
+    /** SV-452: the bound of the whole save has the same answer. */
+    @Test
+    void save_notEndedInTime_isRefusedForLater_andTheSameSaveIsStoredAfterwards() {
+        start(SALE_A);
+        h.saveFailure = new QueryTimeoutException("cancelled");
+        h.boundReached = true;
+
+        ChecklistRateLimitedException refused = assertThrows(ChecklistRateLimitedException.class,
+                () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null));
+
+        assertEquals(2, refused.getRetryAfterSeconds());
+        assertTrue(h.ranWhenItFailed.compareTo(Duration.ofSeconds(5)) < 0, "the time of the transaction");
+        h.boundReached = false;
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+    }
+
+    /** SV-452: a deadlock, a serialization failure or anything else is not the end of a lock wait. */
+    @Test
+    void save_anotherFailureOfTheDatabase_isThrownAsItIs() {
+        start(SALE_A);
+        for (RuntimeException failure : List.of(new CannotAcquireLockException("deadlock"),
+                new PessimisticLockingFailureException("serialization"), new IllegalStateException("other"))) {
+            h.saveFailure = failure;
+
+            assertSame(failure, assertThrows(RuntimeException.class,
+                    () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null)));
+        }
+    }
+
+    /** SV-452: the limit comes before the first read, which locks the lead. */
+    @Test
+    void save_boundsItsLockWaitsFirst() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+
+        assertEquals(List.of("tx:begin", "lock-wait:bound"), h.journal.subList(0, 2));
+    }
+
+    /** The entries of a body are read for the check before the transaction begins, and stored within it. */
+    @Test
+    void save_bodyIsCheckedBeforeTheTransaction_andStoredWithinIt() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+        List<DimensionsSpace> spaces = new AbstractList<>() {
+            @Override
+            public DimensionsSpace get(int index) {
+                h.journal.add("body:read");
+                return dimensions(SPACE_1).spaces().get(index);
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+
+        h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(), ChecklistGroup.DIMENSIONS, 0L, Map.of(),
+                null, new DimensionsContent(spaces)));
+
+        List<String> journal = h.journal;
+        int begin = journal.indexOf("tx:begin");
+        assertTrue(journal.indexOf("body:read") >= 0 && journal.lastIndexOf("body:read") < begin, journal.toString());
+        assertEquals(1, journal.stream().filter("tx:begin"::equals).count(), journal.toString());
+        assertTrue(begin < journal.indexOf("lead:activity:CHECKLIST_SAVED"), journal.toString());
+        assertEquals(journal.size() - 1, journal.indexOf("tx:commit"), journal.toString());
+    }
+
+    /** The catalog is asked within the transaction; its refusals stand in one answer with those of the body. */
+    @Test
+    void save_identification_catalogRefusalJoinsThoseOfTheBody() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+        IdentificationContent placed = withAddress(new ObservedLocation("12 Bạch Đằng", "48", "99999", null, null));
+        IdentificationContent g1 = new IdentificationContent(placed.observedAddress(), "x".repeat(2001),
+                placed.propertyType(), placed.fit(), placed.rentalScope(), placed.spaces(), placed.otherPartsNote(),
+                "x".repeat(2001));
+
+        ChecklistValidationException refused = assertThrows(ChecklistValidationException.class,
+                () -> h.commands.save(own(SALE_A), new SaveChecklistGroupCommand(id(), ChecklistGroup.IDENTIFICATION, null,
+                        Map.of(), new CorrectionInput(" ", new BasisInput(today(), "Chủ nhà xác nhận")), g1)));
+
+        List<String> paths = refused.violations().stream().map(Violation::path).toList();
+        assertEquals(List.of("expectedVersion", "content.differenceNote", "content.generalNote", "correction.reason",
+                "content.observedAddress.value.wardCode"), paths);
+        assertEquals("tx:begin", h.journal.get(0), h.journal.toString());
     }
 
     /** spec 5.5: rules that need stored data never answer before the 404. */

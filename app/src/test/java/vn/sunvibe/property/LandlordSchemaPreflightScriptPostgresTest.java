@@ -13,7 +13,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +44,7 @@ import vn.sunvibe.auth.core.domain.model.user.enums.RoleName;
 class LandlordSchemaPreflightScriptPostgresTest {
 
 	private static final Path SCRIPT = Path.of("..", "scripts", "ops", "landlord-schema-preflight.sql");
+	private static final Path RUNBOOK = Path.of("..", "scripts", "ops", "README.md");
 	private static final List<String> CHECKS = List.of("properties", "property_ownerships", "inventory_owner_proofs",
 			"inventory_access_logs", "unvalidated_constraints", "invalid_indexes", "owner_rows_disagree",
 			"staff_without_phone");
@@ -73,6 +77,19 @@ class LandlordSchemaPreflightScriptPostgresTest {
 		assertEquals(CHECKS, List.copyOf(counts.keySet()));
 		assertEquals(0, counts.get("unvalidated_constraints"));
 		assertEquals(0, counts.get("invalid_indexes"));
+	}
+
+	/** Section 7 of the runbook times the read of staff phones, so both halves name the roles that the read asks for. */
+	@Test
+	void staffPhoneReadOfTheRunbook_namesEveryStaffRole() throws Exception {
+		String runbook = Files.readString(RUNBOOK);
+		String fromEntry = runbook.substring(runbook.indexOf("- **The staff phone read"));
+		String entry = fromEntry.substring(0, fromEntry.indexOf("\n- **"));
+		List<Set<String>> roles = Pattern.compile("r\\.name IN \\(([^)]*)\\)").matcher(entry).results()
+				.map(list -> Set.of(list.group(1).replaceAll("[\\s']", "").split(","))).toList();
+
+		Set<String> staff = RoleName.STAFF.stream().map(RoleName::name).collect(Collectors.toSet());
+		assertEquals(List.of(staff, staff), roles);
 	}
 
 	@Test

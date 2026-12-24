@@ -42,14 +42,14 @@ public class CompletedIntakeService implements CompletedIntakeUseCase {
             return Optional.empty();
         }
         String propertyId = row.getResultPropertyId();
-        String ownerIdOrNull = inventory.property(propertyId).map(InventoryReadRepository.PropertyFacts::ownerId)
-                .orElse(null);
-        List<CompletedIntakeView.OwnershipHolding> holdings = inventory.holdingsOn(propertyId,
-                        IntakeCommandSupport.today(now)).stream()
+        Optional<InventoryReadRepository.PropertyFacts> property = inventory.property(propertyId);
+        List<InventoryReadRepository.HoldingFacts> held = inventory.holdingsOn(propertyId, IntakeCommandSupport.today(now));
+        List<CompletedIntakeView.OwnershipHolding> holdings = held.stream()
                 .map(holding -> new CompletedIntakeView.OwnershipHolding(holding.userId(), holding.relationType(),
-                        holding.verificationState()))
+                        holding.verificationState(), IntakeOwners.published(holding.owner())))
                 .toList();
-        return Optional.of(new CompletedIntakeView(row.getId(), propertyId, readiness.view(state, now), ownerIdOrNull,
-                holdings));
+        return Optional.of(new CompletedIntakeView(row.getId(), propertyId, readiness.view(state, now),
+                property.map(InventoryReadRepository.PropertyFacts::ownerId).orElse(null), holdings,
+                property.map(found -> IntakeOwners.published(IntakeOwners.ownerOf(found, held))).orElse(null)));
     }
 }

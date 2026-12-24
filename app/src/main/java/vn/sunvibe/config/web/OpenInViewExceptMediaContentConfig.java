@@ -10,12 +10,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import vn.sunvibe.shared.web.MediaContentPaths;
 
 /**
- * Open-in-view for every endpoint except the two survey photo content streams (survey-media spec A-13) and the endpoints
- * E05 to E07 add (ADR-012 decision 8: each path pattern is listed in this class, with a test, in the change that adds
- * the endpoint). With {@code spring.jpa.open-in-view=false} this interceptor gives every other endpoint today's
- * behaviour, while no EntityManager, and so no pooled connection, is bound while a content body or variant streams, and
- * an excluded read loads everything it returns inside its own transaction. Turning open-in-view off for the whole
- * server is a separate decision.
+ * Open-in-view for every endpoint except the two survey photo content streams (survey-media spec A-13), the group saves
+ * of a survey checklist and the endpoints E05 to E07 add (ADR-012 decision 8: each path pattern is listed in this
+ * class, with a test, in the change that adds the endpoint). With {@code spring.jpa.open-in-view=false} this
+ * interceptor gives every other endpoint today's behaviour, while no EntityManager, and so no pooled connection, is
+ * bound while a content body or variant streams or the body of a checklist save is checked, and an excluded endpoint
+ * loads everything it returns inside its own transaction. Turning open-in-view off for the whole server is a separate
+ * decision.
  */
 @Configuration(proxyBeanMethods = false)
 public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
@@ -103,6 +104,13 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 	/** The anonymous listing report (listing-detail E07-S2 spec E07S2-D13). */
 	static final String PUBLIC_LISTING_REPORTS_PATTERN = "/api/v1/public/listing-reports";
 
+	/**
+	 * The seven group saves of a survey checklist: their body is checked before their transaction begins, which needs no
+	 * connection.
+	 */
+	static final String SURVEY_CHECKLIST_GROUP_PATTERN = "/api/v1/staff/survey-checklists/*/"
+			+ "{group:identification|parts|dimensions|condition|safety|amenities|terms}";
+
 	private final EntityManagerFactory entityManagerFactory;
 
 	public OpenInViewExceptMediaContentConfig(EntityManagerFactory entityManagerFactory) {
@@ -127,6 +135,6 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 						BROKERAGE_AGREEMENT_CANCELLATION_PATTERN, BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN,
 						LISTINGS_PATTERN, LISTING_PATTERN,
 						LISTINGS_BY_AGREEMENT_PATTERN, LISTING_SUBRESOURCES_PATTERN, PUBLIC_LISTING_PATTERN,
-						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN);
+						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN, SURVEY_CHECKLIST_GROUP_PATTERN);
 	}
 }

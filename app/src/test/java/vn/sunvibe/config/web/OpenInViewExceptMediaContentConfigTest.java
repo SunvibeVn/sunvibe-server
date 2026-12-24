@@ -41,6 +41,21 @@ class OpenInViewExceptMediaContentConfigTest {
 		}
 	}
 
+	/** The seven group saves of a checklist read their body with no EntityManager bound; the paths beside them keep it. */
+	@Test
+	void checklistGroupSaves_haveNoEntityManagerBound() {
+		MappedInterceptor openInView = openInView();
+		String checklist = "/api/v1/staff/survey-checklists/01JCHECKLIST00000000000000";
+
+		for (String group : List.of("identification", "parts", "dimensions", "condition", "safety", "amenities", "terms")) {
+			assertFalse(openInView.matches(request("PUT", checklist + "/" + group)), group);
+		}
+		for (String other : List.of("", "/media", "/submission", "/decision", "/revisions", "/takeovers", "/takeovers/1",
+				"/requalification")) {
+			assertTrue(openInView.matches(request("GET", checklist + other)), other);
+		}
+	}
+
 	@Test
 	void intakeBlock_keepsOpenInView() {
 		MappedInterceptor openInView = openInView();

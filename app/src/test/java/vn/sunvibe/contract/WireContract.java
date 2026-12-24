@@ -32,7 +32,8 @@ import tools.jackson.databind.json.JsonMapper;
  * The committed contract as a check of one answer (contract-wire spec 4.3). It finds the operation by method and path, the
  * response by status under {@code application/json} or a wildcard, and validates the body with the OpenAPI 3.1 dialect,
  * format assertions on. A fault names where and which rule, never a message or a value, because a message can quote the
- * body. The exceptions of the spec run in its order; there are no others.
+ * body. The exceptions of the spec run in its order; the one since is 406 beside 405 and 415
+ * ([DEL-5], 2026-12-24).
  */
 final class WireContract {
 
@@ -54,7 +55,7 @@ final class WireContract {
 	private static final Set<String> METHODS = Set.of("get", "put", "post", "delete", "options", "head", "patch", "trace");
 	private static final List<String> JSON_MEDIA_TYPES = List.of("application/json", "*/*");
 	/** Framework refusals and injected failures; a status the operation lists is checked like any other. */
-	private static final Set<Integer> UNCHECKED_WHEN_NOT_LISTED = Set.of(405, 415, 500);
+	private static final Set<Integer> UNCHECKED_WHEN_NOT_LISTED = Set.of(405, 406, 415, 500);
 	private static final byte[] CORS_REFUSAL = "Invalid CORS request".getBytes(StandardCharsets.UTF_8);
 	private static final Pattern BINARY_READ = Pattern.compile(
 			"^/api/v1/staff/(survey-media/[^/]+|listings/[^/]+/photos/[^/]+)/content/[^/]+$");

@@ -1,5 +1,6 @@
 package vn.sunvibe.survey.core.presentation.filter;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -9,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
@@ -66,6 +68,37 @@ class MediaJsonBodyLimitFilterTest {
 
         InputStream body = ((HttpServletRequest) chain.getRequest()).getInputStream();
         assertThrows(MediaBodyTooLargeException.class, body::readAllBytes);
+    }
+
+    /** The size is answered before the content (survey-media spec A-11), so a reader that stops early learns it too. */
+    @Test
+    void bodyWithoutLength_overLimit_failsAtTheFirstRead() throws Exception {
+        for (int read = 0; read < 2; read++) {
+            InputStream body = throughFilter(new byte[16 * 1024 + 1]);
+            byte[] one = new byte[1];
+            if (read == 0) {
+                assertThrows(MediaBodyTooLargeException.class, body::read);
+            } else {
+                assertThrows(MediaBodyTooLargeException.class, () -> body.read(one, 0, 1));
+            }
+            assertThrows(MediaBodyTooLargeException.class, body::read, "and stays refused");
+        }
+    }
+
+    @Test
+    void bodyWithoutLength_upToTheLimit_isReadWhole() throws Exception {
+        for (int size : List.of(0, 1, 16 * 1024)) {
+            byte[] sent = new byte[size];
+            new Random(size).nextBytes(sent);
+
+            assertArrayEquals(sent, throughFilter(sent).readAllBytes(), "size " + size);
+        }
+    }
+
+    private InputStream throughFilter(byte[] sent) throws Exception {
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(chunked(CREATE, "application/json", sent), new MockHttpServletResponse(), chain);
+        return ((HttpServletRequest) chain.getRequest()).getInputStream();
     }
 
     @Test

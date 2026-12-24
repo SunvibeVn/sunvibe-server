@@ -3,7 +3,9 @@ package vn.sunvibe.property.core.domain.repository;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -22,6 +24,12 @@ public interface LandlordPartyDomainRepository {
     boolean insertIfAbsent(LandlordParty party);
 
     Optional<LandlordParty> findById(LandlordPartyId id);
+
+    /**
+     * What the standing of each of these records is read from, in one statement and in no order; an unknown id is left out, and
+     * an empty input reads nothing.
+     */
+    List<LandlordStandingFacts> findStandings(Collection<LandlordPartyId> ids);
 
     /** The row under a FOR NO KEY UPDATE lock, read after the lock is taken (paper-owner spec 6.1). */
     Optional<LandlordParty> lockById(LandlordPartyId id);

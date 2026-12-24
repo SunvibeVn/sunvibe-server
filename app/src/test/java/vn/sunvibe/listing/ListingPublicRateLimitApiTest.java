@@ -55,14 +55,24 @@ class ListingPublicRateLimitApiTest {
 		assertEquals("RATE_LIMITED", JSON.readTree(limited.body()).path("code").asString());
 		long retryAfter = Long.parseLong(limited.headers().firstValue("Retry-After").orElse("0"));
 		assertTrue(retryAfter >= 1, "Retry-After " + retryAfter);
+
+		// The filter's answer has one form, whatever the request accepts
+		HttpResponse<String> noJsonAccepted = null;
+		for (int i = 0; i < 10 && (noJsonAccepted == null || noJsonAccepted.statusCode() != 429); i++) {
+			noJsonAccepted = get("Accept", "text/html");
+		}
+		assertEquals(429, noJsonAccepted.statusCode());
+		assertEquals("RATE_LIMITED", JSON.readTree(noJsonAccepted.body()).path("code").asString());
 	}
 
-	private HttpResponse<String> get() throws Exception {
-		HttpRequest request = HttpRequest.newBuilder(
+	private HttpResponse<String> get(String... headers) throws Exception {
+		HttpRequest.Builder request = HttpRequest.newBuilder(
 						URI.create("http://localhost:" + port + "/api/v1/public/listings/TD-2345-6789"))
 				.timeout(Duration.ofSeconds(30))
-				.GET()
-				.build();
-		return client.send(request, HttpResponse.BodyHandlers.ofString());
+				.GET();
+		if (headers.length > 0) {
+			request.headers(headers);
+		}
+		return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
 	}
 }

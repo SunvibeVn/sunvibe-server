@@ -24,6 +24,7 @@ import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeUseCas
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeView;
 import vn.sunvibe.property.core.application.usecase.intake.CompletedIntakeView.OwnershipHolding;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnerView;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipView;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
@@ -202,8 +203,9 @@ class CompletedIntakePostgresTest extends IntakeApiTestBase {
 		List<OwnershipHolding> holdings = completedIntakes.latest(done.leadId()).orElseThrow().holdings();
 
 		List<OwnershipHolding> expected = Stream.of(
-						new OwnershipHolding(done.owner().userId(), "OWNER", "REJECTED"),
-						new OwnershipHolding(d, "AUTHORIZED_REPRESENTATIVE", "UNVERIFIED"))
+						new OwnershipHolding(done.owner().userId(), "OWNER", "REJECTED",
+								PropertyOwnerView.user(done.owner().userId())),
+						new OwnershipHolding(d, "AUTHORIZED_REPRESENTATIVE", "UNVERIFIED", PropertyOwnerView.user(d)))
 				.sorted(HOLDING_ORDER).toList();
 		assertEquals(expected, holdings);
 	}
@@ -220,8 +222,8 @@ class CompletedIntakePostgresTest extends IntakeApiTestBase {
 		String d = ids.generateId();
 		ownershipRow(id, d, "CO_OWNER", LocalDate.of(2026, 1, 1), null);
 
-		List<HoldingFacts> expected = Stream.of(new HoldingFacts(a, "OWNER", "UNVERIFIED"),
-						new HoldingFacts(d, "CO_OWNER", "UNVERIFIED"))
+		List<HoldingFacts> expected = Stream.of(new HoldingFacts(a, "OWNER", "UNVERIFIED", null),
+						new HoldingFacts(d, "CO_OWNER", "UNVERIFIED", null))
 				.sorted(Comparator.comparing(HoldingFacts::userId).thenComparing(HoldingFacts::relationType)).toList();
 		assertEquals(expected, inventory.holdingsOn(id, day));
 	}
@@ -287,6 +289,7 @@ class CompletedIntakePostgresTest extends IntakeApiTestBase {
 		assertEquals(view.propertyId(), only.propertyId());
 		assertEquals(view.ownerIdOrNull(), only.ownerIdOrNull());
 		assertEquals(view.holdings().stream().map(holding -> new PropertyOwnershipView.Holding(holding.userId(),
-				holding.relationType(), holding.verificationState())).toList(), only.holdings());
+				holding.relationType(), holding.verificationState(), PropertyOwnerView.user(holding.userId()))).toList(),
+				only.holdings());
 	}
 }

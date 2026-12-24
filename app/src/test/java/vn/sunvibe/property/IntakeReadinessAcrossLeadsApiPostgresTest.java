@@ -23,6 +23,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
@@ -379,6 +380,22 @@ class IntakeReadinessAcrossLeadsApiPostgresTest extends IntakeApiTestBase {
 		assertAllUsable(pair.second().leadId());
 	}
 
+	/**
+	 * Pin (property-create paper-owner): a later confirmation that no result names ends no withdrawal; the restoration that
+	 * puts it on the result does.
+	 */
+	@Test
+	void laterConfirmationNoResultNames_keepsTheWithdrawal() throws Exception {
+		Pair pair = housePair();
+		withdrawn(pair);
+
+		reproved(pair.first().leadId(), pair.owner());
+
+		assertAllStopped(pair.second().leadId(), "PROPERTY_STOP");
+		restore(pair.first().leadId());
+		assertAllUsable(pair.second().leadId());
+	}
+
 	/** Spec SV215-D3 (d) revision 4: a closure is no confirmation again; the owner's later confirmed result of P is. */
 	@Test
 	void otherLeadClosedAfterWithdrawal_endsOnTheOwnersLaterConfirmedResult() throws Exception {
@@ -446,11 +463,11 @@ class IntakeReadinessAcrossLeadsApiPostgresTest extends IntakeApiTestBase {
 		ownershipRow(id, ids.generateId(), "CO_OWNER", LocalDate.of(2026, 1, 1), null);
 		ownership(id, a);
 
-		assertEquals(List.of(a), inventory.currentOwnerIds(id, day));
+		assertEquals(List.of(a), inventory.currentOwners(id, day).stream().map(OwnerRef::id).toList());
 
 		String e = ids.generateId();
 		ownership(id, e);
-		assertEquals(Stream.of(a, e).sorted().toList(), inventory.currentOwnerIds(id, day));
+		assertEquals(Stream.of(a, e).sorted().toList(), inventory.currentOwners(id, day).stream().map(OwnerRef::id).toList());
 	}
 
 	private void ownershipRow(String propertyId, String userId, String relation, LocalDate from, LocalDate toOrNull) {
