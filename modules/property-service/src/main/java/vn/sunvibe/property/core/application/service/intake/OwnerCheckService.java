@@ -137,7 +137,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     /** property-create intake spec 4.6 step 6: the limit reads REFUSED only, so a proof that merely died after a start does not stop this manager. */
     private void requireNoRefusalBy(IntakeActor actor, String leadId) {
         boolean refusedBefore = proofs.findByLeadId(leadId).stream()
-                .anyMatch(proof -> proof.getOwnerCheck() == OwnerCheckState.REFUSED
+                .anyMatch(proof -> !proof.isPaper() && proof.getOwnerCheck() == OwnerCheckState.REFUSED
                         && actor.userId().equals(proof.getOwnerCheckByUserId()));
         if (refusedBefore) {
             throw new IntakeRefusedException(IntakeError.OWNER_CHECK_NOT_ALLOWED);
@@ -145,7 +145,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     }
 
     private static void requireLiveProof(IntakeState state, Set<OwnerCheckState> allowed) {
-        if (state.currentOrNull() == null || !state.proofLive() || !allowed.contains(state.proofOrNull().getOwnerCheck())) {
+        if (state.currentOrNull() == null || !state.accountProofLive() || !allowed.contains(state.proofOrNull().getOwnerCheck())) {
             throw new IntakeRefusedException(IntakeError.INTAKE_STATE);
         }
     }
@@ -188,7 +188,8 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     }
 
     private List<OwnerCheckContext.Refusal> refusals(String leadId) {
-        return proofs.findByLeadId(leadId).stream().filter(item -> item.getOwnerCheck() == OwnerCheckState.REFUSED)
+        return proofs.findByLeadId(leadId).stream()
+                .filter(item -> !item.isPaper() && item.getOwnerCheck() == OwnerCheckState.REFUSED)
                 .map(item -> new OwnerCheckContext.Refusal(item.getOwnerCheckAt(), item.getOwnerCheckBasis())).toList();
     }
 }

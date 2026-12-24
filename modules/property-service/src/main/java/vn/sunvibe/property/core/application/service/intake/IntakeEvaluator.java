@@ -76,6 +76,7 @@ public class IntakeEvaluator {
         OwnerRequest latestRequest = null;
         OwnerProof proof = null;
         boolean proofLive = false;
+        boolean onPaper = false;
         IntakeStatus effective = null;
         List<CaseFacts> caseFacts = List.of();
         List<Reading> readings = List.of();
@@ -85,6 +86,7 @@ public class IntakeEvaluator {
             latestRequest = ofRow.isEmpty() ? null : ofRow.getLast();
             proof = proofs.findInForce(current.getId()).orElse(null);
             proofLive = proofLive(proof, current);
+            onPaper = onPaper(current, proof);
             caseFacts = caseFacts(current);
             readings = caseFacts.stream().map(facts -> readingFor(current.getId(), facts)).toList();
             List<CaseFacts> waitingOnThisRow = caseFacts.stream()
@@ -102,13 +104,22 @@ public class IntakeEvaluator {
                 source.map(IntakeEvaluator::scope).orElse(null),
                 reconciliationRequired(latestCompleted, rows, marks), wholeLeadRestricted(ofLead)));
         return new IntakeState(lead, source, marks, rows, sourceFacts, current, effective, latestRequest, proof, proofLive,
-                caseFacts, readings, forced, latestCompleted, ofLead, gate);
+                onPaper, caseFacts, readings, forced, latestCompleted, ofLead, gate);
     }
 
     /** The open rows of the lead whose source died: the next accepted command abandons them (property-create intake spec 4.1). */
     public List<InventoryIntake> deadOpenRows(IntakeState state) {
         return state.rows().stream().filter(row -> row.getStatus().isOpen()
                 && !CurrentRowPolicy.sourceLive(row, state.sourceFacts())).toList();
+    }
+
+    /** {@link IntakeState#onPaper}; the proof that a completed row names is read only when none is in force. */
+    private boolean onPaper(InventoryIntake row, OwnerProof inForceOrNull) {
+        if (inForceOrNull != null) {
+            return inForceOrNull.isPaper();
+        }
+        return row.getStatus() == IntakeStatus.COMPLETED && row.getProofId() != null
+                && proofs.findById(row.getProofId()).filter(OwnerProof::isPaper).isPresent();
     }
 
     /** I-3: in force, on what this row stands on now, and its owner's counter has not moved since. */

@@ -24,6 +24,8 @@ import java.util.Optional;
  * @param effectiveOrNull   its effective status; null reads as none
  * @param proofOrNull       the proof of the current row neither withdrawn nor voided
  * @param proofLive         that proof is live (I-3, D5-10)
+ * @param onPaper           the current row stands on evidence on paper: that proof is paper, or, on a completed row with none
+ *                          in force, the proof that the row names
  * @param cases             the cases of the current row on its scope
  * @param readings          how each of them reads for that row, in the same order
  * @param forcedPropertyId  the property a SAME_ASSET decision binds this row to
@@ -32,12 +34,18 @@ import java.util.Optional;
 public record IntakeState(IntakeLead lead, Optional<IntakeSource> source, List<IntakeSource.MarkedRevision> marks,
                           List<InventoryIntake> rows, SourceFacts sourceFacts, InventoryIntake currentOrNull,
                           IntakeStatus effectiveOrNull, OwnerRequest latestRequestOrNull, OwnerProof proofOrNull,
-                          boolean proofLive, List<CaseFacts> cases, List<Reading> readings,
+                          boolean proofLive, boolean onPaper, List<CaseFacts> cases, List<Reading> readings,
                           Optional<String> forcedPropertyId, InventoryIntake latestCompletedOrNull,
                           List<IntakeSuspension> suspensions, List<GateReason> gateReasons) {
 
+    /** The live proof is an account's: what the commands of an account's confirmation and check work on. */
+    public boolean accountProofLive() {
+        return proofLive && !proofOrNull.isPaper();
+    }
+
+    /** The account's own confirmation, checked. */
     public boolean checkDone() {
-        return proofLive && proofOrNull.getOwnerCheck() == OwnerCheckState.DONE;
+        return accountProofLive() && proofOrNull.getOwnerCheck() == OwnerCheckState.DONE;
     }
 
     /** The version a client must name; null with no current row (property-create intake spec 4.1). */

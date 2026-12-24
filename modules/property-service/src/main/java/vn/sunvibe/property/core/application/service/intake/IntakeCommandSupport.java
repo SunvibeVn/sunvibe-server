@@ -196,9 +196,13 @@ public class IntakeCommandSupport {
         proofs.findInForce(intakeId).ifPresent(proof -> voidProof(proof, now));
     }
 
+    /** The snapshot of the proof's request goes with it; evidence on paper has no request. */
     public void voidProof(OwnerProof proof, Instant now) {
         proof.voidNow(now);
         proofs.save(proof);
+        if (proof.isPaper()) {
+            return;
+        }
         requests.findById(proof.getRequestId()).ifPresent(request -> {
             request.clearSnapshot();
             requests.save(request);
