@@ -7,7 +7,9 @@ import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadPropertyType;
@@ -19,9 +21,11 @@ import vn.sunvibe.acquisition.core.presentation.dto.request.OwnerIntakeRequest.C
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -183,6 +187,44 @@ class OwnerIntakeRequestValidationTest {
         assertEquals(Set.of("email"), fields);
     }
 
+    /** The message of an address of up to 254 characters that is refused, whichever rule refuses it. */
+    @Test
+    void validate_malformedEmail_reportsTheFormatMessage() {
+        for (String email : List.of("lan", "lan@", "@b.vn", "a@b", "a b@c.vn", "a@b c.vn", ".a@b.vn", "a@-b.vn",
+                "a@b..vn", "a@b.vn.", "a".repeat(65) + "@b.vn", "a@" + "b".repeat(64) + ".vn",
+                "a@" + "\u00E9".repeat(200) + ".vn")) {
+            assertEquals(Set.of("Email is not a valid email address."),
+                    messagesOn("email", VALIDATOR.validate(valid().with(x -> x.email = email).build())), email);
+        }
+    }
+
+    @Test
+    void validate_unusualButWellFormedEmail_isAccepted() {
+        for (String email : List.of("", "\"lan nguyen\"@b.vn", "l\u00E0n@b.vn", "lan@b\u00E9.vn", "lan@\u0111\u00E0.vn",
+                "a@1.2.3.4", "a".repeat(64) + "@b.vn", "a@" + "b".repeat(63) + ".vn")) {
+            assertEquals(Set.of(), fields(valid().with(x -> x.email = email).build()), email);
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("longEmails")
+    void validate_longEmail_reportsEmail(String shape, String email, String message) {
+        Set<ConstraintViolation<OwnerIntakeRequest>> violations =
+                VALIDATOR.validate(valid().with(x -> x.email = email).build());
+
+        assertEquals(Set.of("email"), pathsOf(violations), shape);
+        assertEquals(Set.of(message), messagesOn("email", violations), shape);
+    }
+
+    static Stream<Arguments> longEmails() {
+        String tooLong = "Email must be at most 254 characters.";
+        return Stream.of(
+                Arguments.of("many labels", "a@a" + ".a".repeat(500_000), tooLong),
+                Arguments.of("one long label", "a@" + "\u00E9".repeat(2_000) + ".vn", tooLong),
+                Arguments.of("one label of wide characters", "a@" + "\u3307".repeat(240) + ".vn",
+                        "Email is not a valid email address."));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"a@.b.vn", "a@b..vn", "a@b.vn.", "a@b.", "a@.vn", "a@b@c.vn"})
     void validate_emailWithAnEmptyDomainLabel_reportsEmail(String email) {
@@ -190,7 +232,8 @@ class OwnerIntakeRequestValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"lan@example.com", "lan.nguyen@mail.example.com.vn", "a@b.vn", "a+b@c-d.vn"})
+    @ValueSource(strings = {"lan@example.com", "lan.nguyen@mail.example.com.vn", "a@b.vn", "a+b@c-d.vn",
+            "a@b.c.d.e.f.vn"})
     void validate_emailWithDottedDomain_isAccepted(String email) {
         assertEquals(Set.of(), fields(valid().with(x -> x.email = email).build()));
     }

@@ -73,8 +73,8 @@ public class OwnerLeadResponseConverter {
         return new LeadActivityResponse(activity.type(), activity.actorUserId(), activity.actorName(),
                 activity.fromStatus(), activity.toStatus(), activity.fromAssigneeId(), activity.fromAssigneeName(),
                 activity.toAssigneeId(), activity.toAssigneeName(), activity.note(), activity.nextActionAt(),
-                activity.occurredAt(), activity.referenceId(), activity.referenceNo(),
-                activity.referenceDetail());
+                activity.completedNextActionAt(), activity.occurredAt(), activity.referenceId(),
+                activity.referenceNo(), activity.referenceDetail());
     }
 
     private static OwnerLeadDetailResponse.IntentChangeResponse toIntentChange(IntentChangeView change) {

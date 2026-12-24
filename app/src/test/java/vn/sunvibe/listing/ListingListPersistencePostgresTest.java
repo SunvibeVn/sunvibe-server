@@ -97,8 +97,9 @@ class ListingListPersistencePostgresTest {
 		for (String id : mine) {
 			insertListingRow(id, "UNPUBLISHED", ids.generateId(), now());
 		}
-		// above every fixture and below any fixed test id another class may have left
-		String ceiling = ids.generateId();
+		// the highest id of the newest fixture's millisecond (the first ten characters): above every fixture and below any
+		// fixed test id another class may have left; a generated id can fall into that millisecond with a lower random part
+		String ceiling = mine.get(3).substring(0, 10) + "Z".repeat(16);
 
 		List<String> all = candidateIds(tx(() -> listings.findListCandidates(ListingListCriteria.NONE, null, ALL)));
 

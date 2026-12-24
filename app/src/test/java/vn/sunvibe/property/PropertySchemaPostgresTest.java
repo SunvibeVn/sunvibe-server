@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -125,6 +126,34 @@ class PropertySchemaPostgresTest {
 
 		assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM properties WHERE id = ? AND intake_id IS NULL",
 				Integer.class, row.get("id")));
+	}
+
+	/** property-create BR-22: an ownership row always names its owner, whatever refuses the gap. */
+	@Test
+	void schema_ownershipOfNobody_refused() {
+		OffsetDateTime now = OffsetDateTime.of(2026, 11, 6, 9, 0, 0, 0, ZoneOffset.UTC);
+		Map<String, Object> row = new LinkedHashMap<>();
+		row.put("id", id("OWNS"));
+		row.put("property_id", insertLegacy());
+		row.put("relation_type", "OWNER");
+		row.put("verification_state", "UNVERIFIED");
+		row.put("valid_from", now.toLocalDate());
+		row.put("created_at", now);
+
+		SQLException refusal = failureOf(() -> insert("property_ownerships", row));
+
+		assertTrue(Set.of("23502", "23514").contains(refusal.getSQLState()), refusal.getMessage());
+	}
+
+	/** property-create BR-22: a property that no intake made always has a user as its owner, whatever refuses the gap. */
+	@Test
+	void schema_propertyWithoutIntakeAndOwner_refused() {
+		Map<String, Object> row = legacyProperty();
+		row.remove("owner_id");
+
+		SQLException refusal = failureOf(() -> insert("properties", row));
+
+		assertTrue(Set.of("23502", "23514").contains(refusal.getSQLState()), refusal.getMessage());
 	}
 
 	@Test
@@ -326,6 +355,15 @@ class PropertySchemaPostgresTest {
 			return;
 		}
 		fail("the statement was accepted; expected " + constraint);
+	}
+
+	private static SQLException failureOf(Runnable statement) {
+		try {
+			statement.run();
+		} catch (DataAccessException e) {
+			return sqlCause(e);
+		}
+		return fail("the statement was accepted");
 	}
 
 	private static SQLException sqlCause(DataAccessException e) {

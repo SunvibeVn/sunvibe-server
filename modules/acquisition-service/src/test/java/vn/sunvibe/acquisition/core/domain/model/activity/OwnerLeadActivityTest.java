@@ -100,7 +100,7 @@ class OwnerLeadActivityTest {
     @Test
     void load_detailWithoutReference_isRefused() {
         assertThrows(IllegalArgumentException.class, () -> OwnerLeadActivity.load(7L, LEAD,
-                OwnerLeadActivityType.CHECKLIST_SAVED, ACTOR, null, null, null, null, null, null, AT, null, null,
-                "DIMENSIONS"));
+                OwnerLeadActivityType.CHECKLIST_SAVED, ACTOR, null, null, null, null, null, null, null, AT, null,
+                null, "DIMENSIONS"));
     }
 }

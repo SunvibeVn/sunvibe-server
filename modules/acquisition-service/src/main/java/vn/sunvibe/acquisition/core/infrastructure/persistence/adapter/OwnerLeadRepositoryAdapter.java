@@ -1,10 +1,12 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.adapter;
 
+import jakarta.persistence.criteria.Expression;
+import jakarta.persistence.criteria.Path;
+import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.acquisition.core.domain.model.lead.LeadCycle;
@@ -166,11 +168,33 @@ public class OwnerLeadRepositoryAdapter implements OwnerLeadDomainRepository {
         if ((long) page * size > Integer.MAX_VALUE) {
             return new PageResult<>(List.of(), page, size, jpaRepository.count(filters));
         }
-        // The id breaks the tie between leads created at the same instant, so the pages never overlap
-        Page<OwnerLeadEntity> found = jpaRepository.findAll(filters,
-                PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+        Page<OwnerLeadEntity> found = jpaRepository.findAll(filters.and(overdueFirst(criteria.overdueAsOf())),
+                PageRequest.of(page, size));
         return new PageResult<>(found.getContent().stream().map(mapper::toDomain).toList(), page, size,
                 found.getTotalElements());
+    }
+
+    /**
+     * No filter, only the order (acquisition-owner-lead-queue-ui DS-D7): the overdue leads, the longest overdue first,
+     * then the others, newest first. An overdue lead leaves its created time out, so two with one next action time
+     * stand by id, like two leads created at the same instant; so the pages of one moment never overlap. A
+     * {@code Sort} cannot say this; the page request has none, or it would replace this order.
+     */
+    private static Specification<OwnerLeadEntity> overdueFirst(Instant asOf) {
+        return (root, query, cb) -> {
+            // The same specification builds the count query, which has no order
+            if (query != null && query.getResultType() == OwnerLeadEntity.class) {
+                Path<Instant> nextActionAt = root.get("nextActionAt");
+                Path<Instant> createdAt = root.get("createdAt");
+                Predicate overdue = cb.lessThanOrEqualTo(nextActionAt, asOf);
+                Expression<Instant> none = cb.nullLiteral(Instant.class);
+                query.orderBy(cb.asc(cb.<Integer>selectCase().when(overdue, 0).otherwise(1)),
+                        cb.asc(cb.<Instant>selectCase().when(overdue, nextActionAt).otherwise(none)),
+                        cb.desc(cb.<Instant>selectCase().when(overdue, none).otherwise(createdAt)),
+                        cb.desc(root.get("id")));
+            }
+            return null;
+        };
     }
 
     private static List<OwnerLeadStatus> openStatuses() {
