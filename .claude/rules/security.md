@@ -44,7 +44,9 @@ paths:
 - Secrets come from env vars only (${...} placeholders). Never add a literal secret to application*.yml. The dev-only
   values of `application-dev.yml` and `application-test.yml` are the exception: `DeployConfigGuard` refuses them outside
   the profiles dev, test and lan. A new required key goes into its `KEYS`, and a new dev or test value of a key into its
-  fingerprints (`DeployConfigGuardTest` is red otherwise). A refusal names the variable, never its value.
+  fingerprints (`DeployConfigGuardTest` is red otherwise). No two of these keys, nor a key and the database password,
+  hold one value, except that the listing report key may equal the acquisition key; the guard refuses it. A refusal names the
+  variable, never its value.
 - OTPs compared in Java use MessageDigest.isEqual; passwords go through PasswordEncoder. A new high-entropy token is
   stored hashed and found by its hash, as refresh, registration and password reset tokens are. A stored one-time code
   goes through OtpHasher (keyed HMAC, AUTH_OTP_HASH_KEY): a plain hash of six digits falls to a reader of the table.

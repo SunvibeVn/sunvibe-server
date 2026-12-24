@@ -204,6 +204,90 @@ class DeployConfigGuardTest {
 				.contains(requiredVariables()));
 	}
 
+	// ==================== one value for one variable ====================
+
+	/** Any two of them: each names both and holds neither value. */
+	@Test
+	void oneValueInTwoVariables_refused_namesBoth() throws IOException {
+		List<String> variables = new ArrayList<>(keyVariables());
+		variables.add(DB_PASSWORD);
+		for (String first : variables) {
+			for (String second : variables.subList(variables.indexOf(first) + 1, variables.size())) {
+				if (first.equals("ACQUISITION_HASH_KEY") && second.equals("LISTING_REPORT_HASH_KEY")) {
+					continue;
+				}
+				String shared = randomKey(32);
+				assertThatThrownBy(() -> check(with(with(generated(), first, shared), second, shared), "prod"))
+						.as(first + " and " + second).isInstanceOf(IllegalStateException.class)
+						.hasMessageContaining(first + " (").hasMessageContaining(second + " (")
+						.hasMessageContaining("the same value")
+						.satisfies(refusal -> assertThat(refusal.getMessage().contains(shared)).as("holds the value").isFalse());
+			}
+		}
+	}
+
+	/** The bytes count, not how they are written. */
+	@Test
+	void oneKeyWrittenInTwoWays_refused() throws IOException {
+		byte[] shared = random(32);
+		String key = Base64.getEncoder().encodeToString(shared);
+
+		assertThatThrownBy(() -> check(with(with(generated(), "JWT_SECRET", key), "ACQUISITION_HASH_KEY",
+				key.replace("=", "")), "prod")).hasMessageContaining("JWT_SECRET (").hasMessageContaining("ACQUISITION_HASH_KEY (");
+
+		String password = HexFormat.of().formatHex(random(24));
+		assertThatThrownBy(() -> check(with(with(generated(), DB_PASSWORD, password), "JWT_SECRET",
+				Base64.getEncoder().encodeToString(password.getBytes(StandardCharsets.UTF_8))), "prod"))
+				.as("a key made of the password").hasMessageContaining("JWT_SECRET (").hasMessageContaining("DB_PASSWORD (");
+	}
+
+	/** One line for one value, whatever the number of variables that hold it. */
+	@Test
+	void oneValueInThreeVariables_isNamedInOneLine() throws IOException {
+		String shared = randomKey(32);
+
+		assertThatThrownBy(() -> check(with(with(with(generated(), "JWT_SECRET", shared), "AUTH_OTP_HASH_KEY", shared),
+				"ID_CARD_CRYPTO_KEY", shared), "prod")).satisfies(refusal -> assertThat(refusal.getMessage())
+						.contains("JWT_SECRET (", "AUTH_OTP_HASH_KEY (", "ID_CARD_CRYPTO_KEY (").containsOnlyOnce("the same value"));
+	}
+
+	/** The key of the listing reports is the acquisition key unless it is set, so writing that key out is the same. */
+	@Test
+	void reportKeyEqualToTheAcquisitionKey_passes() throws IOException {
+		String shared = randomKey(32);
+
+		for (String spelling : List.of(shared, shared.replace("=", ""))) {
+			assertThatCode(() -> check(with(with(generated(), "ACQUISITION_HASH_KEY", shared), "LISTING_REPORT_HASH_KEY",
+					spelling), "prod")).doesNotThrowAnyException();
+		}
+	}
+
+	/** Then the shared value is named for the variable an operator set. */
+	@Test
+	void acquisitionKeyEqualToAnother_reportKeyThatFollowsItIsNotNamed() throws IOException {
+		String shared = randomKey(32);
+
+		assertThatThrownBy(() -> check(with(with(generated(), "JWT_SECRET", shared), "ACQUISITION_HASH_KEY", shared), "prod"))
+				.hasMessageContaining("JWT_SECRET (").hasMessageContaining("ACQUISITION_HASH_KEY (")
+				.hasMessageNotContaining("LISTING_REPORT_HASH_KEY");
+	}
+
+	/** A value that is missing is named as missing, not as one that others share. */
+	@Test
+	void missingValues_areNotCalledTheSame() {
+		assertThatThrownBy(() -> check(Map.of(), "prod")).hasMessageNotContaining("the same value");
+	}
+
+	/** The start of a workstation and of a test may share what it likes. */
+	@ParameterizedTest
+	@ValueSource(strings = { "dev", "test", "lan" })
+	void oneValueInTwoVariables_localProfile_isNotChecked(String profile) {
+		String shared = randomKey(32);
+
+		assertThatCode(() -> check(with(with(generated(), "JWT_SECRET", shared), "ACQUISITION_HASH_KEY", shared), profile))
+				.doesNotThrowAnyException();
+	}
+
 	// ==================== the lists are complete ====================
 
 	/** A key added to one of the two files, or changed there, needs its fingerprint in the guard. */

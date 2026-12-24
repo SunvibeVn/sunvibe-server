@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,7 +22,8 @@ import org.springframework.core.env.Profiles;
 /**
  * Refuses to start a deployed instance with a secret that is not its own (auth-email-access hardening spec 4.5, H-7;
  * SV-126, SV-099): every key and the database password must be set, and none may be a value this repository holds for
- * development or tests. A deployed instance has the profile {@code prod}, or none of {@code dev}, {@code test} and
+ * development or tests. No two of them hold the same value, except that the key of the listing reports is the acquisition
+ * key unless it is set. A deployed instance has the profile {@code prod}, or none of {@code dev}, {@code test} and
  * {@code lan}, so a missing or misspelled profile is checked too. {@code prod} never runs together with {@code dev} or
  * {@code test}, whose files hold those values.
  * <p>
@@ -74,6 +76,8 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 		}
 		// As the application reads them: a placeholder without a value stays as its own text
 		Binder binder = Binder.get(environment);
+		// The variables that hold a value, by its fingerprint
+		Map<String, Set<String>> holders = new LinkedHashMap<>();
 		KEYS.forEach((property, variable) -> {
 			String value = value(binder, property);
 			if (property.equals(REPORT_KEY_PROPERTY)
@@ -90,6 +94,9 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 				problems.add(named(variable, property) + " is not base64");
 			} else if (COMMITTED_KEYS.contains(fingerprint)) {
 				problems.add(named(variable, property) + " is a value of this repository for development or tests");
+			} else if (!property.equals(REPORT_KEY_PROPERTY)
+					|| !fingerprint.equals(keyFingerprint(binder, ACQUISITION_KEY_PROPERTY))) {
+				holders.computeIfAbsent(fingerprint, any -> new LinkedHashSet<>()).add(named(variable, property));
 			}
 		});
 		String password = value(binder, DB_PASSWORD_PROPERTY);
@@ -97,7 +104,18 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 			problems.add(named("DB_PASSWORD", DB_PASSWORD_PROPERTY) + NOT_SET);
 		} else if (COMMITTED_PASSWORDS.contains(sha256(password.getBytes(StandardCharsets.UTF_8)))) {
 			problems.add(named("DB_PASSWORD", DB_PASSWORD_PROPERTY) + " is the value of this repository for development");
+		} else {
+			// The text of a key, or the text a key was made of
+			for (String fingerprint : List.of(keyFingerprint(password),
+					sha256(password.getBytes(StandardCharsets.UTF_8)))) {
+				holders.computeIfPresent(fingerprint, (any, names) -> {
+					names.add(named("DB_PASSWORD", DB_PASSWORD_PROPERTY));
+					return names;
+				});
+			}
 		}
+		holders.values().stream().filter(names -> names.size() > 1)
+				.forEach(names -> problems.add(String.join(" and ", names) + " hold the same value"));
 		if (!problems.isEmpty()) {
 			throw new IllegalStateException("The API does not start with this configuration: "
 					+ String.join("; ", problems) + ".");
@@ -108,6 +126,11 @@ public class DeployConfigGuard implements ApplicationListener<ApplicationEnviron
 	private static String value(Binder binder, String property) {
 		String value = binder.bind(property, String.class).orElse("");
 		return value.isBlank() || value.contains("${") || value.strip().matches("<[^>]*>") ? null : value;
+	}
+
+	private static String keyFingerprint(Binder binder, String property) {
+		String value = value(binder, property);
+		return value == null ? "" : keyFingerprint(value);
 	}
 
 	/** Of the decoded bytes, so a key with or without padding is the same key; empty when the text is not base64. */
