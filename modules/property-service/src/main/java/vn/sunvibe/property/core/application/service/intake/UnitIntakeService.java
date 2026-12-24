@@ -174,8 +174,8 @@ public class UnitIntakeService implements UnitIntakeUseCase {
      * The dispute rows of the properties, loaded as {@link IntakeDisputes} reads them for one: the cases naming each
      * property, the cases of its COMPLETED results, which a result won (brokerage-agreement BR-3 (c) through a winner's
      * case, E05S6b-P9); the intakes a decided SAME_ASSET case of either list waits on and those a DIFFERENT_ASSET ruling
-     * of the naming list names; and the proofs of the waiting intakes' leads, in one statement with those of the leads on the
-     * homes of landlord records.
+     * of the naming list names; and the accepted proofs of the waiting intakes' leads, in one statement with those of the
+     * leads on the homes of landlord records.
      *
      * @param leadsOnRecordHomes the leads with a COMPLETED result on the home of a landlord record
      */

@@ -134,7 +134,7 @@ class PaperProofPostgresTest extends IntakeApiTestBase {
 		jdbc.update("update inventory_owner_proofs set recorded_at = ? where id = ?", Timestamp.from(at), proofId);
 	}
 
-	/** Evidence that waits has no confirmation time yet: it is placed by the time it was recorded. */
+	/** Evidence is placed by the time it was recorded, not by its call: while it waits it has no confirmation time yet. */
 	@Test
 	void findByLeadIds_ordersByRecordedOrConfirmedThenId() throws Exception {
 		PaperOwnerFixture paper = paperOwners();
@@ -149,16 +149,18 @@ class PaperProofPostgresTest extends IntakeApiTestBase {
 		String waitedToo = paper.waiting(intake, party);
 		recordedAt(waited, now.minusSeconds(2 * 86_400));
 		recordedAt(waitedToo, now.minusSeconds(2 * 86_400));
+		String recordedLater = paper.accepted(intake, party, now.minusSeconds(4 * 86_400));
+		recordedAt(recordedLater, now.minusSeconds(86_400));
 		Passed second = house(unique("Paper Order Too"));
 		proved(second, owner());
 		String ofSecond = proofIdOf(second.leadId());
 		List<String> expected = Stream.concat(Stream.of(checked), Stream.concat(Stream.of(waited, waitedToo).sorted(),
-				Stream.of(account))).toList();
+				Stream.of(recordedLater, account))).toList();
 
 		assertEquals(expected, proofs.findByLeadId(first.leadId()).stream().map(OwnerProof::getId).toList());
 		jdbc.update("update inventory_owner_proofs set owner_check = 'DONE' where id in (?, ?)", account, ofSecond);
 		List<String> both = Stream.of(first.leadId(), second.leadId()).sorted()
-				.flatMap(lead -> lead.equals(first.leadId()) ? Stream.of(checked, account) : Stream.of(ofSecond)).toList();
+				.flatMap(lead -> lead.equals(first.leadId()) ? Stream.of(checked, recordedLater, account) : Stream.of(ofSecond)).toList();
 		assertEquals(both, acceptedOf(first, second));
 	}
 
