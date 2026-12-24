@@ -39,6 +39,7 @@ import org.springframework.validation.method.ParameterValidationResult;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.databind.DeserializationFeature;
@@ -271,17 +272,24 @@ class SurveyExceptionHandlerTest {
                 handle(new SurveyConcurrentModificationException("expectedLeadVersion")).getBody().message());
     }
 
+    /** Jackson has two exceptions for it: for a field nobody declared, and for one it was told to refuse. */
     @Test
     void unknownKey_is400OnItsPath() throws Exception {
+        String body = "{\"content\":{\"name\":\"x\",\"secret\":\"0905123456\"}}";
         JsonMapper strict = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
-        JacksonException unknown = assertThrows(JacksonException.class,
-                () -> strict.readValue("{\"content\":{\"name\":\"x\",\"secret\":\"0905123456\"}}", Outer.class));
+        JsonMapper told = JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_IGNORED_PROPERTIES)
+                .withConfigOverride(Inner.class,
+                        override -> override.setIgnorals(JsonIgnoreProperties.Value.forIgnoredProperties("secret")))
+                .build();
+        for (JsonMapper mapper : List.of(strict, told)) {
+            JacksonException unknown = assertThrows(JacksonException.class, () -> mapper.readValue(body, Outer.class));
 
-        ResponseEntity<ErrorResponse<ValidationError>> response = handle(
-                new HttpMessageNotReadableException("JSON parse error", unknown, INPUT));
+            ResponseEntity<ErrorResponse<ValidationError>> response = handle(
+                    new HttpMessageNotReadableException("JSON parse error", unknown, INPUT));
 
-        assertCode(response, 400, "VALIDATION_FAILED", "content.secret");
-        assertEquals("content.secret is not a known field.", response.getBody().errors().get(0).message());
+            assertCode(response, 400, "VALIDATION_FAILED", "content.secret");
+            assertEquals("content.secret is not a known field.", response.getBody().errors().get(0).message());
+        }
     }
 
     @Test

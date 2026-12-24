@@ -7,6 +7,7 @@ import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import org.springframework.core.annotation.Order;
@@ -38,10 +39,11 @@ import vn.sunvibe.survey.core.presentation.exception.MediaBodyTooLargeException;
 /**
  * Caps the JSON bodies of the survey-media create, removal, hold and release at 16 KiB, counted while reading and
  * before parsing (survey-media spec A-11, the create order (0) of 5.4; SV-053). A larger announced {@code Content-Length} is
- * answered 413 here, before anything is read; a body without a length (chunked) is counted while it is read and
- * {@link MediaBodyTooLargeException} stops the read past the limit, which the survey exception handler answers with
- * the same 413 body. A body without a length that is not JSON is answered 415 here, because the container could parse
- * it past the counting stream. Modelled on the owner intake's body limit.
+ * answered 413 here, before anything is read; a body without a length (chunked) is counted at the first read, up to the
+ * limit, and {@link MediaBodyTooLargeException} refuses a larger one, which the survey exception handler answers with
+ * the same 413 body. So the size is answered before the content, even when reading would stop early. A body without a
+ * length that is not JSON is answered 415 here, because the container could parse it past the counting stream.
+ * Modelled on the owner intake's body limit.
  * <p>
  * Runs after the correlation id filter and Spring Security, so the 413 carries the correlation id and a caller without
  * a token gets its 401 first. Only these JSON paths are filtered; the content upload has its own rules.
@@ -119,7 +121,7 @@ public class MediaJsonBodyLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    /** The same request whose body stream fails once more than the limit has been read. */
+    /** The same request whose body stream fails at the first read of more than the limit. */
     private static final class LimitedBodyRequest extends HttpServletRequestWrapper {
 
         private ServletInputStream body;
@@ -154,7 +156,9 @@ public class MediaJsonBodyLimitFilter extends OncePerRequestFilter {
     private static final class LimitedInputStream extends ServletInputStream {
 
         private final ServletInputStream delegate;
-        private long count;
+        /** The body up to one byte more than the limit, read at the first read. */
+        private byte[] body;
+        private int position;
 
         LimitedInputStream(ServletInputStream delegate) {
             this.delegate = delegate;
@@ -162,42 +166,48 @@ public class MediaJsonBodyLimitFilter extends OncePerRequestFilter {
 
         @Override
         public int read() throws IOException {
-            int next = delegate.read();
-            if (next != -1) {
-                counted(1);
-            }
-            return next;
+            readBody();
+            return position < body.length ? body[position++] & 0xFF : -1;
         }
 
         @Override
         public int read(byte[] buffer, int offset, int length) throws IOException {
-            int read = delegate.read(buffer, offset, length);
-            if (read > 0) {
-                counted(read);
+            readBody();
+            Objects.checkFromIndexSize(offset, length, buffer.length);
+            if (length == 0) {
+                return 0;
             }
+            int read = Math.min(length, body.length - position);
+            if (read == 0) {
+                return -1;
+            }
+            System.arraycopy(body, position, buffer, offset, read);
+            position += read;
             return read;
         }
 
-        private void counted(int bytes) {
-            count += bytes;
-            if (count > MediaBodyTooLargeException.MAX_BODY_BYTES) {
+        private void readBody() throws IOException {
+            if (body == null) {
+                body = delegate.readNBytes(MediaBodyTooLargeException.MAX_BODY_BYTES + 1);
+            }
+            if (body.length > MediaBodyTooLargeException.MAX_BODY_BYTES) {
                 throw new MediaBodyTooLargeException();
             }
         }
 
         @Override
         public boolean isFinished() {
-            return delegate.isFinished();
+            return body == null ? delegate.isFinished() : position == body.length;
         }
 
         @Override
         public boolean isReady() {
-            return delegate.isReady();
+            return body != null || delegate.isReady();
         }
 
         @Override
         public void setReadListener(ReadListener readListener) {
-            delegate.setReadListener(readListener);
+            throw new IllegalStateException("No request of this API is read asynchronously.");
         }
     }
 }

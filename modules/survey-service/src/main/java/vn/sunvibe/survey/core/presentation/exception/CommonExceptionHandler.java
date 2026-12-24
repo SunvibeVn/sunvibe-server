@@ -15,7 +15,7 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import tools.jackson.core.exc.InputCoercionException;
 import tools.jackson.databind.exc.MismatchedInputException;
-import tools.jackson.databind.exc.UnrecognizedPropertyException;
+import tools.jackson.databind.exc.PropertyBindingException;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
@@ -119,7 +119,7 @@ final class CommonExceptionHandler {
         MismatchedInputException mismatch = findCause(e, MismatchedInputException.class);
         if (mismatch != null && !mismatch.getPath().isEmpty()) {
             String path = jsonPath(mismatch);
-            if (mismatch instanceof UnrecognizedPropertyException) {
+            if (mismatch instanceof PropertyBindingException) {
                 return validationFailed(List.of(ValidationError.of(path, path + " is not a known field.")));
             }
             boolean missingKey = mismatch.getOriginalMessage() != null

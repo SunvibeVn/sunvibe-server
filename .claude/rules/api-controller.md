@@ -50,8 +50,9 @@ Use `review-policy.md` for evidence/severity; access control is in `security.md`
   quality of the header, so a form never depends on another parameter.
 - **Mandatory:** a request body is JSON and is read by a converter built from the application's JSON mapper.
   `JsonBodyConfig` (app) leaves out the converter a library adds for another format and refuses a form: both answer 415.
-  A field the body does not declare is ignored and its value passed over (`UnknownFieldModule`), or refused by a strict
-  converter (`FAIL_ON_UNKNOWN_PROPERTIES`, set on a mapper made with `rebuild()`: a reader's own setting comes too late);
+  A field the body does not declare is ignored and its value passed over (`UnknownFieldModule`), or refused at its name
+  by a strict converter (`FAIL_ON_UNKNOWN_PROPERTIES` with `FAIL_ON_IGNORED_PROPERTIES`, set on a mapper made with
+  `rebuild()`: a reader's own setting comes too late);
   `UnknownFieldTest` holds both for every body.
 - **Mandatory:** the length of a list is checked before its elements. Every list in a request body, nested ones too, states
   its maximum as `@Size(max = n)` on the record component, with the number the brief, the spec or the domain gives. None
