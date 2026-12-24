@@ -19,9 +19,14 @@ public class IntakeWork {
     private final IntakeTrailDomainRepository trail;
 
     public boolean hasWorked(String userId, IntakeLead lead) {
+        return OwnerCheckerPolicy.hasWorked(userId, of(lead));
+    }
+
+    /** What the work on this lead leaves behind; of its surveys the current one only. */
+    OwnerCheckerPolicy.Work of(IntakeLead lead) {
         Optional<IntakeSource> source = sources.currentSource(lead.leadId(), lead.intentCycle());
-        return OwnerCheckerPolicy.hasWorked(userId, new OwnerCheckerPolicy.Work(lead.assigneeOrNull(), lead.earlierAssignees(),
+        return new OwnerCheckerPolicy.Work(lead.assigneeOrNull(), lead.earlierAssignees(),
                 source.map(IntakeSource::performedBy).orElse(null), source.map(IntakeSource::recordedBy).orElse(null),
-                trail.actorsOfLead(lead.leadId())));
+                trail.actorsOfLead(lead.leadId()));
     }
 }
