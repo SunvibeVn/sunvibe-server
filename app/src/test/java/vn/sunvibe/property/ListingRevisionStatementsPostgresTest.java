@@ -40,7 +40,7 @@ import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
 class ListingRevisionStatementsPostgresTest extends ListingRevisionApiTestBase {
 
 	private static final RevisionFeatures FEATURES = new RevisionFeatures(Furnishing.FULL, true, false, true,
-			ShareMode.PRIVATE, ShareMode.SHARED, false, true, false, true, false, Pets.NOT_ALLOWED, true);
+			ShareMode.PRIVATE, ShareMode.SHARED, false, true, false, true, false, Pets.NOT_ALLOWED, true, false);
 
 	@Autowired
 	private ListingDomainRepository listings;

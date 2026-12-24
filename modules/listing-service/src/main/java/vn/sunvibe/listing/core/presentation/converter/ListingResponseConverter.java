@@ -250,7 +250,7 @@ public class ListingResponseConverter {
                 features.waterHeater(), features.fridge(), nameOrNull(features.washingMachineOrNull()),
                 nameOrNull(features.kitchenOrNull()), features.balcony(), features.elevator(),
                 features.motorbikeParking(), features.carParking(), features.internet(),
-                nameOrNull(features.petsOrNull()), features.noSharedLandlord());
+                nameOrNull(features.petsOrNull()), features.noSharedLandlord(), features.flexibleHours());
     }
 
     private static ListingUnitSnapshotResponse toUnitSnapshot(UnitSnapshot unit) {

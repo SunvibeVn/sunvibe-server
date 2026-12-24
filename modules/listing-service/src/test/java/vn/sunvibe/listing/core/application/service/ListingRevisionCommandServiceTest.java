@@ -75,7 +75,7 @@ class ListingRevisionCommandServiceTest {
     private static final long VERSION = 3L;
     private static final ListingViewer SALE_VIEWER = new ListingViewer(SALE, Set.of("ROLE_SALE"));
     private static final RevisionFeaturesInput NO_FEATURES = new RevisionFeaturesInput(null, false, false, false, null,
-            null, false, false, false, false, false, null, false);
+            null, false, false, false, false, false, null, false, false);
     private static final AgreementTermsFacts.Terms E05_IN_EFFECT = new AgreementTermsFacts.Terms(8_000_000L, "MONTHS",
             2, null, 6, 1, List.of(new AgreementTermsFacts.Fee("Điện", "AMOUNT", 3_500L, "PER_KWH"),
             new AgreementTermsFacts.Fee("Internet", "INCLUDED", null, null)));
@@ -243,15 +243,35 @@ class ListingRevisionCommandServiceTest {
         stored(draft(1));
         standing(false, SALE);
         RevisionFeaturesInput every = new RevisionFeaturesInput("BASIC", true, false, true, "SHARED", "PRIVATE", true,
-                false, true, false, true, "NOT_ALLOWED", true);
+                false, true, false, true, "NOT_ALLOWED", true, true);
 
         service.saveContent(new RevisionSaveCommand(LISTING, 1, VERSION, RevisionFixtures.TITLE, null, every),
                 SALE_VIEWER);
 
         assertEquals(new RevisionContent(RevisionFixtures.TITLE, null, new RevisionFeatures(Furnishing.BASIC, true,
                         false, true, ShareMode.SHARED, ShareMode.PRIVATE, true, false, true, false, true,
-                        Pets.NOT_ALLOWED, true)),
+                        Pets.NOT_ALLOWED, true, true)),
                 listings.stored(LISTING).orElseThrow().revisions().getFirst().content());
+    }
+
+    /**
+     * listing-search E07-S9 spec 5.4 (E07S9-D4): a save that does not name the free hours, as a screen loaded before the
+     * release sends it, keeps the draft's stored choice and replaces every other feature.
+     */
+    @Test
+    void saveContent_flexibleHoursNotGiven_keepsTheStoredValue() {
+        stored(completeDraft(1));
+        standing(false, SALE);
+
+        service.saveContent(saveOfFlexibleHours(null, VERSION), SALE_VIEWER);
+        assertEquals(new RevisionFeatures(null, false, false, false, null, null, false, false, false, false, false, null,
+                false, true), storedFeatures());
+
+        service.saveContent(saveOfFlexibleHours(false, VERSION + 1), SALE_VIEWER);
+        assertEquals(RevisionFeatures.NONE_CHOSEN, storedFeatures());
+
+        service.saveContent(saveOfFlexibleHours(null, VERSION + 2), SALE_VIEWER);
+        assertEquals(RevisionFeatures.NONE_CHOSEN, storedFeatures());
     }
 
     @Test
@@ -440,6 +460,17 @@ class ListingRevisionCommandServiceTest {
     private static RevisionSaveCommand save(String listingId, Integer revisionNoOrNull, long dataVersion) {
         return new RevisionSaveCommand(listingId, revisionNoOrNull, dataVersion, RevisionFixtures.TITLE, null,
                 NO_FEATURES);
+    }
+
+    /** A save of revision 1 with no feature but the free hours as given, null when the save does not name them. */
+    private static RevisionSaveCommand saveOfFlexibleHours(Boolean flexibleHoursOrNull, long dataVersion) {
+        return new RevisionSaveCommand(LISTING, 1, dataVersion, RevisionFixtures.TITLE, null,
+                new RevisionFeaturesInput(null, false, false, false, null, null, false, false, false, false, false, null,
+                        false, flexibleHoursOrNull));
+    }
+
+    private RevisionFeatures storedFeatures() {
+        return listings.stored(LISTING).orElseThrow().revisions().getFirst().content().features();
     }
 
     private void stored(ListingRevision... revisions) {

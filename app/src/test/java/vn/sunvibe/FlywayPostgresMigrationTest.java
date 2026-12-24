@@ -208,8 +208,10 @@ class FlywayPostgresMigrationTest {
 						"V202612232045__add_party_to_inventory_access_logs.sql",
 						"V202612232046__index_inventory_access_logs_landlord_lead.sql",
 						"V202612232047__index_inventory_access_logs_landlord_user.sql",
+						"V202612241000__add_listing_flexible_hours_feature.sql",
+						"V202612241001__index_listing_publications_monthly_rent.sql",
 						"R__property_master_data.sql"),
-				applied.subList(applied.size() - 150, applied.size()));
+				applied.subList(applied.size() - 152, applied.size()));
 	}
 
 	/** property-units spec section 4, W8-14: units, ownerships and properties.version come from Flyway. */
