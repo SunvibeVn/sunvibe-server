@@ -2,9 +2,11 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
@@ -122,6 +124,25 @@ class OwnerPathApiPostgresTest extends LandlordApiTestBase {
 
 		assertTrue(block.has("ownerPath") && block.path("ownerPath").isNull(), block.toString());
 		assertRequestClosed(passed.leadId());
+	}
+
+	/** The home of the result cannot be read at all: a request binds nobody, as before, and no evidence is taken. */
+	@Test
+	void homeGone_requestAsBefore_evidenceRefused() throws Exception {
+		Passed passed = house(unique("Path Home Gone"));
+		TestUser owner = owner();
+		onAccountPath(() -> createdHouse(passed, owner));
+		String propertyId = (String) intakeRow(passed.leadId()).get("result_property_id");
+		for (String table : List.of("property_ownerships", "units")) {
+			jdbc.update("delete from " + table + " where property_id = ?", propertyId);
+		}
+		jdbc.update("delete from properties where id = ?", propertyId);
+
+		assertRefused(409, "OWNER_PATH_CLOSED", record(passed.leadId(), "Path Landlord", recordPhone()));
+
+		Issued issued = issued(passed.leadId(), address(owner));
+		assertNull(jdbc.queryForObject("select target_user_id from inventory_owner_requests where id = ?", String.class,
+				issued.requestId()));
 	}
 
 	@Test

@@ -22,8 +22,8 @@ import java.time.format.DateTimeParseException;
  * Strict bodies of the landlord commands (property-create paper-owner spec 7, BR-22), as survey-service reads its checklists:
  * the request records of {@code ..presentation.dto.request.landlord} are read with the application's JSON mapper, but a field
  * they do not declare, such as an identity number or a file, is a 400 at its name and its value is not read; so are a null for
- * a primitive, a fraction for a whole number and a date with a time. The converter only reads those records and never writes; it is not a bean, so
- * every other body of the module is read as before.
+ * a primitive, a fraction for a whole number and a date with a time. The converter only reads those records and never writes;
+ * it is not a bean, so every other body of the module is read as before.
  */
 @Configuration
 public class StrictLandlordJsonConfig implements WebMvcConfigurer {

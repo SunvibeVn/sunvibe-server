@@ -35,8 +35,13 @@ class OwnerPathChecks {
         return OwnerPathPolicy.of(facts(state));
     }
 
+    /**
+     * A result whose home cannot be read at all keeps the answers it had before there was a paper path: a request on it binds
+     * nobody (property-create intake spec 4.2).
+     */
     void requireAccount(IntakeState state) {
-        if (of(state).filter(path -> path == OwnerPath.ACCOUNT).isEmpty()) {
+        OwnerPath path = of(state).orElse(null);
+        if (path != OwnerPath.ACCOUNT && (path != null || homeOfResultExists(state))) {
             throw new IntakeRefusedException(IntakeError.OWNER_PATH_CLOSED);
         }
     }
@@ -68,6 +73,11 @@ class OwnerPathChecks {
     /** Evidence in force was read with the state. */
     private boolean paperOnRow(IntakeState state, InventoryIntake row) {
         return state.proofOrNull() != null && state.proofOrNull().isPaper() || proofs.paperProofOnRow(row.getId());
+    }
+
+    /** Asked only when the owner that decides is not known, so the lead has a result. */
+    private boolean homeOfResultExists(IntakeState state) {
+        return inventory.property(state.latestCompletedOrNull().getResultPropertyId()).isPresent();
     }
 
     private OwnerRef ownerOfHome(InventoryIntake completed) {
