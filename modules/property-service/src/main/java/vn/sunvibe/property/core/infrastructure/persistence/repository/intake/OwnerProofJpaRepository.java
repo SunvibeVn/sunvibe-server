@@ -4,6 +4,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 
 import java.util.Collection;
@@ -20,6 +21,16 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
     Optional<OwnerProofEntity> findByIntakeIdAndWithdrawnAtIsNullAndVoidedAtIsNull(String intakeId);
 
     boolean existsByIntakeIdAndPartyIdIsNotNull(String intakeId);
+
+    boolean existsByPartyIdAndOwnerCheckAndCancelledAtIsNull(String partyId, OwnerCheckState ownerCheck);
+
+    boolean existsByPartyIdAndWithdrawnAtIsNullAndVoidedAtIsNullAndIdNot(String partyId, String exceptId);
+
+    @Query("select distinct p.partyId from OwnerProofEntity p where p.leadId = :leadId and p.partyId is not null"
+            + " and p.withdrawnAt is null and p.voidedAt is null")
+    List<String> findRecordsInForceOnLead(@Param("leadId") String leadId);
+
+    Optional<OwnerProofEntity> findFirstByLeadIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(String leadId);
 
     Optional<OwnerProofEntity> findByRequestId(String requestId);
 

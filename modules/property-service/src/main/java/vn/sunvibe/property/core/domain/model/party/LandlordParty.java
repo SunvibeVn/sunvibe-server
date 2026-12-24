@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.domain.model.party;
 
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * Domain Model - LandlordParty (Aggregate Root)
@@ -80,6 +81,41 @@ public final class LandlordParty {
         return new LandlordParty(id, fullName, phone, state, stops, checkedAt, recheckSince, pendingName, pendingPhone,
                 createdByUserId, nameByUserId, phoneByUserId, pendingNameByUserId, pendingPhoneByUserId, discardedAt,
                 forgottenAt, version, createdAt, updatedAt);
+    }
+
+    // ==================== Before anybody verified it ====================
+
+    /**
+     * What was typed is replaced in place, so a typing error leaves no second person behind (property-create paper-owner spec
+     * 4.5). Who typed a value changes only with that value. The same instance when nothing changes.
+     */
+    public LandlordParty corrected(String newFullName, String newPhone, String userId, Instant now) {
+        requireNotInUse();
+        if (discardedAt != null) {
+            throw new IllegalStateException("A discarded landlord record is not corrected.");
+        }
+        boolean sameName = Objects.equals(fullName, newFullName);
+        boolean samePhone = Objects.equals(phone, newPhone);
+        if (sameName && samePhone) {
+            return this;
+        }
+        return new LandlordParty(id, requiredText(newFullName, "Full name"), requiredText(newPhone, "Phone"), state, stops,
+                null, null, null, null, createdByUserId, sameName ? nameByUserId : userId, samePhone ? phoneByUserId : userId,
+                null, null, null, null, version + 1, createdAt, now);
+    }
+
+    /** Nobody uses it, so its phone is free for another record; the name and the phone stay for now (BR-23). */
+    public LandlordParty discarded(Instant now) {
+        requireNotInUse();
+        return new LandlordParty(id, fullName, phone, state, stops, null, null, null, null, createdByUserId, nameByUserId,
+                phoneByUserId, null, null, now, forgottenAt, version + 1, createdAt, now);
+    }
+
+    /** A verified contact is changed by a manager, and a record with one, or with a recheck due, is never discarded. */
+    private void requireNotInUse() {
+        if (checkedAt != null || recheckSince != null) {
+            throw new IllegalStateException("The landlord record is in use.");
+        }
     }
 
     // ==================== Getters ====================

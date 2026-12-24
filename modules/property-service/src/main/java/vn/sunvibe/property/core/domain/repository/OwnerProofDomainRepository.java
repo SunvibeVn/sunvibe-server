@@ -5,6 +5,7 @@ import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** Owner proofs (property-create intake I-3). Reads answer the stored row as it stands now. */
 public interface OwnerProofDomainRepository {
@@ -22,6 +23,18 @@ public interface OwnerProofDomainRepository {
 
     /** Whether the intake has evidence on paper, in any state. */
     boolean paperProofOnRow(String intakeId);
+
+    /** Whether evidence for this landlord record was ever accepted and that was not cancelled. */
+    boolean acceptanceCounts(String partyId);
+
+    /** Whether evidence in force names this landlord record, on any lead; the one proof is left out of the question. */
+    boolean inForceNames(String partyId, String exceptProofIdOrNull);
+
+    /** The landlord records that evidence in force on this lead names, on any of its intakes. */
+    Set<String> recordsInForceOnLead(String leadId);
+
+    /** The lead's evidence on paper that was recorded last, on any of its intakes and in any state. */
+    Optional<OwnerProof> latestPaperOnLead(String leadId);
 
     Optional<OwnerProof> findByRequestId(String requestId);
 

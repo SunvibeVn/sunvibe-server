@@ -1,10 +1,12 @@
 package vn.sunvibe.property.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -121,6 +123,22 @@ class LandlordPartyEntityMapperTest {
 
         assertEquals("LandlordPartyEntity[party-1]", party.toString());
         assertEquals("LandlordPartyHistoryEntity[9]", entry.toString());
+    }
+
+    /** The entities and the builders that fill them, each with a value in every text it holds. */
+    @Test
+    void builders_printNothingPrivate() {
+        var party = LandlordPartyEntity.builder().id("party-1").fullName("name-1").phone("phone-1").pendingName("name-2")
+                .pendingPhone("phone-2").createdByUserId("typer-1").nameByUserId("typer-2").phoneByUserId("typer-3")
+                .pendingNameByUserId("typer-4").pendingPhoneByUserId("typer-5");
+        var entry = LandlordPartyHistoryEntity.builder().id(9L).partyId("party-1").actorUserId("typer-1").leadId("lead-1")
+                .proofId("proof-1").basis("basis-1");
+
+        for (Object printed : List.of(party, party.build(), entry, entry.build())) {
+            for (String value : List.of("name-", "phone-", "basis-", "typer-", "lead-", "proof-")) {
+                assertFalse(printed.toString().contains(value), printed.getClass().getSimpleName() + " prints " + value);
+            }
+        }
     }
 
     private static LandlordParty record() {
