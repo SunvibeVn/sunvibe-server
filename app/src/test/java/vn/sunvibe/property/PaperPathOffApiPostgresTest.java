@@ -163,6 +163,36 @@ class PaperPathOffApiPostgresTest extends IntakeApiTestBase {
 				requestOwner(sale, passed.leadId(), "nobody@example.com", versionOf(sale, passed.leadId())));
 	}
 
+	/** What a refused recording leaves: the attempt, and nothing about the landlord. */
+	private void assertRecordingClosed(String leadId) throws Exception {
+		String phone = recordPhone();
+		Map<String, Object> row = intakeRow(leadId);
+		int proofs = count("select count(*) from inventory_owner_proofs where lead_id = ?", leadId);
+
+		assertRefused(409, "OWNER_PATH_CLOSED", api.put(sale, base(leadId) + "/landlord-evidence",
+				LandlordApiTestBase.evidence("Landlord Off", phone, versionOf(sale, leadId))));
+
+		assertEquals(1, count("select count(*) from inventory_access_logs where lead_id = ? and action = 'LANDLORD_EVIDENCE_TRIED'",
+				leadId));
+		assertEquals(0, count("select count(*) from landlord_parties where phone = ?", phone));
+		assertEquals(proofs, count("select count(*) from inventory_owner_proofs where lead_id = ?", leadId));
+		assertEquals(0, count("select count(*) from inventory_intake_events where intake_id = ? and action = 'LANDLORD_EVIDENCE'",
+				row.get("id")));
+		assertEquals(row, intakeRow(leadId));
+	}
+
+	@Test
+	void record_switchOff_409() throws Exception {
+		Passed fresh = house(unique("Path Off Recording"));
+		selected(fresh.leadId(), fresh.spaceIds());
+		assertRecordingClosed(fresh.leadId());
+
+		Passed waiting = house(unique("Path Off Recording Again"));
+		selected(waiting.leadId(), waiting.spaceIds());
+		earlierEvidence(waiting.leadId());
+		assertRecordingClosed(waiting.leadId());
+	}
+
 	// ==================== the account path, stage by stage ====================
 
 	private record Flow(String leadId, TestUser owner, Map<String, JsonNode> blocks) {

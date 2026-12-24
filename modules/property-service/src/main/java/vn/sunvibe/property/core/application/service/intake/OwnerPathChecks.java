@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerPathPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerPathPolicy.PathFacts;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
@@ -44,6 +45,12 @@ class OwnerPathChecks {
         if (!OwnerPathPolicy.takesEvidence(facts(state))) {
             throw new IntakeRefusedException(IntakeError.OWNER_PATH_CLOSED);
         }
+    }
+
+    /** The landlord record that owns the home of the lead's latest result; empty without a result, or when a user owns it. */
+    Optional<LandlordPartyId> landlordOfResult(IntakeState state) {
+        return Optional.ofNullable(state.latestCompletedOrNull()).map(this::ownerOfHome).filter(OwnerRef::isParty)
+                .map(owner -> LandlordPartyId.of(owner.id()));
     }
 
     private PathFacts facts(IntakeState state) {
