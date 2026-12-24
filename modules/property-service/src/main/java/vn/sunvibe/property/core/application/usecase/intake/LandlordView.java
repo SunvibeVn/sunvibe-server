@@ -6,16 +6,18 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * The landlord as an assignee reads them (property-create paper-owner spec 5.3): what was typed on this lead, and the stored
- * name and phone only while the current intake's evidence is accepted. It never says that the number was known before.
+ * The landlord as staff read them (property-create paper-owner spec 5.3). An assignee gets what was typed on this lead, and the
+ * stored name and phone only while the current intake's evidence is accepted; nothing tells them that the number was known
+ * before. A manager without a part in the lead gets the stored record behind an acceptance, in {@code managed} and beside it.
  */
 @Schema(name = "IntakeLandlord")
 public record LandlordView(
         @Schema(description = "As in the lead's block: where the latest evidence of the current intake stands, also when managed"
                 + " names another one", allowableValues = {"NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED",
                 "PROPERTY_PAUSED", "CHECKED"}) String state,
-        @Schema(nullable = true, description = "Only when refused", allowableValues = {"DOCUMENT_MISMATCH", "LANDLORD_DENIED",
-                "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED"}) String refusalReason,
+        @Schema(nullable = true, description = "Only when refused; of the same evidence as the state, also when managed names"
+                + " another one", allowableValues = {"DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER",
+                "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED"}) String refusalReason,
         @Schema(nullable = true, description = "Null before the first evidence, and when it is no longer kept") String fullName,
         @Schema(nullable = true, description = "Null before the first evidence, and when it is no longer kept") String phone,
         @Schema(nullable = true, allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION"}) String documentType,

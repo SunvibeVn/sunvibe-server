@@ -212,7 +212,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, LANDLORD_EVIDENCE_PATH)
                         .hasAnyRole(RoleName.SALE.name(), RoleName.SALE_LEADER.name(), RoleName.SALES_MANAGER.name(),
                                 RoleName.ADMIN.name())
-                        // The same for what a checker says about a landlord; only these two roles check (spec 5.1)
+                        // The same for what a checker says about a landlord; only these two roles check (its spec 5.1)
                         .requestMatchers(HttpMethod.POST, PAPER_CHECK_PATH, PAPER_CHECK_PATH + "/refusal",
                                 PAPER_CHECK_PATH + "/cancellation")
                         .hasAnyRole(RoleName.SALES_MANAGER.name(), RoleName.ADMIN.name())

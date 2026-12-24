@@ -57,6 +57,6 @@ public interface LandlordPartyDomainRepository {
     /** Oldest first: by time, then id. */
     List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId);
 
-    /** What was said about this lead's phone, by the lead and whatever record it was said about (paper-owner spec 7.4). */
+    /** What was said about this lead's phone, whatever record it was said about (property-create paper-owner spec 4.4). */
     LeadPhoneMarks leadPhoneMarks(String leadId);
 }

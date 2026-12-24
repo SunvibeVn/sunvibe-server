@@ -64,8 +64,7 @@ public class StaffPaperCheckController {
     }
 
     @PostMapping("/paper-check")
-    @Operation(summary = "Accept the evidence after a call to the landlord or a meeting with them; a confirmed owner opens the later"
-            + " steps")
+    @Operation(summary = "Accept the evidence after a call to the landlord or a meeting with them")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST, PAPER_CHECK_INCOMPLETE with the"

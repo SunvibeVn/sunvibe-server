@@ -48,7 +48,7 @@ public interface OwnerProofDomainRepository {
 
     /**
      * Whether evidence for this landlord record on any lead, or any proof of this lead, was ever withdrawn or corrected
-     * (property-create paper-owner spec 7.1). Evidence that was only replaced or cancelled stopped nothing.
+     * (property-create paper-owner spec 4.7). Evidence that was only replaced or cancelled stopped nothing.
      */
     boolean everStopped(String partyId, String leadId);
 

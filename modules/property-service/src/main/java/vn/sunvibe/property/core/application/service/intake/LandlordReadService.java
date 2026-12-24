@@ -20,6 +20,8 @@ import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - what the assignee and a manager read about the landlord (property-create paper-owner spec 5.3).
@@ -32,6 +34,8 @@ import java.time.Instant;
 public class LandlordReadService implements LandlordReadUseCase {
 
     private static final String READ = "LANDLORD_READ";
+    /** The form of an id: no other text reaches the database, which refuses a NUL character. */
+    private static final Pattern ID = Pattern.compile("[0-9A-Za-z-]{1,26}");
 
     private final IntakeLeadPort leads;
     private final IntakeEvaluator evaluator;
@@ -86,8 +90,8 @@ public class LandlordReadService implements LandlordReadUseCase {
         if (proofIdOrNull == null) {
             return PaperOwnerAssembler.latestAcceptance(proofs.findByLeadId(leadId)).orElse(null);
         }
-        return proofs.findOnLead(leadId, proofIdOrNull).filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
-                .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
+        return Optional.of(proofIdOrNull).filter(ID.asMatchPredicate()).flatMap(id -> proofs.findOnLead(leadId, id))
+                .filter(OwnerProof::isPaper).filter(OwnerProof::accepted).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
     }
 
     /** The state stays that of the lead's block, whichever acceptance is shown. */

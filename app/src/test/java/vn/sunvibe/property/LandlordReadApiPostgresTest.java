@@ -381,7 +381,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		String waiting = paperOwners().waiting(intakeId(accepted.leadId()), accepted.record());
 		int before = accessRows(accepted.leadId(), "LANDLORD_READ");
 
-		for (String proof : List.of(foreign, cancelled, waiting, UNKNOWN_ID)) {
+		for (String proof : List.of(foreign, cancelled, waiting, UNKNOWN_ID, "%00", "A%00", "", "x".repeat(500))) {
 			assertRefused(404, "NOT_FOUND", landlord(manager, accepted.leadId(), proof));
 		}
 		assertRefused(404, "NOT_FOUND", landlord(manager, selectedHouse("Read Managed None").leadId(), foreign));

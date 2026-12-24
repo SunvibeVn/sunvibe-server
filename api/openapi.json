@@ -10935,7 +10935,7 @@
         "security" : [ {
           "bearerAuth" : [ ]
         } ],
-        "summary" : "Accept the evidence after a call to the landlord or a meeting with them; a confirmed owner opens the later steps",
+        "summary" : "Accept the evidence after a call to the landlord or a meeting with them",
         "tags" : [ "Inventory intake" ]
       }
     },
@@ -23659,7 +23659,7 @@
           },
           "refusalReason" : {
             "type" : [ "string", "null" ],
-            "description" : "Only when refused",
+            "description" : "Only when refused; of the same evidence as the state, also when managed names another one",
             "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
           },
           "state" : {

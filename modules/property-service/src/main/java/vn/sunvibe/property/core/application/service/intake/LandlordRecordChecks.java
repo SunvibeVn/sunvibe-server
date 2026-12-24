@@ -42,7 +42,10 @@ class LandlordRecordChecks {
                 || proofs.everStopped(party.getId().getValue(), leadId);
     }
 
-    /** Whether the record's phone is a staff phone (BR-24); one without an answer counts as such, a record without one does not. */
+    /**
+     * Whether the record's phone is a staff phone (property-create BR-24). One without an answer counts as such, a record
+     * without a phone does not.
+     */
     boolean phoneNotAccepted(LandlordParty party) {
         String phone = party.getPhone();
         return phone != null && !Boolean.FALSE.equals(staffContacts.standings(Set.of(phone)).get(phone));
