@@ -311,10 +311,10 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(List.of(), found(line), line);
 		}
 		for (String table : TABLES) {
-			// The history is where a checker's note is kept
-			String values = table.equals("landlord_party_history") ? "(to_jsonb(t) - 'basis')::text" : "t::text";
-			for (String row : jdbc.queryForList("select " + values + " from " + table + " t", String.class)) {
-				assertEquals(List.of(), found(row), table + ": " + row);
+			// The history is where a checker's note is kept, and nothing else of these
+			List<String> kept = table.equals("landlord_party_history") ? List.of(NOTE) : List.of();
+			for (String row : jdbc.queryForList("select t::text from " + table + " t", String.class)) {
+				assertEquals(List.of(), found(row).stream().filter(value -> !kept.contains(value)).toList(), table + ": " + row);
 			}
 		}
 	}

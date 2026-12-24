@@ -120,7 +120,10 @@ public class LandlordRecordSteps {
         recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTANCE_CANCELLED, cancelled, basis, null, userId, now);
     }
 
-    /** A record on which nothing changes keeps its version, so one call may serve two homes. */
+    /**
+     * A record on which nothing changes keeps its version, so one call may serve two homes; a cancellation after which nobody
+     * uses it is the exception ({@link LandlordParty#verificationReadAgain}).
+     */
     private void store(LandlordParty before, LandlordParty after) {
         if (after != before) {
             parties.update(after);
