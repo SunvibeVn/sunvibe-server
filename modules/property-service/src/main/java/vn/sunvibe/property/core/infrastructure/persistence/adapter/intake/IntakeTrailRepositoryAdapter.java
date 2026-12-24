@@ -25,6 +25,10 @@ public class IntakeTrailRepositoryAdapter implements IntakeTrailDomainRepository
             + " where user_id = ? and action in ('LANDLORD_EVIDENCE_TRIED', 'LANDLORD_CONTACT_TRIED') and accessed_at > ?";
     public static final String DENIED_CHECKS_SQL = "select count(*) from inventory_access_logs"
             + " where user_id = ? and lead_id = ? and action = 'PAPER_CHECK_DENIED' and accessed_at > ?";
+    /** A row of an acceptance names the record; one of a recording names nobody. */
+    public static final String REFUSED_ACCEPTANCES_SQL = "select count(*) from inventory_access_logs"
+            + " where user_id = ? and lead_id = ? and action = 'LANDLORD_PHONE_REFUSED' and party_id is not null"
+            + " and accessed_at > ?";
     public static final String STAFF_PHONES_ON_LEAD_SQL = "select count(*) from inventory_access_logs"
             + " where lead_id = ? and action = 'LANDLORD_PHONE_REFUSED' and party_id is null";
 
@@ -65,6 +69,11 @@ public class IntakeTrailRepositoryAdapter implements IntakeTrailDomainRepository
     @Override
     public boolean deniedSince(String userId, String leadId, Instant since) {
         return count(DENIED_CHECKS_SQL, userId, leadId, Timestamp.from(since)) > 0;
+    }
+
+    @Override
+    public boolean acceptedPhoneRefusedSince(String userId, String leadId, Instant since) {
+        return count(REFUSED_ACCEPTANCES_SQL, userId, leadId, Timestamp.from(since)) > 0;
     }
 
     @Override

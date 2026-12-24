@@ -10831,6 +10831,106 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check" : {
+      "post" : {
+        "operationId" : "acceptPaper",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaperCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST, PAPER_CHECK_INCOMPLETE with the fields that are missing for an acceptance, or LANDLORD_CONTACT_NOT_ACCEPTED"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or its evidence does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED, LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Accept the evidence after a call to the landlord or a meeting with them; a confirmed owner opens the later steps",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check-context" : {
       "get" : {
         "operationId" : "readPaperCheckContext",
@@ -27665,6 +27765,70 @@
             "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
           }
         }
+      },
+      "PaperCheckRequest" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string",
+            "description" : "What was heard, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "contactedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When they spoke, now at the latest"
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the intake in that answer"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record in that answer"
+          },
+          "leadSentBy" : {
+            "type" : "string",
+            "description" : "Who sent the lead, as the landlord said",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF" ]
+          },
+          "method" : {
+            "type" : "string",
+            "enum" : [ "CALL", "IN_PERSON" ]
+          },
+          "nameMatchesPaper" : {
+            "type" : "boolean",
+            "description" : "The name is the one on the paper; must be true"
+          },
+          "numbersUsed" : {
+            "type" : [ "array", "null" ],
+            "description" : "The numbers called; absent for a check in person",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "LEAD_PHONE", "LANDLORD_PHONE", "ORIGINAL_DOCUMENT_PHONE" ]
+            },
+            "maxItems" : 3,
+            "minItems" : 0
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The evidence the checker read",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "questionVersion" : {
+            "type" : "string",
+            "description" : "The version of the questions that were asked, as the context gives it",
+            "example" : "landlord-check-2026-12",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "basis", "contactedAt", "expectedVersion", "landlordVersion", "leadSentBy", "method", "nameMatchesPaper", "proofId", "questionVersion" ]
       },
       "PaperCheckSignals" : {
         "type" : "object",

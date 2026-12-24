@@ -6,14 +6,21 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContextUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.PaperCheckUseCase;
+import vn.sunvibe.property.core.presentation.converter.LandlordRequestConverter;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRequest;
 import vn.sunvibe.property.core.presentation.resolver.IntakeActorResolver;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 
@@ -29,6 +36,8 @@ import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 public class StaffPaperCheckController {
 
     private final PaperCheckContextUseCase contexts;
+    private final PaperCheckUseCase checks;
+    private final LandlordRequestConverter converter;
     private final IntakeActorResolver actors;
 
     @GetMapping("/paper-check-context")
@@ -52,4 +61,27 @@ public class StaffPaperCheckController {
         return contexts.read(leadId, actors.current());
     }
 
+    @PostMapping("/paper-check")
+    @Operation(summary = "Accept the evidence after a call to the landlord or a meeting with them; a confirmed owner opens the later"
+            + " steps")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The block"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST, PAPER_CHECK_INCOMPLETE with the"
+                    + " fields that are missing for an acceptance, or LANDLORD_CONTACT_NOT_ACCEPTED",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its"
+                    + " evidence, or the caller is no SALES_MANAGER or ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "The lead or its evidence does not exist or is not visible, or the"
+                    + " intake is off",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED,"
+                    + " LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public IntakeBlockView acceptPaper(@PathVariable("leadId") String leadId, @Valid @RequestBody PaperCheckRequest request) {
+        return checks.accept(leadId, actors.current(), converter.toCommand(request));
+    }
 }

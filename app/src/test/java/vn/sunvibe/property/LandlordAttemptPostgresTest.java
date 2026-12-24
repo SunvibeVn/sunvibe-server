@@ -247,6 +247,7 @@ class LandlordAttemptPostgresTest {
 		assertTrue(genericPlan(IntakeTrailRepositoryAdapter.ATTEMPTS_OF_USER_SQL, 2)
 				.contains("idx_inventory_access_logs_landlord_user"));
 		for (String ofOneLead : List.of(
+				IntakeTrailRepositoryAdapter.REFUSED_ACCEPTANCES_SQL,
 				IntakeTrailRepositoryAdapter.DENIED_CHECKS_SQL)) {
 			assertTrue(genericPlan(ofOneLead, 3).contains("idx_inventory_access_logs_landlord"), ofOneLead);
 		}

@@ -108,6 +108,7 @@ public class SecurityConfig {
     static final String FORBIDDEN_MESSAGE = "You do not have permission to access this resource.";
     private static final String CHECKLIST_REQUALIFICATION_PATH = "/api/v1/staff/survey-checklists/*/requalification";
     private static final String LANDLORD_EVIDENCE_PATH = "/api/v1/staff/owner-leads/*/inventory-intake/landlord-evidence";
+    private static final String PAPER_CHECK_PATH = "/api/v1/staff/owner-leads/*/inventory-intake/paper-check";
 
     // ── Beans ────────────────────────────────────────────────
 
@@ -211,6 +212,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, LANDLORD_EVIDENCE_PATH)
                         .hasAnyRole(RoleName.SALE.name(), RoleName.SALE_LEADER.name(), RoleName.SALES_MANAGER.name(),
                                 RoleName.ADMIN.name())
+                        // The same for what a checker says about a landlord; only these two roles check (spec 5.1)
+                        .requestMatchers(HttpMethod.POST, PAPER_CHECK_PATH, PAPER_CHECK_PATH + "/refusal",
+                                PAPER_CHECK_PATH + "/cancellation")
+                        .hasAnyRole(RoleName.SALES_MANAGER.name(), RoleName.ADMIN.name())
                         // The signed-in user's own account: every /api/v1/me operation needs a valid access token.
                         .requestMatchers("/api/v1/me/**").authenticated()
                         .anyRequest().authenticated()

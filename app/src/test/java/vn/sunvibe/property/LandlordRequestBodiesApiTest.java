@@ -3,6 +3,9 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +25,7 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 	private static final String NAME = "Nguyễn Thị Mẫu";
 
 	private Passed passed;
+	private String evidenceOfCheck;
 
 	@Override
 	String phonePrefix() {
@@ -58,6 +62,121 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 	/** The body is good: the command goes on and finds that the version is not the current one. */
 	private void assertAccepted(String field, Object value) throws Exception {
 		assertRefused(409, "CONCURRENT_MODIFICATION", sent(field, value));
+	}
+
+	// ==================== the bodies of a check ====================
+
+	/** A command of a check: its path, a good body whose versions are never the current ones, and the fields it needs. */
+	private record CheckBody(String path, Map<String, Object> good, List<String> needed) {
+
+		Map<String, Object> with(String field, Object value) {
+			Map<String, Object> body = new LinkedHashMap<>(good);
+			body.put(field, value);
+			return body;
+		}
+
+		Map<String, Object> without(String field) {
+			Map<String, Object> body = new LinkedHashMap<>(good);
+			body.remove(field);
+			return body;
+		}
+	}
+
+	private List<CheckBody> checkBodies() throws Exception {
+		if (evidenceOfCheck == null) {
+			recorded(passed.leadId(), NAME, recordPhone());
+			evidenceOfCheck = (String) evidenceInForce(passed.leadId()).get("id");
+		}
+		List<CheckBody> bodies = new ArrayList<>();
+		bodies.add(new CheckBody("/paper-check", meeting(evidenceOfCheck, 99, 99), List.of("proofId", "landlordVersion", "method",
+				"contactedAt", "leadSentBy", "nameMatchesPaper", "questionVersion", "basis", "expectedVersion")));
+		return bodies;
+	}
+
+	private Result checked(CheckBody check, Map<String, Object> body) throws Exception {
+		return api.post(manager, base(passed.leadId()) + check.path(), body);
+	}
+
+	/** The good body is read to its end: only its versions are wrong, or nothing was accepted that it could cancel. */
+	private void assertRead(CheckBody check, Map<String, Object> body) throws Exception {
+		assertEquals(409, checked(check, body).status(), check.path());
+	}
+
+	@Test
+	void check_unknownField_400() throws Exception {
+		for (CheckBody check : checkBodies()) {
+			for (String field : List.of("identityNumber", "phone", "newPhone", "Basis", "typedPhone")) {
+				Result answer = checked(check, check.with(field, "079000000000"));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+				assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+			}
+			assertRead(check, check.good());
+		}
+	}
+
+	@Test
+	void check_identityNumberInBasis_400() throws Exception {
+		for (CheckBody check : checkBodies()) {
+			for (String text : List.of("CCCD 079000000000", "079 000 000 000", "Passport B1234567", " ", "x".repeat(2001))) {
+				Result answer = checked(check, check.with("basis", text));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+				if (!text.isBlank()) {
+					assertFalse(answer.rawBody().contains(text), answer.rawBody());
+				}
+			}
+			assertRead(check, check.with("basis", "Paper HS-2026-00012, read on 24-12-2026"));
+		}
+	}
+
+	@Test
+	void check_missingEachField_400() throws Exception {
+		for (CheckBody check : checkBodies()) {
+			for (String field : check.needed()) {
+				SurveyApiTestSupport.assertError(checked(check, check.without(field)), 400, "VALIDATION_FAILED", field);
+				SurveyApiTestSupport.assertError(checked(check, check.with(field, null)), 400, "VALIDATION_FAILED", field);
+			}
+			assertRead(check, check.good());
+		}
+		// The numbers of a call are a rule of the check, asked once the versions are right
+		Map<String, Object> call = meeting(checkContextOk(manager, passed.leadId()));
+		call.put("method", "CALL");
+		SurveyApiTestSupport.assertError(checked(checkBodies().getFirst(), call), 400, "PAPER_CHECK_INCOMPLETE", "numbersUsed");
+	}
+
+	private Map<String, Object> callBody(Object numbersUsed) throws Exception {
+		Map<String, Object> body = checkBodies().getFirst().with("method", "CALL");
+		body.put("numbersUsed", numbersUsed);
+		return body;
+	}
+
+	@Test
+	void check_fourNumbers_400() throws Exception {
+		CheckBody check = checkBodies().getFirst();
+		SurveyApiTestSupport.assertError(checked(check, callBody(List.of("LEAD_PHONE", "LANDLORD_PHONE", "LANDLORD_PHONE", "LANDLORD_PHONE"))),
+				400, "VALIDATION_FAILED", "numbersUsed");
+		assertRead(check, callBody(List.of("LEAD_PHONE", "LANDLORD_PHONE", "LANDLORD_PHONE")));
+	}
+
+	@Test
+	void check_nullNumber_400() throws Exception {
+		SurveyApiTestSupport.assertError(checked(checkBodies().getFirst(), callBody(Collections.singletonList(null))), 400,
+				"VALIDATION_FAILED", "numbersUsed[0]");
+	}
+
+	/** Values that no list of the contract holds, and questions that nobody asks any more. */
+	@Test
+	void check_unknownValues_400() throws Exception {
+		CheckBody check = checkBodies().getFirst();
+		for (String field : List.of("method", "leadSentBy")) {
+			for (Object value : List.of("NOT_ASKED", "call", "", 0)) {
+				assertRefused(400, "MALFORMED_REQUEST", checked(check, check.with(field, value)));
+			}
+		}
+		assertRefused(400, "MALFORMED_REQUEST", checked(check, callBody(List.of("OWN_PHONE"))));
+		for (String version : List.of("landlord-check-2026-11", "")) {
+			SurveyApiTestSupport.assertError(checked(check, check.with("questionVersion", version)), 400, "VALIDATION_FAILED",
+					"questionVersion");
+		}
 	}
 
 	private void assertNoAttempt() {

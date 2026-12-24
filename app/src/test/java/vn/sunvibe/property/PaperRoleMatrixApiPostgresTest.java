@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
 import java.util.List;
@@ -67,8 +68,54 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 	}
 
 	private Result notJson(TestUser caller, String path) throws Exception {
+		return notJson(caller, path, "PUT");
+	}
+
+	private Result notJson(TestUser caller, String path, String method) throws Exception {
 		return api.send(api.request(caller, path).header("Content-Type", "application/json")
-				.PUT(HttpRequest.BodyPublishers.ofString("{no json")).build());
+				.method(method, HttpRequest.BodyPublishers.ofString("{no json")).build());
+	}
+
+	/** SALES_MANAGER and ADMIN check, SUPER_ADMIN by the hierarchy; the assignee, a leader and everybody outside do not. */
+	@Test
+	void check_byRole() throws Exception {
+		String lead = selectedHouse("Role Check").leadId();
+		recorded(lead, NAME, recordPhone());
+		String proof = (String) evidenceInForce(lead).get("id");
+
+		for (Map.Entry<String, CheckCall> path : checkPaths().entrySet()) {
+			for (String role : OUTSIDE) {
+				assertEquals(403, path.getValue().send(survey.user("Check " + role, role), lead, proof).status(), path.getKey() + " " + role);
+			}
+			for (TestUser caller : List.of(sale, otherSale, leader)) {
+				Result answer = path.getValue().send(caller, lead, proof);
+				assertEquals(403, answer.status(), path.getKey());
+				assertFalse(answer.rawBody().contains("OWNER_CHECK_NOT_ALLOWED"), "the role ends it: " + answer.rawBody());
+			}
+			assertEquals(401, path.getValue().send(null, lead, proof).status(), path.getKey());
+			assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"));
+			for (TestUser caller : List.of(manager, admin, staff("Check Super", "SUPER_ADMIN"))) {
+				Result answer = path.getValue().send(caller, lead, proof);
+				assertTrue(answer.status() == 200 || answer.status() == 409, path.getKey() + " " + answer.rawBody());
+			}
+		}
+	}
+
+	@Test
+	void check_roleBeforeBody() throws Exception {
+		String lead = selectedHouse("Role Check Body").leadId();
+
+		for (String path : checkPaths().keySet()) {
+			if (path.equals("paper-check-context")) {
+				continue;
+			}
+			for (TestUser caller : List.of(sale, leader, survey.user("Check Body Outside", "TENANT"))) {
+				Result answer = notJson(caller, base(lead) + "/" + path, "POST");
+				assertEquals(403, answer.status(), path + " " + answer.rawBody());
+				assertFalse(answer.rawBody().contains("MALFORMED_REQUEST"), answer.rawBody());
+			}
+			assertRefused(400, "MALFORMED_REQUEST", notJson(manager, base(lead) + "/" + path, "POST"));
+		}
 	}
 
 	@Test

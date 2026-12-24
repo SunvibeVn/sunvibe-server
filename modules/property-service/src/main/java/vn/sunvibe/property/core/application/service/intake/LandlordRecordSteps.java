@@ -7,6 +7,8 @@ import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.exception.LandlordRecordMovedException;
 import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
+import vn.sunvibe.property.core.domain.model.party.ContactCheck;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
@@ -89,6 +91,35 @@ public class LandlordRecordSteps {
                 record(party.getId(), LandlordPartyHistoryType.DISCARDED, leadId, actorUserId, now);
             }
         }
+    }
+
+    /** The record under its lock, as it is then. */
+    Optional<LandlordParty> lock(LandlordPartyId id) {
+        return lock(Set.of(), id).values().stream().findFirst();
+    }
+
+    /**
+     * Evidence of this locked record is being accepted (spec 4.4). It comes before the evidence itself changes: whether the
+     * record was in use is asked without this acceptance, and the typed name goes with it.
+     */
+    void accept(LandlordParty party, OwnerProof waiting, String basis, ContactCheck check, String userId, Instant now) {
+        PaperEvidence evidence = waiting.evidenceOrNull();
+        store(party, party.verified(evidence.nameOnDocumentOrNull(), evidence.recordedByUserId(), checks.used(party), now));
+        recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTED, waiting, basis, check, userId, now);
+    }
+
+
+    /** A record on which nothing changes keeps its version, so one call may serve two homes. */
+    private void store(LandlordParty before, LandlordParty after) {
+        if (after != before) {
+            parties.update(after);
+        }
+    }
+
+    private void recordCheck(LandlordPartyId id, LandlordPartyHistoryType type, OwnerProof evidence, String basis,
+                             ContactCheck checkOrNull, String userId, Instant now) {
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, userId,
+                evidence.getBinding().leadId(), evidence.getId(), basis, checkOrNull, null, now));
     }
 
     private LandlordParty correct(LandlordParty mine, String fullName, String phone, String userId, String leadId, Instant now) {

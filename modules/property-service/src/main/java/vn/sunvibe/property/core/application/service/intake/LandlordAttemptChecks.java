@@ -21,6 +21,7 @@ import java.time.Instant;
 public class LandlordAttemptChecks {
 
     static final String CHECK_DENIED = "PAPER_CHECK_DENIED";
+    static final String PHONE_REFUSED = "LANDLORD_PHONE_REFUSED";
     private static final String EVIDENCE_TRIED = "LANDLORD_EVIDENCE_TRIED";
     private static final int MAX_ON_LEAD = 10;
     private static final Duration LEAD_WINDOW = Duration.ofHours(24);
@@ -49,4 +50,11 @@ public class LandlordAttemptChecks {
         }
     }
 
+    /** An acceptance met a landlord's phone that is a staff phone by now: one row per user, lead and hour. */
+    void logRefusedAcceptance(String userId, String leadId, OwnerProof evidence, Instant now) {
+        locks.lockAttemptsOf(userId);
+        if (!trail.acceptedPhoneRefusedSince(userId, leadId, now.minus(ONE_ROW_FOR))) {
+            trail.recordLandlordAccess(userId, leadId, evidence.getIntakeId(), evidence.owner().id(), PHONE_REFUSED, now);
+        }
+    }
 }

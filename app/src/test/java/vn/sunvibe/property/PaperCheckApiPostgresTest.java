@@ -3,9 +3,16 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -518,4 +525,696 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertFalse(left.path("onCurrentIntake").asBoolean(true));
 	}
 
+	// ==================== accepting (spec 4.4, US-11 AC-5) ====================
+
+	private Map<String, Object> accepting(TestUser checker, String leadId) throws Exception {
+		return meeting(checkContextOk(checker, leadId));
+	}
+
+	/** This acceptance is refused with the code at these fields, and nothing changes. */
+	private Result assertNotAccepted(int status, String code, String leadId, Map<String, Object> body, String... fields) throws Exception {
+		return assertNotAccepted(manager, status, code, leadId, body, fields);
+	}
+
+	private Result assertNotAccepted(TestUser caller, int status, String code, String leadId, Map<String, Object> body, String... fields)
+			throws Exception {
+		return assertNothingStored(status, code, leadId, () -> accept(caller, leadId, body), fields);
+	}
+
+	@Test
+	void accept_byCall_confirmsTheRow() throws Exception {
+		String lead = waiting("Accept By Call").leadId();
+		String proof = proofInForce(lead);
+		Map<String, Object> body = call(checkContextOk(manager, lead), "LANDLORD", "LANDLORD_PHONE", "LEAD_PHONE");
+
+		Result answer = accept(manager, lead, body);
+
+		assertEquals(200, answer.status(), answer.rawBody());
+		assertTrue(answer.header("Cache-Control").contains("no-store"), answer.header("Cache-Control"));
+		assertEquals("OWNER_CONFIRMED", answer.body().path("status").asString(), answer.rawBody());
+		assertEquals("CHECKED", answer.body().path("paperOwner").path("state").asString());
+		assertTrue(answer.body().path("version").asLong() > (Long) body.get("expectedVersion"), answer.rawBody());
+		Map<String, Object> stored = evidenceInForce(lead);
+		assertEquals(proof, stored.get("id"));
+		Object checkedAt = stored.get("owner_check_at");
+		Map<String, Object> expected = new TreeMap<>(Map.of("owner_check", "DONE", "confirmed_at",
+				Timestamp.from(Instant.parse((String) body.get("contactedAt")).truncatedTo(ChronoUnit.MICROS)), "statement_version", QUESTIONS,
+				"check_method", "CALL", "numbers_used", "LEAD_PHONE,LANDLORD_PHONE", "lead_sent_by", "LANDLORD", "owner_check_by_user_id",
+				manager.userId(), "owner_check_basis", body.get("basis"), "file_reference", "HS-2026-00012"));
+		expected.forEach((column, value) -> assertEquals(value, stored.get(column), column));
+		for (String cleared : List.of("name_on_document", "typed_phone", "typed_cleared_at", "refusal_reason", "cancelled_at")) {
+			assertNull(stored.get(cleared), cleared);
+		}
+		Map<String, Object> party = party(stored.get("party_id"));
+		assertEquals("ACTIVE", party.get("state"));
+		assertEquals(checkedAt, party.get("checked_at"), "the time of the acceptance, not of the call");
+		assertEquals(List.of("CREATED", "ACCEPTED"), historyOf(party.get("id")));
+		Map<String, Object> entry = lastHistory(party.get("id"));
+		new TreeMap<>(Map.of("actor_user_id", manager.userId(), "lead_id", lead, "proof_id", proof, "basis", body.get("basis"),
+				"contacted_at", stored.get("confirmed_at"), "check_method", "CALL", "numbers_used", "LEAD_PHONE,LANDLORD_PHONE", "lead_sent_by",
+				"LANDLORD", "question_version", QUESTIONS, "occurred_at", checkedAt))
+				.forEach((column, value) -> assertEquals(value, entry.get(column), column));
+	}
+
+	@Test
+	void accept_inPerson_storesMethod() throws Exception {
+		String lead = waiting("Accept In Person").leadId();
+
+		SurveyApiTestSupport.ok(accept(admin, lead, with(accepting(admin, lead), "leadSentBy", "STAFF")));
+
+		Map<String, Object> stored = evidenceInForce(lead);
+		assertEquals("IN_PERSON", stored.get("check_method"));
+		assertNull(stored.get("numbers_used"));
+		assertEquals("STAFF", stored.get("lead_sent_by"));
+		assertEquals(admin.userId(), stored.get("owner_check_by_user_id"));
+		assertNull(lastHistory(stored.get("party_id")).get("numbers_used"));
+	}
+
+	/** A checker may have met the landlord before anybody typed the paper (BR-26 (g)). */
+	@Test
+	void accept_callBeforeRecording_ok() throws Exception {
+		String lead = waiting("Accept Earlier Call").leadId();
+		String earlier = Instant.now().minusSeconds(3 * 24 * 3600).truncatedTo(ChronoUnit.SECONDS).toString();
+
+		SurveyApiTestSupport.ok(accept(manager, lead, with(accepting(manager, lead), "contactedAt", earlier)));
+
+		assertEquals(Timestamp.from(Instant.parse(earlier)), evidenceInForce(lead).get("confirmed_at"));
+	}
+
+	/** One landlord, two homes, one call (BR-27). */
+	@Test
+	void accept_oneCallTwoEvidences_ok() throws Exception {
+		String phone = recordPhone();
+		String called = Instant.now().minusSeconds(120).truncatedTo(ChronoUnit.SECONDS).toString();
+		List<String> leads = new ArrayList<>();
+		for (int i = 0; i < 2; i++) {
+			String lead = selectedHouse("Accept One Call").leadId();
+			recorded(lead, NAME, phone);
+			leads.add(lead);
+		}
+
+		for (String lead : leads) {
+			SurveyApiTestSupport.ok(accept(manager, lead, with(accepting(manager, lead), "contactedAt", called)));
+			assertEquals(Timestamp.from(Instant.parse(called)), evidenceInForce(lead).get("confirmed_at"));
+		}
+		assertEquals(partyOf(leads.getFirst()), partyOf(leads.getLast()));
+	}
+
+	@Test
+	void accept_offsetTime_sameMoment() throws Exception {
+		String lead = waiting("Accept Offset Time").leadId();
+		OffsetDateTime inVietnam = Instant.now().minusSeconds(300).truncatedTo(ChronoUnit.SECONDS).atOffset(ZoneOffset.ofHours(7));
+
+		SurveyApiTestSupport.ok(accept(manager, lead, with(accepting(manager, lead), "contactedAt", inVietnam.toString())));
+
+		assertEquals(Timestamp.from(inVietnam.toInstant()), evidenceInForce(lead).get("confirmed_at"));
+	}
+
+	@Test
+	void accept_survivesReassignment() throws Exception {
+		String lead = waiting("Accept Reassigned").leadId();
+		accepted(manager, lead);
+
+		fixture.checklists().reassign(leader, lead, otherSale);
+
+		JsonNode block = blockOk(otherSale, lead);
+		assertEquals("OWNER_CONFIRMED", block.path("status").asString(), block.toString());
+		assertEquals("CHECKED", block.path("paperOwner").path("state").asString());
+	}
+
+	/** A home on paper whose own evidence is over, but not by a stop, and new evidence that waits on its row. Answers the old one. */
+	private String waitingOnPaperResult(Passed passed) throws Exception {
+		onAccountPath(() -> createdHouse(passed, owner()));
+		String phone = recordPhone();
+		String named = paperOwners().paperResult(passed.leadId(), paperOwners().record(phone), Instant.now().minusSeconds(3600));
+		voided(named);
+		recorded(passed.leadId(), NAME, phone);
+		return named;
+	}
+
+	@Test
+	void accept_onCompletedRow_keepsProofId() throws Exception {
+		Passed passed = house(unique("Accept Completed"));
+		String named = waitingOnPaperResult(passed);
+		Map<String, Object> before = intakeRow(passed.leadId());
+
+		JsonNode block = accepted(manager, passed.leadId());
+
+		assertEquals("COMPLETED", block.path("status").asString(), block.toString());
+		assertEquals("CHECKED", block.path("paperOwner").path("state").asString());
+		Map<String, Object> after = intakeRow(passed.leadId());
+		assertEquals(named, after.get("proof_id"));
+		assertEquals((Long) before.get("version") + 1, after.get("version"));
+		assertNotEquals(named, proofInForce(passed.leadId()));
+	}
+
+	/** Search, target and availability ask for an account's checked proof still. */
+	@Test
+	void accept_laterStepsStayClosed() throws Exception {
+		Passed passed = waiting("Accept Later Steps");
+		accepted(manager, passed.leadId());
+
+		assertRefused(409, "OWNER_PROOF_REQUIRED", search(sale, passed.leadId(), "q=abc"));
+		assertRefused(409, "OWNER_PROOF_REQUIRED", createTarget(passed.leadId(), null));
+		assertRefused(409, "OWNER_PROOF_REQUIRED", availability(passed.leadId(),
+				List.of(availabilityItem(passed.spaceIds().getFirst(), "VACANT", today(), "Said so on the phone"))));
+	}
+
+	/** Two Sales, one number, two names: the paper that is checked first names the record. */
+	@Test
+	void accept_unusedRecord_takesItsEvidencesName() throws Exception {
+		String phone = recordPhone();
+		String first = selectedHouse("Accept Name First").leadId();
+		recorded(first, NAME, phone);
+		String second = selectedHouse("Accept Name Second").leadId();
+		fixture.checklists().reassign(leader, second, otherSale);
+		SurveyApiTestSupport.ok(record(otherSale, second, evidence(OTHER_NAME, phone, versionOf(otherSale, second))));
+		String record = partyOf(first);
+		assertEquals(NAME, party(record).get("full_name"));
+
+		accepted(manager, second);
+
+		assertEquals(OTHER_NAME, party(record).get("full_name"));
+		assertEquals(otherSale.userId(), party(record).get("name_by_user_id"));
+		Object version = party(record).get("version");
+		accepted(manager, first);
+		assertEquals(OTHER_NAME, party(record).get("full_name"));
+		assertEquals(version, party(record).get("version"), "nothing of the record changed");
+	}
+
+	@Test
+	void accept_afterTypingErrorCorrected_ok() throws Exception {
+		String lead = selectedHouse("Accept Corrected").leadId();
+		recorded(lead, OTHER_NAME, recordPhone());
+		String record = partyOf(lead);
+		String right = recordPhone();
+		recorded(lead, NAME, right);
+
+		accepted(manager, lead);
+
+		assertEquals(record, partyOf(lead));
+		assertEquals(NAME, party(record).get("full_name"));
+		assertEquals(right, party(record).get("phone"));
+		assertEquals(List.of("CREATED", "NAME_OR_PHONE_CORRECTED", "ACCEPTED"), historyOf(record));
+	}
+
+	/** A request that the account declined withdraws nothing (PL-32). */
+	@Test
+	void accept_callBeforeDeclinedRequest_ok() throws Exception {
+		Passed passed = selectedHouse("Accept Declined");
+		String called = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.SECONDS).toString();
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> issued(passed.leadId(), address(account)));
+		assertEquals(204, decline(account, issued.requestId(), issued.code()).status());
+		recorded(passed.leadId(), NAME, recordPhone());
+
+		assertFalse(checkContextOk(manager, passed.leadId()).path("stopped").asBoolean(true));
+		SurveyApiTestSupport.ok(accept(manager, passed.leadId(), with(accepting(manager, passed.leadId()), "contactedAt", called)));
+	}
+
+	/** An event makes its actor somebody who worked the lead, and a checker is none (I-4). */
+	@Test
+	void check_writesNoEvent() throws Exception {
+		String lead = waiting("Check No Event").leadId();
+		String events = "select count(*) from inventory_intake_events e join inventory_intakes i on i.id = e.intake_id where i.lead_id = ?";
+		int before = count(events, lead);
+
+		accepted(manager, lead);
+
+		assertEquals(before, count(events, lead));
+		checkContextOk(manager, lead);
+	}
+
+	@Test
+	void checks_switchedOff_goOn() throws Exception {
+		String lead = waiting("Check Switched Off").leadId();
+		ports.paperPath(false);
+
+		JsonNode block = accepted(manager, lead);
+
+		assertEquals("PAPER", block.path("ownerPath").asString(), block.toString());
+		assertEquals("CHECKED", block.path("paperOwner").path("state").asString());
+	}
+
+	// ==================== refusals of an acceptance ====================
+
+	@Test
+	void accept_leadPhoneRules() throws Exception {
+		String other = waiting("Accept Lead Phone Other").leadId();
+		JsonNode context = checkContextOk(manager, other);
+		for (Map<String, Object> body : List.of(call(context, "OTHER_NOT_STAFF", "LEAD_PHONE", "LANDLORD_PHONE"),
+				call(context, "STAFF", "LEAD_PHONE", "LANDLORD_PHONE"), call(context, "LANDLORD", "LEAD_PHONE"),
+				call(context, "LANDLORD", "LANDLORD_PHONE"), call(context, "LANDLORD", "ORIGINAL_DOCUMENT_PHONE"),
+				with(meeting(context), "numbersUsed", List.of("LEAD_PHONE")), with(meeting(context), "numbersUsed", List.of()))) {
+			assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", other, body, "numbersUsed");
+		}
+		SurveyApiTestSupport.ok(accept(manager, other, call(context, "OTHER_NOT_STAFF", "ORIGINAL_DOCUMENT_PHONE", "LANDLORD_PHONE")));
+
+		String same = selectedHouse("Accept Lead Phone Same").leadId();
+		recorded(same, NAME, survey.phone(same));
+		SurveyApiTestSupport.ok(accept(manager, same, call(checkContextOk(manager, same), "LANDLORD", "LEAD_PHONE")));
+
+		String staffs = waiting("Accept Lead Phone Staff").leadId();
+		becomesStaffPhone("+84" + survey.phone(staffs).substring(1));
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", staffs,
+				call(checkContextOk(manager, staffs), "LANDLORD", "LEAD_PHONE", "LANDLORD_PHONE"), "numbersUsed");
+	}
+
+	/** Staff sent the lead: that stays known, whatever became of the check that heard it (PL-16). */
+	@Test
+	void accept_afterCancelledStaffCheck_leadPhoneRefused() throws Exception {
+		String lead = selectedHouse("Accept After Staff").leadId();
+		String cancelled = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().minusSeconds(60));
+		jdbc.update("update inventory_owner_proofs set lead_sent_by = 'STAFF', check_method = 'IN_PERSON', numbers_used = null where id = ?",
+				cancelled);
+		paperOwners().cancel(cancelled, Instant.now());
+		recorded(lead, NAME, recordPhone());
+		JsonNode context = checkContextOk(manager, lead);
+
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead, call(context, "LANDLORD", "LEAD_PHONE", "LANDLORD_PHONE"), "numbersUsed");
+		SurveyApiTestSupport.ok(accept(manager, lead, call(context, "LANDLORD", "ORIGINAL_DOCUMENT_PHONE", "LANDLORD_PHONE")));
+	}
+
+	/** The assignee records a letter of authority on the block as it is now. */
+	private void recordedLetter(String leadId, String phone) throws Exception {
+		SurveyApiTestSupport.ok(record(sale, leadId, with(evidence(NAME, phone, versionOf(sale, leadId)), "documentType", "AUTHORIZATION")));
+	}
+
+	/** Whoever signs for the owner is not the owner (E-12). */
+	@Test
+	void accept_authorization_400() throws Exception {
+		String lead = selectedHouse("Accept Letter").leadId();
+		recordedLetter(lead, recordPhone());
+
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead, accepting(manager, lead), "documentType");
+	}
+
+	/** Somebody read a list that is no longer current: that is said before anything about the paper they saw. */
+	@Test
+	void accept_replacedLetterOfAuthority_409() throws Exception {
+		String lead = selectedHouse("Accept Replaced Letter").leadId();
+		String phone = recordPhone();
+		recordedLetter(lead, phone);
+		Map<String, Object> seen = accepting(manager, lead);
+		recorded(lead, NAME, phone);
+		assertNotAccepted(409, "CONCURRENT_MODIFICATION", lead, seen);
+
+		seen = accepting(manager, lead);
+		recordedLetter(lead, phone);
+		assertNotAccepted(409, "CONCURRENT_MODIFICATION", lead, seen);
+	}
+
+	private List<Object> phoneRefusals(String leadId) {
+		return jdbc.queryForList("select party_id from inventory_access_logs where lead_id = ? and action = 'LANDLORD_PHONE_REFUSED'"
+				+ " order by accessed_at, id", Object.class, leadId);
+	}
+
+	/** The landlord's number became a staff number: the same answer as at recording, and one row an hour (PL-26). */
+	@Test
+	void accept_phoneBecameStaff_refused() throws Exception {
+		String lead = waiting("Accept Staff Phone").leadId();
+		String record = partyOf(lead);
+		String phone = (String) party(record).get("phone");
+		Map<String, Object> body = accepting(manager, lead);
+		becomesStaffPhone(phone);
+		String text = record(selectedHouse("Accept Staff Phone Recording").leadId(), NAME, phone).body().path("message").asString();
+		// A number that this user gave on the lead in the same hour takes no other row's place
+		jdbc.update("insert into inventory_access_logs (user_id, lead_id, action, accessed_at) values (?, ?, 'LANDLORD_PHONE_REFUSED', ?)",
+				manager.userId(), lead, Timestamp.from(Instant.now().minusSeconds(600)));
+
+		for (int i = 0; i < 2; i++) {
+			Result answer = assertNotAccepted(400, "LANDLORD_CONTACT_NOT_ACCEPTED", lead, body, "phone");
+			assertEquals(text, answer.body().path("message").asString());
+			assertFalse(answer.rawBody().contains(phone.substring(3)), answer.rawBody());
+		}
+
+		assertEquals(Arrays.asList(null, record), phoneRefusals(lead));
+		assertEquals(1, checkContextOk(manager, lead).path("signals").path("staffPhonesRefusedOnLead").asLong());
+		assertNotAccepted(admin, 400, "LANDLORD_CONTACT_NOT_ACCEPTED", lead, body, "phone");
+		assertEquals(Arrays.asList(null, record, record), phoneRefusals(lead), "another checker, another row");
+		hourPasses(lead);
+		assertNotAccepted(400, "LANDLORD_CONTACT_NOT_ACCEPTED", lead, body, "phone");
+		assertEquals(4, phoneRefusals(lead).size());
+	}
+
+	@Test
+	void accept_staffAnswerMissing_refused() throws Exception {
+		String lead = waiting("Accept No Staff Answer").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+
+		assertNotAccepted(400, "LANDLORD_CONTACT_NOT_ACCEPTED", lead, body, "phone");
+		assertEquals(List.of(partyOf(lead)), phoneRefusals(lead));
+	}
+
+	@Test
+	void accept_phoneLogFails_same400() throws Exception {
+		String lead = waiting("Accept Phone Log").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		becomesStaffPhone((String) party(partyOf(lead)).get("phone"));
+
+		whileLogFails("LANDLORD_PHONE_REFUSED", () -> assertNotAccepted(400, "LANDLORD_CONTACT_NOT_ACCEPTED", lead, body, "phone"));
+
+		assertEquals(List.of(), phoneRefusals(lead));
+	}
+
+	@Test
+	void accept_typedPhoneDiffers_409() throws Exception {
+		String lead = waiting("Accept Phone Differs").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		paperOwners().phone(partyOf(lead), recordPhone());
+
+		assertNotAccepted(409, "LANDLORD_PHONE_DIFFERS", lead, body);
+	}
+
+	/** Without a number there is nothing to ask about it. */
+	@Test
+	void accept_recordWithoutPhone_409() throws Exception {
+		String lead = waiting("Accept No Phone").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		paperOwners().phone(partyOf(lead), null);
+		int asked = ports.staffContactCalls();
+
+		assertNotAccepted(409, "LANDLORD_PHONE_DIFFERS", lead, body);
+		assertEquals(asked, ports.staffContactCalls());
+	}
+
+	@Test
+	void accept_duringRecheck_409() throws Exception {
+		String lead = waiting("Accept Recheck").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		paperOwners().recheck(partyOf(lead), Instant.now());
+
+		assertNotAccepted(409, "LANDLORD_RECHECK_PENDING", lead, body);
+	}
+
+	@Test
+	void accept_gateClosed_409() throws Exception {
+		String onHold = waiting("Accept On Hold").leadId();
+		hold(onHold);
+		assertFalse(checkContextOk(manager, onHold).path("gateReady").asBoolean(true));
+		assertRefused(409, "INTAKE_GATE_FAILED", accept(manager, onHold, accepting(manager, onHold)));
+		assertEquals("REQUIRED", evidenceInForce(onHold).get("owner_check"));
+
+		String closed = waiting("Accept Closed").leadId();
+		Map<String, Object> body = accepting(manager, closed);
+		close(closed);
+		assertNotAccepted(409, "INTAKE_STATE", closed, body);
+
+		Passed result = house(unique("Accept Closed Result"));
+		waitingOnPaperResult(result);
+		close(result.leadId());
+		assertRefused(409, "INTAKE_GATE_FAILED", accept(manager, result.leadId(), accepting(manager, result.leadId())));
+		assertEquals("REQUIRED", evidenceInForce(result.leadId()).get("owner_check"));
+	}
+
+	@Test
+	void accept_staleVersions_409() throws Exception {
+		String lead = waiting("Accept Stale").leadId();
+		String older = proofInForce(lead);
+		recorded(lead, NAME, (String) party(partyOf(lead)).get("phone"));
+		Map<String, Object> body = accepting(manager, lead);
+
+		assertNotAccepted(409, "CONCURRENT_MODIFICATION", lead, with(body, "proofId", older));
+		for (String version : List.of("expectedVersion", "landlordVersion")) {
+			for (int step : List.of(-1, 1)) {
+				assertNotAccepted(409, "CONCURRENT_MODIFICATION", lead, with(body, version, (Long) body.get(version) + step));
+			}
+		}
+		SurveyApiTestSupport.ok(accept(manager, lead, body));
+		assertNotAccepted(409, "INTAKE_STATE", lead, body);
+	}
+
+	/** What the evidence was recorded for is no longer what the lead stands on. */
+	@Test
+	void accept_newScopeCycleSurvey_dead() throws Exception {
+		Passed parts = fixture.parts(leader, sale, "WHOLE_BUILDING", unique("Accept New Scope"), "P101", "P102");
+		selected(parts.leadId(), List.of(parts.spaceIds().getFirst()));
+		recorded(parts.leadId(), NAME, recordPhone());
+		Map<String, Object> scope = accepting(manager, parts.leadId());
+		selected(parts.leadId(), List.of(parts.spaceIds().getLast()));
+		assertNotAccepted(409, "INTAKE_STATE", parts.leadId(), scope);
+
+		String cycle = waiting("Accept New Cycle").leadId();
+		Map<String, Object> cycleBody = accepting(manager, cycle);
+		jdbc.update("update owner_leads set intent_cycle = intent_cycle + 1 where id = ?", cycle);
+		assertNotAccepted(409, "INTAKE_STATE", cycle, cycleBody);
+
+		Passed survey = waiting("Accept New Survey");
+		Map<String, Object> surveyBody = accepting(manager, survey.leadId());
+		fixture.requalify(leader, survey.checklistId(), "OTHER");
+		fixture.revisit(leader, sale, survey.leadId(), "WHOLE", "HOUSE", unique("Accept New Survey"), "A1");
+		assertNotAccepted(409, "INTAKE_STATE", survey.leadId(), surveyBody);
+	}
+
+	@Test
+	void accept_nameNotMatching_400() throws Exception {
+		String lead = waiting("Accept Name Differs").leadId();
+
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead, with(accepting(manager, lead), "nameMatchesPaper", false), "nameMatchesPaper");
+	}
+
+	@Test
+	void accept_futureTime_400() throws Exception {
+		String lead = waiting("Accept Future").leadId();
+
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead,
+				with(accepting(manager, lead), "contactedAt", Instant.now().plusSeconds(600).toString()), "contactedAt");
+	}
+
+	/** Times that ISO can write and that no call had. */
+	@Test
+	void accept_timeOutOfRange_400() throws Exception {
+		String lead = waiting("Accept Time Range").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+
+		for (String time : List.of("1999-12-31T23:59:59Z", "-5000-01-01T00:00:00Z")) {
+			assertNotAccepted(400, "VALIDATION_FAILED", lead, with(body, "contactedAt", time), "contactedAt");
+		}
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead, with(body, "contactedAt", "+12000-01-01T00:00:00Z"), "contactedAt");
+		SurveyApiTestSupport.ok(accept(manager, lead, with(body, "contactedAt", "2000-01-01T00:00:00Z")));
+	}
+
+	/** No field of the body is wrong: the context says why (P4-D17). */
+	@Test
+	void accept_leadPhoneUnanswered_400() throws Exception {
+		String lead = waiting("Accept No Lead Phone").leadId();
+		JsonNode context = checkContextOk(manager, lead);
+		ports.leadPhone(LandlordTestPorts.Mode.LEAVES_OUT);
+
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead, meeting(context));
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead, call(context, "LANDLORD", "ORIGINAL_DOCUMENT_PHONE", "LANDLORD_PHONE"));
+	}
+
+	private void assertStopped(String leadId) throws Exception {
+		JsonNode context = checkContextOk(manager, leadId);
+		assertTrue(context.path("stopped").asBoolean(), context.toString());
+		assertNotAccepted(409, "INTAKE_STATE", leadId, meeting(context));
+	}
+
+	/** Nobody can say yet whether the call was later than the stop (P4-D2). */
+	@Test
+	void accept_afterAnyStop_409() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		for (String stop : List.of("withdrawn", "corrected", "stopped")) {
+			String phone = recordPhone();
+			String record = paper.record(phone);
+			String elsewhere = paper.accepted(intakeId(selectedHouse("Accept Stop Elsewhere").leadId()), record,
+					Instant.now().minusSeconds(3600));
+			switch (stop) {
+				case "withdrawn" -> paper.withdraw(elsewhere, Instant.now());
+				case "corrected" -> paper.correct(elsewhere, Instant.now());
+				default -> {
+					paper.stopAll(record);
+					paper.active(record);
+				}
+			}
+			String lead = selectedHouse("Accept After Stop").leadId();
+			recorded(lead, NAME, phone);
+			assertStopped(lead);
+		}
+
+		Passed passed = house(unique("Accept After Account"));
+		TestUser account = owner();
+		onAccountPath(() -> {
+			Issued issued = proved(passed, account);
+			assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+			return null;
+		});
+		recorded(passed.leadId(), NAME, recordPhone());
+		assertStopped(passed.leadId());
+	}
+
+	@Test
+	void accept_portThrows_storesNothing() throws Exception {
+		String lead = waiting("Accept Port Fails").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		List<Object> before = storedOf(lead);
+		for (Runnable failure : List.<Runnable>of(() -> ports.visitor(LandlordTestPorts.Mode.FAILS),
+				() -> ports.leadPhone(LandlordTestPorts.Mode.FAILS), () -> ports.staffContact(LandlordTestPorts.Mode.FAILS))) {
+			failure.run();
+			assertEquals(500, accept(manager, lead, body).status());
+			ports.reset();
+		}
+		assertEquals(before, storedOf(lead));
+		assertEquals(Map.of(READ, 1), checkRows(lead));
+		SurveyApiTestSupport.ok(accept(manager, lead, body));
+	}
+
+	/** Evidence of another lead is unknown here, also to somebody who recorded it there: no denial speaks of it. */
+	@Test
+	void accept_otherLeadsProof_404() throws Exception {
+		String lead = waiting("Accept Own").leadId();
+		String elsewhere = proofInForce(waiting("Accept Foreign").leadId());
+		Map<String, Object> body = accepting(manager, lead);
+
+		assertNotAccepted(404, "NOT_FOUND", lead, with(body, "proofId", elsewhere));
+		assertNotAccepted(404, "NOT_FOUND", lead, with(body, "proofId", UNKNOWN_ID));
+		recordedBy(elsewhere, manager);
+		assertNotAccepted(404, "NOT_FOUND", lead, with(body, "proofId", elsewhere));
+		assertEquals(Map.of(READ, 1), checkRows(lead));
+	}
+
+	@Test
+	void accept_excludedCaller_403_logged() throws Exception {
+		String lead = waiting("Accept Excluded").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		TestUser worker = staff("Accept Worker", "SALES_MANAGER");
+		workedOn(lead, worker);
+
+		assertNotAccepted(worker, 403, "OWNER_CHECK_NOT_ALLOWED", lead, body);
+		assertNotAccepted(worker, 403, "OWNER_CHECK_NOT_ALLOWED", lead, body);
+
+		assertEquals(Map.of(DENIED, 1, READ, 1), checkRows(lead));
+		assertEquals(partyOf(lead), jdbc.queryForObject("select party_id from inventory_access_logs where lead_id = ? and action = ?",
+				String.class, lead, DENIED));
+	}
+
+	@Test
+	void accept_denialLogFails_same403() throws Exception {
+		String lead = waiting("Accept Denial Log").leadId();
+		Map<String, Object> body = accepting(manager, lead);
+		TestUser worker = staff("Accept Worker", "SALES_MANAGER");
+		workedOn(lead, worker);
+
+		whileLogFails(DENIED, () -> assertNotAccepted(worker, 403, "OWNER_CHECK_NOT_ALLOWED", lead, body));
+
+		assertEquals(Map.of(READ, 1), checkRows(lead));
+	}
+
+	// ==================== who may check (spec 5.2), on every path ====================
+
+	/** The caller is refused on every path as somebody who had a part in it. */
+	private void assertMayNotCheck(TestUser caller, String leadId) throws Exception {
+		for (Map.Entry<String, CheckCall> path : checkPaths().entrySet()) {
+			Result answer = path.getValue().send(caller, leadId, proofInForce(leadId));
+			assertEquals("OWNER_CHECK_NOT_ALLOWED", answer.body().path("code").asString(), path.getKey() + " " + answer.rawBody());
+			assertEquals(403, answer.status(), path.getKey());
+		}
+	}
+
+	/** The caller gets past the rule on every path: to the context, and to the versions of a command, which are wrong. */
+	private void assertMayCheck(TestUser caller, String leadId) throws Exception {
+		for (Map.Entry<String, CheckCall> path : checkPaths().entrySet()) {
+			Result answer = path.getValue().send(caller, leadId, proofInForce(leadId));
+			assertTrue(answer.status() == 200 || answer.status() == 409, path.getKey() + " " + answer.rawBody());
+		}
+	}
+
+	@Test
+	void check_byRoleAndExclusion() throws Exception {
+		Passed passed = waiting("Check Exclusion");
+		String lead = passed.leadId();
+		assertMayCheck(manager, lead);
+		assertMayCheck(admin, lead);
+
+		TestUser assignee = staff("Check Assignee", "SALE_LEADER", "SALES_MANAGER");
+		assertMayCheck(assignee, lead);
+		fixture.checklists().reassign(leader, lead, assignee);
+		assertMayNotCheck(assignee, lead);
+		fixture.checklists().reassign(leader, lead, sale);
+		assertMayNotCheck(assignee, lead);
+
+		TestUser surveyor = staff("Check Surveyor", "SALES_MANAGER");
+		jdbc.update("update survey_checklist_submissions set visit_performed_by = ? where checklist_id = ?", surveyor.userId(),
+				passed.checklistId());
+		assertMayNotCheck(surveyor, lead);
+
+		TestUser actor = staff("Check Actor", "ADMIN");
+		workedOn(lead, actor);
+		assertMayNotCheck(actor, lead);
+
+		TestUser recorder = staff("Check Recorder", "SALES_MANAGER");
+		recordedBy(proofInForce(lead), recorder);
+		assertMayNotCheck(recorder, lead);
+
+		TestUser typer = staff("Check Typer", "SALES_MANAGER");
+		for (String column : List.of("name_by_user_id", "phone_by_user_id")) {
+			jdbc.update("update landlord_parties set " + column + " = ? where id = ?", typer.userId(), partyOf(lead));
+			assertMayNotCheck(typer, lead);
+			jdbc.update("update landlord_parties set checked_at = now() where id = ?", partyOf(lead));
+			assertMayCheck(typer, lead);
+			jdbc.update("update landlord_parties set checked_at = null, " + column + " = ? where id = ?", sale.userId(), partyOf(lead));
+		}
+		assertMayCheck(manager, lead);
+	}
+
+	/** Whoever made the survey that the lead stood on before knows the house too (BR-26). */
+	@Test
+	void check_earlierSurveyor_403() throws Exception {
+		Passed first = selectedHouse("Check Earlier Surveyor");
+		TestUser visitor = staff("Check Earlier Visitor", "SALES_MANAGER");
+		jdbc.update("update survey_checklist_submissions set visit_performed_by = ? where checklist_id = ?", visitor.userId(),
+				first.checklistId());
+		fixture.requalify(leader, first.checklistId(), "OTHER");
+		Passed second = fixture.revisit(leader, sale, first.leadId(), "WHOLE", "HOUSE", unique("Check Earlier Surveyor"), "A1");
+		selected(second.leadId(), second.spaceIds());
+		recorded(second.leadId(), NAME, recordPhone());
+
+		assertMayNotCheck(visitor, second.leadId());
+		assertMayCheck(manager, second.leadId());
+	}
+
+	@Test
+	void check_visitorsUnknown_403() throws Exception {
+		String lead = waiting("Check Visitors Unknown").leadId();
+		ports.visitor(LandlordTestPorts.Mode.LEAVES_OUT);
+
+		assertMayNotCheck(manager, lead);
+	}
+
+	/** A colleague who sends the same values again frees nobody, until somebody else has accepted them. */
+	@Test
+	void check_afterSameValuesSentAgain_403() throws Exception {
+		Passed passed = waiting("Check Same Values");
+		String lead = passed.leadId();
+		String phone = (String) party(partyOf(lead)).get("phone");
+		TestUser recorder = staff("Check First Recorder", "SALES_MANAGER");
+		recordedBy(proofInForce(lead), recorder);
+		recorded(lead, NAME, phone);
+
+		assertMayNotCheck(recorder, lead);
+
+		String accepted = accepted(admin, lead).path("paperOwner").path("state").asString();
+		assertEquals("CHECKED", accepted);
+		assertMayCheck(recorder, lead);
+		jdbc.update("update inventory_owner_proofs set cancelled_at = now(), cancelled_by_user_id = ?, cancel_basis = 'Wrong person',"
+				+ " voided_at = now() where id = ?", admin.userId(), proofInForce(lead));
+		recorded(lead, NAME, phone);
+		assertMayNotCheck(recorder, lead);
+	}
+
+	/** Who made the record is never independent of it, also after others have checked it (PL-22). */
+	@Test
+	void check_creatorAlways_403() throws Exception {
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		TestUser creator = staff("Check Creator", "ADMIN");
+		jdbc.update("update landlord_parties set created_by_user_id = ? where id = ?", creator.userId(), record);
+		String lead = selectedHouse("Check Creator").leadId();
+		recorded(lead, NAME, phone);
+
+		assertMayNotCheck(creator, lead);
+		assertMayCheck(manager, lead);
+	}
 }
