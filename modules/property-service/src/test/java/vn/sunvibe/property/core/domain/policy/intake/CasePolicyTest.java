@@ -7,12 +7,17 @@ import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Side;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
@@ -27,8 +32,11 @@ class CasePolicyTest {
     private static final Instant T3 = T0.plusSeconds(180);
     private static final String ME = "01INTAKEME";
     private static final String OTHER = "01INTAKEOTHER";
-    private static final String OWNER = "01OWNER";
-    private static final String STRANGER = "01STRANGER";
+    private static final OwnerRef OWNER = OwnerRef.user("01OWNER");
+    private static final OwnerRef STRANGER = OwnerRef.user("01STRANGER");
+    private static final OwnerRef RECORD = OwnerRef.party("01RECORD");
+    /** A record whose id is the id of the user owner: the type tells them apart. */
+    private static final OwnerRef SAME_ID_RECORD = OwnerRef.party("01OWNER");
 
     /** A side is live while open with a live source and proof on the pair's scope. */
     @Test
@@ -40,7 +48,7 @@ class CasePolicyTest {
     @Test
     void side_completedProceedingIntake_live() {
         DuplicateCase decided = decided(intakeCase("01C"), CaseOutcome.SAME_ASSET, OTHER, T0);
-        CaseFacts facts = new CaseFacts(decided, side(ME, true, OWNER, null), completedSide(OTHER, "01RESULT"), "01OWNER");
+        CaseFacts facts = new CaseFacts(decided, side(ME, true, OWNER, null), completedSide(OTHER, "01RESULT"), OWNER);
 
         assertEquals(Reading.FORCED, CasePolicy.read(facts));
         assertEquals("01RESULT", CasePolicy.namedProperty(facts));
@@ -236,9 +244,73 @@ class CasePolicyTest {
                 OWNER));
     }
 
-    private static OwnerProof proof(String intakeId, String userId, OwnerCheckState check, Instant confirmedAt,
+    // ==================== landlord records (property-create paper-owner spec 4.10) ====================
+
+    @Test
+    void sameAsset_sameRecord_forced() {
+        DuplicateCase same = decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T0);
+        CaseFacts facts = new CaseFacts(same, side(ME, true, RECORD, null), null, RECORD);
+
+        assertEquals(Reading.FORCED, CasePolicy.read(facts));
+        assertEquals(Optional.of("01PROPERTY"), CasePolicy.forcedProperty(List.of(facts)));
+    }
+
+    @Test
+    void sameAsset_recordAgainstUserOrOtherRecord_waits() {
+        DuplicateCase same = decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T0);
+
+        assertEquals(Reading.WAITING, CasePolicy.read(new CaseFacts(same, side(ME, true, RECORD, null), null, OWNER)));
+        assertEquals(Reading.WAITING, CasePolicy.read(new CaseFacts(same, side(ME, true, SAME_ID_RECORD, null), null, OWNER)));
+        assertEquals(Reading.WAITING, CasePolicy.read(new CaseFacts(same, side(ME, true, RECORD, null), null, SAME_ID_RECORD)));
+        assertEquals(Reading.WAITING, CasePolicy.read(new CaseFacts(same, side(ME, true, RECORD, null), null, null)),
+                "an owner that is not known equals nobody");
+        assertEquals(Reading.WAITING, CasePolicy.read(new CaseFacts(same, side(ME, true, OWNER, null), null, RECORD)));
+    }
+
+    @Test
+    void sameAsset_uncheckedPaper_released() {
+        DuplicateCase same = decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T0);
+
+        assertEquals(Reading.RELEASED, CasePolicy.read(new CaseFacts(same, side(ME, true, null, null), null, RECORD)));
+    }
+
+    @Test
+    void showsAnotherOwner_acceptedPaperOnAUsersHome_true() {
+        DuplicateCase same = decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T2);
+
+        assertTrue(CasePolicy.showsAnotherOwner(same, List.of(paper(RECORD, null, null)), OWNER));
+        assertTrue(CasePolicy.showsAnotherOwner(same, List.of(paper(RECORD, T3, null)), OWNER), "withdrawn after the decision");
+        assertTrue(CasePolicy.showsAnotherOwner(same, List.of(paper(RECORD, null, null)), SAME_ID_RECORD));
+        assertFalse(CasePolicy.showsAnotherOwner(same, List.of(paper(RECORD, T1, null)), OWNER), "withdrawn before it");
+    }
+
+    @Test
+    void showsAnotherOwner_cancelledPaper_false() {
+        DuplicateCase same = decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T2);
+
+        assertFalse(CasePolicy.showsAnotherOwner(same, List.of(paper(RECORD, null, T3)), OWNER));
+    }
+
+    @Test
+    void showsAnotherOwner_sameRecord_false() {
+        DuplicateCase same = decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T2);
+
+        assertFalse(CasePolicy.showsAnotherOwner(same, List.of(paper(RECORD, null, null)), RECORD));
+    }
+
+    /** Evidence of a record on this intake, accepted at T0. */
+    private static OwnerProof paper(OwnerRef record, Instant withdrawnAt, Instant cancelledAt) {
+        return OwnerProof.loadPaper("01PROOF", ME, new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"),
+                "paper-check-2026-12", T0, withdrawnAt, cancelledAt, OwnerCheckState.DONE, "01MANAGER", "Called", T0,
+                new PaperEvidence(record.id(), 0, PaperDocumentType.TITLE_CERTIFICATE, LocalDate.of(2020, 5, 4),
+                        "HS-2026-00001", null, null, "01SALE", T0, CheckMethod.IN_PERSON, List.of(), "LANDLORD", null, null,
+                        cancelledAt, cancelledAt == null ? null : "01MANAGER", cancelledAt == null ? null : "Wrong person",
+                        T0));
+    }
+
+    private static OwnerProof proof(String intakeId, OwnerRef user, OwnerCheckState check, Instant confirmedAt,
                                     Instant withdrawnAt, Instant voidedAt) {
-        return OwnerProof.load("01PROOF", intakeId, "01REQUEST", new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"), userId,
+        return OwnerProof.load("01PROOF", intakeId, "01REQUEST", new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"), user.id(),
                 "owner-link-2026-11", confirmedAt, withdrawnAt, voidedAt, check, 0, null, null, 0, null, null, null);
     }
 
@@ -257,8 +329,8 @@ class CasePolicyTest {
         return new CaseFacts(same, side(ME, true, OWNER, null), null, OWNER);
     }
 
-    private static Side side(String intakeId, boolean live, String checkedProofUser, String resultProperty) {
-        return new Side(intakeId, live, false, checkedProofUser, resultProperty);
+    private static Side side(String intakeId, boolean live, OwnerRef checkedOwner, String resultProperty) {
+        return new Side(intakeId, live, false, checkedOwner, resultProperty);
     }
 
     private static Side completedSide(String intakeId, String resultProperty) {

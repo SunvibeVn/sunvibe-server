@@ -8,10 +8,18 @@ import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSourceRef;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
+import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -68,6 +76,23 @@ class IntakeDisputesTest {
     @Test
     void resultRuledOut_ownRuling_doesNotStop() {
         assertFalse(stops(ruling("01ROW2"), result("01ROW1", 1, READER), ruled("01ROW2", 2, READER)));
+    }
+
+    /** property-create paper-owner spec 4.10: evidence that names a landlord record shows another owner of a user's home. */
+    @Test
+    void ownerDisputed_acceptedPaperOfAnotherOwner_true() {
+        DuplicateCase sameAsset = DuplicateCase.load("01CASE", "01ROW1", PROPERTY, null, "P:" + PROPERTY, "scope", null,
+                CaseSignal.ADDRESS, CaseStatus.OPEN, null, null, null, null, null, 0L, T0);
+        sameAsset.decide(CaseOutcome.SAME_ASSET, null, "The basis", "01MANAGER", T0);
+        InventoryIntake waiting = ruled("01ROW1", 1, LEAD);
+        OwnerProof paper = OwnerProof.loadPaper("01PROOF", "01ROW1", new ProofBinding(LEAD, 1, "01CHECKLIST", "scope"),
+                "paper-check-2026-12", T0, null, null, OwnerCheckState.DONE, "01MANAGER", "Called", T0,
+                new PaperEvidence("01RECORD", 0, PaperDocumentType.TITLE_CERTIFICATE, LocalDate.of(2020, 5, 4),
+                        "HS-2026-00001", null, null, "01SALE", T0, CheckMethod.IN_PERSON, List.of(), "LANDLORD", null, null, null,
+                        null, null, null));
+
+        assertTrue(IntakeDisputes.ownerDisputedOf(List.of(sameAsset), id -> Optional.of(waiting), lead -> List.of(paper),
+                OwnerRef.user("01OWNER")));
     }
 
     private static boolean stops(DuplicateCase ruling, InventoryIntake... rows) {

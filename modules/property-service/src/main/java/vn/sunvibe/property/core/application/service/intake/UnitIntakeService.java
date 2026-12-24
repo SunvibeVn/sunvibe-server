@@ -47,6 +47,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Use Case Implementation - read 1 of ADR-012 decision 2: the intakes, readiness and availability of a set of units
@@ -61,6 +62,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
 
     private static final String MISSING_LEAD = "An intake names a lead that does not exist.";
     private static final String MISSING_ANSWER = "A set read left out an id it was asked for.";
+    private static final OwnerStandingFacts UNKNOWN = new OwnerStandingFacts(false, -1);
 
     private final InventoryReadRepository inventory;
     private final IntakeUnitMappingDomainRepository mappings;
@@ -107,21 +109,23 @@ public class UnitIntakeService implements UnitIntakeUseCase {
         Map<String, SourceStandingFacts> sources = cycles.isEmpty() ? Map.of() : sourceStandings.standings(cycles);
         Map<String, List<IntakeSuspension>> suspensionsByLead = suspensions.findByLeadIds(leadIds).stream()
                 .collect(Collectors.groupingBy(IntakeSuspension::getLeadId));
-        // 9. the proofs the rows name; 10. the properties; 11. the standing of their owners and of the proofs' accounts
+        // 9. the proofs the rows name; 10. the properties; 11. the OWNER holders valid today of each (brokerage-agreement
+        // BR-3 (e)), which also name the landlord record that owns a home; 12. the standing of the owners and of the proofs'
+        // accounts: no account is asked for a record
         Map<String, OwnerProof> proofById = byKey(proofs.findByIds(completed.stream().map(InventoryIntake::getProofId)
                 .filter(Objects::nonNull).distinct().toList()), OwnerProof::getId);
         Map<String, InventoryReadRepository.PropertyFacts> propertiesById = byKey(
                 inventory.properties(completedByProperty.keySet()), InventoryReadRepository.PropertyFacts::id);
-        Set<String> userIds = new TreeSet<>();
-        propertiesById.values().stream().map(InventoryReadRepository.PropertyFacts::ownerId).filter(Objects::nonNull)
-                .forEach(userIds::add);
-        proofById.values().forEach(proof -> userIds.add(proof.getUserId()));
+        Map<String, List<OwnerRef>> holdersByProperty = inventory.currentOwnersOf(propertiesById.keySet(),
+                IntakeCommandSupport.today(now));
+        Map<String, OwnerRef> ownerByProperty = new HashMap<>();
+        propertiesById.values().forEach(property -> ownerByProperty.put(property.id(), OwnerRef.ofProperty(property.ownerId(),
+                holdersByProperty.getOrDefault(property.id(), List.of()))));
+        Set<String> userIds = Stream.concat(ownerByProperty.values().stream(),
+                        proofById.values().stream().map(OwnerProof::owner)).filter(owner -> owner != null && !owner.isParty())
+                .map(OwnerRef::id).collect(Collectors.toCollection(TreeSet::new));
         Map<String, OwnerStandingFacts> standings = userIds.isEmpty() ? Map.of()
                 : ownerStandings.ownerStandings(List.copyOf(userIds));
-        // 12. the OWNER holders valid today of the properties with an owner (brokerage-agreement BR-3 (e))
-        Map<String, List<OwnerRef>> ownersByProperty = inventory.currentOwnersOf(propertiesById.values().stream()
-                        .filter(property -> property.ownerId() != null).map(InventoryReadRepository.PropertyFacts::id).toList(),
-                IntakeCommandSupport.today(now));
         // 13. the dispute rows, as IntakeDisputes reads them per property (E05S6b-P1, P9)
         Disputes disputes = disputes(completedByProperty);
 
@@ -131,12 +135,11 @@ public class UnitIntakeService implements UnitIntakeUseCase {
             String propertyId = row.getResultPropertyId();
             IntakeLead lead = leadsById.get(row.getLeadId());
             SourceStandingFacts source = answered(sources, lead.leadId());
-            InventoryReadRepository.PropertyFacts property = propertiesById.get(propertyId);
-            String owner = property == null ? null : property.ownerId();
-            OwnerStandingFacts standing = owner == null ? new OwnerStandingFacts(false, -1) : answered(standings, owner);
+            OwnerRef owner = ownerByProperty.get(propertyId);
+            OwnerStandingFacts standing = owner == null || owner.isParty() ? UNKNOWN : answered(standings, owner.id());
             List<IntakeSuspension> leadSuspensions = suspensionsByLead.getOrDefault(lead.leadId(), List.of());
-            boolean stands = IntakeReadiness.proofStands(proofOf(row, proofById),
-                    userId -> answered(standings, userId).signInLosses());
+            boolean stands = IntakeReadiness.proofStands(proofOf(row, proofById), owner,
+                    named -> named.isParty() ? UNKNOWN.signInLosses() : answered(standings, named.id()).signInLosses());
             ReadinessPolicy.Result result = ReadinessPolicy.of(IntakeReadiness.readinessFacts(lead, source.revisionIdOrNull(),
                     source.reasonOrNull(), source.markedRevisions(), leadSuspensions, row, stands, standing.eligible()));
             List<InventoryIntake> onProperty = completedByProperty.get(propertyId);
@@ -146,13 +149,13 @@ public class UnitIntakeService implements UnitIntakeUseCase {
             IntakeReadiness.otherLeadIds(onProperty, lead.leadId())
                     .forEach(leadId -> marksByLead.put(leadId, answered(sources, leadId).markedRevisions()));
             List<DuplicateCase> naming = disputes.namingByProperty().getOrDefault(propertyId, List.of());
-            boolean holdsAlone = IntakeReadiness.ownerHoldsAlone(owner == null ? null : OwnerRef.user(owner),
-                    () -> ownersByProperty.getOrDefault(propertyId, List.of()));
+            boolean holdsAlone = IntakeReadiness.ownerHoldsAlone(owner,
+                    () -> holdersByProperty.getOrDefault(propertyId, List.of()));
             boolean disputed = IntakeDisputes.ownerDisputedOf(disputes.casesNamingByProperty().get(propertyId),
                     disputes::intake, disputes::proofsOfLead, owner);
             boolean ruledOut = IntakeDisputes.resultRuledOutOf(naming, () -> onProperty, disputes::intake, lead.leadId());
             UnitStopPolicy.Facts stops = IntakeReadiness.stopFacts(lead.leadId(), owner, standing.eligible(), onProperty,
-                    unitsByIntake, proofByRow, marksByLead, suspensionsByLead, holdsAlone, disputed, ruledOut);
+                    unitsByIntake, proofByRow, marksByLead, suspensionsByLead, holdsAlone, disputed, ruledOut, null);
             List<UnitMapping> rowMappings = mapped.stream().filter(mapping -> mapping.intakeId().equals(row.getId())).toList();
             for (IntakeBlockView.ReadinessUnit unit : IntakeReadiness.readinessUnits(row, rowMappings, unitsById,
                     leadSuspensions, stops)) {

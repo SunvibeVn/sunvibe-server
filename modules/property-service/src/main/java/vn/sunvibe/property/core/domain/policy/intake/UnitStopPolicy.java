@@ -1,12 +1,16 @@
 package vn.sunvibe.property.core.domain.policy.intake;
 
-import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * The stops of brokerage-agreement BR-3 that reach one unit of a lead's result from another lead with a result on the same
@@ -47,9 +51,10 @@ public final class UnitStopPolicy {
      * @param resultRuledOut  a manager ruled that another lead's earlier result on the property is another asset (BR-3 (a))
      * @param otherLeads      each other lead with a COMPLETED result on the property
      * @param completions     each COMPLETED result on the property, of any lead
+     * @param laterCheckAtOrNull {@link #laterCheckAt} of a landlord record's home
      */
     public record Facts(boolean ownerEligible, boolean ownerHoldsAlone, boolean ownerDisputed, boolean resultRuledOut,
-                        List<OtherLead> otherLeads, List<Completion> completions) {
+                        List<OtherLead> otherLeads, List<Completion> completions, Instant laterCheckAtOrNull) {
 
         public Facts {
             otherLeads = List.copyOf(otherLeads);
@@ -61,8 +66,8 @@ public final class UnitStopPolicy {
      * Another lead with a COMPLETED result on the property.
      *
      * @param wholeLeadRestricted    an unreleased suspension of the whole lead (BR-3 (b))
-     * @param proofWithdrawnAtOrNull when the proof its latest COMPLETED row on the property names was withdrawn; null when
-     *                               it was not (BR-3 (d))
+     * @param proofWithdrawnAtOrNull when the proof its latest COMPLETED row on the property names was withdrawn, or, on
+     *                               paper, corrected; null when neither happened (BR-3 (d))
      * @param suspendedUnitIds       the units its unreleased suspensions name (BR-3 (f))
      */
     public record OtherLead(boolean wholeLeadRestricted, Instant proofWithdrawnAtOrNull, Set<String> suspendedUnitIds) {
@@ -104,14 +109,31 @@ public final class UnitStopPolicy {
     /**
      * When the property's owner confirmed the link again through this proof (brokerage-agreement BR-3 (d) "mà chưa xác nhận
      * lại", SV-215): the proof's confirmation time when the proof is the property owner's own, checked by a manager and
-     * neither withdrawn nor voided; null otherwise, and when the property has no owner.
+     * neither withdrawn nor voided; null otherwise, and when the property's owner is not known or is a landlord record, whose
+     * stops end by {@link #laterCheckAt}.
      */
-    public static Instant ownerConfirmedAt(OwnerProof proofOrNull, String propertyOwnerOrNull) {
-        if (proofOrNull == null || propertyOwnerOrNull == null || !propertyOwnerOrNull.equals(proofOrNull.getUserId())
-                || proofOrNull.getOwnerCheck() != OwnerCheckState.DONE || !proofOrNull.inForce()) {
+    public static Instant ownerConfirmedAt(OwnerProof proofOrNull, OwnerRef propertyOwnerOrNull) {
+        if (proofOrNull == null || proofOrNull.isPaper() || !OwnerRef.same(proofOrNull.owner(), propertyOwnerOrNull)
+                || !proofOrNull.accepted() || !proofOrNull.inForce()) {
             return null;
         }
         return proofOrNull.getConfirmedAt();
+    }
+
+    /**
+     * The latest check that can end a withdrawal or a correction on a landlord record's home (property-create paper-owner
+     * spec 4.7): the latest confirmation among the accepted evidence that names this record, was neither withdrawn nor
+     * corrected, and was recorded after the landlord's last stop. Evidence that a new selection voided keeps counting. Null
+     * when there is none, and for the home of an account, which has {@link #ownerConfirmedAt}.
+     *
+     * @param stops            how often the landlord has stopped everything; negative when it is not known
+     * @param proofsOfItsLeads the proofs of every lead with a COMPLETED result on this home
+     */
+    public static Instant laterCheckAt(OwnerRef propertyOwnerOrNull, int stops, Collection<OwnerProof> proofsOfItsLeads) {
+        return proofsOfItsLeads.stream().filter(proof -> proof.isPaper() && proof.accepted()
+                        && proof.stoppedAtOrNull() == null && OwnerRef.same(proof.owner(), propertyOwnerOrNull)
+                        && proof.sameCounter(stops))
+                .map(OwnerProof::getConfirmedAt).max(Comparator.naturalOrder()).orElse(null);
     }
 
     private static boolean propertyStopped(Facts facts) {
@@ -119,15 +141,19 @@ public final class UnitStopPolicy {
             return true;
         }
         boolean byOtherLead = facts.otherLeads().stream().anyMatch(other -> other.wholeLeadRestricted()
-                || withdrawalStands(other.proofWithdrawnAtOrNull(), facts.completions()));
+                || withdrawalStands(other.proofWithdrawnAtOrNull(), facts));
         return byOtherLead || facts.completions().stream()
                 .anyMatch(result -> result.ofOtherLead() && result.markedAtOrNull() != null && result.wholeAssetMark());
     }
 
-    /** A withdrawal stands until some result of the property names an owner confirmation made strictly after it. */
-    private static boolean withdrawalStands(Instant withdrawnAtOrNull, List<Completion> completions) {
-        return withdrawnAtOrNull != null && completions.stream().map(Completion::ownerConfirmedAtOrNull)
-                .noneMatch(confirmedAt -> confirmedAt != null && confirmedAt.isAfter(withdrawnAtOrNull));
+    /**
+     * A withdrawal or a correction stands until some result of the property names an owner confirmation, or the record that
+     * owns it has a check, made strictly after it.
+     */
+    private static boolean withdrawalStands(Instant stoppedAtOrNull, Facts facts) {
+        return stoppedAtOrNull != null && Stream.concat(Stream.ofNullable(facts.laterCheckAtOrNull()),
+                        facts.completions().stream().map(Completion::ownerConfirmedAtOrNull).filter(Objects::nonNull))
+                .noneMatch(confirmedAt -> confirmedAt.isAfter(stoppedAtOrNull));
     }
 
     private static boolean unitStopped(String unitId, Facts facts) {

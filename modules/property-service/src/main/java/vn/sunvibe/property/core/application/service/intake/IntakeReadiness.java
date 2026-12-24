@@ -67,6 +67,7 @@ public class IntakeReadiness {
     private final IntakeSuspensionDomainRepository suspensions;
     private final InventoryIntakeDomainRepository intakes;
     private final IntakeDisputes disputes;
+    private final IntakeOwners owners;
 
     public IntakeBlockView.Readiness view(IntakeState state, Instant now) {
         InventoryIntake row = state.latestCompletedOrNull();
@@ -74,9 +75,9 @@ public class IntakeReadiness {
             return new IntakeBlockView.Readiness(ReadinessState.NONE.name(), List.of(), null, List.of(),
                     ReadinessPolicy.MISSING_FOR_BROKERAGE);
         }
-        String owner = ownerOf(row);
+        OwnerRef owner = ownerOf(row);
         OwnerStandingFacts standing = standing(owner);
-        ReadinessPolicy.Result result = ReadinessPolicy.of(facts(state, row, standing));
+        ReadinessPolicy.Result result = ReadinessPolicy.of(facts(state, row, owner, standing));
         List<UnitMapping> mapped = mappings.findByIntakeId(row.getId());
         UnitStopPolicy.Facts stops = stops(state, row, mapped, owner, standing, now);
         return readiness(result, row, units(state, row, mapped, stops));
@@ -84,20 +85,25 @@ public class IntakeReadiness {
 
     public ReadinessPolicy.Result result(IntakeState state) {
         InventoryIntake row = state.latestCompletedOrNull();
-        return row == null ? new ReadinessPolicy.Result(ReadinessState.NONE, List.of())
-                : ReadinessPolicy.of(facts(state, row, standing(ownerOf(row))));
+        if (row == null) {
+            return new ReadinessPolicy.Result(ReadinessState.NONE, List.of());
+        }
+        OwnerRef owner = ownerOf(row);
+        return ReadinessPolicy.of(facts(state, row, owner, standing(owner)));
     }
 
-    private String ownerOf(InventoryIntake row) {
-        return inventory.property(row.getResultPropertyId()).map(InventoryReadRepository.PropertyFacts::ownerId).orElse(null);
+    private OwnerRef ownerOf(InventoryIntake row) {
+        return owners.ownerOf(inventory.property(row.getResultPropertyId()).orElse(null));
     }
 
-    private OwnerStandingFacts standing(String ownerOrNull) {
-        return ownerOrNull == null ? new OwnerStandingFacts(false, -1) : users.ownerStanding(ownerOrNull);
+    private OwnerStandingFacts standing(OwnerRef ownerOrNull) {
+        return ownerOrNull == null || ownerOrNull.isParty() ? new OwnerStandingFacts(false, -1)
+                : users.ownerStanding(ownerOrNull.id());
     }
 
-    private ReadinessPolicy.Facts facts(IntakeState state, InventoryIntake row, OwnerStandingFacts standing) {
-        boolean stands = proofStands(proofOf(row), userId -> users.ownerStanding(userId).signInLosses());
+    private ReadinessPolicy.Facts facts(IntakeState state, InventoryIntake row, OwnerRef ownerOrNull,
+                                        OwnerStandingFacts standing) {
+        boolean stands = proofStands(proofOf(row), ownerOrNull, owners::counter);
         return readinessFacts(state.lead(), state.source().map(IntakeSource::revisionId).orElse(null),
                 state.source().map(IntakeSource::reasonOrNull).orElse(null), state.marks(), state.suspensions(), row, stands,
                 standing.eligible());
@@ -109,7 +115,7 @@ public class IntakeReadiness {
      * marks and suspensions are read from their rows, and no other lead's readiness is computed. Each such lead costs the
      * read of its marks and of its suspensions, and each result on the property one read of the proof it names.
      */
-    private UnitStopPolicy.Facts stops(IntakeState state, InventoryIntake row, List<UnitMapping> mapped, String owner,
+    private UnitStopPolicy.Facts stops(IntakeState state, InventoryIntake row, List<UnitMapping> mapped, OwnerRef owner,
                                        OwnerStandingFacts standing, Instant now) {
         String propertyId = row.getResultPropertyId();
         String self = state.lead().leadId();
@@ -124,12 +130,12 @@ public class IntakeReadiness {
             marksByLead.put(leadId, sources.markedRevisions(leadId));
             suspensionsByLead.put(leadId, suspensions.findByLeadId(leadId));
         }
-        boolean holdsAlone = ownerHoldsAlone(owner == null ? null : OwnerRef.user(owner),
+        boolean holdsAlone = ownerHoldsAlone(owner,
                 () -> inventory.currentOwners(propertyId, IntakeCommandSupport.today(now)));
         boolean disputed = disputes.ownerDisputed(propertyId, owner);
         boolean ruledOut = disputes.resultRuledOut(propertyId, self);
         return stopFacts(self, owner, standing.eligible(), onProperty, unitsByIntake, proofByRow, marksByLead,
-                suspensionsByLead, holdsAlone, disputed, ruledOut);
+                suspensionsByLead, holdsAlone, disputed, ruledOut, null);
     }
 
     private OwnerProof proofOf(InventoryIntake row) {
@@ -168,12 +174,21 @@ public class IntakeReadiness {
     }
 
     /**
-     * Spec 4.11: withdrawn, voided or made before the account's last loss of sign-in reads as not confirmed. The account's
-     * losses are asked for a proof in force only.
+     * Spec 4.11: withdrawn, voided or made before the account's last loss of sign-in reads as not confirmed. Evidence on
+     * paper, and any proof on a landlord record's home, also has to be accepted and to name the home's owner (property-create
+     * paper-owner spec 4.9). The counter is asked for a proof that can stand only.
+     *
+     * @param counterOf the counter of an owner now; negative when it is not known
      */
-    static boolean proofStands(OwnerProof proofOrNull, ToIntFunction<String> signInLossesOf) {
-        return Optional.ofNullable(proofOrNull).filter(OwnerProof::inForce)
-                .filter(found -> found.getSignInLosses() == signInLossesOf.applyAsInt(found.getUserId())).isPresent();
+    static boolean proofStands(OwnerProof proofOrNull, OwnerRef homeOwnerOrNull, ToIntFunction<OwnerRef> counterOf) {
+        if (proofOrNull == null || !proofOrNull.inForce()) {
+            return false;
+        }
+        boolean recordInvolved = proofOrNull.isPaper() || homeOwnerOrNull != null && homeOwnerOrNull.isParty();
+        if (recordInvolved && !(proofOrNull.accepted() && OwnerRef.same(proofOrNull.owner(), homeOwnerOrNull))) {
+            return false;
+        }
+        return proofOrNull.sameCounter(counterOf.applyAsInt(proofOrNull.owner()));
     }
 
     /** The other leads with a COMPLETED result on the property, each once, sorted. */
@@ -199,13 +214,15 @@ public class IntakeReadiness {
     /**
      * brokerage-agreement BR-3, BR-18 (SV-215): the facts of the stops from the loaded rows of the property: its COMPLETED
      * results, the units they map, the proof each names (or null), and each other lead's marks and suspensions.
+     *
+     * @param laterCheckAtOrNull {@link UnitStopPolicy#laterCheckAt} of a landlord record's home
      */
-    static UnitStopPolicy.Facts stopFacts(String selfLeadId, String ownerOrNull, boolean ownerEligible,
+    static UnitStopPolicy.Facts stopFacts(String selfLeadId, OwnerRef ownerOrNull, boolean ownerEligible,
                                           List<InventoryIntake> onProperty, Map<String, Set<String>> unitsByIntake,
                                           Map<String, OwnerProof> proofByRow,
                                           Map<String, List<IntakeSource.MarkedRevision>> marksByLead,
                                           Map<String, List<IntakeSuspension>> suspensionsByLead, boolean ownerHoldsAlone,
-                                          boolean ownerDisputed, boolean resultRuledOut) {
+                                          boolean ownerDisputed, boolean resultRuledOut, Instant laterCheckAtOrNull) {
         List<UnitStopPolicy.Completion> completions = new ArrayList<>();
         onProperty.stream().filter(result -> result.getLeadId().equals(selfLeadId)).forEach(result -> completions.add(
                 new UnitStopPolicy.Completion(false, unitsByIntake.getOrDefault(result.getId(), Set.of()),
@@ -220,7 +237,7 @@ public class IntakeReadiness {
                     .thenComparing(InventoryIntake::getId)).orElseThrow();
             OwnerProof latestProof = proofByRow.get(latest.getId());
             otherLeads.add(new UnitStopPolicy.OtherLead(IntakeEvaluator.wholeLeadRestricted(ofLead),
-                    latestProof == null ? null : latestProof.getWithdrawnAt(), suspendedUnits(ofLead)));
+                    latestProof == null ? null : latestProof.stoppedAtOrNull(), suspendedUnits(ofLead)));
             for (InventoryIntake result : results) {
                 Optional<IntakeSource.MarkedRevision> mark = marks.stream()
                         .filter(item -> item.revisionId().equals(result.getSourceChecklistId())).findFirst();
@@ -231,7 +248,7 @@ public class IntakeReadiness {
             }
         }
         return new UnitStopPolicy.Facts(ownerEligible, ownerHoldsAlone, ownerDisputed, resultRuledOut, otherLeads,
-                completions);
+                completions, laterCheckAtOrNull);
     }
 
     /**

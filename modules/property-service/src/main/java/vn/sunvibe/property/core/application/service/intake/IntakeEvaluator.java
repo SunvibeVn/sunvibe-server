@@ -6,7 +6,7 @@ import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSource;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSourcePort;
-import vn.sunvibe.property.core.application.shared.external.user.UserDirectoryPort;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
@@ -15,7 +15,6 @@ import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
-import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
@@ -63,7 +62,7 @@ public class IntakeEvaluator {
     private final InventoryReadRepository inventory;
     private final IntakeSourcePort sources;
     private final IntakeLeadPort leads;
-    private final UserDirectoryPort users;
+    private final IntakeOwners owners;
 
     public IntakeState read(IntakeLead lead, Instant now) {
         Optional<IntakeSource> source = sources.currentSource(lead.leadId(), lead.intentCycle());
@@ -96,7 +95,7 @@ public class IntakeEvaluator {
             boolean expired = latestRequest != null && !now.isBefore(latestRequest.getExpiresAt());
             effective = CurrentRowPolicy.effectiveStatus(current.getStatus(), new RowFacts(
                     CurrentRowPolicy.sourceLive(current, sourceFacts) || current.getStatus() == IntakeStatus.COMPLETED,
-                    expired, proofLive, openOrWaiting, waiting)).orElse(null);
+                    expired, proofLive, openOrWaiting, waiting, proof != null && proof.isPaper())).orElse(null);
         }
         List<GateReason> gate = IntakeGate.reasons(new IntakeGate.Facts(lead.intent(), lead.status(), source.isPresent(),
                 source.map(IntakeSource::usable).orElse(false), source.map(IntakeEvaluator::assetType).orElse(null),
@@ -112,19 +111,23 @@ public class IntakeEvaluator {
                 && !CurrentRowPolicy.sourceLive(row, state.sourceFacts())).toList();
     }
 
-    /** I-3: in force, on what this row stands on now, and the account has lost no sign-in since. */
+    /** I-3: in force, on what this row stands on now, and its owner's counter has not moved since. */
     boolean proofLive(OwnerProof proof, InventoryIntake row) {
         if (proof == null) {
             return false;
         }
         ProofBinding binding = new ProofBinding(row.getLeadId(), row.getIntentCycle(), row.getSourceChecklistId(),
                 row.scopeHash());
-        return proof.isLive(binding, users.ownerStanding(proof.getUserId()).signInLosses());
+        return proof.isLive(binding, owners.counter(proof.owner()));
     }
 
-    /** property-create intake spec 4.10: an open row whose source and proof are live, as a competing intake must be. */
+    /**
+     * property-create intake spec 4.10: an open row whose source and proof are live, as a competing intake must be. Evidence on
+     * paper competes from its acceptance on (property-create paper-owner spec 4.10).
+     */
     public boolean sideLive(InventoryIntake row) {
-        return row.getStatus().isOpen() && proofs.findInForce(row.getId()).filter(this::isLiveNow).isPresent();
+        return row.getStatus().isOpen() && proofs.findInForce(row.getId())
+                .filter(proof -> !proof.isPaper() || proof.accepted()).filter(this::isLiveNow).isPresent();
     }
 
     /** I-3 for a proof of any lead: live on its own row, whose source still stands, so it dies with its lead. */
@@ -159,8 +162,7 @@ public class IntakeEvaluator {
         Side candidate = item.getCandidateIntakeId() == null ? null
                 : side(item.getCandidateIntakeId(), item.getCandidateScopeHash(), item);
         String named = item.onProperty() ? item.getCandidatePropertyId() : completedWinnerResult(item, side, candidate);
-        String owner = named == null ? null : inventory.property(named)
-                .map(InventoryReadRepository.PropertyFacts::ownerId).orElse(null);
+        OwnerRef owner = named == null ? null : owners.ownerOf(inventory.property(named).orElse(null));
         return new CaseFacts(item, side, candidate, owner);
     }
 
@@ -192,7 +194,7 @@ public class IntakeEvaluator {
         SourceFacts facts = sourceFacts(lead, sources.currentSource(lead.leadId(), lead.intentCycle()));
         OwnerProof proof = proofs.findInForce(intakeId).orElse(null);
         boolean live = CurrentRowPolicy.sourceLive(row, facts) && proofLive(proof, row);
-        String checked = live && proof.getOwnerCheck() == OwnerCheckState.DONE ? proof.getUserId() : null;
+        OwnerRef checked = live && proof.accepted() ? proof.owner() : null;
         return new Side(intakeId, live, false, checked, null);
     }
 

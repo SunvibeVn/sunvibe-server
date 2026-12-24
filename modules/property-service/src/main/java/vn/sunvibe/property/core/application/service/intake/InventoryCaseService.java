@@ -18,6 +18,7 @@ import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
@@ -216,22 +217,24 @@ public class InventoryCaseService implements InventoryCaseUseCase {
                 .orElseThrow(() -> new IllegalStateException("A case names a property that does not exist."));
         List<OwnerRequestSnapshot.Part> units = inventory.unitsOf(property.id()).stream()
                 .map(unit -> new OwnerRequestSnapshot.Part(unit.code(), unit.locationLabelOrNull())).toList();
-        String checked = facts.side().checkedProofUserOrNull();
         return new InventoryCaseView.Candidate("PROPERTY", null, property.code(),
                 new InventoryCaseView.Boundary(property.assetTypeOrNull(), property.layoutOrNull(), property.wardName(),
-                        property.street()), units, checked == null ? null : checked.equals(property.ownerId()));
+                        property.street()), units, sameOwner(facts.side().checkedOwnerOrNull(), facts.propertyOwnerOrNull()));
     }
 
     private InventoryCaseView.Candidate intakeCandidate(DuplicateCase item, CaseFacts facts) {
         InventoryIntake other = rowOf(item.getCandidateIntakeId());
         IntakeLead lead = leadOf(other.getId());
         Optional<IntakeSource> source = sources.currentSource(lead.leadId(), lead.intentCycle());
-        String first = facts.side().checkedProofUserOrNull();
-        String second = facts.candidateOrNull().checkedProofUserOrNull();
         return new InventoryCaseView.Candidate("INTAKE", other.getId(), lead.leadCode(),
                 new InventoryCaseView.Boundary(other.getAssetType().name(), other.getRentalScope().name(), lead.wardName(),
                         source.map(IntakeSource::addressText).orElse(null)), parts(other),
-                first == null || second == null ? null : first.equals(second));
+                sameOwner(facts.side().checkedOwnerOrNull(), facts.candidateOrNull().checkedOwnerOrNull()));
+    }
+
+    /** Null when one of the two owners is not known. */
+    private static Boolean sameOwner(OwnerRef oneOrNull, OwnerRef otherOrNull) {
+        return oneOrNull == null || otherOrNull == null ? null : OwnerRef.same(oneOrNull, otherOrNull);
     }
 
     private static List<OwnerRequestSnapshot.Part> parts(InventoryIntake row) {
