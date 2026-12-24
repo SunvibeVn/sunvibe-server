@@ -10281,6 +10281,66 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord" : {
+      "get" : {
+        "operationId" : "readLandlord",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeLandlord"
+                }
+              }
+            },
+            "description" : "NONE with no values on a lead without evidence"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, or the intake is off"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "The landlord of a lead's evidence on paper, as recorded on this lead; writes an access log row",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord-evidence" : {
       "put" : {
         "operationId" : "recordLandlordEvidence",
@@ -23056,6 +23116,14 @@
             "type" : "string",
             "enum" : [ "NONE", "WAITING", "CONFIRMED" ]
           },
+          "paperOwner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/IntakePaperOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The evidence on paper; null unless ownerPath is PAPER"
+          },
           "readiness" : {
             "$ref" : "#/components/schemas/IntakeReadiness"
           },
@@ -23181,6 +23249,39 @@
           }
         }
       },
+      "IntakeLandlord" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "fileReference" : {
+            "type" : [ "string", "null" ]
+          },
+          "fullName" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence, and when it is no longer kept"
+          },
+          "phone" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence, and when it is no longer kept"
+          },
+          "refusalReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when refused",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+          }
+        }
+      },
       "IntakeMappingRequest" : {
         "type" : "object",
         "properties" : {
@@ -23198,6 +23299,29 @@
           }
         },
         "required" : [ "spaceId", "unitId" ]
+      },
+      "IntakePaperOwner" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence of this intake",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "refusalReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when refused",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+          }
+        }
       },
       "IntakePreviewFieldSource" : {
         "type" : "object",

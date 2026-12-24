@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 
@@ -184,18 +183,6 @@ class LandlordEvidenceApiPostgresTest extends LandlordApiTestBase {
 	}
 
 	// ==================== a number somebody else has (US-11 AC-4, BR-23) ====================
-
-	/** Status, headers and body without what is this lead's own: its ids, those of its survey, and the time. */
-	private static List<Object> comparable(Result answer, Passed passed) {
-		Map<String, List<String>> headers = new TreeMap<>(answer.response().headers().map());
-		assertNotNull(headers.remove("date"));
-		assertNotNull(headers.remove("x-correlation-id"));
-		String body = answer.rawBody().replace(passed.leadId(), "LEAD").replace(passed.checklistId(), "REVISION");
-		for (int i = 0; i < passed.spaceIds().size(); i++) {
-			body = body.replace(passed.spaceIds().get(i), "SPACE-" + i);
-		}
-		return List.of(answer.status(), headers, body);
-	}
 
 	private void assertSameAnswerAsNew(String knownPhone, String recordId) throws Exception {
 		Passed first = selectedHouse("Evidence Number");

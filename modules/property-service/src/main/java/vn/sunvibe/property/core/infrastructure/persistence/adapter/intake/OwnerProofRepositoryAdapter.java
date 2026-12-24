@@ -82,6 +82,11 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
+    public Optional<OwnerProof> latestPaperOnRow(String intakeId) {
+        return jpaRepository.findFirstByIntakeIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(intakeId).map(this::read);
+    }
+
+    @Override
     public Optional<OwnerProof> latestPaperOnLead(String leadId) {
         return jpaRepository.findFirstByLeadIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(leadId).map(this::read);
     }

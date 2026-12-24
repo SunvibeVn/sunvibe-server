@@ -31,7 +31,21 @@ public record IntakeBlockView(
         Readiness readiness,
         @Schema(description = "Only for manager roles") List<Suspension> suspensions,
         @Schema(nullable = true, description = "How this intake learns who owns the home; null when that is not known",
-                allowableValues = {"ACCOUNT", "PAPER"}) String ownerPath) {
+                allowableValues = {"ACCOUNT", "PAPER"}) String ownerPath,
+        @Schema(nullable = true, description = "The evidence on paper; null unless ownerPath is PAPER") PaperOwner paperOwner) {
+
+    /** It names nobody: no name, phone or id (property-create paper-owner spec 7.3). */
+    @Schema(name = "IntakePaperOwner")
+    public record PaperOwner(@Schema(allowableValues = {"NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED",
+                                     "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED"}) String state,
+                             @Schema(nullable = true, description = "Only when refused", allowableValues = {"DOCUMENT_MISMATCH",
+                                     "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE",
+                                     "PHONE_OUTDATED"}) String refusalReason,
+                             @Schema(nullable = true, description = "Null before the first evidence of this intake",
+                                     allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION"})
+                             String documentType,
+                             @Schema(nullable = true) LocalDate documentDate) {
+    }
 
     @Schema(name = "IntakeGate")
     public record Gate(boolean ready,

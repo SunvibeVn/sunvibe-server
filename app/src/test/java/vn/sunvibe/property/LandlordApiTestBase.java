@@ -1,11 +1,13 @@
 package vn.sunvibe.property;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -137,6 +139,28 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		Result answer = record(leadId, fullName, phone);
 		SurveyApiTestSupport.ok(answer);
 		return answer.body();
+	}
+
+	Result landlord(TestUser caller, String leadId) throws Exception {
+		return api.get(caller, base(leadId) + "/landlord");
+	}
+
+	JsonNode landlordOk(TestUser caller, String leadId) throws Exception {
+		Result answer = landlord(caller, leadId);
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** Status, headers and body without what is this lead's own: its ids, those of its survey, and the time. */
+	static List<Object> comparable(Result answer, Passed passed) {
+		Map<String, List<String>> headers = new TreeMap<>(answer.response().headers().map());
+		assertNotNull(headers.remove("date"));
+		assertNotNull(headers.remove("x-correlation-id"));
+		String body = answer.rawBody().replace(passed.leadId(), "LEAD").replace(passed.checklistId(), "REVISION");
+		for (int i = 0; i < passed.spaceIds().size(); i++) {
+			body = body.replace(passed.spaceIds().get(i), "SPACE-" + i);
+		}
+		return List.of(answer.status(), headers, body);
 	}
 
 	/** The evidence in force on the lead's latest row. */

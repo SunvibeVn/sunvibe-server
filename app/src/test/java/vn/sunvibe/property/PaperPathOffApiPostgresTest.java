@@ -163,6 +163,25 @@ class PaperPathOffApiPostgresTest extends IntakeApiTestBase {
 				requestOwner(sale, passed.leadId(), "nobody@example.com", versionOf(sale, passed.leadId())));
 	}
 
+	/** With the switch off a new intake has no paper owner, and reading the landlord answers that there is none. */
+	@Test
+	void block_switchOff_paperOwnerNull() throws Exception {
+		Passed passed = house(unique("Path Off Paper Owner"));
+		selected(passed.leadId(), passed.spaceIds());
+
+		JsonNode block = blockOk(sale, passed.leadId());
+
+		assertEquals(true, block.has("paperOwner"), block.toString());
+		assertEquals(true, block.path("paperOwner").isNull(), block.toString());
+		Result landlord = api.get(sale, base(passed.leadId()) + "/landlord");
+		assertEquals(200, landlord.status(), landlord.rawBody());
+		assertEquals("NONE", landlord.body().path("state").asString());
+
+		earlierEvidence(passed.leadId());
+		assertEquals("CHECK_REQUIRED", blockOk(sale, passed.leadId()).path("paperOwner").path("state").asString(),
+				"evidence that was recorded before goes on");
+	}
+
 	/** What a refused recording leaves: the attempt, and nothing about the landlord. */
 	private void assertRecordingClosed(String leadId) throws Exception {
 		String phone = recordPhone();

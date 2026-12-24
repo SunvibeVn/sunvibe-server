@@ -37,12 +37,14 @@ public class IntakeBlockAssembler {
     private final IntakeUnitMappingDomainRepository mappings;
     private final IntakeReadiness readiness;
     private final OwnerPathChecks ownerPaths;
+    private final PaperOwnerAssembler paperOwners;
 
     public IntakeBlockView block(IntakeState state, IntakeActor actor, Instant now) {
         InventoryIntake row = state.currentOrNull();
         boolean none = row == null || state.effectiveOrNull() == null;
         boolean cleared = !none && CurrentRowPolicy.readsCleared(row.getStatus(), state.effectiveOrNull());
         boolean work = !none && !cleared;
+        OwnerPath path = ownerPaths.of(state).orElse(null);
         return new IntakeBlockView(none ? null : state.effectiveOrNull().name(), none ? null : row.getVersion(),
                 gate(state), earlierResult(state), source(state),
                 none ? null : new IntakeBlockView.Selection(row.getSelection().stream().map(SelectedSpace::spaceId).toList()),
@@ -50,7 +52,8 @@ public class IntakeBlockAssembler {
                 work ? state.forcedPropertyId().map(this::code).orElse(null) : null,
                 work ? availability(row) : List.of(),
                 work ? CasePolicy.caseState(state.readings()).name() : CaseState.NONE.name(), result(state),
-                readiness.view(state, now), suspensions(state, actor), ownerPaths.of(state).map(OwnerPath::name).orElse(null));
+                readiness.view(state, now), suspensions(state, actor), path == null ? null : path.name(),
+                path == OwnerPath.PAPER ? paperOwners.block(state) : null);
     }
 
     private static IntakeBlockView.Gate gate(IntakeState state) {

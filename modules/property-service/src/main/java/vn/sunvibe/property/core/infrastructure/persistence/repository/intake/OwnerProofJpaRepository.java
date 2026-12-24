@@ -30,6 +30,8 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
             + " and p.withdrawnAt is null and p.voidedAt is null")
     List<String> findRecordsInForceOnLead(@Param("leadId") String leadId);
 
+    Optional<OwnerProofEntity> findFirstByIntakeIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(String intakeId);
+
     Optional<OwnerProofEntity> findFirstByLeadIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(String leadId);
 
     Optional<OwnerProofEntity> findByRequestId(String requestId);
