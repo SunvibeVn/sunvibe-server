@@ -1212,6 +1212,31 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertMayNotCheck(recorder, lead);
 	}
 
+	/** The home on paper names the evidence it was made with, whatever is recorded and checked on the lead afterwards. */
+	@Test
+	void noCommand_writesProofIdOfACompletedRow() throws Exception {
+		Passed passed = house(unique("Completed Proof Id"));
+		String named = waitingOnPaperResult(passed);
+		String lead = passed.leadId();
+		String phone = (String) evidenceInForce(lead).get("typed_phone");
+		assertNamed(named, lead);
+		assertEquals("REFUSED", paperRefused(manager, lead, "OTHER").path("paperOwner").path("state").asString());
+		assertNamed(named, lead);
+		recorded(lead, NAME, phone);
+		assertNamed(named, lead);
+		accepted(manager, lead);
+		assertNamed(named, lead);
+		assertRefused(409, "INTAKE_STATE", cancelPaper(manager, lead, cancellation(checkContextOk(manager, lead))));
+		assertNamed(named, lead);
+	}
+
+	private void assertNamed(String proofId, String leadId) {
+		assertEquals(proofId, intakeRow(leadId).get("proof_id"));
+		assertEquals(0, count("select count(*) from inventory_intakes i join inventory_owner_proofs p on p.id = i.proof_id where i.id = ?"
+				+ " and i.status = 'COMPLETED' and p.party_id is not null and (p.owner_check <> 'DONE' or p.cancelled_at is not null)",
+				intakeId(leadId)));
+	}
+
 	/** The contact that a typer may check, because somebody else verified it, is unverified again once that check is cancelled. */
 	@Test
 	void check_typerAfterOtherAcceptanceCancelled_403() throws Exception {

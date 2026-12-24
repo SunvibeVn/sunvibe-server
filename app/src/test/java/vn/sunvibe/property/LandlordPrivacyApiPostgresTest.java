@@ -34,6 +34,8 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 
 	private static final String NAME = "Nguyễn Thị Dấu Vết";
 	private static final String REFERENCE = "HS-2044-04404";
+	/** What a checker noted. */
+	private static final String NOTE = "Cousin answered, zebra lampshade";
 	private static final List<String> TABLES = List.of("owner_lead_activities", "outbox_events", "auth_email_notifications",
 			"inventory_access_logs", "inventory_intake_events", "landlord_party_history");
 
@@ -89,7 +91,7 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 	/** Which of the typed values this text holds; a phone is searched on the digits alone. */
 	private List<String> found(String text) {
 		List<String> found = new ArrayList<>();
-		for (String value : List.of(NAME, REFERENCE)) {
+		for (String value : List.of(NAME, REFERENCE, NOTE)) {
 			if (text.contains(value)) {
 				found.add(value);
 			}
@@ -165,6 +167,69 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		SurveyApiTestSupport.ok(landlord(sale, parts.leadId()));
 
 		assertNoValueLeft();
+	}
+
+	/**
+	 * What a checker notes, and what the check read of the landlord: in the evidence and the record's history, where the note
+	 * belongs, and nowhere else.
+	 */
+	@Test
+	void checks_leaveNoValue() throws Exception {
+		String phone = phone();
+		String lead = selectedHouse("Privacy Check").leadId();
+		assertFoundIn("The checker wrote: " + NOTE, NOTE);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		Map<String, Object> accepting = noted(meeting(checkContextOk(manager, lead)));
+
+		TestUser worker = staff("Privacy Worker", "SALES_MANAGER");
+		workedOn(lead, worker);
+		refused("a worker accepts", 403, accept(worker, lead, accepting));
+		refused("a worker reads", 403, checkContext(worker, lead));
+		refused("an unknown field", 400, accept(manager, lead, with(accepting, "note", NOTE + phone)));
+		refused("a number as a value", 400, accept(manager, lead, with(accepting, "leadSentBy", phone)));
+		refused("a number as a time", 400, accept(manager, lead, with(accepting, "contactedAt", phone)));
+		refused("a number in the note", 400, accept(manager, lead, with(accepting, "basis", NOTE + " 079000000000")));
+		refused("another name", 400, accept(manager, lead, with(accepting, "nameMatchesPaper", false)));
+		refused("a stale version", 409, accept(manager, lead, with(accepting, "expectedVersion", 99)));
+		refused("a later number", 400, refusePaper(manager, lead, noted(refusal(checkContextOk(manager, lead), "PHONE_OUTDATED"))));
+		refused("nothing accepted", 409, cancelPaper(manager, lead, noted(cancellation(checkContextOk(manager, lead)))));
+		ports.staffContact(LandlordTestPorts.Mode.FAILS);
+		refused("the staff answer fails", 500, accept(manager, lead, accepting));
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+		refused("a staff phone", 400, accept(manager, lead, accepting));
+		whileLogFails("LANDLORD_PHONE_REFUSED", () -> {
+			refused("the log row fails", 400, accept(admin, lead, accepting));
+			return null;
+		});
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+		String record = partyOf(lead);
+		String another = phone();
+		paperOwners().phone(record, another);
+		refused("another number by now", 409, accept(manager, lead, accepting));
+		paperOwners().phone(record, phone);
+		paperOwners().recheck(record, Instant.now());
+		refused("a recheck", 409, accept(manager, lead, accepting));
+		paperOwners().recheck(record, null);
+
+		done(accept(manager, lead, accepting));
+		refused("accepted before", 409, accept(manager, lead, accepting));
+		done(cancelPaper(manager, lead, noted(cancellation(checkContextOk(manager, lead)))));
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(refusePaper(manager, lead, noted(refusal(checkContextOk(manager, lead), "OTHER"))));
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		refused("a second refusal", 403, refusePaper(manager, lead, noted(refusal(checkContextOk(manager, lead), "OTHER"))));
+
+		assertNoValueLeft();
+	}
+
+	private static Map<String, Object> noted(Map<String, Object> body) {
+		return with(body, "basis", NOTE);
+	}
+
+	/** The block that a command answers with names nobody either. */
+	private void done(Result answer) {
+		SurveyApiTestSupport.ok(answer);
+		assertEquals(List.of(), found(answer.rawBody()), answer.rawBody());
 	}
 
 	private void badBodies(String lead) throws Exception {
@@ -246,7 +311,9 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(List.of(), found(line), line);
 		}
 		for (String table : TABLES) {
-			for (String row : jdbc.queryForList("select t::text from " + table + " t", String.class)) {
+			// The history is where a checker's note is kept
+			String values = table.equals("landlord_party_history") ? "(to_jsonb(t) - 'basis')::text" : "t::text";
+			for (String row : jdbc.queryForList("select " + values + " from " + table + " t", String.class)) {
 				assertEquals(List.of(), found(row), table + ": " + row);
 			}
 		}
