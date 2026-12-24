@@ -162,6 +162,74 @@ class LandlordPartyTest {
         assertNull(discarded.getForgottenAt());
     }
 
+    // ==================== once somebody verified it (property-create paper-owner spec 4.4) ====================
+
+    /** Two Sales typed two names for one number: the paper that was checked first names the record (BR-23). */
+    @Test
+    void verified_unusedRecord_takesTheEvidencesName() {
+        LandlordParty party = LandlordParty.create(ID, NAME, PHONE, CREATOR, NOW);
+
+        LandlordParty verified = party.verified("Landlord Two", COLLEAGUE, false, LATER);
+
+        assertEquals("Landlord Two", verified.getFullName());
+        assertEquals(COLLEAGUE, verified.getNameByUserId());
+        assertEquals(LATER, verified.getCheckedAt());
+        assertEquals(PHONE, verified.getPhone());
+        assertEquals(CREATOR, verified.getPhoneByUserId());
+        assertEquals(CREATOR, verified.getCreatedByUserId());
+        assertEquals(1L, verified.getVersion());
+        assertEquals(LATER, verified.getUpdatedAt());
+        LandlordParty sameName = party.verified(NAME, COLLEAGUE, false, LATER);
+        assertEquals(CREATOR, sameName.getNameByUserId(), "who typed a value changes only with that value");
+        assertEquals(LATER, sameName.getCheckedAt());
+    }
+
+    /** What a later Sale typed names nobody anew; a contact that was verified no more is verified again. */
+    @Test
+    void verified_usedRecord_keepsItsName() {
+        LandlordParty verified = inUse(null, null).verified("Landlord Two", COLLEAGUE, true, LATER);
+
+        assertEquals(NAME, verified.getFullName());
+        assertEquals(CREATOR, verified.getNameByUserId());
+        assertEquals(LATER, verified.getCheckedAt());
+        assertEquals(3L, verified.getVersion());
+    }
+
+    /** One call may serve two homes: the second acceptance must not fail for a version that nobody changed. */
+    @Test
+    void verified_nothingChanged_sameVersion() {
+        LandlordParty party = inUse(NOW, null);
+
+        assertSame(party, party.verified("Landlord Two", COLLEAGUE, true, LATER));
+    }
+
+    @Test
+    void verified_duringRecheckOrDiscarded_throws() {
+        assertThrows(IllegalStateException.class, () -> inUse(NOW, NOW).verified(NAME, CREATOR, true, LATER));
+        LandlordParty discarded = LandlordParty.create(ID, NAME, PHONE, CREATOR, NOW).discarded(NOW);
+        assertThrows(IllegalStateException.class, () -> discarded.verified(NAME, CREATOR, false, LATER));
+    }
+
+    @Test
+    void verificationReadAgain_none_clears() {
+        LandlordParty cleared = inUse(NOW, null).verificationReadAgain(null, LATER);
+
+        assertNull(cleared.getCheckedAt());
+        assertEquals(3L, cleared.getVersion());
+        assertEquals(LATER, cleared.getUpdatedAt());
+        assertEquals(NAME, cleared.getFullName());
+        assertEquals(PHONE, cleared.getPhone());
+        assertEquals(CREATOR, cleared.getNameByUserId());
+    }
+
+    @Test
+    void verificationReadAgain_anotherOrTheSame() {
+        LandlordParty party = inUse(NOW, null);
+
+        assertEquals(NOW.plusSeconds(5), party.verificationReadAgain(NOW.plusSeconds(5), LATER).getCheckedAt());
+        assertSame(party, party.verificationReadAgain(NOW, LATER));
+    }
+
     private static LandlordParty inUse(Instant checkedAt, Instant recheckSince) {
         return LandlordParty.load(ID, NAME, PHONE, LandlordPartyState.ACTIVE, 0, checkedAt, recheckSince, null, null, CREATOR,
                 CREATOR, CREATOR, null, null, null, null, 2L, NOW, NOW);

@@ -4,6 +4,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
+import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 
 import java.util.Collection;
 import java.util.List;
@@ -52,4 +53,7 @@ public interface LandlordPartyDomainRepository {
 
     /** Oldest first: by time, then id. */
     List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId);
+
+    /** What was said about this lead's phone, by the lead and whatever record it was said about (paper-owner spec 7.4). */
+    LeadPhoneMarks leadPhoneMarks(String leadId);
 }

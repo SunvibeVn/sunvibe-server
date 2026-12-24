@@ -12,6 +12,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
+import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyHistoryEntity;
@@ -36,6 +37,17 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
                 phone_by_user_id, version, created_at, updated_at)
             values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             on conflict (phone) where discarded_at is null do nothing
+            """;
+    /** A check that was refused or cancelled counts too: what the landlord said about the sender stays said. */
+    private static final String LEAD_PHONE_MARKS = """
+            select exists (select 1 from inventory_owner_proofs p where p.lead_id = ? and p.lead_sent_by = 'STAFF')
+                or exists (select 1 from landlord_party_history h
+                    where h.lead_id = ? and (h.lead_sent_by = 'STAFF' or h.type = 'LEAD_SENT_BY_STAFF')) as staff_sent_lead,
+                exists (select 1 from landlord_party_history d
+                    where d.lead_id = ? and d.type = 'LEAD_PHONE_DROPPED'
+                        and not exists (select 1 from landlord_party_history r
+                            where r.party_id = d.party_id and r.lead_id = d.lead_id and r.type = 'LEAD_PHONE_RESTORED'
+                                and (r.occurred_at, r.id) > (d.occurred_at, d.id))) as dropped
             """;
     private static final Set<String> PHONE_INDEXES = Set.of("uq_landlord_parties_phone",
             "uq_landlord_parties_pending_phone");
@@ -107,6 +119,12 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     public List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId) {
         return historyJpaRepository.findByPartyIdOrderByOccurredAtAscIdAsc(partyId.getValue()).stream()
                 .map(this::read).toList();
+    }
+
+    @Override
+    public LeadPhoneMarks leadPhoneMarks(String leadId) {
+        return jdbc.queryForObject(LEAD_PHONE_MARKS, (row, number) -> new LeadPhoneMarks(row.getBoolean("staff_sent_lead"),
+                row.getBoolean("dropped")), leadId, leadId, leadId);
     }
 
     private LandlordParty read(LandlordPartyEntity entity) {
