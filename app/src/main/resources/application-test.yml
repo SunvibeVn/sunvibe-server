@@ -38,6 +38,9 @@ app:
     # The intake form is on for the test suite (off by default elsewhere).
     owner-intake:
       enabled: ${ACQUISITION_OWNER_INTAKE_ENABLED:true}
+    work-notice:
+      # No test context meets a run it did not start
+      cron: "-"
   brokerage:
     # Sending an agreement to its owner is on for the test suite (off by default elsewhere, brokerage-agreement BR-19).
     owner-sending:

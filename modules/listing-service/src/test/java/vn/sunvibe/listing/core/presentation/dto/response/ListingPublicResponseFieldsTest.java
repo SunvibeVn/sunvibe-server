@@ -35,7 +35,7 @@ class ListingPublicResponseFieldsTest {
             ListingFeeResponse.class, List.of("name", "basis", "amount", "currency", "chargeUnit"),
             ListingFeaturesResponse.class, List.of("furnishing", "airConditioner", "waterHeater", "fridge",
                     "washingMachine", "kitchen", "balcony", "elevator", "motorbikeParking", "carParking", "internet",
-                    "pets", "noSharedLandlord"));
+                    "pets", "noSharedLandlord", "flexibleHours"));
 
     @Test
     void components_ofTheAnswerAndEveryNestedResponse_exactlyThePublicList() {

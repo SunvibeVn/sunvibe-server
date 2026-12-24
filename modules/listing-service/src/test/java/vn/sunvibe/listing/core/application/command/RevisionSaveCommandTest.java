@@ -11,7 +11,7 @@ class RevisionSaveCommandTest {
     @Test
     void toString_saveCommandAndFeatures_hidden() {
         RevisionFeaturesInput features = new RevisionFeaturesInput("FULL", true, false, true, "PRIVATE", "SHARED", true,
-                false, true, false, true, "ALLOWED", true);
+                false, true, false, true, "ALLOWED", true, true);
         RevisionSaveCommand command = new RevisionSaveCommand("01JLISTING0000000000000001", 1, 3L, "secret title",
                 "secret description", features);
 

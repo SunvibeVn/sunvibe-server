@@ -10,9 +10,10 @@ import java.util.List;
 /**
  * One card of the anonymous list of shown listings (listing-search E07-S13 spec section 3, E07S13-D6, a named departure
  * from ADR-012 decision 1): the public code, the URL words, the type, the catalog's province and ward names and ward
- * kind (no codes), the rooms and area, the rent and the mandatory fees in the staff schemas' shapes, the title and the
- * date of the latest valid confirmation. Never an id, a state, the deposit, the term, the period, the description, the
- * features, the live date or a total.
+ * kind (no codes), the rooms and area, the rent and the mandatory fees in the staff schemas' shapes, the title, the date
+ * of the latest valid confirmation, and the three living conditions of the live version as booleans (E07-S9 spec 4.2,
+ * E07S9-D5). Never an id, a state, the deposit, the term, the period, the description, another feature, the live date or
+ * a total.
  */
 @Schema(name = "ListingPublicCard")
 public record ListingPublicCardResponse(
@@ -50,7 +51,16 @@ public record ListingPublicCardResponse(
         String title,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
                 description = "The Vietnam-time date of the latest valid confirmation of the information")
-        LocalDate lastConfirmedOn) {
+        LocalDate lastConfirmedOn,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                description = "True when the live version says that the landlord does not live here")
+        boolean noSharedLandlord,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "True when the live version says that the hours"
+                + " are free: no curfew, and nobody watches comings and goings; false says nothing about the hours")
+        boolean flexibleHours,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "True when the live version allows pets; false"
+                + " both when it does not and when it does not say")
+        boolean petsAllowed) {
 
     @Override
     public String toString() {

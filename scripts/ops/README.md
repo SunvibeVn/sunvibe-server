@@ -72,6 +72,7 @@ Each line has to be true, with its evidence in the record:
    | `AUTH_PHONE_MODE`; `SMS_PROVIDER` | `off`; `none` | `off`; `none` | the owner; no section here |
    | `ACQUISITION_OWNER_INTAKE_ENABLED` | `false` | `false` | the owner, after the legal review of its consent text (acquisition-owner-intake BR-15) and SV-016; no section yet |
    | `BROKERAGE_OWNER_SENDING_ENABLED` | `false` | `false` | the owner, after the legal evidence gap SV-180; no section yet |
+   | `ACQUISITION_WORK_NOTICE_ENABLED` | `false` | `false` | step 5 of section 9 |
 
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
 8. The owner has read the eighteen migrations of the landlord record (C3 names them) and the record holds the date: that
@@ -914,6 +915,16 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
      'DEAD' AND consumer = 'listing-unit-advertising') AS dead_rows;"`
   After the deploy the public path answers 404 for every listing until its next put live, resume or reinstatement; the switch
   `app.listing.public-read.enabled` (`LISTING_PUBLIC_READ_ENABLED`) is the owner's and stays as it was.
+- **The free hours of a listing after a rollback** (listing-search E07-S9 spec section 5.5): code older than E07-S9 does
+  not know the feature "free hours" of a revision and of its publication (the column `feature_flexible_hours` of
+  `listing_revisions` and `listing_publications`). A rollback needs no count, no deletion and no other step first: the older
+  code reads and writes both tables as before, and the column stays.
+  - Every row the older code inserts reads "no" for the feature: a publication it puts live, and a revision it starts or
+    copies, also from one that has the feature. A row it only updates keeps its value, a saved draft included.
+  - So a choice can be lost, but no wrong claim appears: the public pages then say nothing about the hours of that
+    listing.
+  - Once the new code is back, a publication gets the choice again at the next put live of a revision that has it. A draft
+    started or copied in between does not have it: staff tick the feature again on that draft before they submit it.
 
 ## 8. Auth identifier backfill (auth-email-access spec 5.3, 8)
 
@@ -937,7 +948,7 @@ Both scripts are read-only, print counts only and run in a `READ ONLY` transacti
 ## 9. Auth mail through Brevo SMTP (auth-email-access spec 5.6, O-2)
 
 Every auth mail leaves through `EmailService` on the one `spring.mail.*` sender: the sign-up code, the bind code, the reset
-mail, the reset confirmation and the email-changed notice. No code or template names the provider, so Brevo is a
+mail, the reset confirmation, the email-changed notice, the notices to owners and the notices of new work to staff. No code or template names the provider, so Brevo is a
 configuration change. Local and E2E runs stay on Mailpit (`scripts/dev/run-e2e-auth-api.*`).
 
 Templates without secrets: `scripts/ops/env/brevo-staging.env.example` and `brevo-production.env.example`. Set the values in
@@ -966,7 +977,16 @@ arrive. Turn on two-factor sign-in for that account as well.
    start-up instead of sending reset links to staging.
 5. Set `AUTH_MAIL_MAX_PER_HOUR`: turn the limit of the plan into an hourly figure, subtract other traffic on the account and
    a reserve, and divide by the most processes planned. The counter resets on restart and does not replace the quota view
-   in Brevo.
+   in Brevo. This is the rule for as long as `ACQUISITION_WORK_NOTICE_ENABLED` is off.
+
+   Before that switch is turned on (e-mail to staff about new work; these notices have a share of their own in the figure):
+   - `AUTH_MAIL_MAX_PER_HOUR` is at least 50 for each process, and the plan carries the sum of the processes.
+   - Sign-up mail is limited first: sign-up is closed at the server, or has a daily limit.
+   - A person is named who watches the month's use in Brevo.
+   - The version one could step back to already knows staff notices ("Stop staff notices" below).
+   - By hand, on staging with a mail catcher and a figure of 50: one run, each of the three texts read, and each link
+     opened, signed in and signed out. On a mail received from the real sender, SPF, DKIM and DMARC pass and its links
+     are the plain links of the web app: link tracking is off in Brevo.
 6. In Brevo, confirm `Never store previews`, the log retention and who can read the logs. A stored preview shows the reset
    code and link together.
 7. Restart every instance, then run the smoke test below.
@@ -1049,7 +1069,10 @@ SELECT count(*) FROM auth_audit_events WHERE details LIKE '%SEND_FAILED%' AND oc
 | `auth.mail.refused reason=budget` | `AUTH_MAIL_MAX_PER_HOUR` is spent on this process; check for abuse before raising it (spec R-7) |
 | `auth.mail.refused reason=bulkhead` | Four sends are busy (spec R-6, SV-123) |
 | `auth.mail.queue-full` | The mail queue is full: a recovery mail or confirmation was lost, or a notice run was skipped |
-| `auth.mail.notice-given-up` | A notice to an old address was dropped after its retries |
+| `auth.mail.notice-given-up` | A notice (to an old address, to an owner or to staff) was dropped after its retries |
+| `auth.mail.staff-held` | Staff notices wait for their share or for a free place among the sends. The lead list shows the work. When `reason=share` lasts, count the `auth.mail.sent` and `auth.mail.failed` lines of the hour by kind: if few are `staff-notice`, go on as for `reason=budget` |
+| `auth.mail.staff-dropped` | Staff notices were dropped unsent: too old, or the account can get none any more. The lead list shows the work. For `reason=age` look for the `auth.mail.staff-held` lines before it |
+| `auth.mail.staff-off` at the start | `AUTH_MAIL_MAX_PER_HOUR` is so low that no staff notice leaves this process |
 | `EMAIL SEND_FAILED` in `auth_audit_events` | A reset mail or a reset confirmation was lost; the user saw a normal answer |
 
 A silent relay cost 5 s when measured, and 10.6 s when it stopped after the message body. These are samples, not a ceiling: a
@@ -1057,6 +1080,23 @@ slow relay has no hard bound, and sign-up and bind hold a database connection me
 
 While diagnosing, never set `mail.smtp.ssl.trust`, which switches off the certificate checks, nor `mail.debug` in a shared
 environment, which can write the mail to the log.
+
+**Stop staff notices.** Turning the switch off stops new notices, not those already queued. To stop these too, and always
+before a step back to a version that does not know staff notices: set `ACQUISITION_WORK_NOTICE_ENABLED=false`, restart every
+instance and make sure that none of the old ones runs any more, then run the statements below. A running instance may still
+send the few notices it has already taken, and a send that fails while the statements run writes its row again: run the
+first one once more after a minute. For a step back, stop every instance, run the statements with none running, and only then
+start the older version.
+
+```bash
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+DELETE FROM auth_email_notifications WHERE kind IN ('LEAD_ASSIGNED', 'SURVEY_REVIEW_WAITING', 'LEAD_UNASSIGNED');
+UPDATE owner_lead_work_notice_state SET covered_until = NULL;
+SQL
+```
+
+The second statement makes the notices start anew when they are turned on again: the work of the time between is not
+announced.
 
 **Rotate the key.** Planned: generate a new key in Brevo, replace the value of the secret store entry, restart every
 instance, run the smoke test, delete the old key the same day, and record the date. If a key may be exposed, delete it in

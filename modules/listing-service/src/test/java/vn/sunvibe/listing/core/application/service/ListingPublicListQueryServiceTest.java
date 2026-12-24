@@ -8,6 +8,9 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTe
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicListQuery;
+import vn.sunvibe.listing.core.domain.model.listing.ChargeUnit;
+import vn.sunvibe.listing.core.domain.model.listing.DepositBasis;
+import vn.sunvibe.listing.core.domain.model.listing.FeeBasis;
 import vn.sunvibe.listing.core.domain.model.listing.FreshnessSummary;
 import vn.sunvibe.listing.core.domain.model.listing.Listing;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
@@ -15,7 +18,10 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingPublication;
 import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.ListingUrlWords;
+import vn.sunvibe.listing.core.domain.model.listing.Pets;
 import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionContent;
+import vn.sunvibe.listing.core.domain.model.listing.RevisionFeatures;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionTerms;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
@@ -288,7 +294,7 @@ class ListingPublicListQueryServiceTest {
         shown(today.minusDays(4), NOW, snapshotIn(phucXa));
 
         ListingPublicListView view = service().publicListings(new ListingPublicListQuery(1, "48",
-                List.of("20194", "20195"), PublicListOrder.LATEST_CONFIRMED));
+                List.of("20194", "20195"), null, null, PublicListOrder.LATEST_CONFIRMED));
 
         assertAll(
                 () -> assertEquals(List.of(haiVan, haiChau), codes(view)),
@@ -311,9 +317,9 @@ class ListingPublicListQueryServiceTest {
         String tieLateLive = shown(today.minusDays(1), NOW.plusSeconds(60), haiVan, 6_500_000L);
 
         ListingPublicListView ascending = service().publicListings(new ListingPublicListQuery(1, null, List.of(),
-                PublicListOrder.RENT_ASC));
+                null, null, PublicListOrder.RENT_ASC));
         ListingPublicListView descending = service().publicListings(new ListingPublicListQuery(1, null, List.of(),
-                PublicListOrder.RENT_DESC));
+                null, null, PublicListOrder.RENT_DESC));
 
         assertAll(
                 () -> assertEquals(List.of(low, tieLateLive, tieEarlyLive, tieOldest, high), codes(ascending)),
@@ -340,9 +346,9 @@ class ListingPublicListQueryServiceTest {
         }
 
         ListingPublicListView daNang = service().publicListings(new ListingPublicListQuery(1, "48", List.of(),
-                PublicListOrder.LATEST_CONFIRMED));
+                null, null, PublicListOrder.LATEST_CONFIRMED));
         ListingPublicListView hanoi = service().publicListings(new ListingPublicListQuery(1, "01", List.of(),
-                PublicListOrder.LATEST_CONFIRMED));
+                null, null, PublicListOrder.LATEST_CONFIRMED));
 
         assertAll(
                 () -> assertEquals(1_000, daNang.count()),
@@ -350,6 +356,131 @@ class ListingPublicListQueryServiceTest {
                 () -> assertEquals(5, hanoi.count()),
                 () -> assertFalse(hanoi.countCapped()),
                 () -> assertEquals(inHanoi, codes(hanoi)));
+    }
+
+    // ==================== listing-search E07-S9: the rent filter (spec 5.1) ====================
+
+    /**
+     * listing-search E07-S9 spec 4.1 (E07S9-D1; listing-search US-3 AC-4, BR-3, E-7): the filter reads the published
+     * monthly rent alone, both ends included: the fee of 3,000,000 and the deposit of a listing at 5,000,000 do not put it
+     * above "to 5,000,000", and a listing that records no rooms and no area (0 of each) stays in.
+     */
+    @Test
+    void publicListings_rentRange_rentAlone() {
+        UnitSnapshot haiVan = snapshotIn(HAI_VAN);
+        String withFeeAndDeposit = shown(today.minusDays(1), NOW, haiVan, 5_000_000L, 3_000_000L);
+        String withoutRoomsOrArea = shown(today.minusDays(2), NOW, new UnitSnapshot(haiVan.assetTypeOrNull(),
+                haiVan.provinceCodeOrNull(), haiVan.provinceNameOrNull(), haiVan.wardCodeOrNull(),
+                haiVan.wardNameOrNull(), 0, 0, 0), 4_500_000L);
+        String above = shown(today.minusDays(3), NOW, haiVan, 5_000_001L);
+
+        ListingPublicListView upTo = service().publicListings(rentsOf(null, 5_000_000L));
+        ListingPublicListView from = service().publicListings(rentsOf(5_000_000L, null));
+        ListingPublicListView inverted = service().publicListings(rentsOf(5_000_001L, 5_000_000L));
+
+        assertAll(
+                () -> assertEquals(List.of(withFeeAndDeposit, withoutRoomsOrArea), codes(upTo)),
+                () -> assertEquals(2, upTo.count()),
+                () -> assertEquals(List.of(3_000_000L, DepositBasis.MONTHS), List.of(
+                        upTo.cards().getFirst().terms().fees().getLast().amountOrNull(),
+                        upTo.cards().getFirst().terms().deposit().basis())),
+                () -> assertEquals(List.of(withFeeAndDeposit, above), codes(from)),
+                () -> assertEquals(List.of(), codes(inverted)),
+                () -> assertEquals(0, inverted.count()));
+    }
+
+    /**
+     * Spec 4.1 (listing-search US-3 AC-5, BR-3): the place and the rent combine with AND, the wards among themselves with
+     * OR; the count, its cap and the pages are those of the listings that match both.
+     */
+    @Test
+    void publicListings_placeAndRent_countOfBoth() {
+        List<String> matching = new ArrayList<>();
+        for (int index = 0; index < 1_001; index++) {
+            matching.add(shown(today.minusDays(1), NOW.minusSeconds(index),
+                    snapshotIn(index % 2 == 0 ? HAI_VAN : HAI_CHAU), 6_000_000L));
+        }
+        shown(today.minusDays(1), NOW.plusSeconds(1), snapshotIn(HAI_VAN), 9_000_000L);
+        shown(today.minusDays(1), NOW.plusSeconds(1), snapshotIn(HOA_VANG), 6_000_000L);
+
+        ListingPublicListView both = service().publicListings(new ListingPublicListQuery(50, "48",
+                List.of("20194", "20195"), 5_000_000L, 7_000_000L, PublicListOrder.LATEST_CONFIRMED));
+        ListingPublicListView dear = service().publicListings(new ListingPublicListQuery(1, "48",
+                List.of("20194", "20195"), 8_000_000L, null, PublicListOrder.LATEST_CONFIRMED));
+        ListingPublicListView otherWard = service().publicListings(new ListingPublicListQuery(1, "48",
+                List.of("20196"), 5_000_000L, 7_000_000L, PublicListOrder.LATEST_CONFIRMED));
+
+        assertAll(
+                () -> assertEquals(1_000, both.count()),
+                () -> assertTrue(both.countCapped()),
+                () -> assertEquals(matching.subList(980, 1_000), codes(both)),
+                () -> assertFalse(both.hasNext()),
+                () -> assertEquals(1, dear.count()),
+                () -> assertFalse(dear.countCapped()),
+                () -> assertEquals(1, otherWard.count()));
+    }
+
+    /** listing-search BR-2 (SV-391 item 3): a listing without a place is left out of a ward filter, without a failure. */
+    @Test
+    void publicListings_wardFilter_listingWithoutPlaceLeftOut() {
+        UnitSnapshot haiVan = snapshotIn(HAI_VAN);
+        String withPlace = shown(today.minusDays(2), NOW, haiVan);
+        String withoutPlace = shown(today.minusDays(1), NOW, new UnitSnapshot(haiVan.assetTypeOrNull(), null, null,
+                null, null, haiVan.bedrooms(), haiVan.bathrooms(), haiVan.areaSqm()));
+
+        ListingPublicListView inWard = service().publicListings(new ListingPublicListQuery(1, null, List.of("20194"),
+                null, null, PublicListOrder.LATEST_CONFIRMED));
+        ListingPublicListView everywhere = service().publicListings(ListingPublicListQuery.unfiltered(1));
+
+        assertAll(
+                () -> assertEquals(List.of(withPlace), codes(inWard)),
+                () -> assertEquals(1, inWard.count()),
+                () -> assertEquals(List.of(withoutPlace, withPlace), codes(everywhere)));
+    }
+
+    /**
+     * Spec 4.2 (E07S9-D5; listing-search US-7 AC-1, AC-5, BR-7): a card's three conditions are those of the live version;
+     * pets are allowed only for the value ALLOWED, so "not allowed" and "not chosen" are both false, and a newer draft with
+     * other choices changes nothing.
+     */
+    @Test
+    void publicListings_conditions_ofTheLiveVersion() {
+        RevisionFeatures every = conditions(Pets.ALLOWED, true);
+        RevisionFeatures noPets = conditions(Pets.NOT_ALLOWED, true);
+        shown(today.minusDays(1), every);
+        shown(today.minusDays(2), RevisionFeatures.NONE_CHOSEN);
+        shown(today.minusDays(3), noPets);
+        shown(today.minusDays(4), every, RevisionFeatures.NONE_CHOSEN);
+        shown(today.minusDays(5), RevisionFeatures.NONE_CHOSEN, every);
+
+        ListingPublicListView view = service().publicListings(ListingPublicListQuery.unfiltered(1));
+
+        assertEquals(List.of(List.of(true, true, true), List.of(false, false, false), List.of(true, true, false),
+                List.of(true, true, true), List.of(false, false, false)), view.cards().stream()
+                .map(card -> List.of(card.noSharedLandlord(), card.flexibleHours(), card.petsAllowed())).toList());
+    }
+
+    /** No feature chosen but the pets value, and the landlord not living there and the free hours as told. */
+    private static RevisionFeatures conditions(Pets pets, boolean chosen) {
+        return new RevisionFeatures(null, false, false, false, null, null, false, false, false, false, false, pets,
+                chosen, chosen);
+    }
+
+    /** One shown listing whose live version has those features, with a newer draft for each further value. */
+    private void shown(LocalDate confirmedOn, RevisionFeatures live, RevisionFeatures... drafts) {
+        List<ListingRevision> newer = new ArrayList<>();
+        for (RevisionFeatures draft : drafts) {
+            newer.add(ListingRevision.load("D" + stored, newer.size() + 2, RevisionStatus.DRAFT, "S1", CREATED, CREATED,
+                    new RevisionContent(RevisionFixtures.TITLE, RevisionFixtures.DESCRIPTION, draft), null, null, null,
+                    null));
+        }
+        shown(confirmedOn, NOW, RevisionFixtures.unitSnapshot(),
+                new RevisionContent(RevisionFixtures.TITLE, RevisionFixtures.DESCRIPTION, live), newer);
+    }
+
+    /** Page 1 of every place, in the default order, filtered by those rents alone. */
+    private static ListingPublicListQuery rentsOf(Long fromOrNull, Long toOrNull) {
+        return new ListingPublicListQuery(1, null, List.of(), fromOrNull, toOrNull, PublicListOrder.LATEST_CONFIRMED);
     }
 
     /** {@code count} shown listings confirmed yesterday, each put live one second before the previous: the list's order. */
@@ -371,14 +502,21 @@ class ListingPublicListQueryServiceTest {
      * confirmation of that day. Codes rise with each listing stored, so a tie of date and live time orders as stored.
      */
     private String shown(LocalDate confirmedOn, Instant liveAt, UnitSnapshot snapshot) {
+        return shown(confirmedOn, liveAt, snapshot, RevisionFixtures.completeContent(), List.of());
+    }
+
+    /** As {@link #shown(LocalDate, Instant, UnitSnapshot)}, live with that content, beside those newer revisions. */
+    private String shown(LocalDate confirmedOn, Instant liveAt, UnitSnapshot snapshot, RevisionContent content,
+                         List<ListingRevision> newer) {
         int number = stored++;
         String listingId = "L%05d".formatted(number);
         ListingCode code = ListingCode.of(codeOf(number));
         ListingRevision live = ListingRevision.load("R" + number, 1, RevisionStatus.LIVE, "S1", CREATED, CREATED,
-                RevisionFixtures.completeContent(), RevisionFixtures.inEffectTerms(), snapshot, CREATED, "S1", null,
-                liveAt, null, true);
+                content, RevisionFixtures.inEffectTerms(), snapshot, CREATED, "S1", null, liveAt, null, true);
+        List<ListingRevision> revisions = new ArrayList<>(List.of(live));
+        revisions.addAll(newer);
         Listing listing = Listing.load(listingId, code, unitOf(code.value()), TransactionType.LONG_TERM_RENT,
-                agreementOf(code.value()), ListingState.PUBLISHED, "S1", CREATED, CREATED, 7L, List.of(live));
+                agreementOf(code.value()), ListingState.PUBLISHED, "S1", CREATED, CREATED, 7L, revisions);
         listings.put(listing);
         listings.putPublication(ListingPublication.of(listing, live).orElseThrow());
         rights.review(review(unitOf(code.value()), agreementOf(code.value()), true, List.of()));
@@ -394,14 +532,26 @@ class ListingPublicListQueryServiceTest {
      * still equal E05's and the listing stays shown.
      */
     private String shown(LocalDate confirmedOn, Instant liveAt, UnitSnapshot snapshot, long monthlyRent) {
+        return shown(confirmedOn, liveAt, snapshot, monthlyRent, null);
+    }
+
+    /** As {@link #shown(LocalDate, Instant, UnitSnapshot, long)}, with a last monthly fee of that amount when given. */
+    private String shown(LocalDate confirmedOn, Instant liveAt, UnitSnapshot snapshot, long monthlyRent,
+                         Long monthlyFeeOrNull) {
         RevisionTerms revisionTerms = RevisionFixtures.inEffectTerms();
+        List<RevisionTerms.Fee> fees = new ArrayList<>(revisionTerms.fees());
+        AgreementTermsFacts.Terms e05Terms = DisplayConditionsAssemblerTest.snapshotTerms();
+        List<AgreementTermsFacts.Fee> e05Fees = new ArrayList<>(e05Terms.fees());
+        if (monthlyFeeOrNull != null) {
+            fees.add(new RevisionTerms.Fee("Quản lý", FeeBasis.AMOUNT, monthlyFeeOrNull, ChargeUnit.PER_MONTH));
+            e05Fees.add(new AgreementTermsFacts.Fee("Quản lý", "AMOUNT", monthlyFeeOrNull, "PER_MONTH"));
+        }
         RevisionTerms terms = new RevisionTerms(revisionTerms.source(), revisionTerms.pendingStartDateOrNull(),
                 revisionTerms.capturedAt(), monthlyRent, revisionTerms.deposit(), revisionTerms.minimumTermMonths(),
-                revisionTerms.paymentPeriodMonths(), revisionTerms.fees());
-        AgreementTermsFacts.Terms e05Terms = DisplayConditionsAssemblerTest.snapshotTerms();
+                revisionTerms.paymentPeriodMonths(), fees);
         AgreementTermsFacts.Terms inEffect = new AgreementTermsFacts.Terms(monthlyRent,
                 e05Terms.depositBasisOrNull(), e05Terms.depositMonthsOrNull(), e05Terms.depositAmountOrNull(),
-                e05Terms.minimumTermMonthsOrNull(), e05Terms.paymentPeriodMonthsOrNull(), e05Terms.fees());
+                e05Terms.minimumTermMonthsOrNull(), e05Terms.paymentPeriodMonthsOrNull(), e05Fees);
         int number = stored++;
         String listingId = "L%05d".formatted(number);
         ListingCode code = ListingCode.of(codeOf(number));

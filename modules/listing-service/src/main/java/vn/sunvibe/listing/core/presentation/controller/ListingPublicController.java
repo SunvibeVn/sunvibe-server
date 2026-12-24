@@ -62,6 +62,9 @@ public class ListingPublicController {
     /** E07S8-D7: the most wards one list read takes. */
     private static final int MAX_WARDS = 10;
 
+    /** listing-search E07-S9 spec 4.1 (E07S9-D1): the largest rent a money column holds, NUMERIC(15,0) of ADR-006. */
+    private static final long MAX_RENT = 999_999_999_999_999L;
+
     private final ListingPublicQueryUseCase queries;
     private final ListingPublicResponseConverter responses;
 
@@ -94,17 +97,19 @@ public class ListingPublicController {
     }
 
     /**
-     * One page of the shown listings (E07S13-D5 to D7), filtered by place and in one of three orders (listing-search
-     * E07-S8 spec 4.1, E07S8-D7): {@code page}, {@code province}, {@code ward} (repeated, at most 10) and {@code sort} are
-     * read; another query parameter is ignored. A value outside its rule (a page that is not an integer from 1 to 50, a
-     * code outside its pattern, an empty one included, a repeated province, more than 10 wards, a sort outside the enum)
-     * is refused by the binding and its method validation, which {@code ListingExceptionHandler} answers as 400 naming the
-     * parameter, never the value. The two headers are read by the rate filter only (E07S13-D12, D13), documented here and
-     * not bound.
+     * One page of the shown listings (E07S13-D5 to D7), filtered by place and monthly rent and in one of three orders
+     * (listing-search E07-S8 spec 4.1, E07S8-D7; E07-S9 spec 4.1, E07S9-D1): {@code page}, {@code province}, {@code ward}
+     * (repeated, at most 10), {@code rentFrom}, {@code rentTo} and {@code sort} are read; another query parameter is
+     * ignored. A value outside its rule (a page that is not an integer from 1 to 50, a code outside its pattern, an empty
+     * one included, a repeated province, more than 10 wards, a rent that is not an integer from 0 to
+     * 999,999,999,999,999, a sort outside the enum) is refused by the binding and its method validation, which
+     * {@code ListingExceptionHandler} answers as 400 naming the parameter, never the value. An empty page or rent reads as
+     * not given, and of a repeated one the first value counts. The two headers are read by the rate filter only
+     * (E07S13-D12, D13), documented here and not bound.
      */
     @GetMapping(LIST_PATH)
     @Operation(operationId = "listPublicListings",
-            summary = "One page of the shown listings, filtered by place, in one of three orders",
+            summary = "One page of the shown listings, filtered by place and rent, in one of three orders",
             parameters = {
                     @Parameter(name = "X-Sunvibe-Service-Key", in = ParameterIn.HEADER, required = false,
                             description = "The web server's key for the list; a caller without it is limited per"
@@ -115,16 +120,18 @@ public class ListingPublicController {
             })
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Up to 20 cards of the shown listings in the province and"
-                    + " the wards asked, when given, in the order asked (the latest confirmation first by default, or"
-                    + " the monthly rent ascending or descending), with the count of those shown listings up to 1,000"
-                    + " and whether a next page exists",
+                    + " the wards asked and with a published monthly rent from rentFrom to rentTo, each when given, in"
+                    + " the order asked (the latest confirmation first by default, or the monthly rent ascending or"
+                    + " descending), with the count of those shown listings up to 1,000 and whether a next page exists;"
+                    + " rentFrom above rentTo matches nothing: count 0",
                     headers = @Header(name = "Cache-Control", description = NO_STORE,
                             schema = @Schema(type = "string")),
                     content = @Content(schema = @Schema(implementation = ListingPublicListResponse.class))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: the page is not an integer from 1 to"
                     + " 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province"
-                    + " is repeated, more than 10 wards are given, or the sort is not LATEST_CONFIRMED, RENT_ASC or"
-                    + " RENT_DESC; one entry names the parameter (page, province, ward or sort), never the value",
+                    + " is repeated, more than 10 wards are given, rentFrom or rentTo is not an integer from 0 to"
+                    + " 999999999999999, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names"
+                    + " the parameter (page, province, ward, rentFrom, rentTo or sort), never the value",
                     headers = @Header(name = "Cache-Control", description = NO_STORE,
                             schema = @Schema(type = "string")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -149,10 +156,17 @@ public class ListingPublicController {
                     + " ward=a&ward=b; a code given twice counts once")
             @RequestParam(name = "ward", required = false) @Size(max = MAX_WARDS)
             List<@Pattern(regexp = PLACE_CODE) String> ward,
+            @Parameter(description = "Only the listings whose published monthly rent, in VND and without a fee or the"
+                    + " deposit, is at least this")
+            @RequestParam(name = "rentFrom", required = false) @Min(0) @Max(MAX_RENT) Long rentFrom,
+            @Parameter(description = "Only the listings whose published monthly rent, in VND and without a fee or the"
+                    + " deposit, is at most this")
+            @RequestParam(name = "rentTo", required = false) @Min(0) @Max(MAX_RENT) Long rentTo,
             @Parameter(description = "LATEST_CONFIRMED: the latest confirmation first, then the latest put live;"
                     + " RENT_ASC and RENT_DESC: the monthly rent ascending or descending, then as LATEST_CONFIRMED")
             @RequestParam(name = "sort", defaultValue = "LATEST_CONFIRMED") PublicListOrder sort) {
-        ListingPublicListQuery query = new ListingPublicListQuery(page, province, ward == null ? List.of() : ward, sort);
+        ListingPublicListQuery query = new ListingPublicListQuery(page, province, ward == null ? List.of() : ward,
+                rentFrom, rentTo, sort);
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(responses.toListResponse(queries.publicListings(query)));

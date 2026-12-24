@@ -20,6 +20,17 @@ import java.util.Optional;
 @Repository
 public interface OwnerLeadActivityJpaRepository extends JpaRepository<OwnerLeadActivityEntity, Long> {
 
+    /**
+     * The five types are literals, as in the index idx_owner_lead_activities_new_work: a parameter would keep PostgreSQL
+     * from using it. "With ties" brings the rest of the last moment beyond the limit.
+     */
+    String NEW_WORK = "select w.* from (select id, lead_id, type, actor_user_id, from_status, to_status, from_assignee_id,"
+            + " to_assignee_id, note, next_action_at, completed_next_action_at, occurred_at, reference_id, reference_no,"
+            + " reference_detail from owner_lead_activities"
+            + " where type in ('SUBMITTED', 'AUTO_ASSIGNED', 'ASSIGNED', 'REASSIGNED', 'CHECKLIST_SUBMITTED')"
+            + " and occurred_at > :after and occurred_at <= :upTo"
+            + " order by occurred_at fetch first (:limit) rows with ties) w order by w.occurred_at, w.id";
+
     // The Snowflake id grows with time, so it orders activities of the same instant
     List<OwnerLeadActivityEntity> findByLeadIdOrderByOccurredAtAscIdAsc(String leadId);
 
@@ -70,6 +81,10 @@ public interface OwnerLeadActivityJpaRepository extends JpaRepository<OwnerLeadA
             + " from OwnerLeadActivityEntity a where a.leadId in :leadIds"
             + " and (a.fromAssigneeId is not null or a.toAssigneeId is not null)")
     List<AssigneeMove> findAssigneeMoves(@Param("leadIds") Collection<String> leadIds);
+
+    @Query(value = NEW_WORK, nativeQuery = true)
+    List<OwnerLeadActivityEntity> findNewWork(@Param("after") Instant after, @Param("upTo") Instant upTo,
+                                              @Param("limit") int limit);
 
     interface AssigneeMove {
         String getLeadId();
