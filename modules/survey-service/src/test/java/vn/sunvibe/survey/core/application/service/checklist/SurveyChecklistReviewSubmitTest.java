@@ -140,6 +140,24 @@ class SurveyChecklistReviewSubmitTest {
         assertEquals(List.of("appointment"), refused.fields());
     }
 
+    /** SV-461: one statement waits for each photo, so it begins with the time that is left. */
+    @Test
+    void submit_renewsItsLimitRightBeforeItLocksThePhotos() {
+        SurveyChecklist checklist = ready();
+        h.journalTransactions = true;
+        h.journal.clear();
+
+        h.reviews.submit(own(SALE_A), submit(checklist, 0L));
+
+        int photos = firstPhotoLock();
+        assertEquals("lock-wait:bound", h.journal.get(photos - 1), h.journal.toString());
+    }
+
+    private int firstPhotoLock() {
+        return h.journal.indexOf(h.journal.stream().filter(line -> line.startsWith("media:lock:")).findFirst()
+                .orElseThrow());
+    }
+
     @Test
     void submit_locksInTheOrderOfSpec54() {
         SurveyChecklist checklist = ready();

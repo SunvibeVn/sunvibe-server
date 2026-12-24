@@ -3,6 +3,7 @@ package vn.sunvibe.survey.core.application.service.media;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,14 +13,17 @@ import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.survey.core.application.command.media.CreateMediaCommand;
 import vn.sunvibe.survey.core.application.command.media.DeselectMediaCommand;
 import vn.sunvibe.survey.core.application.command.media.RemoveMediaCommand;
+import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentIdentityException;
 import vn.sunvibe.survey.core.application.exception.media.MediaIntakePausedException;
 import vn.sunvibe.survey.core.application.exception.media.MediaNotFoundException;
+import vn.sunvibe.survey.core.application.exception.media.MediaServerBusyException;
 import vn.sunvibe.survey.core.application.query.media.MediaContentResult;
 import vn.sunvibe.survey.core.application.query.media.MediaCreateResult;
 import vn.sunvibe.survey.core.application.query.media.MediaStateResult;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaContentHeaders.ContentHeaders;
@@ -36,7 +40,8 @@ import vn.sunvibe.survey.core.domain.policy.media.IdentityVerdict;
 
 /**
  * Survey photo commands (survey-media spec 4.4, 5.4). Each command runs in one READ COMMITTED transaction with the
- * locks of survey-media spec 5.4 in their global order; the transactions are programmatic because a refusal has work to do after
+ * locks of survey-media spec 5.4 in their global order; the transactions are those of
+ * {@link SurveyCommandTransaction}, with its limits, because a refusal has work to do after
  * its rollback: a stale sweep is recorded as a pause (A-18), and a unique violation at insert is answered from a fresh
  * transaction (the replay, or the matching photo of the A-16 backstop), never a 500. This class owns every
  * transaction scope; the work inside them is in {@link MediaUploadSteps}, {@link MediaRemovalSteps} and
@@ -51,17 +56,17 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     private final MediaRemovalSteps removals;
     private final MediaHoldSteps holds;
     private final IntakeGate intakeGate;
-    private final TransactionTemplate commandTransaction;
+    private final SurveyCommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyMediaCommandService(MediaUploadSteps uploads, MediaRemovalSteps removals, MediaHoldSteps holds,
-                                     IntakeGate intakeGate,
+                                     IntakeGate intakeGate, SurveyCommandTransaction transaction,
                                      PlatformTransactionManager transactionManager) {
         this.uploads = uploads;
         this.removals = removals;
         this.holds = holds;
         this.intakeGate = intakeGate;
-        this.commandTransaction = new TransactionTemplate(transactionManager);
+        this.transaction = transaction;
         this.answerTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction.setReadOnly(true);
     }
@@ -78,7 +83,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     public MediaCreateResult create(SurveyViewer viewer, boolean viewerCanHold, CreateMediaCommand command) {
         CreateInput input = MediaInputs.create(command);
         try {
-            return inCommand(() -> uploads.createInTransaction(viewer, viewerCanHold, input));
+            return inUpload("photo record", () -> uploads.createInTransaction(viewer, viewerCanHold, input));
         } catch (MediaIntakePausedException e) {
             intakeGate.recordRefusal(e);
             throw e;
@@ -123,7 +128,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new MediaNotFoundException();
         }
         SurveyMediaId id = SurveyMediaId.of(mediaId);
-        return inCommand(() -> uploads.authorizeInTransaction(viewer, id, mediaId));
+        return inUpload("photo upload", () -> uploads.authorizeInTransaction(viewer, id, mediaId));
     }
 
     /**
@@ -135,7 +140,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     public ContentClaim claimContent(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
                                      ContentHeaders headers) {
         try {
-            return inCommand(() -> uploads.claimInTransaction(viewer, viewerCanHold, target, headers));
+            return inUpload("photo upload", () -> uploads.claimInTransaction(viewer, viewerCanHold, target, headers));
         } catch (MediaIntakePausedException e) {
             intakeGate.recordRefusal(e);
             throw e;
@@ -144,11 +149,17 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
 
     /**
      * An aborted or refused upload gives its claim back (spec 4.4 step 2): AWAITING_CONTENT again when it still holds
-     * this token, the set version bumped. A failure is logged with ids only; the sweeper releases a stale claim later.
+     * this token, the set version bumped. A limit that ended is logged with the correlation id, any other failure with
+     * the photo's id; the sweeper releases a stale claim later.
      */
     public void releaseContentClaim(ContentTarget target, String token) {
         try {
-            commandTransaction.executeWithoutResult(status -> uploads.releaseInTransaction(target, token));
+            transaction.run("photo claim release", () -> {
+                uploads.releaseInTransaction(target, token);
+                return null;
+            });
+        } catch (SurveyChangeInProgressException e) {
+            // In the log already; the sweep releases the claim
         } catch (RuntimeException e) {
             log.error("Could not release the upload claim of survey photo {}", target.mediaId(), e);
         }
@@ -163,7 +174,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     public MediaContentResult commitContent(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
                                             ContentClaim claim, long sizeBytes) {
         try {
-            return inCommand(() -> uploads.commitInTransaction(viewer, viewerCanHold, target, claim, sizeBytes));
+            return inUpload("photo upload",
+                    () -> uploads.commitInTransaction(viewer, viewerCanHold, target, claim, sizeBytes));
         } catch (MediaIntakePausedException e) {
             intakeGate.recordRefusal(e);
             throw e;
@@ -190,7 +202,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new MediaNotFoundException();
         }
         SurveyMediaId id = SurveyMediaId.of(command.mediaId());
-        return inCommand(() -> removals.removeInTransaction(viewer, viewerCanHold, id, correction));
+        return transaction.run("photo removal",
+                () -> removals.removeInTransaction(viewer, viewerCanHold, id, correction));
     }
 
     // ==================== deselection (survey-checklist submission spec 4.6, 5.4, A-12) ====================
@@ -216,7 +229,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new MediaNotFoundException();
         }
         SurveyMediaId id = SurveyMediaId.of(command.mediaId());
-        return inCommand(() -> removals.deselectInTransaction(viewer, command.checklistId(), id, correction));
+        return transaction.run("photo deselection",
+                () -> removals.deselectInTransaction(viewer, command.checklistId(), id, correction));
     }
 
     // ==================== security hold (spec A-23) ====================
@@ -233,7 +247,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new ChecklistValidationException(List.of(new Violation("reason", "reason is required.")));
         }
         SurveyMediaId id = adminTarget(mediaId);
-        return inCommand(() -> holds.holdInTransaction(viewer, id, reasonOrNull));
+        return transaction.run("photo hold", () -> holds.holdInTransaction(viewer, id, reasonOrNull));
     }
 
     /**
@@ -244,7 +258,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     @Override
     public MediaStateResult release(SurveyViewer viewer, String mediaId) {
         SurveyMediaId id = adminTarget(mediaId);
-        return inCommand(() -> holds.releaseInTransaction(viewer, id));
+        return transaction.run("photo hold release", () -> holds.releaseInTransaction(viewer, id));
     }
 
     private static SurveyMediaId adminTarget(String mediaId) {
@@ -254,8 +268,15 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
         return SurveyMediaId.of(mediaId);
     }
 
-    /** One command transaction; the request's filter writes its deferred refusal events. */
-    private <T> T inCommand(java.util.function.Supplier<T> work) {
-        return commandTransaction.execute(status -> work.get());
+    /**
+     * One transaction of an upload; a wait that ends is answered as a busy server (SV-461), for which the client waits
+     * and sends the same request again by itself.
+     */
+    private <T> T inUpload(String command, Supplier<T> work) {
+        try {
+            return transaction.run(command, work);
+        } catch (SurveyChangeInProgressException e) {
+            throw new MediaServerBusyException(e.getRetryAfterSeconds(), e);
+        }
     }
 }

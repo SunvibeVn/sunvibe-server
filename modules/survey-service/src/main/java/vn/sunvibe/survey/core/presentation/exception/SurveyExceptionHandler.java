@@ -35,6 +35,7 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNot
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistSubmissionNotAvailableException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
+import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentIdentityException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentTooLargeException;
@@ -364,6 +365,13 @@ public class SurveyExceptionHandler {
     @ExceptionHandler(PerformerMismatchException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handlePerformerMismatch(PerformerMismatchException e) {
         return AppointmentExceptionHandler.handlePerformerMismatch(e);
+    }
+
+    // ==================== 503 ====================
+
+    @ExceptionHandler(SurveyChangeInProgressException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(SurveyChangeInProgressException e) {
+        return CommonExceptionHandler.handleChangeInProgress(e);
     }
 
     // ==================== Everything else ====================
