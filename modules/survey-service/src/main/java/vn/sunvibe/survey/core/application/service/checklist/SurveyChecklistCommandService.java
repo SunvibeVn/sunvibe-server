@@ -1,5 +1,7 @@
 package vn.sunvibe.survey.core.application.service.checklist;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
@@ -8,11 +10,13 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.shared.time.AppClock;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
 import vn.sunvibe.survey.core.application.command.checklist.StartChecklistCommand;
 import vn.sunvibe.survey.core.application.command.checklist.TakeOverChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyorIneligibleException;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistStartResult;
@@ -24,6 +28,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
@@ -78,6 +83,8 @@ import java.util.Optional;
 @Transactional
 public class SurveyChecklistCommandService implements SurveyChecklistCommandUseCase {
 
+    private static final Logger log = LoggerFactory.getLogger(SurveyChecklistCommandService.class);
+
     private final SurveyChecklistDomainRepository checklists;
     private final SurveyChecklistGroupDomainRepository groups;
     private final SurveyChecklistTakeoverDomainRepository takeovers;
@@ -89,6 +96,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistGroupWriter writer;
     private final ChecklistReviewSteps steps;
     private final ChecklistSaveLimiter saveLimiter;
+    private final ChecklistSaveLockPort saveLocks;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
     private final TransactionTemplate saveTransaction;
@@ -100,7 +108,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
-                                         ChecklistSaveLimiter saveLimiter,
+                                         ChecklistSaveLimiter saveLimiter, ChecklistSaveLockPort saveLocks,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
                                          @Qualifier("Snowflake") IdGenerator<Long> snowflakes,
                                          PlatformTransactionManager transactionManager) {
@@ -115,6 +123,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.writer = writer;
         this.steps = steps;
         this.saveLimiter = saveLimiter;
+        this.saveLocks = saveLocks;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
         this.saveTransaction = new TransactionTemplate(transactionManager);
@@ -243,14 +252,26 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
 
     /**
      * Saves one group: one of the caller's saves is taken (SV-444), whatever becomes of it, and is in progress until this
-     * returns; then the body is checked, which needs no connection; then one transaction for the save and its answer.
+     * returns; then the body is checked, which needs no connection; then one transaction for the save and its answer. A row
+     * that another transaction holds for too long ends it (SV-452): nothing is stored, and the client sends it again.
      */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistView save(SurveyViewer viewer, SaveChecklistGroupCommand command) {
         try (ChecklistSaveLimiter.Lease inProgress = saveLimiter.take(viewer.userId())) {
             CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
-            return saveTransaction.execute(status -> saveInTransaction(viewer, command, checked, now()));
+            return saveTransaction.execute(status -> {
+                saveLocks.boundWait();
+                return saveInTransaction(viewer, command, checked, now());
+            });
+        } catch (RuntimeException e) {
+            if (!saveLocks.isWaitEnded(e)) {
+                throw e;
+            }
+            // Said here, so that a row held for long does not hide behind the 429
+            log.warn("A checklist save was refused: a row it needs was held for too long (correlationId={})",
+                    CorrelationId.current());
+            throw ChecklistRateLimitedException.rowHeld();
         }
     }
 

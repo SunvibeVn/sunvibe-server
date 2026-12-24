@@ -25,6 +25,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistReviewReader
 import vn.sunvibe.survey.core.application.shared.appointment.SurveyBlockAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveSettings;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.service.checklist.SurveyChecklistReviewCommandService;
@@ -130,6 +131,25 @@ public final class ChecklistServiceHarness {
     public boolean submissionOn;
     /** When on, the transaction boundaries of a decision and of a group save go to the journal ({@code tx:begin}, {@code tx:commit}, ...). */
     public boolean journalTransactions;
+    /** Thrown when a save limits its lock waits, once; {@link #lockWaitEnded} says whether a lock was not free in time. */
+    public RuntimeException saveFailure;
+    public boolean lockWaitEnded;
+    private final ChecklistSaveLockPort saveLocks = new ChecklistSaveLockPort() {
+        @Override
+        public void boundWait() {
+            journalBoundary("lock-wait:bound");
+            RuntimeException failure = saveFailure;
+            saveFailure = null;
+            if (failure != null) {
+                throw failure;
+            }
+        }
+
+        @Override
+        public boolean isWaitEnded(RuntimeException failure) {
+            return lockWaitEnded;
+        }
+    };
     public final RevisionPhotos revisionPhotos;
     public final SurveyRecordReader records;
     public final SurveyStateService surveyStates;
@@ -167,7 +187,7 @@ public final class ChecklistServiceHarness {
         commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
                 views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
                 new ChecklistGroupChecks(views, leads), snowflakes), reviewSteps,
-                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), ulids, snowflakes,
+                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), saveLocks, ulids, snowflakes,
                 new NoTransactions(this::journalBoundary));
         ProxyFactory proxy = new ProxyFactory(commands);
         proxy.addAdvice(new TransactionInterceptor(new NoTransactions(this::journalBoundary),

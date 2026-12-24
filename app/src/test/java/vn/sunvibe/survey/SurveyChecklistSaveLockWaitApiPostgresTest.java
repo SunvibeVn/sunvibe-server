@@ -1,0 +1,370 @@
+package vn.sunvibe.survey;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static vn.sunvibe.survey.ChecklistApiTestSupport.set;
+import static vn.sunvibe.survey.SurveyApiTestSupport.assertError;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
+
+import com.zaxxer.hikari.HikariDataSource;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
+import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
+
+/**
+ * How long a checklist group save waits for a row that another transaction holds (SV-452), with two seconds here: over
+ * HTTP, the row held on another connection. Needs Docker.
+ */
+@SpringBootTest(
+		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+		properties = {
+			"spring.flyway.enabled=true",
+			"spring.jpa.hibernate.ddl-auto=validate",
+			"app.security.rate-limit.enabled=false",
+			"app.survey.checklist.save-lock-wait=2s" })
+@ActiveProfiles("test")
+@Import(PostgresContainerConfig.class)
+@ExtendWith(OutputCaptureExtension.class)
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class SurveyChecklistSaveLockWaitApiPostgresTest {
+
+	/** The rows a save locks. The saved group is the parts, except for the last: there a removed space changes dimensions. */
+	private enum Held {
+		LEAD("select id from owner_leads where id = ? for update"),
+		CHECKLIST("select id from survey_checklists where id = ? for update"),
+		IDENTIFICATION("select group_key from survey_checklist_groups where checklist_id = ? and group_key = 'IDENTIFICATION'"
+				+ " for update"),
+		OWN_GROUP("select group_key from survey_checklist_groups where checklist_id = ? and group_key = 'PARTS' for update"),
+		OTHER_GROUP("select group_key from survey_checklist_groups where checklist_id = ? and group_key = 'DIMENSIONS'"
+				+ " for update");
+
+		private final String sql;
+
+		Held(String sql) {
+			this.sql = sql;
+		}
+	}
+
+	private record Save(String leadId, String checklistId, String group, long version, ObjectNode content,
+			Map<String, Object> otherVersions) {
+	}
+
+	@Value("${local.server.port}")
+	private int port;
+
+	@Autowired
+	private UserDomainRepository userRepository;
+
+	@Autowired
+	private BCryptPasswordEncoder passwordEncoder;
+
+	@Autowired
+	private IdGenerator<String> ulidGenerator;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	@Autowired
+	private ChecklistSaveLimiter saveLimiter;
+
+	@Autowired
+	private HikariDataSource pool;
+
+	private SurveyApiTestSupport survey;
+	private ChecklistApiTestSupport checklists;
+	private TestUser leader;
+	private TestUser sale;
+
+	@BeforeAll
+	void setUp() throws Exception {
+		survey = new SurveyApiTestSupport(new AcquisitionApiTestSupport(port, userRepository, passwordEncoder,
+				ulidGenerator), jdbc, "0966");
+		checklists = new ChecklistApiTestSupport(survey, jdbc, ulidGenerator::generateId);
+		leader = survey.user("Lock Leader", "SALE_LEADER");
+		sale = survey.user("Lock Sale", "SALE");
+	}
+
+	@AfterAll
+	void tearDown() {
+		survey.cleanUp();
+	}
+
+	@ParameterizedTest
+	@EnumSource
+	void save_rowHeldByAnotherTransaction_endsWithinTheLimit(Held held) throws Exception {
+		Save save = save(held);
+
+		whileHeld(held, save, () -> {
+			long start = System.nanoTime();
+			Result refused = send(save);
+			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+			assertError(refused, 429, "RATE_LIMITED", null);
+			assertEquals("2", refused.header("Retry-After"));
+			assertEquals("Another change is still running. Try again later.", refused.body().path("message").asString());
+			assertTrue(millis >= 1_900 && millis < 10_000, "ended after " + millis + " ms");
+		});
+	}
+
+	@ParameterizedTest
+	@EnumSource
+	void save_refusedForAHeldRow_storesNothing(Held held) throws Exception {
+		Save save = save(held);
+		JsonNode before = checklists.readOk(sale, save.checklistId()).body().path("groups");
+		int stored = storedRows(save);
+
+		whileHeld(held, save, () -> assertEquals(429, send(save).status()));
+
+		assertEquals(stored, storedRows(save));
+		assertEquals(before, checklists.readOk(sale, save.checklistId()).body().path("groups"));
+	}
+
+	@Test
+	void save_refusedForAHeldRow_sentAgainLater_isStored() throws Exception {
+		Save save = save(Held.OWN_GROUP);
+		whileHeld(Held.OWN_GROUP, save, () -> assertEquals(429, send(save).status()));
+
+		Result again = send(save);
+
+		assertEquals(200, again.status(), again.rawBody());
+		assertEquals(save.version() + 1, ChecklistApiTestSupport.version(again.body(), "parts"));
+		assertEquals("Alley", again.body().path("groups").path("parts").path("content").path("accessRoute").path("value")
+				.asString());
+	}
+
+	@Test
+	void save_refusedForAHeldRow_isNoLongerInProgress() throws Exception {
+		Save save = save(Held.LEAD);
+
+		whileHeld(Held.LEAD, save, () -> {
+			assertEquals(429, send(save).status());
+
+			await("a place is still taken", this::everyPlaceIsFree);
+		});
+	}
+
+	@Test
+	void save_refusedForAHeldRow_holdsNoConnection() throws Exception {
+		Save save = save(Held.LEAD);
+
+		whileHeld(Held.LEAD, save, () -> {
+			assertEquals(429, send(save).status());
+
+			// the one left is this test's, which holds the row
+			await("a connection is still in use", () -> pool.getHikariPoolMXBean().getActiveConnections() == 1);
+		});
+	}
+
+	/** A held row must not hide behind the 429: one line for each refused save, without the values of the request. */
+	@Test
+	void save_refusedForAHeldRow_leavesOneWarning(CapturedOutput output) throws Exception {
+		Save save = save(Held.OWN_GROUP);
+		int before = output.getAll().length();
+
+		whileHeld(Held.OWN_GROUP, save, () -> assertEquals(429, send(save).status()));
+
+		// Hibernate adds two of its own, the SQL state and "canceling statement due to lock timeout"
+		List<String> lines = output.getAll().substring(before).lines().filter(line -> line.contains("WARN")
+				|| line.contains("ERROR")).toList();
+		assertEquals(1, lines.stream().filter(line -> line.contains("A checklist save was refused: a row it needs was"
+				+ " held for too long")).count(), lines.toString());
+		for (String line : lines) {
+			assertFalse(line.contains(save.checklistId()) || line.contains(save.leadId())
+					|| line.contains(sale.userId()) || line.contains("Alley"), line);
+		}
+	}
+
+	/** Only the wait for a lock has this answer: a deadlock that the database ends keeps its own. */
+	@Test
+	void save_endedByTheDatabaseForADeadlock_keepsItsAnswer() throws Exception {
+		Save save = save(Held.OWN_GROUP);
+
+		CompletableFuture<Result> answer = new TransactionTemplate(transactionManager).execute(status -> {
+			// The save looks for a deadlock after its first second, this transaction only later: the save is ended
+			jdbc.execute("set local deadlock_timeout = '20s'");
+			jdbc.queryForList(Held.OWN_GROUP.sql, save.checklistId());
+			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(() -> called(() -> send(save)));
+			awaitOneWaitsForALock();
+			jdbc.queryForList(Held.LEAD.sql, save.leadId());
+			return sent;
+		});
+
+		assertError(answer.get(30, TimeUnit.SECONDS), 409, "CONCURRENT_MODIFICATION", "expectedVersion");
+		assertEquals(200, send(save).status());
+	}
+
+	/** The limit ends with the transaction: no connection keeps it for the next request. */
+	@Test
+	void save_leavesNoLimitOnItsConnection() throws Exception {
+		Save save = save(Held.OWN_GROUP);
+		whileHeld(Held.OWN_GROUP, save, () -> assertEquals(429, send(save).status()));
+		assertEquals(200, send(save).status());
+
+		List<Connection> connections = new ArrayList<>();
+		try {
+			for (int i = pool.getHikariPoolMXBean().getTotalConnections(); i > 0; i--) {
+				Connection connection = pool.getConnection();
+				connections.add(connection);
+				try (Statement statement = connection.createStatement();
+						ResultSet limit = statement.executeQuery("show lock_timeout")) {
+					limit.next();
+					assertEquals("0", limit.getString(1));
+				}
+			}
+		} finally {
+			for (Connection connection : connections) {
+				connection.close();
+			}
+		}
+	}
+
+	/** The limit is the saves' alone: the start of a checklist waits as before. */
+	@Test
+	void start_rowHeldForLongerThanTheLimitOfASave_waits() throws Exception {
+		Visit visit = checklists.visited(leader, sale);
+
+		CompletableFuture<Result> started = new TransactionTemplate(transactionManager).execute(status -> {
+			jdbc.queryForList(Held.LEAD.sql, visit.leadId());
+			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(
+					() -> called(() -> checklists.start(sale, visit.appointmentId(), null)));
+			awaitOneWaitsForALock();
+			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(3));
+			assertFalse(sent.isDone());
+			return sent;
+		});
+
+		assertEquals(201, started.get(30, TimeUnit.SECONDS).status());
+	}
+
+	// ==================== fixtures ====================
+
+	private Save save(Held held) throws Exception {
+		Visit visit = checklists.visited(leader, sale);
+		String id = checklists.started(sale, visit.appointmentId());
+		ObjectNode[] spaces = { checklists.space(checklists.newId(), "P1"), checklists.space(checklists.newId(), "P2") };
+		checklists.saved(sale, id, "identification", c -> c.setAll(checklists.identification("PARTS", spaces)));
+		if (held == Held.OTHER_GROUP) {
+			checklists.saved(sale, id, "dimensions",
+					c -> set(c, "spaces.1.area", checklists.sourced(new BigDecimal("25"), "MEASURED")));
+			JsonNode read = checklists.readOk(sale, id).body();
+			ObjectNode content = ChecklistApiTestSupport.input(read, "identification");
+			((ArrayNode) content.path("spaces")).remove(1);
+			return new Save(visit.leadId(), id, "identification", ChecklistApiTestSupport.version(read, "identification"),
+					content, ChecklistApiTestSupport.otherVersions(read));
+		}
+		JsonNode read = checklists.readOk(sale, id).body();
+		ObjectNode content = ChecklistApiTestSupport.input(read, "parts");
+		set(content, "accessRoute", checklists.value("Alley"));
+		return new Save(visit.leadId(), id, "parts", ChecklistApiTestSupport.version(read, "parts"), content, null);
+	}
+
+	private Result send(Save save) throws Exception {
+		return checklists.put(sale, save.checklistId(), save.group(), save.version(), save.content(), null,
+				save.otherVersions());
+	}
+
+	/** Runs it while a transaction on another connection holds the row. */
+	private void whileHeld(Held held, Save save, Work work) {
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			jdbc.queryForList(held.sql, held == Held.LEAD ? save.leadId() : save.checklistId());
+			called(() -> {
+				work.run();
+				return null;
+			});
+		});
+	}
+
+	private interface Work {
+		void run() throws Exception;
+	}
+
+	private static <T> T called(Callable<T> call) {
+		try {
+			return call.call();
+		} catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** The rows a save adds: its log, the access log and the History entry of the lead. */
+	private int storedRows(Save save) {
+		return checklists.rows("select count(*) from survey_checklist_saves where checklist_id = ?", save.checklistId())
+				+ checklists.accessLogs(save.leadId()).size()
+				+ checklists.rows("select count(*) from owner_lead_activities where lead_id = ?", save.leadId());
+	}
+
+	private boolean everyPlaceIsFree() {
+		List<ChecklistSaveLimiter.Lease> places = new ArrayList<>();
+		try {
+			for (int i = 0; i < 4; i++) {
+				places.add(saveLimiter.take(sale.userId()));
+			}
+			return true;
+		} catch (ChecklistRateLimitedException e) {
+			return false;
+		} finally {
+			places.forEach(ChecklistSaveLimiter.Lease::close);
+		}
+	}
+
+	private void awaitOneWaitsForALock() {
+		await("nothing waits for a lock", () -> {
+			// Within a transaction PostgreSQL keeps showing the activity it showed first
+			jdbc.queryForList("select pg_stat_clear_snapshot()");
+			return checklists.rows("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = "
+					+ "current_database()") == 1;
+		});
+	}
+
+	private static void await(String otherwise, Callable<Boolean> condition) {
+		long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+		while (!called(condition)) {
+			assertTrue(System.nanoTime() < end, otherwise);
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+		}
+	}
+}

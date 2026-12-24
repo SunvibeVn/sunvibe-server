@@ -1,6 +1,8 @@
 package vn.sunvibe.survey.core.application.service.checklist;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import vn.sunvibe.survey.core.application.command.common.BasisInput;
@@ -61,6 +63,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.survey.core.testsupport.ChecklistFixture.SPACE_1;
@@ -208,6 +211,46 @@ class SurveyChecklistCommandServiceSaveTest {
                 }), null));
         save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
         save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
+    }
+
+    /** SV-452: a row held for too long ends the save, which may be sent again; the harness allows one in progress. */
+    @Test
+    void save_rowNotFreeInTime_isRefusedForLater_andTheSameSaveIsStoredAfterwards() {
+        start(SALE_A);
+        h.saveFailure = new CannotAcquireLockException("a row");
+        h.lockWaitEnded = true;
+
+        ChecklistRateLimitedException refused = assertThrows(ChecklistRateLimitedException.class,
+                () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null));
+
+        assertEquals(2, refused.getRetryAfterSeconds());
+        h.lockWaitEnded = false;
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+    }
+
+    /** SV-452: a deadlock, a serialization failure or anything else is not the end of a lock wait. */
+    @Test
+    void save_anotherFailureOfTheDatabase_isThrownAsItIs() {
+        start(SALE_A);
+        for (RuntimeException failure : List.of(new CannotAcquireLockException("deadlock"),
+                new PessimisticLockingFailureException("serialization"), new IllegalStateException("other"))) {
+            h.saveFailure = failure;
+
+            assertSame(failure, assertThrows(RuntimeException.class,
+                    () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null)));
+        }
+    }
+
+    /** SV-452: the limit comes before the first read, which locks the lead. */
+    @Test
+    void save_boundsItsLockWaitsFirst() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+
+        assertEquals(List.of("tx:begin", "lock-wait:bound"), h.journal.subList(0, 2));
     }
 
     /** The entries of a body are read for the check before the transaction begins, and stored within it. */
