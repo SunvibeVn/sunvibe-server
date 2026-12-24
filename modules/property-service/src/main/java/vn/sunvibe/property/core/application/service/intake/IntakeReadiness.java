@@ -46,7 +46,7 @@ import java.util.stream.Collectors;
  * property or from the property itself (BR-18, SV-215), as the groups PROPERTY_STOP and UNIT_STOP, which name no lead.
  * They are read from the rows that record them, never from another lead's computed state: another lead's hold or closure
  * neither starts nor ends one, and an owner's withdrawal ends when the property's owner confirms again on a completed
- * result of the property.
+ * result of the property, or, on the home of a landlord record, with a later check.
  * <p>
  * One rule, two loaders (E05-S6b, S6b-D6): the instance methods read one lead's rows, in a fixed order, and hand them to the
  * package-private static methods, which turn loaded rows into the readiness; the set read of units loads the same tables
@@ -107,7 +107,7 @@ public class IntakeReadiness {
      * from. Every COMPLETED result on the property counts, of any lead and whatever that lead's status; the other leads'
      * marks and suspensions are read from their rows, and no other lead's readiness is computed. Each such lead costs the
      * read of its marks and of its suspensions, and each result on the property one read of the proof it names. The home of a
-     * landlord record also costs one read of every proof of those leads, for its later check.
+     * landlord record also costs one read of the accepted proofs of those leads, for its later check.
      */
     private UnitStopPolicy.Facts stops(IntakeState state, InventoryIntake row, List<UnitMapping> mapped, OwnerRef owner,
                                        OwnerStanding standing, Instant now) {
@@ -128,7 +128,7 @@ public class IntakeReadiness {
                 () -> inventory.currentOwners(propertyId, IntakeCommandSupport.today(now)));
         boolean disputed = disputes.ownerDisputed(propertyId, owner);
         boolean ruledOut = disputes.resultRuledOut(propertyId, self);
-        Instant laterCheckAt = laterCheckAt(owner, standing, onProperty, proofs::findByLeadIds);
+        Instant laterCheckAt = laterCheckAt(owner, standing, onProperty, proofs::findAcceptedByLeadIds);
         return stopFacts(self, owner, standing, onProperty, unitsByIntake, proofByRow, marksByLead, suspensionsByLead,
                 holdsAlone, disputed, ruledOut, laterCheckAt);
     }
@@ -170,8 +170,8 @@ public class IntakeReadiness {
 
     /**
      * Spec 4.11: withdrawn, voided or made before the account's last loss of sign-in reads as not confirmed. Evidence on
-     * paper, and any proof on a landlord record's home, also has to be accepted and to name the home's owner (property-create
-     * paper-owner spec 4.9). The counter is asked for a proof that can stand only.
+     * paper, and any proof on a landlord record's home, also has to be accepted, not corrected, and to name the home's owner
+     * (property-create paper-owner spec 4.7, 4.9). The counter is asked for a proof that can stand only.
      *
      * @param counterOf the counter of an owner now; negative when it is not known
      */
@@ -180,7 +180,8 @@ public class IntakeReadiness {
             return false;
         }
         boolean recordInvolved = proofOrNull.isPaper() || homeOwnerOrNull != null && homeOwnerOrNull.isParty();
-        if (recordInvolved && !(proofOrNull.accepted() && OwnerRef.same(proofOrNull.owner(), homeOwnerOrNull))) {
+        if (recordInvolved && !(proofOrNull.accepted() && proofOrNull.stoppedAtOrNull() == null
+                && OwnerRef.same(proofOrNull.owner(), homeOwnerOrNull))) {
             return false;
         }
         return proofOrNull.sameCounter(counterOf.applyAsInt(proofOrNull.owner()));

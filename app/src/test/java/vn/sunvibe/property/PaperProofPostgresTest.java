@@ -156,9 +156,40 @@ class PaperProofPostgresTest extends IntakeApiTestBase {
 				Stream.of(account))).toList();
 
 		assertEquals(expected, proofs.findByLeadId(first.leadId()).stream().map(OwnerProof::getId).toList());
+		jdbc.update("update inventory_owner_proofs set owner_check = 'DONE' where id in (?, ?)", account, ofSecond);
 		List<String> both = Stream.of(first.leadId(), second.leadId()).sorted()
-				.flatMap(lead -> lead.equals(first.leadId()) ? expected.stream() : Stream.of(ofSecond)).toList();
-		assertEquals(both, proofs.findByLeadIds(List.of(first.leadId(), second.leadId())).stream().map(OwnerProof::getId)
-				.toList());
+				.flatMap(lead -> lead.equals(first.leadId()) ? Stream.of(checked, account) : Stream.of(ofSecond)).toList();
+		assertEquals(both, acceptedOf(first, second));
+	}
+
+	private List<String> acceptedOf(Passed... leads) {
+		return proofs.findAcceptedByLeadIds(Stream.of(leads).map(Passed::leadId).toList()).stream().map(OwnerProof::getId)
+				.toList();
+	}
+
+	/** A read of many leads loads what was accepted and nothing else; what ended after its acceptance stays accepted. */
+	@Test
+	void findAcceptedByLeadIds_waitingRefusedOrCancelled_isNotRead() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Passed lead = house(unique("Paper Accepted"));
+		selected(lead.leadId(), lead.spaceIds());
+		String intake = (String) intakeRow(lead.leadId()).get("id");
+		String party = paper.record(recordPhone());
+		Instant called = Instant.now().minusSeconds(86_400);
+		String withdrawn = paper.accepted(intake, party, called);
+		paper.withdraw(withdrawn, called.plusSeconds(100));
+		String corrected = paper.accepted(intake, party, called.plusSeconds(200));
+		paper.correct(corrected, called.plusSeconds(300));
+		String cancelled = paper.accepted(intake, party, called.plusSeconds(400));
+		paper.cancel(cancelled, called.plusSeconds(500));
+		String refused = paper.waiting(intake, party);
+		Timestamp now = Timestamp.from(Instant.now());
+		jdbc.update("update inventory_owner_proofs set owner_check = 'REFUSED', refusal_reason = 'OTHER', voided_at = ?,"
+				+ " lead_sent_by = 'NOT_ASKED', owner_check_by_user_id = ?, owner_check_basis = 'Refused', owner_check_at = ?"
+				+ " where id = ?", now, manager.userId(), now, refused);
+		String accepted = paper.accepted(intake, party, called.plusSeconds(600));
+		paper.waiting(intake, party);
+
+		assertEquals(List.of(withdrawn, corrected, accepted), acceptedOf(lead));
 	}
 }

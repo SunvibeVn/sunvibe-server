@@ -156,4 +156,13 @@ public class OwnerProofEntity {
     public String toString() {
         return "OwnerProofEntity[" + id + "]";
     }
+
+    /** Lombok fills in this builder; its own text replaces the generated one, which would show every field. */
+    public static class OwnerProofEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "OwnerProofEntityBuilder[hidden]";
+        }
+    }
 }

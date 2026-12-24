@@ -781,7 +781,8 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
                    WHERE ur.user_id = u.id AND r.name IN ('SALE', 'SALE_LEADER', 'SALES_MANAGER', 'LISTING_REVIEWER',
                          'ADMIN', 'SUPER_ADMIN', 'EMPLOYEE', 'MANAGER', 'LEADER'));"; done
      ```
-  3. Compare with the limits the hub keeps under SV-353. The path stays off until the numbers are below them.
+  3. Compare with the limits the hub keeps under SV-353. The path stays off until the numbers are below them. Once the
+     path has been on, a number above them is reported under SV-353 the same day; turning the path off does not settle it.
 - **`LISTING_EVALUATION_CHUNK_FAILED` in several runs in a row** (SV-353): a read that the listing check depends on
   fails. The WARN line names only the class of the error, so look at the database and at the errors of the other modules
   at the same time.

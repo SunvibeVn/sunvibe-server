@@ -126,6 +126,12 @@ class IntakeEntityMapperTest {
     class PaperProofRow {
 
         @Test
+        void builder_toString_showsNoValue() {
+            assertEquals("OwnerProofEntityBuilder[hidden]", OwnerProofEntity.builder().nameOnDocument("Record Holder")
+                    .typedPhone("+84990000001").fileReference("HS-2026-00001").toString());
+        }
+
+        @Test
         void paperProof_everyFieldDistinct_survivesTheRoundTrip() {
             OwnerProof stored = OwnerProof.loadPaper("proof-1", "intake-1",
                     new ProofBinding("lead-1", 4, "checklist-1", "scope-1"), "statement-1", at(1), at(2), at(3),

@@ -21,7 +21,8 @@ import java.util.stream.Stream;
  * not exactly the property's owner, a SAME_ASSET decision showed another owner (E-15), a manager ruled another lead's
  * earlier result out, another lead holds an unreleased whole-lead suspension, another lead's result carries a
  * wrong-asset or wrong-owner mark, or the owner withdrew the proof of another lead's latest result and has not confirmed
- * again since: no result of the property names a checked proof of the owner confirmed after the withdrawal.</li>
+ * again since: no result of the property names a checked proof of the owner confirmed after the withdrawal. On the home
+ * of a landlord record a later check ends it instead ({@link #laterCheckAt}, property-create paper-owner spec 4.7).</li>
  * <li>One unit stops (UNIT_STOP) while another lead's unreleased suspension names it, or another lead's result that maps
  * it carries a mark of another kind and no result of any lead mapped the unit after that mark: such a completion lifts
  * the mark for good.</li>
@@ -45,7 +46,8 @@ public final class UnitStopPolicy {
     /**
      * What the stops of one property are read from.
      *
-     * @param ownerEligible   the property's owner account is eligible now (BR-3 (d))
+     * @param ownerEligible   the property's owner is eligible now (BR-3 (d)): an account, or a landlord record that may be
+     *                        worked with and is not due for a new check
      * @param ownerHoldsAlone the OWNER rows valid today name the property's owner and nobody else (BR-3 (e))
      * @param ownerDisputed   a SAME_ASSET decision on the property showed another owner (BR-3 (c), E-15)
      * @param resultRuledOut  a manager ruled that another lead's earlier result on the property is another asset (BR-3 (a))

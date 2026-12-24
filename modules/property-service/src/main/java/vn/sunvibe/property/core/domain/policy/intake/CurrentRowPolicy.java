@@ -35,7 +35,7 @@ public final class CurrentRowPolicy {
      * @param proofLive         the row has a live proof (I-3)
      * @param caseOpenOrWaiting a case of the row is undecided, or holds it
      * @param waiting           a DECIDED SAME_ASSET holds the row
-     * @param paperProofInForce evidence on paper waits on the row, so no request has to be answered
+     * @param paperProofInForce evidence on paper is in force on the row, checked or not, so no request has to be answered
      */
     public record RowFacts(boolean sourceLive, boolean requestExpired, boolean proofLive, boolean caseOpenOrWaiting,
                            boolean waiting, boolean paperProofInForce) {

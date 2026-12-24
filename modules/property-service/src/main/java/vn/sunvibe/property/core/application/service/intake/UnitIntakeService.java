@@ -210,7 +210,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
         Set<String> leadsWithProofs = new TreeSet<>(leadsOnRecordHomes);
         waiting.stream().map(intakesById::get).filter(Objects::nonNull).map(InventoryIntake::getLeadId)
                 .forEach(leadsWithProofs::add);
-        Map<String, List<OwnerProof>> proofsByLead = proofs.findByLeadIds(leadsWithProofs).stream()
+        Map<String, List<OwnerProof>> proofsByLead = proofs.findAcceptedByLeadIds(leadsWithProofs).stream()
                 .collect(Collectors.groupingBy(proof -> proof.getBinding().leadId()));
         return new Disputes(namingByProperty, casesNamingByProperty, intakesById, proofsByLead);
     }

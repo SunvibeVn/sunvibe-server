@@ -71,8 +71,9 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
-    public List<OwnerProof> findByLeadIds(Collection<String> leadIds) {
-        return leadIds.isEmpty() ? List.of() : jpaRepository.findByLeadIds(leadIds).stream().map(this::read).toList();
+    public List<OwnerProof> findAcceptedByLeadIds(Collection<String> leadIds) {
+        return leadIds.isEmpty() ? List.of()
+                : jpaRepository.findAcceptedByLeadIds(leadIds).stream().map(this::read).toList();
     }
 
     @Override
