@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.application.service.intake;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.shared.external.user.UserDirectoryPort;
+import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnerView;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 
@@ -16,6 +17,7 @@ import java.util.List;
 @RequiredArgsConstructor
 class IntakeOwners {
 
+    private static final String OWNER = "OWNER";
     /** Equal to no stored counter. */
     private static final int UNKNOWN = -1;
 
@@ -29,6 +31,22 @@ class IntakeOwners {
         }
         return OwnerRef.ofProperty(propertyOrNull.ownerId(), propertyOrNull.ownerId() != null ? List.of()
                 : inventory.currentOwners(propertyOrNull.id(), IntakeCommandSupport.today(IntakeCommandSupport.now())));
+    }
+
+    /** The owner of the home as its loaded ownership rows of today, of any relation, name it. */
+    static OwnerRef ownerOf(InventoryReadRepository.PropertyFacts property,
+                            List<InventoryReadRepository.HoldingFacts> holdings) {
+        return OwnerRef.ofProperty(property.ownerId(), holdings.stream()
+                .filter(holding -> OWNER.equals(holding.relationType())).map(InventoryReadRepository.HoldingFacts::owner)
+                .toList());
+    }
+
+    /** The owner as property-service publishes it; null when it is not known. */
+    static PropertyOwnerView published(OwnerRef ownerOrNull) {
+        if (ownerOrNull == null) {
+            return null;
+        }
+        return ownerOrNull.isParty() ? PropertyOwnerView.party(ownerOrNull.id()) : PropertyOwnerView.user(ownerOrNull.id());
     }
 
     /** The counter that a live proof of this owner carries now. */
