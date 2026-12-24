@@ -89,4 +89,13 @@ public class LandlordPartyHistoryEntity {
     public String toString() {
         return "LandlordPartyHistoryEntity[" + id + "]";
     }
+
+    /** Lombok fills in this builder; its own text replaces the generated one. */
+    public static class LandlordPartyHistoryEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "LandlordPartyHistoryEntityBuilder[hidden]";
+        }
+    }
 }

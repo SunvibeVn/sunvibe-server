@@ -7,5 +7,6 @@ public enum IntakeEventAction {
     TARGET,
     AVAILABILITY,
     COMPLETION,
-    RESTORATION
+    RESTORATION,
+    LANDLORD_EVIDENCE
 }

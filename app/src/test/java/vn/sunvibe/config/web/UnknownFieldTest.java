@@ -40,6 +40,7 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.exc.PropertyBindingException;
 import vn.sunvibe.auth.core.presentation.dto.request.auth.LoginRequest;
+import vn.sunvibe.property.core.presentation.exception.IntakeExceptionHandler;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.survey.core.presentation.dto.request.checklist.ChecklistTakeoverRequest;
@@ -59,10 +60,13 @@ class UnknownFieldTest {
 	private static final String UNKNOWN = "\"" + UNKNOWN_NAME + "\":[\"" + UNKNOWN_TEXT + "\",{\"a\":\"" + UNKNOWN_TEXT
 			+ "\",\"b\":[1,1.5,true,null]}]";
 
+	/** The landlord bodies of property-service (property-create paper-owner spec 7). */
+	private static final String LANDLORD_PACKAGE = "vn.sunvibe.property.core.presentation.dto.request.landlord";
+
 	/** The packages of the bodies that refuse such a field (survey-checklist spec A-4, survey-media spec A-11). */
 	private static final List<String> STRICT_PACKAGES = List.of(
 			"vn.sunvibe.survey.core.presentation.dto.request.checklist",
-			"vn.sunvibe.survey.core.presentation.dto.request.media");
+			"vn.sunvibe.survey.core.presentation.dto.request.media", LANDLORD_PACKAGE);
 
 	@Autowired
 	private RequestMappingHandlerMapping requestMappingHandlerMapping;
@@ -72,6 +76,9 @@ class UnknownFieldTest {
 
 	@Autowired
 	private SurveyExceptionHandler surveyExceptionHandler;
+
+	@Autowired
+	private IntakeExceptionHandler intakeExceptionHandler;
 
 	// ==================== the answers ====================
 
@@ -187,7 +194,9 @@ class UnknownFieldTest {
 
 		assertThatThrownBy(() -> converter(type).read(type, body)).as(json)
 				.isInstanceOfSatisfying(HttpMessageNotReadableException.class, refusal -> {
-					ResponseEntity<ErrorResponse<ValidationError>> answer = surveyExceptionHandler.handleUnreadableBody(refusal);
+					ResponseEntity<ErrorResponse<ValidationError>> answer = LANDLORD_PACKAGE.equals(type.getPackageName())
+							? intakeExceptionHandler.handleUnreadable(refusal)
+							: surveyExceptionHandler.handleUnreadableBody(refusal);
 					assertThat(answer.getStatusCode().value()).as(json).isEqualTo(400);
 					assertThat(answer.getBody().code()).as(json).isEqualTo("VALIDATION_FAILED");
 					assertThat(answer.getBody().errors()).as(json).singleElement().satisfies(error -> {

@@ -120,6 +120,11 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 		deleteLandlordRecords();
 	}
 
+	/** Records a command made: the class's own clean-up deletes them after their proofs. */
+	void deleteAfterClass(List<String> recordIds) {
+		landlordRecords.addAll(recordIds);
+	}
+
 	/** After the proofs of the leads above: the ownership rows and the history of the records, then the records. */
 	private void deleteLandlordRecords() {
 		for (String record : landlordRecords) {

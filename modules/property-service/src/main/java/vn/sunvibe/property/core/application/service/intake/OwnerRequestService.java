@@ -42,6 +42,7 @@ public class OwnerRequestService implements OwnerRequestUseCase {
 
     private final IntakeCommandSupport support;
     private final IntakeReadiness readiness;
+    private final OwnerPathChecks ownerPaths;
     private final UserDirectoryPort users;
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerRequestDomainRepository requests;
@@ -56,6 +57,7 @@ public class OwnerRequestService implements OwnerRequestUseCase {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
+        ownerPaths.requireAccount(state);
         requireState(state);
         support.requireGate(state);
         support.requireVersion(state, expectedVersion);
