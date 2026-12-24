@@ -13,15 +13,15 @@ import java.util.function.LongSupplier;
 /**
  * The group saves of each user (SV-444), those of the seven groups of every checklist together. A bucket of
  * {@link ChecklistSaveSettings#perMinute()} saves fills again evenly over a minute, and at most
- * {@link ChecklistSaveSettings#inProgress()} of them are in progress at the same time. A refused save and one that
- * changes nothing count too; a request whose JSON cannot be read as a save never comes here. In memory: each instance
+ * {@link ChecklistSaveSettings#inProgress()} of them are in progress at the same time. A save that is then refused and
+ * one that changes nothing count too, a 429 does not; a request whose JSON cannot be read as a save never comes here. In memory: each instance
  * counts for itself (SV-017), and a restart gives every user a full bucket. One entry per staff account that saved, so
  * nothing is evicted.
  */
 @Component
 public class ChecklistSaveLimiter {
 
-    /** A save in progress ends within seconds. */
+    /** A save in progress mostly ends within seconds; one that waits for a lock keeps its place until it ends. */
     private static final long RETRY_AFTER_ONE_IN_PROGRESS_SECONDS = 2;
 
     private final long nanosPerSave;

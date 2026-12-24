@@ -53,12 +53,14 @@ paths:
   goes through OtpHasher (keyed HMAC, AUTH_OTP_HASH_KEY): a plain hash of six digits falls to a reader of the table.
   Randomness comes from SecureRandom or UUID.randomUUID, never Random.
 - Keep rate-limit rules (app.security.rate-limit.rules) in sync when adding public endpoints. The limiter is in memory,
-  per instance (so is the limit of the checklist saves per user, ChecklistSaveLimiter), and keys on getRemoteAddr(): never read X-Forwarded-For yourself, any client can spoof it.
+  per instance, and keys on getRemoteAddr(): never read X-Forwarded-For yourself, any client can spoof it.
   server.forward-headers-strategy is not set in any profile: behind a proxy, getRemoteAddr() is the proxy (SV-016, SV-017).
   The one-VM test environment sets it in its env file (scripts/ops/env/test-env.env.example): `native`, with
   server.tomcat.remoteip.internal-proxies matching only Caddy's fixed address, and Caddy replacing or dropping the
   client's forwarding headers; scripts/ops/test-env/smoke.sh checks (c) and (d) prove it on a running stack. Never
   `framework`, which trusts every client's headers. The start-up guard against a wrong setting is still pending (SV-016).
+- ChecklistSaveLimiter is in memory and per instance too, but keys on the user id: the checklist saves of a minute and
+  those in progress (app.survey.checklist).
 - A path filter matches like MVC and Security (PathPattern on RequestPath), never with UrlPathHelper, which decodes with
   the request's charset (SV-019). Check a new filter's order against CORS, rate limit and JWT.
 - `JsonBodyLimitFilter` (app) bounds the body of a POST, PUT and PATCH under `/api/v1`: 16 KiB for `auth` and `me`, 1 MiB

@@ -49,6 +49,8 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 
 /**
@@ -84,6 +86,9 @@ class ChecklistSaveApiPostgresTest {
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
+
+	@Autowired
+	private ChecklistSaveLimiter saveLimiter;
 
 	private SurveyApiTestSupport survey;
 	private ChecklistApiTestSupport checklists;
@@ -1140,7 +1145,7 @@ class ChecklistSaveApiPostgresTest {
 			for (CompletableFuture<HttpResponse<String>> save : waiting.subList(1, 4)) {
 				assertEquals(200, save.get(30, TimeUnit.SECONDS).statusCode());
 			}
-			awaitWaitingForALock(0);
+			awaitNoneInProgress();
 		}
 
 		assertEquals(200, checklists.put(sale, other.id(), "parts", 0, otherContent, null, null).status());
@@ -1172,6 +1177,25 @@ class ChecklistSaveApiPostgresTest {
 			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
 		} while (System.nanoTime() < end);
 		throw new AssertionError(waiting + " wait for a lock, not " + count);
+	}
+
+	/** Until the caller has all four places again, the one of the save its client gave up included. */
+	private void awaitNoneInProgress() {
+		long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+		while (System.nanoTime() < end) {
+			List<ChecklistSaveLimiter.Lease> places = new ArrayList<>();
+			try {
+				for (int i = 0; i < 4; i++) {
+					places.add(saveLimiter.take(sale.userId()));
+				}
+				return;
+			} catch (ChecklistRateLimitedException e) {
+				LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+			} finally {
+				places.forEach(ChecklistSaveLimiter.Lease::close);
+			}
+		}
+		throw new AssertionError("a save that ended is still in progress");
 	}
 
 	private static Result result(Callable<Result> call) {
