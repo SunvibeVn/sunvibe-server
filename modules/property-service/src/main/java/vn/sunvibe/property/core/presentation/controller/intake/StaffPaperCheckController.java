@@ -20,6 +20,7 @@ import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContextUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckUseCase;
 import vn.sunvibe.property.core.presentation.converter.LandlordRequestConverter;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRefusalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRequest;
 import vn.sunvibe.property.core.presentation.resolver.IntakeActorResolver;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
@@ -83,5 +84,28 @@ public class StaffPaperCheckController {
     })
     public IntakeBlockView acceptPaper(@PathVariable("leadId") String leadId, @Valid @RequestBody PaperCheckRequest request) {
         return checks.accept(leadId, actors.current(), converter.toCommand(request));
+    }
+
+    @PostMapping("/paper-check/refusal")
+    @Operation(summary = "Refuse the evidence, with the reason the Sale is told; an open row goes back to DRAFT")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "The block"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST, or PAPER_CHECK_INCOMPLETE on"
+                    + " reason: the phone is not outdated",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its"
+                    + " evidence, or has refused here before with a reason that counts; or the caller is no SALES_MANAGER or ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "The lead or its evidence does not exist or is not visible, or the"
+                    + " intake is off",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public IntakeBlockView refusePaper(@PathVariable("leadId") String leadId,
+                                       @Valid @RequestBody PaperCheckRefusalRequest request) {
+        return checks.refuse(leadId, actors.current(), converter.toCommand(request));
     }
 }

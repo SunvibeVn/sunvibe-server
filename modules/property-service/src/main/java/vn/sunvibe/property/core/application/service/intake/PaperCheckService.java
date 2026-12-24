@@ -5,18 +5,22 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
+import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckUseCase;
+import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
 import vn.sunvibe.property.core.domain.model.party.ContactCheck;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.CheckInput;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
@@ -26,6 +30,7 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -44,6 +49,7 @@ public class PaperCheckService implements PaperCheckUseCase {
     private static final String CONTACTED_AT_FIELD = "contactedAt";
     private static final String DOCUMENT_TYPE_FIELD = "documentType";
     private static final String PHONE_FIELD = "phone";
+    private static final String REASON_FIELD = "reason";
     /** A technical bound: ISO dates reach years that the database cannot store. */
     private static final Instant EARLIEST_CONTACT = Instant.parse("2000-01-01T00:00:00Z");
 
@@ -71,6 +77,12 @@ public class PaperCheckService implements PaperCheckUseCase {
                 command.numbersUsed() == null ? null : Set.copyOf(command.numbersUsed()), command.leadSentBy(),
                 command.nameMatchesPaper());
         return run(leadId, actor, () -> acceptLocked(leadId, actor, command, input, basis));
+    }
+
+    @Override
+    public IntakeBlockView refuse(String leadId, IntakeActor actor, PaperRefusalCommand command) {
+        String basis = LandlordText.basis(command.basis());
+        return run(leadId, actor, () -> refuseLocked(leadId, actor, command, basis));
     }
 
     private IntakeBlockView run(String leadId, IntakeActor actor, Supplier<Outcome> command) {
@@ -140,6 +152,59 @@ public class PaperCheckService implements PaperCheckUseCase {
         proofs.save(held.proof());
         row.confirmOwner(now);
         intakes.update(row);
+    }
+
+    /** The short guard list of spec 4.4: whatever became of the path, the gate or the row, wrong evidence can be refused. */
+    private Outcome refuseLocked(String leadId, IntakeActor actor, PaperRefusalCommand command, String basis) {
+        Instant now = IntakeCommandSupport.now();
+        Opened opened = open(leadId, actor, command.proofId(), now);
+        if (!opened.allowed()) {
+            return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
+        }
+        Held held = hold(opened.proof());
+        OwnerProof proof = held.proof();
+        if (!proof.waitsForCheck()) {
+            throw refused(IntakeError.INTAKE_STATE);
+        }
+        InventoryIntake row = rowOf(opened.state(), proof);
+        requireVersion(row, command.expectedVersion());
+        if (PaperCheckPolicy.counts(command.reason())
+                && PaperCheckPolicy.countingRefusalUsed(proofs.findByLeadId(leadId), actor.userId())) {
+            throw refused(IntakeError.OWNER_CHECK_NOT_ALLOWED);
+        }
+        if (command.reason() == PaperRefusalReason.PHONE_OUTDATED
+                && Objects.equals(held.party().getPhone(), proof.evidenceOrNull().typedPhoneOrNull())) {
+            throw refused(IntakeError.PAPER_CHECK_INCOMPLETE, REASON_FIELD);
+        }
+        proof.refuseEvidence(command.reason(), command.leadSentBy(), actor.userId(), basis, now);
+        proofs.save(proof);
+        support.settle(opened.state(), now);
+        letGo(row, now);
+        recordSteps.discardUnused(Set.of(proof.owner().id()), leadId, actor.userId(), now);
+        return Outcome.done(assembler.block(evaluator.read(opened.state().lead(), now), actor, now));
+    }
+
+    /** What the row was built on is gone. A dead row was abandoned with the rest of its lead's work, which is stored already. */
+    private void letGo(InventoryIntake row, Instant now) {
+        if (row.getStatus() == IntakeStatus.COMPLETED) {
+            row.recordChange(now);
+        } else if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
+            support.closeUndecidedCases(row.getId());
+            row.backToDraft(now);
+        } else {
+            return;
+        }
+        intakes.update(row);
+    }
+
+    private static InventoryIntake rowOf(IntakeState state, OwnerProof proof) {
+        return state.rows().stream().filter(row -> row.getId().equals(proof.getIntakeId())).findFirst().orElseThrow();
+    }
+
+    private static void requireVersion(InventoryIntake row, long expected) {
+        if (!CurrentRowPolicy.versionMatches(expected, row.getVersion())) {
+            throw refused(IntakeError.CONCURRENT_MODIFICATION);
+        }
     }
 
     /** What the commands open with: a lead the caller sees, evidence on it, and whether they are independent of both. */

@@ -293,6 +293,14 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 
 		assertTrue(checkContextOk(manager, passed.leadId()).path("countingRefusalUsed").asBoolean());
 		assertFalse(checkContextOk(admin, passed.leadId()).path("countingRefusalUsed").asBoolean(true));
+
+		for (Map.Entry<String, Boolean> reason : Map.of("DOCUMENT_MISSING", false, "OTHER_PERSON", true).entrySet()) {
+			String lead = waiting("Context Refusal Paper").leadId();
+			paperRefused(manager, lead, reason.getKey());
+			recorded(lead, NAME, recordPhone());
+			assertEquals(reason.getValue(), checkContextOk(manager, lead).path("countingRefusalUsed").asBoolean(), reason.getKey());
+			assertFalse(checkContextOk(admin, lead).path("countingRefusalUsed").asBoolean(true), reason.getKey());
+		}
 	}
 
 	/** The hint is no attempt: it leaves the row of a read and nothing else. */

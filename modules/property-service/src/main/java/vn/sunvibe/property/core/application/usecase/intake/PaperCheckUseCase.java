@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.usecase.intake;
 
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
+import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 
 /**
  * Use Case - an independent checker decides about a landlord's paper (property-create paper-owner spec 4.4, 5.2). Whoever
@@ -10,4 +11,7 @@ public interface PaperCheckUseCase {
 
     /** The landlord said yes on the phone or in person: the evidence counts from now on. */
     IntakeBlockView accept(String leadId, IntakeActor actor, PaperCheckCommand command);
+
+    /** The evidence is over; a reason that counts is given once by a person on a lead. */
+    IntakeBlockView refuse(String leadId, IntakeActor actor, PaperRefusalCommand command);
 }

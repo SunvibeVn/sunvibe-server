@@ -215,6 +215,32 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return answer.body();
 	}
 
+	/** The evidence is refused for this reason, as a whole body. */
+	static Map<String, Object> refusal(String proofId, String reason, long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("reason", reason);
+		body.put("leadSentBy", "NOT_ASKED");
+		body.put("basis", "The checker noted this");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	static Map<String, Object> refusal(JsonNode context, String reason) {
+		return refusal(context.path("proofId").asString(), reason, context.path("version").asLong());
+	}
+
+	Result refusePaper(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/paper-check/refusal", body);
+	}
+
+	/** This checker refuses the evidence that waits; the answer must be 200. */
+	JsonNode paperRefused(TestUser caller, String leadId, String reason) throws Exception {
+		Result answer = refusePaper(caller, leadId, refusal(checkContextOk(caller, leadId), reason));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
 	/** What a check path does for this caller about evidence of the lead. */
 	interface CheckCall {
 		Result send(TestUser caller, String leadId, String proofId) throws Exception;
@@ -225,6 +251,7 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		Map<String, CheckCall> paths = new LinkedHashMap<>();
 		paths.put("paper-check-context", (caller, leadId, proofId) -> checkContext(caller, leadId));
 		paths.put("paper-check", (caller, leadId, proofId) -> accept(caller, leadId, meeting(proofId, 99, 99)));
+		paths.put("paper-check/refusal", (caller, leadId, proofId) -> refusePaper(caller, leadId, refusal(proofId, "OTHER", 99)));
 		return paths;
 	}
 

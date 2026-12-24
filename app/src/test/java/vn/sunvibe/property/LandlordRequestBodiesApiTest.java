@@ -90,6 +90,8 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		List<CheckBody> bodies = new ArrayList<>();
 		bodies.add(new CheckBody("/paper-check", meeting(evidenceOfCheck, 99, 99), List.of("proofId", "landlordVersion", "method",
 				"contactedAt", "leadSentBy", "nameMatchesPaper", "questionVersion", "basis", "expectedVersion")));
+		bodies.add(new CheckBody("/paper-check/refusal", refusal(evidenceOfCheck, "DOCUMENT_MISSING", 99), List.of("proofId", "reason",
+				"leadSentBy", "basis", "expectedVersion")));
 		return bodies;
 	}
 

@@ -3,7 +3,9 @@ package vn.sunvibe.property.core.presentation.converter;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
+import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRefusalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRequest;
 
 /** The bodies of the landlord commands as commands (property-create paper-owner spec 7.1). */
@@ -18,6 +20,11 @@ public class LandlordRequestConverter {
     public PaperCheckCommand toCommand(PaperCheckRequest request) {
         return new PaperCheckCommand(request.proofId(), request.landlordVersion(), request.method(), request.contactedAt(),
                 request.numbersUsed(), request.leadSentBy(), request.nameMatchesPaper(), request.questionVersion(), request.basis(),
+                request.expectedVersion());
+    }
+
+    public PaperRefusalCommand toCommand(PaperCheckRefusalRequest request) {
+        return new PaperRefusalCommand(request.proofId(), request.reason(), request.leadSentBy().name(), request.basis(),
                 request.expectedVersion());
     }
 }
