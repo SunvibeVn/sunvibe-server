@@ -24,6 +24,8 @@ import vn.sunvibe.survey.core.application.service.appointment.SurveyQueryService
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistReviewReader;
 import vn.sunvibe.survey.core.application.shared.appointment.SurveyBlockAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveSettings;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.service.checklist.SurveyChecklistReviewCommandService;
 import vn.sunvibe.survey.core.application.service.common.SurveyStateService;
@@ -164,7 +166,8 @@ public final class ChecklistServiceHarness {
                 leads, views, snowflakes);
         commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
                 views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
-                new ChecklistGroupChecks(views, leads), snowflakes), reviewSteps, ulids, snowflakes,
+                new ChecklistGroupChecks(views, leads), snowflakes), reviewSteps,
+                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), ulids, snowflakes,
                 new NoTransactions(this::journalBoundary));
         ProxyFactory proxy = new ProxyFactory(commands);
         proxy.addAdvice(new TransactionInterceptor(new NoTransactions(this::journalBoundary),

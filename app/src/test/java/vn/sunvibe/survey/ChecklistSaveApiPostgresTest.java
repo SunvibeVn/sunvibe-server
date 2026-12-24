@@ -9,6 +9,8 @@ import static vn.sunvibe.survey.ChecklistApiTestSupport.set;
 import static vn.sunvibe.survey.SurveyApiTestSupport.assertError;
 
 import java.math.BigDecimal;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,6 +19,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterAll;
@@ -30,6 +36,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -41,6 +49,8 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 
 /**
@@ -73,6 +83,12 @@ class ChecklistSaveApiPostgresTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	@Autowired
+	private ChecklistSaveLimiter saveLimiter;
 
 	private SurveyApiTestSupport survey;
 	private ChecklistApiTestSupport checklists;
@@ -1095,6 +1111,98 @@ class ChecklistSaveApiPostgresTest {
 			assertEquals(checklists.readOk(saleB, draft.id()).body(), saved.body(), edit.getKey());
 			assertEquals(1, saved.body().path("takeovers").size(), edit.getKey());
 			assertTrue(saved.body().path("corrections").size() > 0, edit.getKey());
+		}
+	}
+
+	/**
+	 * SV-444: four saves of a user wait for the lead, so the fifth is refused at once, on any checklist. One of the four
+	 * is given up by its client; when all have ended, four may be in progress again.
+	 */
+	@Test
+	void save_fourInProgress_theNextIsRefused_andAClientThatLeftHoldsNone() throws Exception {
+		Draft draft = draft("WHOLE", 1);
+		Draft other = draft("WHOLE", 1);
+		ObjectNode content = ChecklistApiTestSupport.input(checklists.readOk(sale, draft.id()).body(), "parts");
+		ObjectNode otherContent = ChecklistApiTestSupport.input(checklists.readOk(sale, other.id()).body(), "parts");
+
+		for (int round = 0; round < 2; round++) {
+			List<CompletableFuture<HttpResponse<String>>> waiting = new ArrayList<>();
+			new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+				jdbc.queryForList("select id from owner_leads where id = ? for update", draft.visit().leadId());
+				for (int i = 0; i < 4; i++) {
+					waiting.add(sendSave(draft, content));
+				}
+				awaitWaitingForALock(4);
+
+				Result refused = result(() -> checklists.put(sale, other.id(), "parts", 0, otherContent, null, null));
+
+				assertEquals(429, refused.status(), refused.rawBody());
+				assertEquals("2", refused.header("Retry-After"));
+				assertEquals(404, result(() -> checklists.put(saleB, other.id(), "parts", 0, otherContent, null, null))
+						.status());
+				waiting.get(0).cancel(true);
+			});
+			for (CompletableFuture<HttpResponse<String>> save : waiting.subList(1, 4)) {
+				assertEquals(200, save.get(30, TimeUnit.SECONDS).statusCode());
+			}
+			awaitNoneInProgress();
+		}
+
+		assertEquals(200, checklists.put(sale, other.id(), "parts", 0, otherContent, null, null).status());
+	}
+
+	private CompletableFuture<HttpResponse<String>> sendSave(Draft draft, ObjectNode content) {
+		ObjectNode body = checklists.object();
+		body.put("expectedVersion", 0);
+		body.putNull("correction");
+		body.set("content", content);
+		return api.http().sendAsync(api.request(sale, ChecklistApiTestSupport.CHECKLISTS + "/" + draft.id() + "/parts")
+				.header("Content-Type", "application/json")
+				.PUT(HttpRequest.BodyPublishers.ofString(api.json().writeValueAsString(body))).build(),
+				HttpResponse.BodyHandlers.ofString());
+	}
+
+	/** Until exactly so many statements of this database wait for a lock. */
+	private void awaitWaitingForALock(int count) {
+		long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+		int waiting;
+		do {
+			// Within a transaction PostgreSQL keeps showing the activity it showed first
+			jdbc.queryForList("select pg_stat_clear_snapshot()");
+			waiting = checklists.rows("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = "
+					+ "current_database()");
+			if (waiting == count) {
+				return;
+			}
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+		} while (System.nanoTime() < end);
+		throw new AssertionError(waiting + " wait for a lock, not " + count);
+	}
+
+	/** Until the caller has all four places again, the one of the save its client gave up included. */
+	private void awaitNoneInProgress() {
+		long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+		while (System.nanoTime() < end) {
+			List<ChecklistSaveLimiter.Lease> places = new ArrayList<>();
+			try {
+				for (int i = 0; i < 4; i++) {
+					places.add(saveLimiter.take(sale.userId()));
+				}
+				return;
+			} catch (ChecklistRateLimitedException e) {
+				LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
+			} finally {
+				places.forEach(ChecklistSaveLimiter.Lease::close);
+			}
+		}
+		throw new AssertionError("a save that ended is still in progress");
+	}
+
+	private static Result result(Callable<Result> call) {
+		try {
+			return call.call();
+		} catch (Exception e) {
+			throw new AssertionError(e);
 		}
 	}
 

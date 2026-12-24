@@ -59,6 +59,8 @@ paths:
   server.tomcat.remoteip.internal-proxies matching only Caddy's fixed address, and Caddy replacing or dropping the
   client's forwarding headers; scripts/ops/test-env/smoke.sh checks (c) and (d) prove it on a running stack. Never
   `framework`, which trusts every client's headers. The start-up guard against a wrong setting is still pending (SV-016).
+- ChecklistSaveLimiter is in memory and per instance too, but keys on the user id: the checklist saves of a minute and
+  those in progress (app.survey.checklist).
 - A path filter matches like MVC and Security (PathPattern on RequestPath), never with UrlPathHelper, which decodes with
   the request's charset (SV-019). Check a new filter's order against CORS, rate limit and JWT.
 - `JsonBodyLimitFilter` (app) bounds the body of a POST, PUT and PATCH under `/api/v1`: 16 KiB for `auth` and `me`, 1 MiB

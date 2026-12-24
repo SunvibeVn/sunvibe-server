@@ -46,6 +46,10 @@ app:
     # spec S11-D16); a literal, and the profile guard closes it outside dev, test and lan.
     owner-online-answers:
       enabled: true
+  survey:
+    checklist:
+      # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
+      saves-per-minute: 100000
   listing:
     # The anonymous listing read is on for the test suite (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7).

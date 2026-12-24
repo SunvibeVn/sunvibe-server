@@ -23,6 +23,7 @@ import vn.sunvibe.survey.core.application.service.checklist.ChecklistGroupWriter
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
@@ -70,7 +71,8 @@ import java.util.Optional;
  * the body is checked first (for a save before the transaction begins), then the lead id by a scalar query and the lead
  * row under a share lock, the caller and the states in the order of survey-checklist spec 5.5, then the survey rows, the
  * access log and, last, the lead History entry, which is an activity row only: the lead's version and status never
- * change. The answer is assembled after the writes. A save runs through {@link ChecklistGroupWriter}, and its checks through {@link ChecklistGroupChecks}.
+ * change. The answer is assembled after the writes. A save runs through {@link ChecklistGroupWriter}, and its checks
+ * through {@link ChecklistGroupChecks}.
  */
 @Service
 @Transactional
@@ -86,6 +88,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistMediaCascade mediaCascade;
     private final ChecklistGroupWriter writer;
     private final ChecklistReviewSteps steps;
+    private final ChecklistSaveLimiter saveLimiter;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
     private final TransactionTemplate saveTransaction;
@@ -97,6 +100,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
+                                         ChecklistSaveLimiter saveLimiter,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
                                          @Qualifier("Snowflake") IdGenerator<Long> snowflakes,
                                          PlatformTransactionManager transactionManager) {
@@ -110,6 +114,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.mediaCascade = mediaCascade;
         this.writer = writer;
         this.steps = steps;
+        this.saveLimiter = saveLimiter;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
         this.saveTransaction = new TransactionTemplate(transactionManager);
@@ -237,14 +242,16 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     }
 
     /**
-     * Saves one group: the body is checked first, which needs no connection; then one transaction for the save and its
-     * answer.
+     * Saves one group: one of the caller's saves is taken (SV-444), whatever becomes of it, and is in progress until this
+     * returns; then the body is checked, which needs no connection; then one transaction for the save and its answer.
      */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistView save(SurveyViewer viewer, SaveChecklistGroupCommand command) {
-        CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
-        return saveTransaction.execute(status -> saveInTransaction(viewer, command, checked, now()));
+        try (ChecklistSaveLimiter.Lease inProgress = saveLimiter.take(viewer.userId())) {
+            CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
+            return saveTransaction.execute(status -> saveInTransaction(viewer, command, checked, now()));
+        }
     }
 
     /**

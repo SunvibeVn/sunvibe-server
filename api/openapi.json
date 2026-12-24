@@ -4937,7 +4937,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -9248,7 +9248,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on scope, status, wardCode, page or size"
+            "description" : "VALIDATION_FAILED on scope, status, wardCode, page or size; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -9482,7 +9482,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on cursor, checked before the lead"
+            "description" : "VALIDATION_FAILED on cursor, checked before the lead; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -10231,7 +10231,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -11558,7 +11558,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on startAt, durationMinutes or excludeAppointmentId"
+            "description" : "VALIDATION_FAILED on startAt, durationMinutes or excludeAppointmentId; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -11735,7 +11735,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on provinceCode"
+            "description" : "VALIDATION_FAILED on provinceCode; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -12009,7 +12009,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on scope, surveyorUserId (only with scope all), page or size"
+            "description" : "VALIDATION_FAILED on scope, surveyorUserId (only with scope all), page or size; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -12631,7 +12631,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: page or size"
+            "description" : "VALIDATION_FAILED: page or size; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -12824,6 +12824,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12935,6 +12954,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -13147,6 +13185,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -13258,6 +13315,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -13309,7 +13385,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on knownVersion (malformed)"
+            "description" : "VALIDATION_FAILED on knownVersion (malformed); MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -13755,6 +13831,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -14078,6 +14173,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -14490,6 +14604,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -14723,7 +14856,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: field variant (not thumbnail, preview or full) or download (not true or false, or not on full)"
+            "description" : "VALIDATION_FAILED: field variant (not thumbnail, preview or full) or download (not true or false, or not on full); MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -20121,7 +20254,7 @@
         "properties" : {
           "code" : {
             "type" : "string",
-            "description" : "1..20 characters counted in Unicode NFC: letters A-Z with Vietnamese marks or without, digits, space and . _ / -; unique ignoring case"
+            "description" : "1..20 characters counted in Unicode NFC: letters A-Z with Vietnamese marks or without, digits, space and . _ / -, at least one letter or digit, and nothing that reads as a phone number; unique in the checklist, where case, several spaces for one and the place of a tone mark in its vowels make no other code"
           },
           "description" : {
             "type" : [ "string", "null" ],
@@ -20129,7 +20262,7 @@
           },
           "location" : {
             "type" : "string",
-            "description" : "1..100 characters"
+            "description" : "1..200 characters"
           },
           "spaceId" : {
             "type" : "string",
@@ -23720,7 +23853,7 @@
       },
       "LeadPageResponse" : {
         "type" : "object",
-        "description" : "One page of owner leads, newest first",
+        "description" : "One page of owner leads: those whose nextActionAt is now or earlier come first, the longest overdue first, then all others, newest first",
         "properties" : {
           "items" : {
             "type" : "array",

@@ -8,6 +8,7 @@ import vn.sunvibe.survey.core.application.command.common.CorrectionInput;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
 import vn.sunvibe.survey.core.application.command.checklist.TakeOverChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReadOnlyException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
@@ -133,6 +134,80 @@ class SurveyChecklistCommandServiceSaveTest {
                 ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, null)), "content");
 
         assertEquals(List.of(), h.journal);
+    }
+
+    /**
+     * SV-444: the saves of every group share the sixty of the user, also a refused one and one that changes nothing.
+     * The next is refused before its body is read and before a transaction begins; another user still saves.
+     */
+    @Test
+    void save_pastTheLimitOfTheUser_isRefusedBeforeItsBodyIsRead() {
+        start(SALE_A);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
+        List<ChecklistGroup> groups = ChecklistGroup.stored();
+        // start() saved the identification
+        for (int i = 3; i < 60; i++) {
+            ChecklistGroup group = groups.get(i % groups.size());
+            assertPaths(() -> save(SALE_A, group, 0L, null, null), "content");
+        }
+        h.journalTransactions = true;
+        h.journal.clear();
+
+        for (ChecklistGroup group : groups) {
+            assertThrows(ChecklistRateLimitedException.class, () -> save(SALE_A, group, 0L, null, null));
+        }
+
+        assertEquals(List.of(), h.journal);
+        assertPaths(() -> save(SALE_B, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
+    }
+
+    /** SV-444: a save is in progress from before its body is read; the harness allows one for each user. */
+    @Test
+    void save_whileAnotherOfTheUserIsInProgress_isRefused() {
+        start(SALE_A);
+        List<DimensionsSpace> spaces = new AbstractList<>() {
+            @Override
+            public DimensionsSpace get(int index) {
+                assertThrows(ChecklistRateLimitedException.class, () -> save(SALE_A, ChecklistGroup.PARTS, 0L, null, null));
+                assertPaths(() -> save(SALE_B, ChecklistGroup.PARTS, 0L, null, null), "content");
+                h.journal.add("body:read");
+                return dimensions(SPACE_1).spaces().get(index);
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, new DimensionsContent(spaces), null);
+
+        assertTrue(h.journal.contains("body:read"));
+    }
+
+    /** SV-444: whatever becomes of a save, it is no longer in progress; the harness allows one for each user. */
+    @Test
+    void save_everyOutcome_endsTheSaveInProgress() {
+        start(SALE_A);
+
+        assertPaths(() -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, null, null), "content");
+        assertThrows(ChecklistNotFoundException.class, () -> h.commands.save(own(SALE_A), new SaveChecklistGroupCommand(
+                "01JUNKNOWNAAAAAAAAAAAAAAAA", ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, dimensions(SPACE_1))));
+        assertThrows(IllegalStateException.class, () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L,
+                new DimensionsContent(new AbstractList<>() {
+                    @Override
+                    public DimensionsSpace get(int index) {
+                        throw new IllegalStateException("unexpected");
+                    }
+
+                    @Override
+                    public int size() {
+                        return 1;
+                    }
+                }), null));
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 1L, dimensions(SPACE_1), null);
     }
 
     /** The entries of a body are read for the check before the transaction begins, and stored within it. */
