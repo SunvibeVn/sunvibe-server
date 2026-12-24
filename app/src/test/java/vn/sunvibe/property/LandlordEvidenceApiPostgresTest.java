@@ -680,6 +680,83 @@ class LandlordEvidenceApiPostgresTest extends LandlordApiTestBase {
 		assertOnlyTheAttempt(passed.leadId(), phone, row);
 	}
 
+	// ==================== a new selection (spec 4.2) ====================
+
+	private Passed twoParts(String text) throws Exception {
+		Passed passed = fixture.parts(leader, sale, "WHOLE_BUILDING", unique(text), "P101", "P102");
+		selected(passed.leadId(), List.of(passed.spaceIds().getFirst()));
+		return passed;
+	}
+
+	/** The record is discarded with the Sale who chose anew, and another lead takes the number for a record of its own. */
+	private void assertDiscardedAndFree(Object record, String phone) throws Exception {
+		assertNotNull(party(record).get("discarded_at"));
+		assertEquals(List.of("CREATED", "DISCARDED"), historyOf(record));
+		Passed other = selectedHouse("Evidence Freed Number");
+		recorded(other.leadId(), OTHER_NAME, phone);
+		assertNotEquals(record, evidenceInForce(other.leadId()).get("party_id"));
+	}
+
+	@Test
+	void newSelection_discardsUnusedRecord() throws Exception {
+		Passed passed = twoParts("Evidence Reselect");
+		String phone = recordPhone();
+		recorded(passed.leadId(), NAME, phone);
+		Object record = evidenceInForce(passed.leadId()).get("party_id");
+
+		JsonNode block = selected(passed.leadId(), List.of(passed.spaceIds().getLast()));
+
+		assertEquals("DRAFT", block.path("status").asString(), block.toString());
+		assertDiscardedAndFree(record, phone);
+	}
+
+	/** The old row dies with its survey: the first selection after the new one ends it and starts another row. */
+	@Test
+	void newSurveyThenSelection_discardsUnusedRecord() throws Exception {
+		Passed passed = selectedHouse("Evidence Resurvey");
+		String phone = recordPhone();
+		recorded(passed.leadId(), NAME, phone);
+		Object record = evidenceInForce(passed.leadId()).get("party_id");
+		String oldRow = intakeId(passed.leadId());
+		fixture.requalify(leader, passed.checklistId(), "OTHER");
+		Passed again = fixture.revisit(leader, sale, passed.leadId(), "WHOLE", "HOUSE", unique("Evidence Resurveyed"), "A1");
+
+		selected(again.leadId(), again.spaceIds());
+
+		assertNotEquals(oldRow, intakeId(again.leadId()));
+		assertDiscardedAndFree(record, phone);
+	}
+
+	@Test
+	void newSelection_keepsRecordOfOtherEvidence() throws Exception {
+		Passed passed = twoParts("Evidence Reselect Shared");
+		Passed other = selectedHouse("Evidence Reselect Other");
+		String phone = recordPhone();
+		recorded(passed.leadId(), NAME, phone);
+		recorded(other.leadId(), NAME, phone);
+		Object record = evidenceInForce(other.leadId()).get("party_id");
+		Map<String, Object> before = party(record);
+
+		selected(passed.leadId(), List.of(passed.spaceIds().getLast()));
+
+		assertEquals(before, party(record));
+		assertEquals(record, evidenceInForce(other.leadId()).get("party_id"));
+	}
+
+	@Test
+	void sameSelection_keepsEvidence() throws Exception {
+		Passed passed = twoParts("Evidence Same Selection");
+		recorded(passed.leadId(), NAME, recordPhone());
+		Map<String, Object> evidence = evidenceInForce(passed.leadId());
+		Map<String, Object> before = party(evidence.get("party_id"));
+
+		JsonNode block = selected(passed.leadId(), List.of(passed.spaceIds().getFirst()));
+
+		assertWaitsOnPaper(block);
+		assertEquals(evidence, evidenceInForce(passed.leadId()));
+		assertEquals(before, party(evidence.get("party_id")));
+	}
+
 	// ==================== the switch goes off ====================
 
 	@Test
