@@ -619,18 +619,22 @@ class SurveyExceptionHandlerTest {
 
     @Test
     void changeInProgress_is503WithRetryAfterAndNoField() throws Exception {
-        ResponseEntity<ErrorResponse<ValidationError>> response = handle(new SurveyChangeInProgressException(new CannotAcquireLockException("held")));
+        ResponseEntity<ErrorResponse<ValidationError>> response = handle(
+                new SurveyChangeInProgressException(new CannotAcquireLockException("held")));
 
         assertCode(response, 503, "CHANGE_IN_PROGRESS", null);
         assertEquals("2", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
         assertEquals("Somebody is changing this right now. Nothing was stored. Try again.", response.getBody().message());
+        assertTrue(logs.list.isEmpty(), "the refusal is in the log already, without its cause");
     }
 
     @Test
     void mediaServerBusy_503WithRetryAfter_storeUnavailable_503Without() throws Exception {
-        ResponseEntity<ErrorResponse<ValidationError>> busy = handle(new MediaServerBusyException(10));
+        ResponseEntity<ErrorResponse<ValidationError>> busy = handle(new MediaServerBusyException(10,
+                new CannotAcquireLockException("held")));
         assertCode(busy, 503, "MEDIA_SERVER_BUSY", null);
         assertEquals("10", busy.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));
+        assertTrue(logs.list.isEmpty(), "the refusal is in the log already, without its cause");
         ResponseEntity<ErrorResponse<ValidationError>> store = handle(new MediaStoreUnavailableException());
         assertCode(store, 503, "MEDIA_STORE_UNAVAILABLE", null);
         assertNull(store.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));

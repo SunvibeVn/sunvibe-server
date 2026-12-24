@@ -660,6 +660,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
 	/** One line for operations, which tells this 503 from a fault; no value of the request. */
 	private void assertOneWarning(String output, String logged, Command command) {
+		assertFalse(output.contains("Caused by:"), "no stack trace");
 		List<String> lines = output.lines().filter(line -> line.contains("WARN") || line.contains("ERROR")).toList();
 		assertEquals(1, lines.stream().filter(line -> line.contains("A " + logged + " was refused: a row it needs was held"
 				+ " for too long")).count(), lines.toString());

@@ -149,7 +149,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
 
     /**
      * An aborted or refused upload gives its claim back (spec 4.4 step 2): AWAITING_CONTENT again when it still holds
-     * this token, the set version bumped. A failure is logged with ids only; the sweeper releases a stale claim later.
+     * this token, the set version bumped. A limit that ended is logged with the correlation id, any other failure with
+     * the photo's id; the sweeper releases a stale claim later.
      */
     public void releaseContentClaim(ContentTarget target, String token) {
         try {
@@ -158,7 +159,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
                 return null;
             });
         } catch (SurveyChangeInProgressException e) {
-            // In the log already; the row that held up the upload is still held, and the sweep releases the claim
+            // In the log already; the sweep releases the claim
         } catch (RuntimeException e) {
             log.error("Could not release the upload claim of survey photo {}", target.mediaId(), e);
         }
