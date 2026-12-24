@@ -1,6 +1,7 @@
 package vn.sunvibe.auth.core.domain.model.auth;
 
 import lombok.Getter;
+import vn.sunvibe.auth.core.domain.policy.notice.StaffNoticePolicy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -29,9 +30,11 @@ public class EmailNotification {
     private final Instant createdAt;
     private int attempts;
     private Instant nextAttemptAt;
+    /** The text of a {@link StaffNoticeDetail}; null for every other notice. */
+    private final String detail;
 
     private EmailNotification(Long id, String userId, String kind, String destination, Instant createdAt, int attempts,
-                              Instant nextAttemptAt) {
+                              Instant nextAttemptAt, String detail) {
         this.id = Objects.requireNonNull(id, "id");
         this.userId = Objects.requireNonNull(userId, "userId");
         this.kind = Objects.requireNonNull(kind, "kind");
@@ -39,26 +42,34 @@ public class EmailNotification {
         this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
         this.attempts = attempts;
         this.nextAttemptAt = Objects.requireNonNull(nextAttemptAt, "nextAttemptAt");
+        this.detail = detail;
     }
 
     /** A notice to the replaced address, due at once. */
     public static EmailNotification emailChanged(Long id, String userId, String oldAddress, Instant now) {
-        return new EmailNotification(id, userId, KIND_EMAIL_CHANGED, oldAddress, now, 0, now);
+        return new EmailNotification(id, userId, KIND_EMAIL_CHANGED, oldAddress, now, 0, now, null);
     }
 
     /** A notice to the account's own verified address about an owner link (property-create intake A-12), due at once. */
     public static EmailNotification ownerNotice(Long id, String userId, String kind, String address, Instant now) {
-        return new EmailNotification(id, userId, kind, address, now, 0, now);
+        return new EmailNotification(id, userId, kind, address, now, 0, now, null);
+    }
+
+    /** A notice of new work to a member of staff (acquisition-owner-lead-queue-ui DS-D16), due at once. */
+    public static EmailNotification staffNotice(Long id, String userId, String kind, String address,
+                                                StaffNoticeDetail detail, Instant now) {
+        return new EmailNotification(id, userId, kind, address, now, 0, now, detail.text());
     }
 
     /** Rebuilds a notice from storage. */
     public static EmailNotification load(Long id, String userId, String kind, String destination, Instant createdAt,
-                                         int attempts, Instant nextAttemptAt) {
-        return new EmailNotification(id, userId, kind, destination, createdAt, attempts, nextAttemptAt);
+                                         int attempts, Instant nextAttemptAt, String detail) {
+        return new EmailNotification(id, userId, kind, destination, createdAt, attempts, nextAttemptAt, detail);
     }
 
     /**
-     * Counts a failed send and sets the next attempt.
+     * Counts a failed send and sets the next attempt. A notice of new work ends earlier: as soon as the next attempt would
+     * come at an hour or an age at which it may not leave (acquisition-owner-lead-queue-ui DS-D11).
      *
      * @return false if this was the last attempt: the notice is given up
      */
@@ -66,7 +77,11 @@ public class EmailNotification {
         if (attempts >= RETRY_DELAYS.size()) {
             return false;
         }
-        nextAttemptAt = now.plus(RETRY_DELAYS.get(attempts));
+        Instant next = now.plus(RETRY_DELAYS.get(attempts));
+        if (detail != null && !StaffNoticePolicy.mayTryAt(next, createdAt)) {
+            return false;
+        }
+        nextAttemptAt = next;
         attempts++;
         return true;
     }

@@ -15,6 +15,8 @@ import org.springframework.context.annotation.Primary;
 import vn.sunvibe.auth.core.application.exception.auth.SendingMailFailedException;
 import vn.sunvibe.auth.core.application.shared.external.email.EmailServicePort;
 import vn.sunvibe.auth.core.application.shared.external.sms.SmsSenderPort;
+import vn.sunvibe.auth.core.application.usecase.staff.StaffNoticeKind;
+import vn.sunvibe.auth.core.domain.model.auth.StaffNoticeDetail;
 import vn.sunvibe.auth.core.domain.model.user.vo.PhoneNumber;
 
 /**
@@ -131,6 +133,12 @@ class CapturingMessagesConfig {
 			public void sendOwnerNotice(String to, String kind, java.time.Instant occurredAt) {
 				failIfDown();
 				lastMessages.put(to, "Owner notice " + kind);
+			}
+
+			@Override
+			public void sendStaffNotice(String to, StaffNoticeKind kind, StaffNoticeDetail detail) {
+				failIfDown();
+				lastMessages.put(to, "Staff notice " + kind);
 			}
 		};
 	}

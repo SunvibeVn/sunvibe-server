@@ -48,6 +48,12 @@ class FlywayPostgresMigrationTest {
 	private static final String ENDED_CALL_BACK_MIGRATION =
 			"V202612232215__add_owner_lead_activity_completed_next_action_at.sql";
 
+	/** Checked apart from the list for the same reason. */
+	private static final List<String> WORK_NOTICE_MIGRATIONS = List.of(
+			"V202612241030__add_auth_email_notification_detail.sql",
+			"V202612241031__create_owner_lead_work_notice_state.sql",
+			"V202612241032__index_owner_lead_activities_new_work.sql");
+
 	@Autowired
 	private JdbcTemplate jdbc;
 
@@ -60,6 +66,7 @@ class FlywayPostgresMigrationTest {
 				"SELECT script FROM flyway_schema_history ORDER BY installed_rank", String.class);
 		assertTrue(applied.remove(NOTE_KEYS_MIGRATION), "not applied: " + NOTE_KEYS_MIGRATION);
 		assertTrue(applied.remove(ENDED_CALL_BACK_MIGRATION), "not applied: " + ENDED_CALL_BACK_MIGRATION);
+		WORK_NOTICE_MIGRATIONS.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
 
 		assertEquals(
 				List.of("V202610150220__create_permission_tables.sql", "V202610150221__create_property_tables.sql",
