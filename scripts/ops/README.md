@@ -312,6 +312,7 @@ ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production
    - `staff_without_phone` has to be 0 before the paper path is turned on (SV-398). It also counts an account whose
      phone stands in `username` only, which the staff phone rule does find. **0 is not enough:** the script counts
      missing phones, not whether an ADMIN entered a phone or its holder verified it, which the spec asks for as well.
+     The other condition is the staff phone read of section 7.
 
 **Go back.** The build of the release before starts on this schema: Flyway ignores later versions that already ran, with
 one warning that the schema is newer than its latest migration (tried on a local database, 2026-12-23). No `NOT NULL` is
@@ -756,6 +757,34 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts, set
   `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
   answer to a version already waiting, so activate nothing until the slice is deployed again.
+- **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
+  quarter after that. The paper path has no switch yet; a later release brings it.
+  1. How many accounts there are, and how many have a `username` and no `phone_key`:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*), count(*) FILTER (WHERE phone_key IS NULL AND username
+     IS NOT NULL AND deleted_at IS NULL) FROM users;"`
+  2. How long the read takes for one number and for 250. The numbers are made up, +84 and nine digits that begin with
+     00. Never put in a real one:
+     ```
+     for numbers in 1 250; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "EXPLAIN (ANALYZE)
+     SELECT u.phone_key FROM users u
+     WHERE u.phone_key = ANY(ARRAY(SELECT '+84' || lpad(n::text, 9, '0') FROM generate_series(1, $numbers) n))
+       AND u.deleted_at IS NULL
+       AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                   WHERE ur.user_id = u.id AND r.name IN ('SALE', 'SALE_LEADER', 'SALES_MANAGER', 'LISTING_REVIEWER',
+                         'ADMIN', 'SUPER_ADMIN', 'EMPLOYEE', 'MANAGER', 'LEADER'))
+     UNION
+     SELECT '+84' || right(regexp_replace(u.username, '[^0-9]', '', 'g'), 9) FROM users u
+     WHERE u.phone_key IS NULL AND u.username IS NOT NULL AND u.deleted_at IS NULL
+       AND right(regexp_replace(u.username, '[^0-9]', '', 'g'), 9)
+           = ANY(ARRAY(SELECT lpad(n::text, 9, '0') FROM generate_series(1, $numbers) n))
+       AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                   WHERE ur.user_id = u.id AND r.name IN ('SALE', 'SALE_LEADER', 'SALES_MANAGER', 'LISTING_REVIEWER',
+                         'ADMIN', 'SUPER_ADMIN', 'EMPLOYEE', 'MANAGER', 'LEADER'));"; done
+     ```
+  3. Compare with the limits the hub keeps under SV-353. The path stays off until the numbers are below them.
+- **`LISTING_EVALUATION_CHUNK_FAILED` in several runs in a row** (SV-353): a read that the listing check depends on
+  fails. The WARN line names only the class of the error, so look at the database and at the errors of the other modules
+  at the same time.
 - **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
