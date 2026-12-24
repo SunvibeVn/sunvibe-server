@@ -3,25 +3,28 @@ package vn.sunvibe.survey.core.infrastructure.persistence.adapter.checklist;
 import org.hibernate.TransactionException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
 
+import javax.sql.DataSource;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.function.Predicate;
 
 /**
- * {@link ChecklistSaveLockPort} with PostgreSQL's {@code lock_timeout}, which ends with the transaction, and the timeout of
- * the transaction manager. PostgreSQL's own timeout of a transaction would close the connection.
+ * {@link ChecklistSaveLockPort} with PostgreSQL's {@code lock_timeout} and {@code statement_timeout}, which end with the
+ * transaction, and the timeout of the transaction manager. PostgreSQL's own timeout of a transaction would close the
+ * connection.
  */
 @Component
 public class PostgresChecklistSaveLockAdapter implements ChecklistSaveLockPort {
 
     /** SQLSTATE lock_not_available. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
-    /** SQLSTATE query_canceled: also what the driver gets when it cancels a statement that has no time left. */
+    /** SQLSTATE query_canceled: a statement that has no time left, or one that somebody else cancelled. */
     private static final String QUERY_CANCELED = "57014";
     private static final Duration SHORTEST = Duration.ofMillis(100);
     private static final Duration LONGEST = Duration.ofSeconds(30);
@@ -59,7 +62,15 @@ public class PostgresChecklistSaveLockAdapter implements ChecklistSaveLockPort {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("The limit of a lock wait needs an active transaction.");
         }
-        jdbcTemplate.execute(boundWaitSql);
+        jdbcTemplate.execute(boundWaitSql + "; set local statement_timeout = " + millisLeft());
+    }
+
+    /** What the transaction has left; without a timeout of its own, the whole bound. */
+    private long millisLeft() {
+        DataSource dataSource = jdbcTemplate.getDataSource();
+        return dataSource != null
+                && TransactionSynchronizationManager.getResource(dataSource) instanceof ConnectionHolder holder
+                && holder.hasTimeout() ? holder.getTimeToLiveInMillis() : bound.toMillis();
     }
 
     @Override
@@ -71,7 +82,12 @@ public class PostgresChecklistSaveLockAdapter implements ChecklistSaveLockPort {
     public boolean isBoundReached(RuntimeException failure, Duration ran) {
         return isCausedBy(failure, cause -> cause instanceof TransactionTimedOutException)
                 || ran.compareTo(bound.minus(ROUNDING)) >= 0
-                && isCausedBy(failure, cause -> hasState(cause, QUERY_CANCELED) || cause instanceof TransactionException);
+                && isCausedBy(failure, cause -> hasState(cause, QUERY_CANCELED) || isOutOfTime(cause));
+    }
+
+    /** Hibernate's refusal of the next statement; a begin, commit or rollback that failed has a cause. */
+    private static boolean isOutOfTime(Throwable cause) {
+        return cause instanceof TransactionException && cause.getCause() == null;
     }
 
     private static boolean isCausedBy(RuntimeException failure, Predicate<Throwable> test) {

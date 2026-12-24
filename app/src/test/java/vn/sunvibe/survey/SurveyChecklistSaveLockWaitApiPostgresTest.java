@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
+import java.util.stream.IntStream;
 
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterAll;
@@ -266,14 +267,33 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		Save save = save(Held.MEDIA_SET);
 
 		assertEndsWithinItsBound(save, photosOfTheRemovedSpace(save, 4).stream().sorted()
-				.map(id -> new Row("select id from survey_media where id = ? for update", id)).toList());
+				.map(SurveyChecklistSaveLockWaitApiPostgresTest::photo).toList());
+	}
+
+	/** The statement for the photos begins when less than half a second is left, and each photo is held after that. */
+	@Test
+	void save_photosHeldAtTheEndOfItsBound_endsWithinIt() throws Exception {
+		Save save = save(Held.MEDIA_SET);
+		List<Row> rows = new ArrayList<>(List.of(Held.LEAD.of(save), Held.CHECKLIST.of(save), Held.MEDIA_SET.of(save)));
+		photosOfTheRemovedSpace(save, 3).stream().sorted().map(SurveyChecklistSaveLockWaitApiPostgresTest::photo)
+				.forEach(rows::add);
+
+		assertEndsWithinItsBound(save, rows, List.of(3_000, 6_000, 7_750, 10_500, 13_500, 16_500));
+	}
+
+	private static Row photo(String id) {
+		return new Row("select id from survey_media where id = ? for update", id);
 	}
 
 	private void assertEndsWithinItsBound(Save save, List<Row> rows) throws Exception {
+		assertEndsWithinItsBound(save, rows, IntStream.rangeClosed(1, rows.size()).mapToObj(i -> i * 3_000).toList());
+	}
+
+	private void assertEndsWithinItsBound(Save save, List<Row> rows, List<Integer> heldMillis) throws Exception {
 		JsonNode before = checklists.readOk(sale, save.checklistId()).body().path("groups");
 		int stored = storedRows(save);
 
-		whileHeldInTurn(rows, () -> {
+		whileHeldInTurn(rows, heldMillis, () -> {
 			long start = System.nanoTime();
 			Result refused = send(save);
 			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
@@ -340,9 +360,11 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 				Connection connection = pool.getConnection();
 				connections.add(connection);
 				try (Statement statement = connection.createStatement();
-						ResultSet limit = statement.executeQuery("show lock_timeout")) {
+						ResultSet limit = statement.executeQuery("select current_setting('lock_timeout'),"
+								+ " current_setting('statement_timeout')")) {
 					limit.next();
 					assertEquals("0", limit.getString(1));
+					assertEquals("0", limit.getString(2));
 				}
 			}
 		} finally {
@@ -352,9 +374,9 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		}
 	}
 
-	/** The limit belongs to the transaction of a save. */
+	/** The limit and the bound belong to the transaction of a save. */
 	@Test
-	void start_rowHeldForLongerThanTheLimitOfASave_waits() throws Exception {
+	void start_rowHeldForLongerThanASaveMayTake_waits() throws Exception {
 		Visit visit = checklists.visited(leader, sale);
 
 		CompletableFuture<Result> started = new TransactionTemplate(transactionManager).execute(status -> {
@@ -362,7 +384,7 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(
 					() -> called(() -> checklists.start(sale, visit.appointmentId(), null)));
 			awaitOneWaitsForALock();
-			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(6));
+			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(10));
 			assertFalse(sent.isDone());
 			return sent;
 		});
@@ -410,14 +432,14 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		});
 	}
 
-	/** Runs it while each row is held by a transaction of its own: the first for three seconds, the second for six, ... */
-	private void whileHeldInTurn(List<Row> rows, Work work) throws Exception {
+	/** Runs it while each row is held by a transaction of its own, for its time from the same begin. */
+	private void whileHeldInTurn(List<Row> rows, List<Integer> heldMillis, Work work) throws Exception {
 		CountDownLatch held = new CountDownLatch(rows.size());
 		CompletableFuture<Long> begin = new CompletableFuture<>();
 		try (ExecutorService holders = Executors.newCachedThreadPool()) {
 			for (int i = 0; i < rows.size(); i++) {
 				Row row = rows.get(i);
-				long nanos = TimeUnit.SECONDS.toNanos(3L * (i + 1));
+				long nanos = TimeUnit.MILLISECONDS.toNanos(heldMillis.get(i));
 				holders.execute(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
 					jdbc.queryForList(row.sql(), row.id());
 					held.countDown();

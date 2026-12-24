@@ -42,14 +42,16 @@ public class ChecklistMediaCascade {
     private final SurveyMediaDomainRepository media;
     private final SurveyMediaJobDomainRepository jobs;
     private final SurveyMediaSelectionDomainRepository selections;
+    private final ChecklistSaveLockPort saveLocks;
 
     public ChecklistMediaCascade(SurveyMediaSetDomainRepository sets, SurveyMediaDomainRepository media,
                                  SurveyMediaJobDomainRepository jobs,
-                                 SurveyMediaSelectionDomainRepository selections) {
+                                 SurveyMediaSelectionDomainRepository selections, ChecklistSaveLockPort saveLocks) {
         this.sets = sets;
         this.media = media;
         this.jobs = jobs;
         this.selections = selections;
+        this.saveLocks = saveLocks;
     }
 
     /** A carried photo on a placement a G1 save ends: its selection and the photo as read. */
@@ -75,7 +77,8 @@ public class ChecklistMediaCascade {
 
     /**
      * spec A-9: a save that removes a space, or changes the scope from PARTS to another value, ends placements; when
-     * the checklist has a set row, the set and the selected photos on those placements are locked.
+     * the checklist has a set row, the set and the selected photos on those placements are locked. One statement may wait
+     * for each of the photos, so it gets its limits here (SV-452).
      */
     public Ended lockEnded(String checklistId, IdentificationContent stored, IdentificationContent next) {
         if (!endsAPlacement(stored, next)) {
@@ -87,6 +90,9 @@ public class ChecklistMediaCascade {
         }
         List<SurveyMediaId> ids = media.findSelectedPlacements(checklistId).stream()
                 .filter(placed -> ended(placed, next)).map(PlacedMedia::id).toList();
+        if (!ids.isEmpty()) {
+            saveLocks.boundWait();
+        }
         List<SurveyMedia> photos = ids.isEmpty() ? List.of() : media.lockForUpdate(ids).stream()
                 .filter(photo -> photo.isSelected() && ended(new PlacedMedia(photo.getId(),
                         photo.getPlacement().spaceIdOrNull(), photo.getCategory()), next))

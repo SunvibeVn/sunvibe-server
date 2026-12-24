@@ -197,7 +197,8 @@ public final class ChecklistServiceHarness {
                 records, directory, switches);
         views = new ChecklistViewAssembler(checklists, groups, takeovers, saves, leads, directory, mediaSets,
                 revisionPhotos, switches, () -> submissionOn, health, reviewReader);
-        ChecklistMediaCascade mediaCascade = new ChecklistMediaCascade(mediaSets, media, mediaJobs, selections);
+        ChecklistMediaCascade mediaCascade = new ChecklistMediaCascade(mediaSets, media, mediaJobs, selections,
+                saveLocks);
         ChecklistReviewSteps reviewSteps = new ChecklistReviewSteps(groups, media, mediaSets, selections, accessLogs,
                 leads, views, snowflakes);
         commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
