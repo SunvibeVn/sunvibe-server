@@ -1582,3 +1582,12 @@ key the condition is `starts_with(id_card_number, 'v1.<key id>.')`, and the coun
 the image: `scripts/ops/test-env/rehearse-key-rotation.sh --image <api image>`. It goes through steps 2 to 5, takes the key
 away and puts it back, checks sign-in and the refusal of a number in use after every step, and finds no key, number, stored
 value or hash in the logs of the API and of PostgreSQL. One line per step; everything it made is removed at the end.
+
+## 16. A 503 of a survey command that is no fault (SV-461)
+
+A survey command that waits longer than `app.survey.command.lock-wait` for one row, or takes longer than
+`app.survey.command.bound` in all, stores nothing and answers 503 with `Retry-After: 2`: `CHANGE_IN_PROGRESS`, or
+`MEDIA_SERVER_BUSY` for a photo upload. The log has one WARN line for each, without a stack trace:
+`A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
+A single line means that two people changed the same lead at once. Many lines, or lines for many minutes, mean that a
+transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_start`, `state`, `wait_event_type`).
