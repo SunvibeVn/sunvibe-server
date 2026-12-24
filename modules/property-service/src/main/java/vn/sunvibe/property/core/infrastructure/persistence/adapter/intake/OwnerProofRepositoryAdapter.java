@@ -108,6 +108,21 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
+    public List<OwnerProof> findByPartyId(String partyId) {
+        return jpaRepository.findByPartyId(partyId).stream().map(this::read).toList();
+    }
+
+    @Override
+    public long refusedOfRecorder(String userId) {
+        return jpaRepository.countByRecordedByUserIdAndOwnerCheck(userId, OwnerCheckState.REFUSED);
+    }
+
+    @Override
+    public long otherIntakesWithFileReference(String fileReference, String intakeId) {
+        return jpaRepository.countOtherIntakes(fileReference, intakeId);
+    }
+
+    @Override
     public Optional<OwnerProof> findByRequestId(String requestId) {
         return jpaRepository.findByRequestId(requestId).map(this::read);
     }

@@ -1,5 +1,7 @@
 package vn.sunvibe.property.core.domain.policy.party;
 
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.model.party.CheckNumber;
@@ -92,6 +94,18 @@ public final class PaperCheckPolicy {
             return Optional.of(LeadPhoneReason.STAFF_SENT_LEAD);
         }
         return leadPhone.dropped() ? Optional.of(LeadPhoneReason.DROPPED) : Optional.empty();
+    }
+
+    /**
+     * Whether this person has used the one refusal that counts: of an account's confirmation, or of evidence on paper for a
+     * reason that counts (property-create BR-28). A check that was only started is none.
+     *
+     * @param ofLead every proof of the lead
+     */
+    public static boolean countingRefusalUsed(List<OwnerProof> ofLead, String userId) {
+        return ofLead.stream()
+                .filter(proof -> proof.getOwnerCheck() == OwnerCheckState.REFUSED && userId.equals(proof.getOwnerCheckByUserId()))
+                .anyMatch(proof -> !proof.isPaper() || counts(proof.evidenceOrNull().refusalReasonOrNull()));
     }
 
     /** Whether a refusal for this reason uses up the one that its checker has on a lead. */

@@ -41,6 +41,9 @@ public interface LandlordPartyDomainRepository {
     /** The record this phone waits on for a recheck. */
     Optional<LandlordParty> findByPendingPhone(String phone);
 
+    /** How many records that nobody used had this phone. */
+    long discardedWithPhone(String phone);
+
     /**
      * Writes every field, the version unchecked: only under {@link #lockById} of the same transaction.
      *

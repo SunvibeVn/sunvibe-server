@@ -95,6 +95,11 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
+    public long discardedWithPhone(String phone) {
+        return jpaRepository.countByPhoneAndDiscardedAtIsNotNull(phone);
+    }
+
+    @Override
     public void update(LandlordParty party) {
         try {
             entityManager.detach(jpaRepository.saveAndFlush(mapper.toEntity(party)));

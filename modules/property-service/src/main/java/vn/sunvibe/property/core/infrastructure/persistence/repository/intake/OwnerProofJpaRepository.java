@@ -46,6 +46,14 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
             + " and (p.withdrawnAt is not null or p.correctedAt is not null)")
     boolean existsStopped(@Param("partyId") String partyId, @Param("leadId") String leadId);
 
+    List<OwnerProofEntity> findByPartyId(String partyId);
+
+    long countByRecordedByUserIdAndOwnerCheck(String recordedByUserId, OwnerCheckState ownerCheck);
+
+    @Query("select count(distinct p.intakeId) from OwnerProofEntity p where p.fileReference = :fileReference"
+            + " and p.intakeId <> :intakeId")
+    long countOtherIntakes(@Param("fileReference") String fileReference, @Param("intakeId") String intakeId);
+
     Optional<OwnerProofEntity> findByRequestId(String requestId);
 
     /** Evidence on paper is placed by the time it was recorded: it has no confirmation time until it is accepted. */

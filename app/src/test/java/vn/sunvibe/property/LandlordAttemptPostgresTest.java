@@ -246,6 +246,12 @@ class LandlordAttemptPostgresTest {
 				.contains("idx_inventory_access_logs_landlord_lead"));
 		assertTrue(genericPlan(IntakeTrailRepositoryAdapter.ATTEMPTS_OF_USER_SQL, 2)
 				.contains("idx_inventory_access_logs_landlord_user"));
+		for (String ofOneLead : List.of(
+				IntakeTrailRepositoryAdapter.DENIED_CHECKS_SQL)) {
+			assertTrue(genericPlan(ofOneLead, 3).contains("idx_inventory_access_logs_landlord"), ofOneLead);
+		}
+		assertTrue(genericPlan(IntakeTrailRepositoryAdapter.STAFF_PHONES_ON_LEAD_SQL, 1)
+				.contains("idx_inventory_access_logs_landlord_lead"));
 
 		String actionAsParameter = IntakeTrailRepositoryAdapter.EVIDENCE_ATTEMPTS_ON_LEAD_SQL.replace("'" + EVIDENCE + "'", "?");
 		assertFalse(genericPlan(actionAsParameter, 3).contains("idx_inventory_access_logs_landlord"),
@@ -263,7 +269,8 @@ class LandlordAttemptPostgresTest {
 			jdbc.execute("set local enable_seqscan = off");
 			jdbc.execute("set local plan_cache_mode = force_generic_plan");
 			jdbc.execute("prepare limit_query as " + statement);
-			String values = parameters == 2 ? "'x', '2026-12-24T00:00:00Z'" : "'x', '" + EVIDENCE + "', '2026-12-24T00:00:00Z'";
+			String values = List.of("'x'", "'x', '2026-12-24T00:00:00Z'", "'x', '" + EVIDENCE + "', '2026-12-24T00:00:00Z'")
+					.get(parameters - 1);
 			jdbc.queryForList("explain execute limit_query(" + values + ")", String.class)
 					.forEach(line -> plan.append(line).append('\n'));
 			jdbc.execute("deallocate limit_query");

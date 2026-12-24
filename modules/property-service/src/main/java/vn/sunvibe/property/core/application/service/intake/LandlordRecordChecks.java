@@ -1,0 +1,58 @@
+package vn.sunvibe.property.core.application.service.intake;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import vn.sunvibe.property.core.application.shared.external.lead.LeadPhoneFacts;
+import vn.sunvibe.property.core.application.shared.external.lead.LeadPhonePort;
+import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyState;
+import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
+import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
+import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
+import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
+
+import java.util.Set;
+
+/**
+ * What stands between a landlord record and an acceptance (property-create paper-owner spec 4.4, 7.2). The context tells a
+ * checker the same before they call as the command asks under its locks. It runs in its caller's transaction.
+ */
+@Component
+@RequiredArgsConstructor
+class LandlordRecordChecks {
+
+    private final OwnerProofDomainRepository proofs;
+    private final LandlordPartyDomainRepository parties;
+    private final StaffContactPort staffContacts;
+    private final LeadPhonePort leadPhones;
+
+    /**
+     * Verified, or named by an acceptance that was not cancelled (spec 4.1). A record that waits for a recheck counts as used
+     * too: its pending contact has to end first.
+     */
+    boolean used(LandlordParty party) {
+        return party.getCheckedAt() != null || party.getRecheckSince() != null
+                || proofs.acceptanceCounts(party.getId().getValue());
+    }
+
+    /** The landlord, or the owner on this lead, stopped once: nothing is accepted behind that. */
+    boolean stopped(LandlordParty party, String leadId) {
+        return party.getState() == LandlordPartyState.STOPPED || party.getStops() > 0
+                || proofs.everStopped(party.getId().getValue(), leadId);
+    }
+
+    /** Whether the record's phone is a staff phone (BR-24); one without an answer counts as such, a record without one does not. */
+    boolean phoneNotAccepted(LandlordParty party) {
+        String phone = party.getPhone();
+        return phone != null && !Boolean.FALSE.equals(staffContacts.standings(Set.of(phone)).get(phone));
+    }
+
+    /** What is known about the lead's phone as an independent number, beside the phone the record has now. */
+    LeadPhone leadPhone(String leadId, LandlordParty party) {
+        LeadPhoneMarks marks = parties.leadPhoneMarks(leadId);
+        LeadPhoneFacts facts = leadPhones.facts(leadId, party.getPhone()).orElse(null);
+        return new LeadPhone(facts != null, facts != null && facts.staffPhone(), marks.staffSentLead(), marks.dropped(),
+                facts != null && facts.samePhone());
+    }
+}

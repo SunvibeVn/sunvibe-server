@@ -10831,6 +10831,76 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check-context" : {
+      "get" : {
+        "operationId" : "readPaperCheckContext",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaperCheckContext"
+                }
+              }
+            },
+            "description" : "The evidence beside the landlord's record, with signals and earlier refusals"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, or INTAKE_STATE when nothing waits and nothing was accepted"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "What a checker reads before calling or meeting the landlord: the evidence that waits, else the latest acceptance; writes an access log row",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/preview" : {
       "get" : {
         "operationId" : "preview",
@@ -27456,6 +27526,192 @@
           },
           "version" : {
             "type" : "string"
+          }
+        }
+      },
+      "PaperCheckContext" : {
+        "type" : "object",
+        "properties" : {
+          "accepted" : {
+            "type" : "boolean",
+            "description" : "True for an acceptance, which can only be cancelled; false for evidence that waits"
+          },
+          "countingRefusalUsed" : {
+            "type" : "boolean",
+            "description" : "A hint: this caller has used their one counting refusal on this lead"
+          },
+          "documentDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION" ]
+          },
+          "fileReference" : {
+            "type" : "string"
+          },
+          "gateReady" : {
+            "type" : "boolean"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "leadPhoneReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when the lead's phone never counts",
+            "enum" : [ "NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", null ]
+          },
+          "leadPhoneUsable" : {
+            "type" : "boolean",
+            "description" : "The lead's phone may serve as the independent number when the landlord sent the lead"
+          },
+          "nameAfterCheck" : {
+            "type" : [ "string", "null" ],
+            "description" : "The name to compare with the paper: the stored one of a record in use, else the typed one"
+          },
+          "nameDiffers" : {
+            "type" : "boolean"
+          },
+          "onCurrentIntake" : {
+            "type" : "boolean",
+            "description" : "False: the evidence stands on an earlier intake of the lead and can only be refused or cancelled"
+          },
+          "pendingName" : {
+            "type" : [ "string", "null" ]
+          },
+          "pendingPhone" : {
+            "type" : [ "string", "null" ]
+          },
+          "phoneDiffers" : {
+            "type" : "boolean"
+          },
+          "proofId" : {
+            "type" : "string"
+          },
+          "questionVersion" : {
+            "type" : "string",
+            "description" : "The version of the questions to ask; an acceptance sends it back"
+          },
+          "recheckDue" : {
+            "type" : "boolean",
+            "description" : "True: the landlord's contact waits for a check of its own, which comes first"
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "refusals" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PaperCheckRefusal"
+            }
+          },
+          "sameAsLeadPhone" : {
+            "type" : "boolean",
+            "description" : "The landlord's stored phone is the lead's phone"
+          },
+          "signals" : {
+            "$ref" : "#/components/schemas/PaperCheckSignals"
+          },
+          "stopped" : {
+            "type" : "boolean",
+            "description" : "True: a withdrawal stands in the way, and an acceptance answers INTAKE_STATE"
+          },
+          "storedName" : {
+            "type" : [ "string", "null" ]
+          },
+          "storedPhone" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null after the landlord's record gave up its phone"
+          },
+          "storedPhoneNotAccepted" : {
+            "type" : "boolean",
+            "description" : "A hint: an acceptance would refuse the landlord's stored phone"
+          },
+          "typedName" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null once it is no longer kept"
+          },
+          "typedPhone" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null once it is no longer kept"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "PaperCheckRefusal" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
+          "checkedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "leadSentBy" : {
+            "type" : [ "string", "null" ],
+            "description" : "Who sent the lead by the landlord's word; null for an account's confirmation",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF", "NOT_ASKED", null ]
+          },
+          "reason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for the refusal of an account's confirmation",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          }
+        }
+      },
+      "PaperCheckSignals" : {
+        "type" : "object",
+        "properties" : {
+          "discardedRecordsWithPhone" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "evidencesOnLead" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "numbersOnLead" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherIntakesWithFileReference" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherOpenLeadsOfPhone" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherOwnersOnPhone" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recordProofs" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recordRefusals" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recorderProofs" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recorderRefusals" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "staffPhonesRefusedOnLead" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },

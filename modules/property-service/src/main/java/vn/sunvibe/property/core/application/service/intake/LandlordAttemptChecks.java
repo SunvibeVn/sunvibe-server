@@ -5,25 +5,28 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 
 import java.time.Duration;
 import java.time.Instant;
 
 /**
- * How often somebody may send a landlord's number (property-create paper-owner spec PL-11, 7.6). An attempt is counted and
- * stored before anything is looked up, so a refused number counts too. It runs in its caller's transaction, which is short, is
- * committed before the command starts, and does nothing else.
+ * How often somebody may send a landlord's number (property-create paper-owner spec PL-11, 7.6), and how often a refused
+ * checker leaves a row (spec 9.2). An attempt is counted and stored before anything is looked up, so a refused number counts
+ * too. Each method runs in its caller's transaction, which is short, holds no other lock and does nothing else.
  */
 @Component
 @RequiredArgsConstructor
 public class LandlordAttemptChecks {
 
+    static final String CHECK_DENIED = "PAPER_CHECK_DENIED";
     private static final String EVIDENCE_TRIED = "LANDLORD_EVIDENCE_TRIED";
     private static final int MAX_ON_LEAD = 10;
     private static final Duration LEAD_WINDOW = Duration.ofHours(24);
     private static final int MAX_OF_USER = 30;
     private static final Duration USER_WINDOW = Duration.ofMinutes(60);
+    private static final Duration ONE_ROW_FOR = Duration.ofMinutes(60);
 
     private final LandlordLockPort locks;
     private final IntakeTrailDomainRepository trail;
@@ -37,4 +40,13 @@ public class LandlordAttemptChecks {
         }
         trail.recordLandlordAccess(userId, leadId, null, null, EVIDENCE_TRIED, now);
     }
+
+    /** Somebody who may not check this evidence tried to, on whichever path: one row per user, lead and hour. */
+    void logDenial(String userId, String leadId, OwnerProof evidence, Instant now) {
+        locks.lockAttemptsOf(userId);
+        if (!trail.deniedSince(userId, leadId, now.minus(ONE_ROW_FOR))) {
+            trail.recordLandlordAccess(userId, leadId, evidence.getIntakeId(), evidence.owner().id(), CHECK_DENIED, now);
+        }
+    }
+
 }

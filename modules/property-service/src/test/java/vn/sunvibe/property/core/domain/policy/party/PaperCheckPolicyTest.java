@@ -2,7 +2,12 @@ package vn.sunvibe.property.core.domain.policy.party;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
+import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.model.party.CheckNumber;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneReason;
@@ -11,6 +16,7 @@ import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.CheckInput;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +28,8 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.property.core.domain.model.party.CheckNumber.LANDLORD_PHONE;
 import static vn.sunvibe.property.core.domain.model.party.CheckNumber.LEAD_PHONE;
 import static vn.sunvibe.property.core.domain.model.party.CheckNumber.ORIGINAL_DOCUMENT_PHONE;
@@ -31,6 +39,8 @@ class PaperCheckPolicyTest {
 
     private static final Instant NOW = Instant.parse("2026-12-24T03:00:00Z");
     private static final Instant EARLIER = NOW.minus(1, ChronoUnit.HOURS);
+    private static final String CHECKER = "01MANAGER";
+    private static final ProofBinding BINDING = new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope");
     private static final LeadPhone SAME = new LeadPhone(true, false, false, false, true);
     private static final LeadPhone OTHER = new LeadPhone(true, false, false, false, false);
     private static final List<String> ENOUGH = List.of();
@@ -103,6 +113,35 @@ class PaperCheckPolicyTest {
         assertEquals(Optional.of(LeadPhoneReason.STAFF_PHONE), PaperCheckPolicy.unusable(new LeadPhone(true, true, true, true, false)));
         assertEquals(Optional.of(LeadPhoneReason.STAFF_SENT_LEAD), PaperCheckPolicy.unusable(new LeadPhone(true, false, true, true, false)));
         assertEquals(Optional.of(LeadPhoneReason.DROPPED), PaperCheckPolicy.unusable(new LeadPhone(true, false, false, true, false)));
+    }
+
+    private static OwnerProof account(OwnerCheckState check, String checkerOrNull, boolean started) {
+        return OwnerProof.load("01ACCOUNT", "01INTAKE", "01REQUEST", BINDING, "01OWNER", "owner-link-2026-11", EARLIER, null, null, check, 2,
+                null, started ? EARLIER : null, 0, checkerOrNull, checkerOrNull == null ? null : "A note", null);
+    }
+
+    private static OwnerProof paper(OwnerCheckState check, PaperRefusalReason reasonOrNull, String checker) {
+        return OwnerProof.loadPaper("01PAPER", "01INTAKE", BINDING, null, null, null, EARLIER, check, checker, "A note", EARLIER,
+                new PaperEvidence("01PARTY", 0, PaperDocumentType.SALE_CONTRACT, LocalDate.of(2020, 5, 4), "HS-2026-00012", null, null,
+                        "01SALE", EARLIER, null, List.of(), reasonOrNull == null ? null : "NOT_ASKED", reasonOrNull, null, null, null, null,
+                        null));
+    }
+
+    /** One refusal that counts per person and lead, whichever kind of proof it was about (PL-27). */
+    @Test
+    void countingRefusalUsed_eachKind() {
+        assertFalse(PaperCheckPolicy.countingRefusalUsed(List.of(), CHECKER));
+        assertTrue(PaperCheckPolicy.countingRefusalUsed(List.of(account(OwnerCheckState.REFUSED, CHECKER, true)), CHECKER));
+        assertFalse(PaperCheckPolicy.countingRefusalUsed(List.of(account(OwnerCheckState.REFUSED, "01OTHER", true)), CHECKER));
+        assertFalse(PaperCheckPolicy.countingRefusalUsed(List.of(account(OwnerCheckState.REQUIRED, CHECKER, true),
+                account(OwnerCheckState.DONE, CHECKER, true)), CHECKER), "a check that was started or passed is no refusal");
+        for (PaperRefusalReason reason : PaperRefusalReason.values()) {
+            boolean counts = !Set.of(PaperRefusalReason.DOCUMENT_MISSING, PaperRefusalReason.OUT_OF_SCOPE,
+                    PaperRefusalReason.PHONE_OUTDATED).contains(reason);
+            assertEquals(counts, PaperCheckPolicy.countingRefusalUsed(List.of(paper(OwnerCheckState.DONE, null, CHECKER),
+                    paper(OwnerCheckState.REFUSED, reason, CHECKER)), CHECKER), reason.name());
+            assertFalse(PaperCheckPolicy.countingRefusalUsed(List.of(paper(OwnerCheckState.REFUSED, reason, "01OTHER")), CHECKER));
+        }
     }
 
     @Test

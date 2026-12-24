@@ -52,6 +52,15 @@ public interface OwnerProofDomainRepository {
      */
     boolean everStopped(String partyId, String leadId);
 
+    /** All evidence that names this landlord record, on any lead and in any state. */
+    List<OwnerProof> findByPartyId(String partyId);
+
+    /** How much of the evidence this user recorded was refused, for whatever landlord. */
+    long refusedOfRecorder(String userId);
+
+    /** How many intakes other than this one have evidence with this reference of a paper file. */
+    long otherIntakesWithFileReference(String fileReference, String intakeId);
+
     Optional<OwnerProof> findByRequestId(String requestId);
 
     /** The proofs of the lead, by the time they were recorded or confirmed, then by id. */

@@ -3,6 +3,8 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +38,11 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
  */
 @Import(LandlordTestPorts.Config.class)
 abstract class LandlordApiTestBase extends IntakeApiTestBase {
+
+	/** The access log rows of a check. */
+	static final String READ = "PAPER_CHECK_READ";
+	static final String DENIED = "PAPER_CHECK_DENIED";
+	static final String UNKNOWN_ID = "01UNKN0WN00000000000000000";
 
 	@Autowired
 	LandlordTestPorts ports;
@@ -151,6 +158,56 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return answer.body();
 	}
 
+	// ==================== the check ====================
+
+	Result checkContext(TestUser caller, String leadId) throws Exception {
+		return api.get(caller, base(leadId) + "/paper-check-context");
+	}
+
+	/** What this checker reads before a call; the answer must be 200. */
+	JsonNode checkContextOk(TestUser caller, String leadId) throws Exception {
+		Result answer = checkContext(caller, leadId);
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** What a check path does for this caller about evidence of the lead. */
+	interface CheckCall {
+		Result send(TestUser caller, String leadId, String proofId) throws Exception;
+	}
+
+	/** Every path of a landlord's check: its command, sent with versions that are never the current ones, so it stores nothing. */
+	Map<String, CheckCall> checkPaths() {
+		Map<String, CheckCall> paths = new LinkedHashMap<>();
+		paths.put("paper-check-context", (caller, leadId, proofId) -> checkContext(caller, leadId));
+		return paths;
+	}
+
+	/** Makes the user one who ran an assignee command on the lead's current intake. */
+	void workedOn(String leadId, TestUser user) {
+		jdbc.update("insert into inventory_intake_events (intake_id, actor_user_id, action, occurred_at) values (?, ?, 'SELECTION', ?)",
+				intakeId(leadId), user.userId(), Timestamp.from(Instant.now()));
+	}
+
+	/** An active Sale has this phone from now on. */
+	void becomesStaffPhone(String phone) throws Exception {
+		jdbc.update("update users set phone_key = ? where id = ?", phone, staff("Phone Employee", "SALE").userId());
+	}
+
+	/** While the body runs, no access log row of this action can be stored. */
+	void whileLogFails(String action, Callable<?> body) throws Exception {
+		jdbc.execute("create function fail_landlord_access_log() returns trigger language plpgsql as"
+				+ " $$ begin raise exception 'Test double: the access log insert failed.'; end $$");
+		jdbc.execute("create trigger fail_landlord_access_log before insert on inventory_access_logs for each row"
+				+ " when (new.action = '" + action + "') execute function fail_landlord_access_log()");
+		try {
+			body.call();
+		} finally {
+			jdbc.execute("drop trigger fail_landlord_access_log on inventory_access_logs");
+			jdbc.execute("drop function fail_landlord_access_log()");
+		}
+	}
+
 	/** Status, headers and body without what is this lead's own: its ids, those of its survey, and the time. */
 	static List<Object> comparable(Result answer, Passed passed) {
 		Map<String, List<String>> headers = new TreeMap<>(answer.response().headers().map());
@@ -161,6 +218,39 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 			body = body.replace(passed.spaceIds().get(i), "SPACE-" + i);
 		}
 		return List.of(answer.status(), headers, body);
+	}
+
+	String proofInForce(String leadId) {
+		return (String) evidenceInForce(leadId).get("id");
+	}
+
+	String partyOf(String leadId) {
+		return (String) evidenceInForce(leadId).get("party_id");
+	}
+
+	/** Every access log row about a landlord's check on this lead, by action. */
+	Map<String, Integer> checkRows(String leadId) {
+		Map<String, Integer> rows = new TreeMap<>();
+		for (String action : List.of(READ, DENIED, "LANDLORD_PHONE_REFUSED")) {
+			if (accessRows(leadId, action) > 0) {
+				rows.put(action, accessRows(leadId, action));
+			}
+		}
+		return rows;
+	}
+
+	void recordedBy(String proofId, TestUser recorder) {
+		jdbc.update("update inventory_owner_proofs set recorded_by_user_id = ? where id = ?", recorder.userId(), proofId);
+	}
+
+	void voided(String proofId) {
+		jdbc.update("update inventory_owner_proofs set voided_at = ? where id = ?", Timestamp.from(Instant.now()), proofId);
+	}
+
+	static Map<String, Object> with(Map<String, Object> body, String field, Object value) {
+		Map<String, Object> changed = new LinkedHashMap<>(body);
+		changed.put(field, value);
+		return changed;
 	}
 
 	/** The evidence in force on the lead's latest row. */

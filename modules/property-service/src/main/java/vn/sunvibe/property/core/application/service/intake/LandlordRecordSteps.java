@@ -24,14 +24,16 @@ import java.util.Set;
 import java.util.TreeSet;
 
 /**
- * Which landlord record evidence belongs to, and when a record that nobody uses ends (property-create paper-owner spec 4.2,
- * 4.5). It runs in its caller's transaction, under the locks of the lead, the intake and the number. Records are locked in id
+ * Which landlord record evidence belongs to, what a check changes on it, and when a record that nobody uses ends
+ * (property-create paper-owner spec 4.2, 4.4, 4.5). It runs in its caller's transaction, under the locks of the lead and the
+ * intake, and of the number for a command that writes one. Records are locked in id
  * order, and whatever a choice rests on is read again under those locks.
  */
 @Component
 @RequiredArgsConstructor
 public class LandlordRecordSteps {
 
+    private final LandlordRecordChecks checks;
     private final LandlordPartyDomainRepository parties;
     private final OwnerProofDomainRepository proofs;
     private final LandlordLockPort locks;
@@ -82,7 +84,7 @@ public class LandlordRecordSteps {
      */
     void discardUnused(Collection<String> touchedPartyIds, String leadId, String actorUserId, Instant now) {
         for (LandlordParty party : lock(touchedPartyIds, null).values()) {
-            if (party.getDiscardedAt() == null && !used(party) && !proofs.inForceNames(party.getId().getValue(), null)) {
+            if (party.getDiscardedAt() == null && !checks.used(party) && !proofs.inForceNames(party.getId().getValue(), null)) {
                 parties.update(party.discarded(now));
                 record(party.getId(), LandlordPartyHistoryType.DISCARDED, leadId, actorUserId, now);
             }
@@ -112,17 +114,8 @@ public class LandlordRecordSteps {
     }
 
     private boolean ofThisEvidenceOnly(LandlordParty party, OwnerProof evidence) {
-        return party != null && party.getDiscardedAt() == null && !used(party)
+        return party != null && party.getDiscardedAt() == null && !checks.used(party)
                 && !proofs.inForceNames(party.getId().getValue(), evidence.getId());
-    }
-
-    /**
-     * Verified, or named by an acceptance that was not cancelled (spec 4.1). A record that waits for a recheck counts as used
-     * too: its pending contact has to end first.
-     */
-    private boolean used(LandlordParty party) {
-        return party.getCheckedAt() != null || party.getRecheckSince() != null
-                || proofs.acceptanceCounts(party.getId().getValue());
     }
 
     /** Each of these records as it is once its lock is held, in the order of the ids; an unknown id is left out. */
