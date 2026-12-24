@@ -32,6 +32,14 @@ public record PaperEvidence(String partyId, int partyStops, PaperDocumentType do
         numbersUsed = numbersUsed.stream().sorted().toList();
     }
 
+    /** Whether the typed name and phone are there and no check, correction or cancellation has left anything. */
+    boolean asTyped() {
+        return nameOnDocumentOrNull != null && typedPhoneOrNull != null && typedClearedAtOrNull == null
+                && checkMethodOrNull == null && numbersUsed.isEmpty() && leadSentByOrNull == null
+                && refusalReasonOrNull == null && correctedAtOrNull == null && cancelledAtOrNull == null
+                && cancelledByUserIdOrNull == null && cancelBasisOrNull == null;
+    }
+
     /** Nothing of the paper, the landlord or the staff is ever printed. */
     @Override
     public String toString() {

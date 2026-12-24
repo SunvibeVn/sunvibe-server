@@ -77,6 +77,17 @@ public final class OwnerProof {
     }
 
     /**
+     * Evidence on paper as staff record it (property-create paper-owner spec 4.4): it waits for a check and knows nothing of
+     * one yet.
+     */
+    public static OwnerProof recorded(String id, String intakeId, ProofBinding binding, PaperEvidence evidence) {
+        if (evidence == null || !evidence.asTyped()) {
+            throw new IllegalArgumentException("Evidence is recorded with what was typed and without a check.");
+        }
+        return loadPaper(id, intakeId, binding, null, null, null, null, OwnerCheckState.REQUIRED, null, null, null, evidence);
+    }
+
+    /**
      * Evidence on paper as it is stored.
      *
      * @param statementVersionOrNull the version of the questions a checker asked; null until it is accepted

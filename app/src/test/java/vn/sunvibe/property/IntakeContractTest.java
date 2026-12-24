@@ -16,6 +16,10 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
+import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
+import vn.sunvibe.property.core.domain.model.party.PaperOwnerState;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessReason;
 
 /**
@@ -67,5 +71,84 @@ class IntakeContractTest {
 
 		assertEquals("#/components/schemas/IntakeTargetRequest",
 				put.path("requestBody").path("content").path("application/json").path("schema").path("$ref").asString());
+	}
+
+	// ==================== the paper path (property-create paper-owner spec 7) ====================
+
+	private static final String LANDLORD = "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord";
+	private static final List<String> LANDLORD_SCHEMAS = List.of("LandlordEvidenceRequest", "IntakeLandlord", "IntakePaperOwner");
+
+	private static JsonNode schema(String name) throws IOException {
+		JsonNode schema = contract().path("components").path("schemas").path(name);
+		assertFalse(schema.isMissingNode(), name);
+		return schema.path("properties");
+	}
+
+	/** The values of an enum in the contract, a null among them left out. */
+	private static List<String> values(JsonNode property) {
+		List<String> values = new ArrayList<>();
+		property.path("enum").forEach(value -> {
+			if (!value.isNull()) {
+				values.add(value.asString());
+			}
+		});
+		return values;
+	}
+
+	private static List<String> names(Enum<?>[] values) {
+		return Arrays.stream(values).map(Enum::name).toList();
+	}
+
+	@Test
+	void block_paperFields_listTheirValues() throws IOException {
+		assertEquals(names(OwnerPath.values()), values(schema("IntakeBlockView").path("ownerPath")));
+		assertTrue(schema("IntakeBlockView").path("paperOwner").toString().contains("IntakePaperOwner"));
+		for (String name : List.of("IntakePaperOwner", "IntakeLandlord")) {
+			JsonNode fields = schema(name);
+			assertEquals(names(PaperOwnerState.values()), values(fields.path("state")), name);
+			assertEquals(names(PaperRefusalReason.values()), values(fields.path("refusalReason")), name);
+			assertEquals(names(PaperDocumentType.values()), values(fields.path("documentType")), name);
+		}
+		assertEquals(names(PaperDocumentType.values()), values(schema("LandlordEvidenceRequest").path("documentType")));
+	}
+
+	@Test
+	void landlordErrors_onTheirOperations() throws IOException {
+		JsonNode paths = contract().path("paths");
+		JsonNode evidence = paths.path(LANDLORD + "-evidence").path("put").path("responses");
+		JsonNode read = paths.path(LANDLORD).path("get").path("responses");
+
+		assertTrue(evidence.path("400").path("description").asString().contains("LANDLORD_CONTACT_NOT_ACCEPTED"));
+		for (String code : List.of("OWNER_PATH_CLOSED", "LANDLORD_ALREADY_CHECKED", "LANDLORD_NOT_OF_RESULT",
+				"CONCURRENT_MODIFICATION")) {
+			assertTrue(evidence.path("409").path("description").asString().contains(code), code);
+		}
+		assertTrue(evidence.path("429").path("description").asString().contains("LANDLORD_EVIDENCE_LIMIT"));
+		for (JsonNode responses : List.of(evidence, read)) {
+			for (String status : List.of("401", "403", "404")) {
+				assertEquals("#/components/schemas/ErrorResponse",
+						responses.path(status).path("content").path("*/*").path("schema").path("$ref").asString(), status);
+			}
+		}
+		String intake = LANDLORD.substring(0, LANDLORD.lastIndexOf("/"));
+		for (JsonNode account : List.of(paths.path(intake + "/owner-confirmation").path("post"),
+				paths.path(intake + "/owner-check-context").path("get"), paths.path(intake + "/owner-check/start").path("post"),
+				paths.path(intake + "/owner-check/refusal").path("post"))) {
+			assertTrue(account.path("responses").path("409").path("description").asString().contains("OWNER_PATH_CLOSED"),
+					account.path("operationId").asString());
+		}
+	}
+
+	/** An example of a person is the invented number, or none. */
+	@Test
+	void landlordExamples_areInvented() throws IOException {
+		for (String name : LANDLORD_SCHEMAS) {
+			JsonNode fields = schema(name);
+			for (String field : List.of("phone", "fullName")) {
+				String example = fields.path(field).path("example").asString("");
+				assertTrue(example.isEmpty() || field.equals("phone") && example.equals("+84900000000"), name + " " + field);
+			}
+		}
+		assertEquals("+84900000000", schema("LandlordEvidenceRequest").path("phone").path("example").asString());
 	}
 }

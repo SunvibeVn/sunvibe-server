@@ -22,6 +22,56 @@ class OwnerProofTest {
         assertTrue(proof().isLive(BINDING, 2));
     }
 
+    // ==================== evidence as staff record it (property-create paper-owner spec 4.4) ====================
+
+    @Test
+    void recorded_isRequiredAndLive() {
+        PaperEvidence evidence = recorded("Landlord One", "+84900000001", null, List.of(), null, null, null, null, null);
+
+        OwnerProof proof = OwnerProof.recorded("01PROOF", "01INTAKE", BINDING, evidence);
+
+        assertEquals("01PROOF", proof.getId());
+        assertEquals("01INTAKE", proof.getIntakeId());
+        assertSame(evidence, proof.evidenceOrNull());
+        assertEquals(OwnerRef.party("01PARTY"), proof.owner());
+        assertEquals(OwnerCheckState.REQUIRED, proof.getOwnerCheck());
+        assertTrue(proof.isLive(BINDING, 3));
+        assertFalse(proof.isLive(BINDING, 4), "the landlord stopped everything since");
+        assertFalse(proof.accepted());
+        assertNull(proof.getConfirmedAt());
+        assertNull(proof.getStatementVersion());
+        assertNull(proof.getOwnerCheckByUserId());
+        assertNull(proof.getOwnerCheckAt());
+        assertNull(proof.getOwnerCheckBasis());
+    }
+
+    @Test
+    void recorded_withCheckFacts_throws() {
+        String name = "Landlord One";
+        String phone = "+84900000001";
+        for (PaperEvidence evidence : List.of(
+                recorded(null, phone, null, List.of(), null, null, null, null, null),
+                recorded(name, null, null, List.of(), null, null, null, null, null),
+                recorded(name, phone, CheckMethod.CALL, List.of(), null, null, null, null, null),
+                recorded(name, phone, null, List.of(CheckNumber.LEAD_PHONE), null, null, null, null, null),
+                recorded(name, phone, null, List.of(), "LANDLORD", null, null, null, null),
+                recorded(name, phone, null, List.of(), null, PaperRefusalReason.OTHER, null, null, null),
+                recorded(name, phone, null, List.of(), null, null, NOW, null, null),
+                recorded(name, phone, null, List.of(), null, null, null, NOW, null),
+                recorded(name, phone, null, List.of(), null, null, null, null, NOW))) {
+            assertThrows(IllegalArgumentException.class, () -> OwnerProof.recorded("01PROOF", "01INTAKE", BINDING, evidence));
+        }
+        assertThrows(IllegalArgumentException.class, () -> OwnerProof.recorded("01PROOF", "01INTAKE", BINDING, null));
+    }
+
+    private static PaperEvidence recorded(String name, String phone, CheckMethod method, List<CheckNumber> numbers, String sender,
+                                          PaperRefusalReason reason, Instant correctedAt, Instant cancelledAt,
+                                          Instant clearedAt) {
+        return new PaperEvidence("01PARTY", 3, PaperDocumentType.SALE_CONTRACT, LocalDate.of(2020, 5, 4), "HS-2026-00012", name,
+                phone, "01SALE", NOW, method, numbers, sender, reason, correctedAt, cancelledAt,
+                cancelledAt == null ? null : "01MANAGER", cancelledAt == null ? null : "Wrong person", clearedAt);
+    }
+
     /** D5-10: losing sign-in kills every proof made before it, even if the account is back. */
     @Test
     void proof_lossCountChanged_notLive() {

@@ -10303,6 +10303,176 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord" : {
+      "get" : {
+        "operationId" : "readLandlord",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeLandlord"
+                }
+              }
+            },
+            "description" : "NONE with no values on a lead without evidence"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, or the intake is off"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "The landlord of a lead's evidence on paper, as recorded on this lead; writes an access log row",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord-evidence" : {
+      "put" : {
+        "operationId" : "recordLandlordEvidence",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordEvidenceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block, the same for a known phone and a new one"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, MALFORMED_REQUEST, or LANDLORD_CONTACT_NOT_ACCEPTED on phone"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTAKE_NOT_ASSIGNEE, or the caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, LANDLORD_ALREADY_CHECKED, INTAKE_GATE_FAILED, LANDLORD_NOT_OF_RESULT or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LANDLORD_EVIDENCE_LIMIT: too many attempts on this lead or by this caller"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Record what the paper of a landlord without an account says; it waits for a check and ends what stood on the row before",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/owner-check-context" : {
       "get" : {
         "operationId" : "ownerCheckContext",
@@ -10363,7 +10533,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE"
+            "description" : "OWNER_PATH_CLOSED or INTAKE_STATE"
           }
         },
         "security" : [ {
@@ -10453,7 +10623,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION"
           },
           "413" : {
             "content" : {
@@ -10553,7 +10723,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION"
           },
           "413" : {
             "content" : {
@@ -10653,7 +10823,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
           },
           "413" : {
             "content" : {
@@ -22959,9 +23129,22 @@
             "type" : "string",
             "enum" : [ "NONE", "REQUIRED", "DONE" ]
           },
+          "ownerPath" : {
+            "type" : [ "string", "null" ],
+            "description" : "How this intake learns who owns the home; null when that is not known",
+            "enum" : [ "ACCOUNT", "PAPER", null ]
+          },
           "ownerState" : {
             "type" : "string",
             "enum" : [ "NONE", "WAITING", "CONFIRMED" ]
+          },
+          "paperOwner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/IntakePaperOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The evidence on paper; null unless ownerPath is PAPER"
           },
           "readiness" : {
             "$ref" : "#/components/schemas/IntakeReadiness"
@@ -23088,6 +23271,39 @@
           }
         }
       },
+      "IntakeLandlord" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "fileReference" : {
+            "type" : [ "string", "null" ]
+          },
+          "fullName" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence, and when it is no longer kept"
+          },
+          "phone" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence, and when it is no longer kept"
+          },
+          "refusalReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when refused",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+          }
+        }
+      },
       "IntakeMappingRequest" : {
         "type" : "object",
         "properties" : {
@@ -23105,6 +23321,29 @@
           }
         },
         "required" : [ "spaceId", "unitId" ]
+      },
+      "IntakePaperOwner" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence of this intake",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "refusalReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when refused",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+          }
+        }
       },
       "IntakePreviewFieldSource" : {
         "type" : "object",
@@ -23644,6 +23883,46 @@
             "type" : "string"
           }
         }
+      },
+      "LandlordEvidenceRequest" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date on the document, today at the latest"
+          },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION" ]
+          },
+          "expectedVersion" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64",
+            "description" : "The version of the block; null while it has none"
+          },
+          "fileReference" : {
+            "type" : "string",
+            "description" : "The code of the paper file: HS, the year and five digits",
+            "example" : "HS-2026-00012",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "fullName" : {
+            "type" : "string",
+            "description" : "The landlord's name as on the paper, 2 to 100 characters without a digit",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "phone" : {
+            "type" : "string",
+            "description" : "A Vietnamese phone number of 10 digits",
+            "example" : "+84900000000",
+            "maxLength" : 4000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "documentDate", "documentType", "fileReference", "fullName", "phone" ]
       },
       "LeadActivityPageResponse" : {
         "type" : "object",

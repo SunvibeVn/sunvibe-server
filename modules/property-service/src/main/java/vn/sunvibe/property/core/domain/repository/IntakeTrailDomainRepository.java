@@ -14,6 +14,20 @@ public interface IntakeTrailDomainRepository {
     void recordAccess(String userId, String leadId, String intakeIdOrNull, String caseIdOrNull, String action,
                       Instant accessedAt);
 
+    /**
+     * A read or an attempt about a landlord (property-create paper-owner spec 9.2).
+     *
+     * @param partyIdOrNull the landlord record it was about; null while no record is decided
+     */
+    void recordLandlordAccess(String userId, String leadId, String intakeIdOrNull, String partyIdOrNull, String action,
+                              Instant accessedAt);
+
+    /** How often anybody tried to record evidence on the lead after this time. */
+    int evidenceAttemptsOnLead(String leadId, Instant since);
+
+    /** How often this user tried to record evidence or to change a contact after this time, on any lead. */
+    int attemptsOfUser(String userId, Instant since);
+
     /** Everyone who ran an assignee command on any intake of the lead. */
     Set<String> actorsOfLead(String leadId);
 }

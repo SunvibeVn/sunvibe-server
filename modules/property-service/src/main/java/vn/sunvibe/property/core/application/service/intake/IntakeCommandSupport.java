@@ -86,7 +86,12 @@ public class IntakeCommandSupport {
 
     /** property-create intake spec 4.3: the lead's assignee, in a SALE or SALE_LEADER role; a manager role alone does not. */
     public void requireAssignee(IntakeLead lead, IntakeActor actor) {
-        if (!actor.saleRole() || !actor.userId().equals(lead.assigneeOrNull())) {
+        requireAssignee(lead.assigneeOrNull(), actor);
+    }
+
+    /** The same rule on a scalar, for a command that reads it before it takes a lock. */
+    void requireAssignee(String assigneeOrNull, IntakeActor actor) {
+        if (!actor.saleRole() || !actor.userId().equals(assigneeOrNull)) {
             throw new IntakeRefusedException(IntakeError.INTAKE_NOT_ASSIGNEE);
         }
     }

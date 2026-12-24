@@ -1,15 +1,20 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -21,7 +26,10 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
+import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.intake.ScopeHash;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
@@ -93,6 +101,94 @@ class PaperProofPostgresTest extends IntakeApiTestBase {
 		Set<String> never = new TreeSet<>(stored(waiting).keySet());
 		never.removeAll(filled);
 		assertEquals(new TreeSet<>(ACCOUNT_COLUMNS), never, "every other column held a value in one of the states");
+	}
+
+	/** What staff record, each column with a value of its own, through the domain and back. */
+	@Test
+	void recorded_roundTrip_everyColumn() throws Exception {
+		Passed passed = house(unique("Paper Recorded"));
+		selected(passed.leadId(), passed.spaceIds());
+		Map<String, Object> row = intakeRow(passed.leadId());
+		String party = paperOwners().record(recordPhone());
+		jdbc.update("update landlord_parties set stops = 2 where id = ?", party);
+		ProofBinding binding = new ProofBinding(passed.leadId(), (Integer) row.get("intent_cycle"),
+				(String) row.get("source_checklist_id"), ScopeHash.of(passed.spaceIds()));
+		Instant recordedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		PaperEvidence evidence = new PaperEvidence(party, 2, PaperDocumentType.SALE_CONTRACT, LocalDate.of(2019, 3, 2),
+				"HS-2026-00077", "Paper Name", "+84990000077", sale.userId(), recordedAt, null, List.of(), null, null, null, null,
+				null, null, null);
+		String id = ids.generateId();
+
+		proofs.save(OwnerProof.recorded(id, (String) row.get("id"), binding, evidence));
+
+		OwnerProof read = proofs.findById(id).orElseThrow();
+		assertEquals(evidence, read.evidenceOrNull());
+		assertEquals(binding, read.getBinding());
+		assertTrue(read.isLive(binding, 2));
+		Map<String, Object> filled = new TreeMap<>(stored(id));
+		filled.values().removeIf(Objects::isNull);
+		assertEquals(Set.of("id", "intake_id", "lead_id", "intent_cycle", "checklist_id", "scope_hash", "owner_check",
+				"phrase_failed_attempts", "party_id", "party_stops", "document_type", "document_date", "file_reference",
+				"name_on_document", "typed_phone", "recorded_by_user_id", "recorded_at"), filled.keySet());
+	}
+
+	@Test
+	void inForceNames_exceptOne() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String party = paper.record(recordPhone());
+		assertFalse(proofs.inForceNames(party, null));
+		Passed first = house(unique("Paper Names"));
+		selected(first.leadId(), first.spaceIds());
+		String one = paper.waiting((String) intakeRow(first.leadId()).get("id"), party);
+
+		assertTrue(proofs.inForceNames(party, null));
+		assertFalse(proofs.inForceNames(party, one));
+		assertFalse(proofs.inForceNames(paper.record(recordPhone()), null));
+		Passed second = house(unique("Paper Names Too"));
+		selected(second.leadId(), second.spaceIds());
+		String two = paper.accepted((String) intakeRow(second.leadId()).get("id"), party, Instant.now());
+		assertTrue(proofs.inForceNames(party, one));
+		assertEquals(Set.of(party), proofs.recordsInForceOnLead(first.leadId()));
+
+		paper.withdraw(one, Instant.now());
+		paper.correct(two, Instant.now());
+		assertFalse(proofs.inForceNames(party, null));
+		assertEquals(Set.of(), proofs.recordsInForceOnLead(first.leadId()));
+	}
+
+	@Test
+	void acceptanceCounts_cancelledDoesNot() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String party = paper.record(recordPhone());
+		Passed passed = house(unique("Paper Counts"));
+		selected(passed.leadId(), passed.spaceIds());
+		String intake = (String) intakeRow(passed.leadId()).get("id");
+		paper.waiting(intake, party);
+		assertFalse(proofs.acceptanceCounts(party));
+
+		String accepted = paper.accepted(intake, party, Instant.now().minusSeconds(3600));
+		assertTrue(proofs.acceptanceCounts(party));
+		paper.withdraw(accepted, Instant.now());
+		assertTrue(proofs.acceptanceCounts(party), "it was accepted all the same");
+
+		paper.cancel(accepted, Instant.now());
+		assertFalse(proofs.acceptanceCounts(party));
+	}
+
+	/** By the time it was recorded, on any intake of the lead and in any state; an account's proof is none. */
+	@Test
+	void latestPaperOnLead_byRecordedTime() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Passed passed = house(unique("Paper Latest"));
+		proved(passed, owner());
+		assertTrue(proofs.latestPaperOnLead(passed.leadId()).isEmpty());
+		String intake = (String) intakeRow(passed.leadId()).get("id");
+		String party = paper.record(recordPhone());
+		String newer = paper.waiting(intake, party);
+		String older = paper.waiting(intake, party);
+		recordedAt(older, Instant.now().minusSeconds(86_400));
+
+		assertEquals(newer, proofs.latestPaperOnLead(passed.leadId()).orElseThrow().getId());
 	}
 
 	private Set<String> valuesOfCheck(String constraint) {

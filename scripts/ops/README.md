@@ -66,6 +66,7 @@ Each line has to be true, with its evidence in the record:
    | `APP_SURVEY_CHECKLIST_SUBMISSIONENABLED` | `false` | `false` | B2 |
    | `AUTH_EMAIL_REGISTRATION_ENABLED` (hardening spec, from W22) | `false` | `false` | step 10 of A2, then A3 |
    | `PROPERTY_INTAKE_ENABLED` | `false` | `false` | C |
+   | `PROPERTY_INTAKE_PAPER_PATH_ENABLED` | `false` | `false` | C4 |
    | `PROPERTY_DIRECT_CREATE_ENABLED` | `false` | `true` in releases before server PR #160 | nobody: the old way in (SV-217) |
    | `LISTING_PUBLIC_READ_ENABLED` | `false` | `false` | D |
    | `APP_LISTING_MEDIA_UPLOADENABLED`, `APP_LISTING_MEDIA_PROCESSINGENABLED` (releases with E06-S12) | `false` | `false` | E |
@@ -284,7 +285,8 @@ the API does not start (`cannot both be on`).
 **Check.** `POST /api/v1/properties` with a staff token answers 404. A staff member opens the intake of a QUALIFIED
 lead.
 
-**Go back.** `PROPERTY_INTAKE_ENABLED=false` and restart; leave direct create `false`. Every path of the intake then
+**Go back.** An older server first needs the count of C4, "Before an older server". `PROPERTY_INTAKE_ENABLED=false` and
+restart; leave direct create `false`. Every path of the intake then
 answers 404, for staff and for owners with an open request; nothing is deleted, and `intakes_open` counts what waits. A
 request keeps its end date meanwhile. **Cannot be undone:** with `intakes` above 0 no server older than the intake runs
 on this database again. Fix forward; never put a `NOT NULL` back on `properties`.
@@ -316,9 +318,35 @@ ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production
      missing phones, not whether an ADMIN entered a phone or its holder verified it, which the spec asks for as well.
      The other condition is the staff phone read of section 7.
 
-**Go back.** The build of the release before starts on this schema: Flyway ignores later versions that already ran, with
+**Go back.** First the count of C4, "Before an older server". When its four lines are 0, the build of the release before
+starts on this schema: Flyway ignores later versions that already ran, with
 one warning that the schema is newer than its latest migration (tried on a local database, 2026-12-23). No `NOT NULL` is
 put back, and a wrong file is mended by a new one, never edited or undone by hand.
+
+### C4. The paper path of an owner (SV-353)
+
+A landlord without an account signs on paper, and staff record what the paper says. The switch is
+`PROPERTY_INTAKE_PAPER_PATH_ENABLED`.
+
+**This release does not open it.** Outside the profiles `dev`, `test` and `lan` the path is off, whatever the variable
+says, and the API writes one warning at its start when the variable is `true` there. So this section gives no command
+to turn it on; a later release writes one, with its list of conditions. Until then the variable stays `false`.
+
+**Before the first time**, on that database, `q landlord-path-status.sql`: `landlord_records`, `paper_proofs` and
+`deleted_staff_accounts_with_a_role` are 0. Another number: ask the hub before anything else.
+
+**Before an older server.** `q landlord-path-status.sql`, before the rollback of any release from this one on:
+
+- The four lines `before a rollback` (`landlord_records`, `paper_proofs`, `properties_without_user_owner`,
+  `withdrawal_notices_unsent`) are all 0: the older build may start as C2 and C3 describe.
+- One of them is above 0: no server older than the one that was live when the paper path was turned on, and no web
+  client older than its own release, runs on this database again. Roll forward.
+
+**After every deploy.** Each line `STOP unless 0` of the same script says 0. Another number goes to the hub with the
+line's name; nothing is repaired by hand.
+
+**In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
+cancellations and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
 
 ## D. The public listing read on and off (SV-339)
 
@@ -760,7 +788,7 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
   answer to a version already waiting, so activate nothing until the slice is deployed again.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
-  quarter after that. The paper path has no switch yet; a later release brings it.
+  quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:
      `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*), count(*) FILTER (WHERE phone_key IS NULL AND username
      IS NOT NULL AND deleted_at IS NULL) FROM users;"`

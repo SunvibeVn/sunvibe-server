@@ -14,6 +14,9 @@
 # The API sends its mail to a Mailpit of this run (SMTP on 127.0.0.1:1025, its API and inbox on 127.0.0.1:8025), as
 # run-e2e-auth-api does: there the notice an owner gets for a confirmation arrives (SV-161).
 #
+# E2E_PAPER_PATH=true also turns the paper path of an owner on (property-create paper-owner spec 4.8); without it that
+# path is off, as after turn-on.
+#
 # Needs: Docker, a local PostgreSQL and the env vars of .env.example in this shell (as for the plain dev run), the two
 # E2E seeds run against that database. Usage: .\scripts\dev\run-e2e-media-api.ps1   (Ctrl+C stops it and cleans up)
 $ErrorActionPreference = 'Stop'
@@ -21,6 +24,8 @@ $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..\..')
 $compose = 'docker/media-processor/compose.dev.yaml'
 $processorVersion = if ($env:SURVEY_MEDIA_PROCESSOR_VERSION) { $env:SURVEY_MEDIA_PROCESSOR_VERSION } else { 'dev-8.16.1' }
+$paperPath = if ($env:E2E_PAPER_PATH) { $env:E2E_PAPER_PATH } else { 'false' }
+if ($paperPath -cnotin 'true', 'false') { throw 'E2E_PAPER_PATH is true or false' }
 $mailpit = 'sunvibe-e2e-mailpit'
 $mailpitImage = 'axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721'
 $mail = @{ MAIL_HOST = 'localhost'; MAIL_PORT = '1025'; MAIL_SMTP_AUTH = 'false'; MAIL_STARTTLS = 'false'; MAIL_FROM = 'e2e@sunvibe.test' }
@@ -56,6 +61,7 @@ try {
     $arguments = @(
         '--spring.profiles.active=dev',
         '--app.property.intake.enabled=true',
+        "--app.property.intake.paper-path.enabled=$paperPath",
         '--app.property.direct-create.enabled=false',
         '--app.survey.media.upload-enabled=true',
         '--app.survey.checklist.submission-enabled=true',

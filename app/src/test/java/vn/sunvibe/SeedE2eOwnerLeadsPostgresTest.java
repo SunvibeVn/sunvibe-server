@@ -811,6 +811,115 @@ class SeedE2eOwnerLeadsPostgresTest {
 		assertEquals(SEEDED, printedCounts(third));
 	}
 
+	private static final String RECORD = "01JE2ERECORD00000000000001";
+	private static final String FOREIGN_RECORD = "01JE2ERECORD00000000000002";
+	private static final String FOREIGN_INTAKE = "01JE2EOTHERINTAKE000000001";
+	private static final String FOREIGN_PROOF = "01JE2EOTHERPROOF0000000001";
+
+	/** A landlord record with an invented name, and the history row of the lead that made it. */
+	private void insertRecord(String record, String phone, String lead, long historyId) {
+		Timestamp now = Timestamp.from(Instant.now());
+		jdbc.update("INSERT INTO landlord_parties (id, full_name, phone, state, created_by_user_id, name_by_user_id, phone_by_user_id,"
+				+ " created_at, updated_at) VALUES (?, 'Landlord Paper', ?, 'ACTIVE', ?, ?, ?, ?, ?)", record, phone, SALE_ID, SALE_ID,
+				SALE_ID, now, now);
+		insertRecordHistory(record, lead, historyId);
+	}
+
+	private void insertRecordHistory(String record, String lead, long historyId) {
+		jdbc.update("INSERT INTO landlord_party_history (id, party_id, type, actor_user_id, lead_id, occurred_at) VALUES (?, ?,"
+				+ " 'CREATED', ?, ?, ?)", historyId, record, SALE_ID, lead, Timestamp.from(Instant.now()));
+	}
+
+	/** An open intake of this lead with evidence of this record that nobody has checked. */
+	private void insertPaperIntake(String intake, String proof, String lead, String record) {
+		Timestamp now = Timestamp.from(Instant.now());
+		String checklist = "01JE2ECHECKLIST00000000099";
+		jdbc.update("INSERT INTO inventory_intakes (id, intake_no, lead_id, intent_cycle, status, source_checklist_id, source_sha256,"
+				+ " rental_scope, asset_type, ward_code, address_norm, selection, created_at, updated_at) VALUES (?, 1, ?, 1,"
+				+ " 'AWAITING_OWNER', ?, ?, 'WHOLE', 'HOUSE', ?, 'an hai', '[]', ?, ?)", intake, lead, checklist, "a".repeat(64), AN_HAI,
+				now, now);
+		jdbc.update("INSERT INTO inventory_owner_proofs (id, intake_id, lead_id, intent_cycle, checklist_id, scope_hash, owner_check,"
+				+ " party_id, party_stops, document_type, document_date, file_reference, name_on_document, typed_phone,"
+				+ " recorded_by_user_id, recorded_at) VALUES (?, ?, ?, 1, ?, ?, 'REQUIRED', ?, 0, 'TITLE_CERTIFICATE', DATE"
+				+ " '2020-05-04', 'HS-2026-00012', 'Landlord Paper', '+84900000000', ?, ?)", proof, intake, lead, checklist,
+				"c".repeat(64), record, SALE_ID, now);
+	}
+
+	private void deletePaperRows() {
+		jdbc.update("DELETE FROM inventory_owner_withdrawals WHERE lead_id = ? OR lead_id LIKE '01JE2EHEAD%'", FOREIGN_LEAD);
+		jdbc.update("DELETE FROM inventory_owner_proofs WHERE party_id IN (?, ?)", RECORD, FOREIGN_RECORD);
+		jdbc.update("DELETE FROM inventory_intakes WHERE id = ? OR lead_id LIKE '01JE2EHEAD%'", FOREIGN_INTAKE);
+		jdbc.update("DELETE FROM landlord_party_history WHERE party_id IN (?, ?)", RECORD, FOREIGN_RECORD);
+		jdbc.update("DELETE FROM landlord_parties WHERE id IN (?, ?)", RECORD, FOREIGN_RECORD);
+	}
+
+	/** property-create paper-owner spec 12.2: what a run on the paper path leaves on L15 goes with the next seed. */
+	@Test
+	void seed_twice_withARecord_leavesNone() throws Exception {
+		try {
+			seedAccounts();
+			assertEquals(0, runLeads("local").getExitCode());
+			String l15 = LEAD_IDS.get(14);
+			String intake = "01JE2EPAPERINTAKE000000015";
+			insertRecord(RECORD, "+84990000015", l15, 99000000000015L);
+			insertPaperIntake(intake, "01JE2EPAPERPROOF0000000015", l15, RECORD);
+			// A record of an earlier evidence: only its history still names the lead
+			insertRecord(FOREIGN_RECORD, "+84990000016", l15, 99000000000016L);
+			jdbc.update("INSERT INTO inventory_owner_withdrawals (id, intake_id, lead_id, told_on, channel, informant,"
+					+ " recorded_by_user_id, recorded_at) VALUES (99000000000017, ?, ?, DATE '2026-12-24', 'PHONE_CALL', 'LANDLORD', ?, ?)",
+					intake, l15, SALE_ID, Timestamp.from(Instant.now()));
+
+			ExecResult again = runLeads("local");
+
+			assertEquals(0, again.getExitCode(), "re-run after a paper intake failed: " + again.getStderr());
+			assertEquals(SEEDED, printedCounts(again));
+			for (String table : List.of("inventory_intakes", "inventory_owner_proofs", "inventory_owner_withdrawals",
+					"landlord_party_history")) {
+				assertEquals(0, count("SELECT count(*) FROM " + table + " WHERE lead_id = '" + l15 + "'"), table);
+			}
+			assertEquals(0, count("SELECT count(*) FROM landlord_parties WHERE id IN ('" + RECORD + "', '" + FOREIGN_RECORD + "')"));
+		} finally {
+			deletePaperRows();
+		}
+	}
+
+	/** A record that another lead uses, or that another lead made, stays as it is with its history. */
+	@Test
+	void seed_recordOfAnotherLead_stays() throws Exception {
+		try {
+			seedAccounts();
+			insertForeignRows();
+			assertEquals(0, runLeads("local").getExitCode());
+			String l15 = LEAD_IDS.get(14);
+			insertRecord(RECORD, "+84990000015", l15, 99000000000015L);
+			insertPaperIntake("01JE2EPAPERINTAKE000000015", "01JE2EPAPERPROOF0000000015", l15, RECORD);
+			insertPaperIntake(FOREIGN_INTAKE, FOREIGN_PROOF, FOREIGN_LEAD, RECORD);
+			insertRecord(FOREIGN_RECORD, "+84990000016", FOREIGN_LEAD, 99000000000016L);
+			insertRecordHistory(FOREIGN_RECORD, l15, 99000000000018L);
+			List<String> before = paperRowsOfAnotherLead();
+			assertEquals(7, before.size());
+
+			ExecResult again = runLeads("local");
+
+			assertEquals(0, again.getExitCode(), "re-run beside another lead's record failed: " + again.getStderr());
+			assertEquals(before, paperRowsOfAnotherLead());
+			assertEquals(0, count("SELECT count(*) FROM inventory_owner_proofs WHERE lead_id = '" + l15 + "'"));
+		} finally {
+			deletePaperRows();
+		}
+	}
+
+	private List<String> paperRowsOfAnotherLead() {
+		List<String> rows = new ArrayList<>();
+		for (String sql : List.of("SELECT t::text FROM landlord_parties t WHERE id IN (?, ?) ORDER BY id",
+				"SELECT t::text FROM landlord_party_history t WHERE party_id IN (?, ?) ORDER BY id")) {
+			rows.addAll(jdbc.queryForList(sql, String.class, RECORD, FOREIGN_RECORD));
+		}
+		rows.addAll(jdbc.queryForList("SELECT t::text FROM inventory_owner_proofs t WHERE id = ?", String.class, FOREIGN_PROOF));
+		rows.addAll(jdbc.queryForList("SELECT t::text FROM inventory_intakes t WHERE id = ?", String.class, FOREIGN_INTAKE));
+		return rows;
+	}
+
 	/**
 	 * brokerage-agreement E05-S2 spec S2-D16: what an agreement run leaves on L15 (the agreement, its version, its history
 	 * and access-log rows) goes with the next seed, so the agreement E2E test can run again; an agreement whose basis
