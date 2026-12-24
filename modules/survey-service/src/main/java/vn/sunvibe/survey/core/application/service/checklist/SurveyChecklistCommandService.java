@@ -62,6 +62,7 @@ import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDomainR
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistGroupDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistTakeoverDomainRepository;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -127,6 +128,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.ulids = ulids;
         this.snowflakes = snowflakes;
         this.saveTransaction = new TransactionTemplate(transactionManager);
+        this.saveTransaction.setTimeout(saveLocks.boundSeconds());
     }
 
     /**
@@ -253,24 +255,29 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     /**
      * Saves one group: one of the caller's saves is taken (SV-444), whatever becomes of it, and is in progress until this
      * returns; then the body is checked, which needs no connection; then one transaction for the save and its answer. A row
-     * that another transaction holds for too long ends it (SV-452): nothing is stored, and the client sends it again.
+     * that another transaction holds for too long ends it, and so does the bound of the whole transaction (SV-452):
+     * nothing is stored, and the client sends it again.
      */
     @Override
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public ChecklistView save(SurveyViewer viewer, SaveChecklistGroupCommand command) {
+        long[] begun = {System.nanoTime()};
         try (ChecklistSaveLimiter.Lease inProgress = saveLimiter.take(viewer.userId())) {
             CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
             return saveTransaction.execute(status -> {
+                // Without the wait for a connection
+                begun[0] = System.nanoTime();
                 saveLocks.boundWait();
                 return saveInTransaction(viewer, command, checked, now());
             });
         } catch (RuntimeException e) {
-            if (!saveLocks.isWaitEnded(e)) {
+            boolean waitEnded = saveLocks.isWaitEnded(e);
+            if (!waitEnded && !saveLocks.isBoundReached(e, Duration.ofNanos(System.nanoTime() - begun[0]))) {
                 throw e;
             }
             // Said here, so that a row held for long does not hide behind the 429
-            log.warn("A checklist save was refused: a row it needs was held for too long (correlationId={})",
-                    CorrelationId.current());
+            log.warn("A checklist save was refused: {} (correlationId={})", waitEnded
+                    ? "a row it needs was held for too long" : "it did not end in time", CorrelationId.current());
             throw ChecklistRateLimitedException.rowHeld();
         }
     }

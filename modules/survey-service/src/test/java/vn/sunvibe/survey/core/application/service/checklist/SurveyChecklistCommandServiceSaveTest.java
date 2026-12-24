@@ -2,6 +2,7 @@ package vn.sunvibe.survey.core.application.service.checklist;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
@@ -54,6 +55,7 @@ import vn.sunvibe.survey.core.domain.policy.checklist.CorrectedUnit;
 import vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
@@ -225,6 +227,22 @@ class SurveyChecklistCommandServiceSaveTest {
 
         assertEquals(2, refused.getRetryAfterSeconds());
         h.lockWaitEnded = false;
+        save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
+    }
+
+    /** SV-452: the bound of the whole save has the same answer. */
+    @Test
+    void save_notEndedInTime_isRefusedForLater_andTheSameSaveIsStoredAfterwards() {
+        start(SALE_A);
+        h.saveFailure = new QueryTimeoutException("cancelled");
+        h.boundReached = true;
+
+        ChecklistRateLimitedException refused = assertThrows(ChecklistRateLimitedException.class,
+                () -> save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null));
+
+        assertEquals(2, refused.getRetryAfterSeconds());
+        assertTrue(h.ranWhenItFailed.compareTo(Duration.ofSeconds(5)) < 0, "the time of the transaction");
+        h.boundReached = false;
         save(SALE_A, ChecklistGroup.DIMENSIONS, 0L, dimensions(SPACE_1), null);
     }
 

@@ -11,11 +11,15 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
@@ -55,7 +59,8 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 /**
  * How long a checklist group save waits for a row that another transaction holds (SV-452), with four seconds here:
  * over HTTP, the row held on another connection. PostgreSQL looks for a deadlock once, some time after a wait begins:
- * three seconds here, so that the test of a deadlock has the time to close the circle. Needs Docker.
+ * three seconds here, so that the test of a deadlock has the time to close the circle. The whole save has eight seconds,
+ * of which the last is rounded. Needs Docker.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -64,7 +69,8 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 			"spring.jpa.hibernate.ddl-auto=validate",
 			"app.security.rate-limit.enabled=false",
 			"spring.datasource.hikari.connection-init-sql=set deadlock_timeout = '3s'",
-			"app.survey.checklist.save-lock-wait=4s" })
+			"app.survey.checklist.save-lock-wait=4s",
+			"app.survey.checklist.save-bound=8s" })
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -90,6 +96,13 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		Held(String sql) {
 			this.sql = sql;
 		}
+
+		private Row of(Save save) {
+			return new Row(sql, this == LEAD ? save.leadId() : save.checklistId());
+		}
+	}
+
+	private record Row(String sql, String id) {
 	}
 
 	private record Save(String leadId, String checklistId, String group, long version, ObjectNode content,
@@ -238,6 +251,63 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		}
 	}
 
+	/** No wait reaches its own limit: four rows, each held three seconds longer than the one before. */
+	@Test
+	void save_rowsHeldInTurn_endsWithinItsBound() throws Exception {
+		Save save = save(Held.OWN_GROUP);
+
+		assertEndsWithinItsBound(save, List.of(Held.LEAD.of(save), Held.CHECKLIST.of(save), Held.IDENTIFICATION.of(save),
+				Held.OWN_GROUP.of(save)));
+	}
+
+	/** The photos of a removed space are locked by one statement, which waits for each of them. */
+	@Test
+	void save_photosHeldInTurn_endsWithinItsBound() throws Exception {
+		Save save = save(Held.MEDIA_SET);
+
+		assertEndsWithinItsBound(save, photosOfTheRemovedSpace(save, 4).stream().sorted()
+				.map(id -> new Row("select id from survey_media where id = ? for update", id)).toList());
+	}
+
+	private void assertEndsWithinItsBound(Save save, List<Row> rows) throws Exception {
+		JsonNode before = checklists.readOk(sale, save.checklistId()).body().path("groups");
+		int stored = storedRows(save);
+
+		whileHeldInTurn(rows, () -> {
+			long start = System.nanoTime();
+			Result refused = send(save);
+			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+			assertError(refused, 429, "RATE_LIMITED", null);
+			assertEquals("2", refused.header("Retry-After"));
+			assertTrue(millis >= 6_900 && millis < 11_000, "ended after " + millis + " ms");
+			await("a place is still taken", this::everyPlaceIsFree);
+		});
+
+		await("a connection is still in use", () -> pool.getHikariPoolMXBean().getActiveConnections() == 0);
+		assertEquals(stored, storedRows(save));
+		assertEquals(before, checklists.readOk(sale, save.checklistId()).body().path("groups"));
+		Result again = send(save);
+		assertEquals(200, again.status(), again.rawBody());
+	}
+
+	/** A statement that somebody else cancels is not the end of the bound. */
+	@Test
+	void save_cancelledByAnother_keepsItsAnswer() throws Exception {
+		Save save = save(Held.OWN_GROUP);
+
+		whileHeld(Held.OWN_GROUP, save, () -> {
+			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(() -> called(() -> send(save)));
+			awaitOneWaitsForALock();
+			jdbc.queryForList("select pg_cancel_backend(pid) from pg_stat_activity where wait_event_type = 'Lock'"
+					+ " and datname = current_database()");
+
+			assertError(sent.get(30, TimeUnit.SECONDS), 500, "INTERNAL_ERROR", null);
+		});
+
+		assertEquals(200, send(save).status());
+	}
+
 	/** Only the wait for a lock has this answer: a deadlock that the database ends keeps its own. */
 	@Test
 	void save_endedByTheDatabaseForADeadlock_keepsItsAnswer() throws Exception {
@@ -332,12 +402,47 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 	/** Runs it while a transaction on another connection holds the row. */
 	private void whileHeld(Held held, Save save, Work work) {
 		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-			jdbc.queryForList(held.sql, held == Held.LEAD ? save.leadId() : save.checklistId());
+			jdbc.queryForList(held.sql, held.of(save).id());
 			called(() -> {
 				work.run();
 				return null;
 			});
 		});
+	}
+
+	/** Runs it while each row is held by a transaction of its own: the first for three seconds, the second for six, ... */
+	private void whileHeldInTurn(List<Row> rows, Work work) throws Exception {
+		CountDownLatch held = new CountDownLatch(rows.size());
+		CompletableFuture<Long> begin = new CompletableFuture<>();
+		try (ExecutorService holders = Executors.newCachedThreadPool()) {
+			for (int i = 0; i < rows.size(); i++) {
+				Row row = rows.get(i);
+				long nanos = TimeUnit.SECONDS.toNanos(3L * (i + 1));
+				holders.execute(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+					jdbc.queryForList(row.sql(), row.id());
+					held.countDown();
+					long end = begin.join() + nanos;
+					while (System.nanoTime() < end) {
+						LockSupport.parkNanos(end - System.nanoTime());
+					}
+				}));
+			}
+			boolean all = held.await(20, TimeUnit.SECONDS);
+			begin.complete(System.nanoTime());
+			assertTrue(all, "a row is not held");
+			work.run();
+		}
+	}
+
+	/** Photos the caller uploaded to the space that the save removes. */
+	private List<String> photosOfTheRemovedSpace(Save save, int count) throws Exception {
+		List<String> ids = new MediaApiTestSupport(checklists, jdbc).insertPhotos(save.checklistId(), sale.userId(),
+				MediaApiTestSupport.Row.READY, count, Instant.now().minusSeconds(600), 1_000, save.checklistId());
+		String space = ChecklistApiTestSupport.input(checklists.readOk(sale, save.checklistId()).body(), "identification")
+				.path("spaces").path(1).path("spaceId").asString();
+		jdbc.update("update survey_media set space_id = ?, space_code_at_upload = 'P2', category = 'KITCHEN'"
+				+ " where checklist_id = ?", space, save.checklistId());
+		return ids;
 	}
 
 	private interface Work {

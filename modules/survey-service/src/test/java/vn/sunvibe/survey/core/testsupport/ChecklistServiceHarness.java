@@ -131,10 +131,26 @@ public final class ChecklistServiceHarness {
     public boolean submissionOn;
     /** When on, the transaction boundaries of a decision and of a group save go to the journal ({@code tx:begin}, {@code tx:commit}, ...). */
     public boolean journalTransactions;
-    /** Thrown when a save limits its lock waits, once; {@link #lockWaitEnded} says whether a lock was not free in time. */
+    /**
+     * Thrown when a save limits its lock waits, once; {@link #lockWaitEnded} says whether a lock was not free in time,
+     * {@link #boundReached} whether the save took too long.
+     */
     public RuntimeException saveFailure;
     public boolean lockWaitEnded;
+    public boolean boundReached;
+    public Duration ranWhenItFailed;
     private final ChecklistSaveLockPort saveLocks = new ChecklistSaveLockPort() {
+        @Override
+        public int boundSeconds() {
+            return 10;
+        }
+
+        @Override
+        public boolean isBoundReached(RuntimeException failure, Duration ran) {
+            ranWhenItFailed = ran;
+            return boundReached;
+        }
+
         @Override
         public void boundWait() {
             journalBoundary("lock-wait:bound");
