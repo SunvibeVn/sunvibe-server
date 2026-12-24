@@ -156,6 +156,32 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** A record that nothing accepted names any more takes the name of the next evidence, so whoever read it before reads again. */
+	@Test
+	void cancel_recordNoLongerUsed_checkerReadsAgain() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel Last Use", phone);
+		String record = partyOf(lead);
+		String typersLead = selectedHouse("Cancel Last Use Typer").leadId();
+		String typers = paperOwners().accepted(intakeId(typersLead), record, Instant.now().minusSeconds(3600));
+		TestUser typer = staff("Cancel Last Typer", "SALES_MANAGER");
+		jdbc.update("update landlord_parties set phone_by_user_id = ? where id = ?", typer.userId(), record);
+		jdbc.update("update inventory_owner_proofs set owner_check_by_user_id = ? where id = ?", typer.userId(), typers);
+		paperCancelled(manager, lead);
+		String third = selectedHouse("Cancel Last Use Third").leadId();
+		recorded(third, "Trần Văn Khác", phone);
+		JsonNode context = checkContextOk(admin, third);
+		assertEquals(NAME, context.path("nameAfterCheck").asString());
+
+		paperCancelled(manager, typersLead);
+
+		assertNothingStored(409, "CONCURRENT_MODIFICATION", third, () -> accept(admin, third, meeting(context)));
+		JsonNode readAgain = checkContextOk(admin, third);
+		assertEquals("Trần Văn Khác", readAgain.path("nameAfterCheck").asString());
+		SurveyApiTestSupport.ok(accept(admin, third, meeting(readAgain)));
+		assertEquals("Trần Văn Khác", party(record).get("full_name"));
+	}
+
 	/** Two flats, and the Sale chose the other one since: that acceptance is dead already, and the row goes on. */
 	@Test
 	void cancel_deadProof_rowUnchanged() throws Exception {

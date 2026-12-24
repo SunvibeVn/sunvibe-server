@@ -115,7 +115,8 @@ public class LandlordRecordSteps {
     void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
         Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        store(party, party.verificationReadAgain(proofs.firstCheckNotBy(party.getId().getValue(), notByThem).orElse(null), now));
+        String id = party.getId().getValue();
+        store(party, party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null), proofs.acceptanceCounts(id), now));
         recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTANCE_CANCELLED, cancelled, basis, null, userId, now);
     }
 

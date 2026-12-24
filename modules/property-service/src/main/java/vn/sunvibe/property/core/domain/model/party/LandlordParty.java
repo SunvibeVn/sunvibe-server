@@ -148,12 +148,14 @@ public final class LandlordParty {
 
     /**
      * After a cancellation the verification is read again from the acceptances that remain (property-create paper-owner spec
-     * 4.4). The same instance when it stays.
+     * 4.4). The same instance when it stays and the record is still used. One that no longer is has a new version either way:
+     * the next acceptance may rename it, so a checker who read it before has to read it again.
      *
      * @param firstCountingCheckOrNull the earliest acceptance that verifies this contact; null when none does
+     * @param stillUsed                whether an acceptance that counts names it, also one that verifies nothing
      */
-    public LandlordParty verificationReadAgain(Instant firstCountingCheckOrNull, Instant now) {
-        return Objects.equals(checkedAt, firstCountingCheckOrNull) ? this
+    public LandlordParty verificationReadAgain(Instant firstCountingCheckOrNull, boolean stillUsed, Instant now) {
+        return stillUsed && Objects.equals(checkedAt, firstCountingCheckOrNull) ? this
                 : withCheck(fullName, state, firstCountingCheckOrNull, nameByUserId, now);
     }
 

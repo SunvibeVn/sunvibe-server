@@ -212,7 +212,7 @@ class LandlordPartyTest {
 
     @Test
     void verificationReadAgain_none_clears() {
-        LandlordParty cleared = inUse(NOW, null).verificationReadAgain(null, LATER);
+        LandlordParty cleared = inUse(NOW, null).verificationReadAgain(null, true, LATER);
 
         assertNull(cleared.getCheckedAt());
         assertEquals(3L, cleared.getVersion());
@@ -226,8 +226,19 @@ class LandlordPartyTest {
     void verificationReadAgain_anotherOrTheSame() {
         LandlordParty party = inUse(NOW, null);
 
-        assertEquals(NOW.plusSeconds(5), party.verificationReadAgain(NOW.plusSeconds(5), LATER).getCheckedAt());
-        assertSame(party, party.verificationReadAgain(NOW, LATER));
+        assertEquals(NOW.plusSeconds(5), party.verificationReadAgain(NOW.plusSeconds(5), true, LATER).getCheckedAt());
+        assertSame(party, party.verificationReadAgain(NOW, true, LATER));
+    }
+
+    /** The next acceptance may rename it, so a checker who read it before must not meet the version they read. */
+    @Test
+    void verificationReadAgain_noLongerUsed_newVersion() {
+        LandlordParty unused = inUse(null, null).verificationReadAgain(null, false, LATER);
+
+        assertNull(unused.getCheckedAt());
+        assertEquals(3L, unused.getVersion());
+        assertEquals(LATER, unused.getUpdatedAt());
+        assertEquals(NAME, unused.getFullName());
     }
 
     private static LandlordParty inUse(Instant checkedAt, Instant recheckSince) {
