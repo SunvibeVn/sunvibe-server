@@ -32,6 +32,7 @@ public record LeadActivityResponse(
         String toAssigneeName,
         @Schema(nullable = true) String note,
         @Schema(nullable = true) Instant nextActionAt,
+        @Schema(nullable = true, description = "The call-back time this entry ended") Instant completedNextActionAt,
         Instant occurredAt,
         @Schema(description = "The survey appointment (survey types) or survey checklist (checklist types) the entry "
                 + "concerns; null when none", nullable = true)

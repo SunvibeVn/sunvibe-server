@@ -84,12 +84,15 @@ public class OwnerLeadController {
     /**
      * GET /api/v1/staff/owner-leads
      * <p>
-     * One page of the queue, newest first. Listing is not recorded in the access log.
+     * One page of the queue, overdue next actions first, then newest first. Listing is not recorded in the access log.
      */
     @GetMapping
     @Operation(summary = "List owner leads (SALE, SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
             description = "scope=mine (default): leads assigned to the caller; unassigned: status NEW; all: every "
-                    + "lead. A SALE may only use mine. The items hold no phone, email, address or coordinates.")
+                    + "lead. A SALE may only use mine. First come the leads whose nextActionAt is now or earlier, the "
+                    + "longest overdue first, then all others, newest first; ties by id, descending. Each request "
+                    + "compares with its own time, so a lead can move to the front between two pages. The items "
+                    + "hold no phone, email, address or coordinates.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "One page of leads",
                     content = @Content(schema = @Schema(implementation = LeadPageResponse.class))),
@@ -272,12 +275,14 @@ public class OwnerLeadController {
             + "ADMIN, SUPER_ADMIN)",
             description = "Closing (DUPLICATE, REJECTED, WITHDRAWN) needs a reason; DUPLICATE also needs "
                     + "duplicateOfLeadId, a lead the caller can see. A lead that another lead names as its original "
-                    + "cannot become DUPLICATE (409 INVALID_STATE_TRANSITION).")
+                    + "cannot become DUPLICATE (409 INVALID_STATE_TRANSITION). completedNextActionAt ends the "
+                    + "lead's next action when it is still at that time; closing ends it in any case.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The lead after the change",
                     content = @Content(schema = @Schema(implementation = OwnerLeadSummaryResponse.class))),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on toStatus, expectedVersion, "
-                    + "reason, duplicateOfLeadId or note; MALFORMED_REQUEST",
+                    + "reason, duplicateOfLeadId, note, nextActionAt or completedNextActionAt (also when sent with "
+                    + "nextActionAt, checked before the lead); MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -370,13 +375,15 @@ public class OwnerLeadController {
     /**
      * POST /api/v1/staff/owner-leads/{leadId}/activities
      * <p>
-     * Record a note, optionally with the next action time (acquisition-owner-lead-queue BR-8). With an Idempotency-Key,
+     * Record a note, optionally with the next action time (acquisition-owner-lead-queue BR-8) or the one it ends
+     * (acquisition-owner-lead-queue-ui DS-D4). With an Idempotency-Key,
      * a note sent again is answered with the first one (SV-245).
      */
     @PostMapping("/{leadId}/activities")
     @Operation(summary = "Add a note to an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, "
             + "SUPER_ADMIN)",
-            description = "A note with nextActionAt also updates the lead (new version); without it the lead "
+            description = "A note with nextActionAt also updates the lead (new version), and so does one whose "
+                    + "completedNextActionAt is still the lead's next action time, which it ends; otherwise the lead "
                     + "row is unchanged. A client that may send a note again sends an Idempotency-Key: the same key "
                     + "and body from the same user within 24 hours save nothing more and return the first entry, with "
                     + "the lead as it is now and the header Idempotent-Replayed: true. Without the key every call "
@@ -388,8 +395,9 @@ public class OwnerLeadController {
                             + "of an earlier request is returned", schema = @Schema(type = "string",
                             allowableValues = "true")),
                     content = @Content(schema = @Schema(implementation = LeadNoteResponse.class))),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on note, nextActionAt "
-                    + "or Idempotency-Key; MALFORMED_REQUEST",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on note, nextActionAt, "
+                    + "completedNextActionAt (also when sent with nextActionAt, checked before the lead) or "
+                    + "Idempotency-Key; MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -402,7 +410,7 @@ public class OwnerLeadController {
                     + "saved at the same time, or an earlier sending by the caller with the same key is still "
                     + "running: send it again with the same key, a new key could save the note twice; or "
                     + "IDEMPOTENCY_KEY_REUSED (no field): the caller used the key within "
-                    + "24 hours for another lead, note or nextActionAt",
+                    + "24 hours for another lead, note, nextActionAt or completedNextActionAt",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<LeadNoteResponse> addNote(@PathVariable("leadId") String leadId,

@@ -46,7 +46,13 @@ public record ChangeLeadStatusRequest(
         @StorableInstant(message = "Next action time must be from 1970-01-01T00:00:00Z to the end of year 9999.")
         @Schema(description = "Optional; when the next action on the lead is due, from 1970-01-01T00:00:00Z to the "
                 + "end of year 9999")
-        Instant nextActionAt) {
+        Instant nextActionAt,
+
+        @StorableInstant(message = "Ended next action time must be from 1970-01-01T00:00:00Z to the end of year 9999.")
+        @Schema(description = "Optional; the call-back time this entry ends; the lead keeps another one it has by now. "
+                + "Not together with nextActionAt, also when closing; alone it is ignored on a closing change. From "
+                + "1970-01-01T00:00:00Z to the end of year 9999")
+        Instant completedNextActionAt) {
 
     /** Reason and note are staff text: never print them. */
     @Override

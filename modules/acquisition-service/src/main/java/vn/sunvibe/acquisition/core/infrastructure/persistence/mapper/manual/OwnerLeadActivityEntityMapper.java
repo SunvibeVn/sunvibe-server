@@ -30,6 +30,7 @@ public class OwnerLeadActivityEntityMapper {
                 entity.getToAssigneeId(),
                 entity.getNote(),
                 entity.getNextActionAt(),
+                entity.getCompletedNextActionAt(),
                 entity.getOccurredAt(),
                 entity.getReferenceId(),
                 entity.getReferenceNo(),
@@ -54,6 +55,7 @@ public class OwnerLeadActivityEntityMapper {
                 .toAssigneeId(domain.getToAssigneeId())
                 .note(domain.getNote())
                 .nextActionAt(domain.getNextActionAt())
+                .completedNextActionAt(domain.getCompletedNextActionAt())
                 .occurredAt(domain.getOccurredAt())
                 .referenceId(domain.getReferenceId())
                 .referenceNo(domain.getReferenceNo())
