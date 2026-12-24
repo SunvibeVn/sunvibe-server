@@ -51,6 +51,7 @@ import vn.sunvibe.survey.core.domain.policy.checklist.CorrectedUnit;
 import vn.sunvibe.survey.core.testsupport.ChecklistServiceHarness;
 
 import java.math.BigDecimal;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -115,6 +116,74 @@ class SurveyChecklistCommandServiceSaveTest {
         assertPaths(() -> save(SALE_B, ChecklistGroup.IDENTIFICATION, 0L, g1, null),
                 "content.observedAddress.value.wardCode");
         assertEquals(List.of(), h.securityEvents.all());
+    }
+
+    /** The rules that need the body alone run before the transaction, so none is open while a body is checked. */
+    @Test
+    void save_refusedBody_beginsNoTransaction() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+        DimensionsContent bad = new DimensionsContent(List.of(new DimensionsSpace("bad", SourcedField.unknown(),
+                SourcedField.unknown(), SourcedField.unknown(), SourcedField.unknown(), null)));
+
+        assertPaths(() -> h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(),
+                ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, bad)), "content.spaces.0.spaceId");
+        assertPaths(() -> h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(),
+                ChecklistGroup.DIMENSIONS, 0L, Map.of(), null, null)), "content");
+
+        assertEquals(List.of(), h.journal);
+    }
+
+    /** The entries of a body are read for the check before the transaction begins, and stored within it. */
+    @Test
+    void save_bodyIsCheckedBeforeTheTransaction_andStoredWithinIt() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+        List<DimensionsSpace> spaces = new AbstractList<>() {
+            @Override
+            public DimensionsSpace get(int index) {
+                h.journal.add("body:read");
+                return dimensions(SPACE_1).spaces().get(index);
+            }
+
+            @Override
+            public int size() {
+                return 1;
+            }
+        };
+
+        h.commandsAsBean.save(own(SALE_A), new SaveChecklistGroupCommand(id(), ChecklistGroup.DIMENSIONS, 0L, Map.of(),
+                null, new DimensionsContent(spaces)));
+
+        List<String> journal = h.journal;
+        int begin = journal.indexOf("tx:begin");
+        assertTrue(journal.indexOf("body:read") >= 0 && journal.lastIndexOf("body:read") < begin, journal.toString());
+        assertEquals(1, journal.stream().filter("tx:begin"::equals).count(), journal.toString());
+        assertTrue(begin < journal.indexOf("lead:activity:CHECKLIST_SAVED"), journal.toString());
+        assertEquals(journal.size() - 1, journal.indexOf("tx:commit"), journal.toString());
+    }
+
+    /** The catalog is asked within the transaction; its refusals stand in one answer with those of the body. */
+    @Test
+    void save_identification_catalogRefusalJoinsThoseOfTheBody() {
+        start(SALE_A);
+        h.journalTransactions = true;
+        h.journal.clear();
+        IdentificationContent placed = withAddress(new ObservedLocation("12 Bạch Đằng", "48", "99999", null, null));
+        IdentificationContent g1 = new IdentificationContent(placed.observedAddress(), "x".repeat(2001),
+                placed.propertyType(), placed.fit(), placed.rentalScope(), placed.spaces(), placed.otherPartsNote(),
+                "x".repeat(2001));
+
+        ChecklistValidationException refused = assertThrows(ChecklistValidationException.class,
+                () -> h.commands.save(own(SALE_A), new SaveChecklistGroupCommand(id(), ChecklistGroup.IDENTIFICATION, null,
+                        Map.of(), new CorrectionInput(" ", new BasisInput(today(), "Chủ nhà xác nhận")), g1)));
+
+        List<String> paths = refused.violations().stream().map(Violation::path).toList();
+        assertEquals(List.of("expectedVersion", "content.differenceNote", "content.generalNote", "correction.reason",
+                "content.observedAddress.value.wardCode"), paths);
+        assertEquals("tx:begin", h.journal.get(0), h.journal.toString());
     }
 
     /** spec 5.5: rules that need stored data never answer before the 404. */
