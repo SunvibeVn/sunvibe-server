@@ -8,6 +8,7 @@ import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
@@ -42,13 +43,13 @@ public class IntakeDisputes {
 
     /**
      * brokerage-agreement BR-3 (c), E-15 (SV-215): a SAME_ASSET decision that names the property, directly or as a COMPLETED
-     * winner's result, showed another owner: its waiting intake has a checked proof of an account other than the
-     * property's owner that was in force when the manager ruled or was confirmed after ({@link CasePolicy#showsAnotherOwner}).
+     * winner's result, showed another owner: its waiting intake has an accepted proof of an owner other than the
+     * property's that was in force when the manager ruled or was confirmed after ({@link CasePolicy#showsAnotherOwner}).
      * An OPEN case, the property owner's own proofs and a proof that died before the decision do not count; a proof that
      * counted keeps counting after it dies, until a separate flow exists. Read from the stored cases and proofs.
      */
-    public boolean ownerDisputed(String propertyId, String ownerIdOrNull) {
-        return ownerDisputedOf(casesNaming(propertyId), intakes::findById, proofs::findByLeadId, ownerIdOrNull);
+    public boolean ownerDisputed(String propertyId, OwnerRef ownerOrNull) {
+        return ownerDisputedOf(casesNaming(propertyId), intakes::findById, proofs::findByLeadId, ownerOrNull);
     }
 
     /**
@@ -91,14 +92,14 @@ public class IntakeDisputes {
      * decided SAME_ASSET case only.
      */
     static boolean ownerDisputedOf(List<DuplicateCase> casesNaming, Function<String, Optional<InventoryIntake>> intakeById,
-                                   Function<String, List<OwnerProof>> proofsOfLead, String ownerIdOrNull) {
+                                   Function<String, List<OwnerProof>> proofsOfLead, OwnerRef ownerOrNull) {
         for (DuplicateCase row : casesNaming) {
             if (row.getStatus() != CaseStatus.DECIDED || row.getOutcome() != CaseOutcome.SAME_ASSET) {
                 continue;
             }
             List<OwnerProof> ofWaitingLead = intakeById.apply(CasePolicy.waitingIntake(row))
                     .map(waiting -> proofsOfLead.apply(waiting.getLeadId())).orElse(List.of());
-            if (CasePolicy.showsAnotherOwner(row, ofWaitingLead, ownerIdOrNull)) {
+            if (CasePolicy.showsAnotherOwner(row, ofWaitingLead, ownerOrNull)) {
                 return true;
             }
         }

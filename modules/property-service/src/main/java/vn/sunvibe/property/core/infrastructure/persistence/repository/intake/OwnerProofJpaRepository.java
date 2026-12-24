@@ -21,11 +21,16 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
 
     Optional<OwnerProofEntity> findByRequestId(String requestId);
 
-    List<OwnerProofEntity> findByLeadIdOrderByConfirmedAtAscIdAsc(String leadId);
+    /** Evidence on paper is placed by the time it was recorded: it has no confirmation time until it is accepted. */
+    @Query("select p from OwnerProofEntity p where p.leadId = :leadId order by coalesce(p.recordedAt, p.confirmedAt), p.id")
+    List<OwnerProofEntity> findByLeadId(@Param("leadId") String leadId);
 
     List<OwnerProofEntity> findByIdIn(Collection<String> ids);
 
-    List<OwnerProofEntity> findByLeadIdInOrderByLeadIdAscConfirmedAtAscIdAsc(Collection<String> leadIds);
+    @Query("select p from OwnerProofEntity p where p.leadId in :leadIds"
+            + " and p.ownerCheck = vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.DONE and p.cancelledAt is null"
+            + " order by p.leadId, coalesce(p.recordedAt, p.confirmedAt), p.id")
+    List<OwnerProofEntity> findAcceptedByLeadIds(@Param("leadIds") Collection<String> leadIds);
 
     List<OwnerProofEntity> findByUserIdOrderByConfirmedAtAscIdAsc(String userId);
 

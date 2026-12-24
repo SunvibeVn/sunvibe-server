@@ -90,7 +90,8 @@ public record IntakeBlockView(
     @Schema(name = "IntakeReadiness")
     public record Readiness(@Schema(allowableValues = {"NONE", "USABLE", "SUSPENDED", "ENDED"}) String state,
                             @ArraySchema(schema = @Schema(allowableValues = {"LEAD_ON_HOLD", "EVIDENCE_HELD", "OWNER_NOT_CONFIRMED",
-                                    "OWNER_NOT_ELIGIBLE", "RESTRICTED", "DUPLICATE", "REJECTED", "WITHDRAWN", "REQUALIFIED",
+                                    "OWNER_NOT_ELIGIBLE", "OWNER_RECHECK_REQUIRED", "RESTRICTED",
+                                    "DUPLICATE", "REJECTED", "WITHDRAWN", "REQUALIFIED",
                                     "INTENT_CHANGED", "EVIDENCE_GONE"})) List<String> reasons,
                             @Schema(nullable = true, description = "Null with no result") String sourceRevisionId,
                             List<ReadinessUnit> units,

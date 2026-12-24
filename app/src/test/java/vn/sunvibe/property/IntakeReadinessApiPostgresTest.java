@@ -280,6 +280,43 @@ class IntakeReadinessApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("NONE", block.path("ownerState").asString());
 	}
 
+	private void requestExpired(String requestId) {
+		jdbc.update("update inventory_owner_requests set expires_at = ? where id = ?",
+				java.sql.Timestamp.from(Instant.now().minusSeconds(60)), requestId);
+	}
+
+	/**
+	 * Pin (property-create paper-owner): an expired request leaves the row at DRAFT also while an account's proof that no longer
+	 * counts is on the row, neither withdrawn nor voided.
+	 */
+	@Test
+	void expiredRequest_accountProofInForceButDead_readsDraft() throws Exception {
+		Passed passed = house(unique("Khoa Again"));
+		TestUser owner = owner();
+		checked(passed, owner);
+		lockAndUnlock(owner);
+		Issued again = issued(passed.leadId(), address(owner));
+		assertEquals("AWAITING_OWNER", blockOk(sale, passed.leadId()).path("status").asString());
+
+		requestExpired(again.requestId());
+
+		assertEquals(1, count("select count(*) from inventory_owner_proofs where lead_id = ? and withdrawn_at is null"
+				+ " and voided_at is null", passed.leadId()));
+		assertEquals("AWAITING_OWNER", intakeRow(passed.leadId()).get("status"));
+		assertEquals("DRAFT", blockOk(sale, passed.leadId()).path("status").asString());
+	}
+
+	/** Pin (property-create paper-owner): the end of a request that was already answered moves no confirmed row. */
+	@Test
+	void expiredConsumedRequest_confirmedRow_staysConfirmed() throws Exception {
+		Passed passed = house(unique("Consumed"));
+		Issued issued = checked(passed, owner());
+
+		requestExpired(issued.requestId());
+
+		assertEquals("OWNER_CONFIRMED", blockOk(sale, passed.leadId()).path("status").asString());
+	}
+
 	@Test
 	void lockUnlock_completed_ownerNotConfirmed() throws Exception {
 		Done done = done();
@@ -401,6 +438,35 @@ class IntakeReadinessApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("CASE_OPEN", blockOk(sale, rival.leadId()).path("status").asString());
 
 		assertRefused(409, "INTAKE_DISPUTED", restore(sale, done.leadId()));
+	}
+
+	/**
+	 * Pin (property-create paper-owner): a decided case whose two sides name two accounts keeps the result from coming back.
+	 */
+	@Test
+	void restore_caseNamesTwoUsers_409() throws Exception {
+		Done done = done();
+		String oldProof = proofIdOf(done.leadId());
+		withdrawn(done);
+		reproved(done);
+		String propertyId = done.result().path("propertyId").asString();
+		String street = jdbc.queryForObject("select street from properties where id = ?", String.class, propertyId);
+		Passed rival = house(street);
+		checked(rival, owner());
+		SurveyApiTestSupport.ok(createTarget(rival.leadId(), null));
+		assertEquals("CASE_OPEN", blockOk(sale, rival.leadId()).path("status").asString());
+		Map<String, Object> decision = new LinkedHashMap<>();
+		decision.put("outcome", "SAME_ASSET");
+		decision.put("basis", "Checked both files");
+		decision.put("expectedVersion", 0);
+		SurveyApiTestSupport.ok(api.post(manager, CASES + "/" + jdbc.queryForObject(
+				"select id from inventory_duplicate_cases where candidate_property_id = ?", String.class, propertyId) + "/decision",
+				decision));
+		assertEquals("WAITING", blockOk(sale, rival.leadId()).path("caseState").asString());
+
+		assertRefused(409, "INTAKE_DISPUTED", restore(sale, done.leadId()));
+
+		assertEquals(oldProof, intakeRow(done.leadId()).get("proof_id"));
 	}
 
 	/** Review focus 4: restoration waits for the resume and the new check, and never picks up the old proof. */

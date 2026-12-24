@@ -82,13 +82,16 @@ public class OwnerRequestService implements OwnerRequestUseCase {
         return new IssuedRequest(id, code, expiresAt);
     }
 
-    /** property-create intake spec 4.2: DRAFT, AWAITING_OWNER, or a result whose owner proof no longer stands. */
+    /**
+     * property-create intake spec 4.2: DRAFT, AWAITING_OWNER, or a result whose owner proof no longer stands. A row that stands
+     * on evidence on paper asks no account.
+     */
     private void requireState(IntakeState state) {
         IntakeStatus effective = state.effectiveOrNull();
         boolean open = effective == IntakeStatus.DRAFT || effective == IntakeStatus.AWAITING_OWNER;
         boolean unconfirmedResult = effective == IntakeStatus.COMPLETED
                 && readiness.result(state).reasons().contains(ReadinessReason.OWNER_NOT_CONFIRMED);
-        if (!open && !unconfirmedResult) {
+        if (state.onPaper() || !open && !unconfirmedResult) {
             throw new IntakeRefusedException(IntakeError.INTAKE_STATE);
         }
     }

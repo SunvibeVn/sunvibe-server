@@ -23282,7 +23282,7 @@
             "type" : "array",
             "items" : {
               "type" : "string",
-              "enum" : [ "LEAD_ON_HOLD", "EVIDENCE_HELD", "OWNER_NOT_CONFIRMED", "OWNER_NOT_ELIGIBLE", "RESTRICTED", "DUPLICATE", "REJECTED", "WITHDRAWN", "REQUALIFIED", "INTENT_CHANGED", "EVIDENCE_GONE" ]
+              "enum" : [ "LEAD_ON_HOLD", "EVIDENCE_HELD", "OWNER_NOT_CONFIRMED", "OWNER_NOT_ELIGIBLE", "OWNER_RECHECK_REQUIRED", "RESTRICTED", "DUPLICATE", "REJECTED", "WITHDRAWN", "REQUALIFIED", "INTENT_CHANGED", "EVIDENCE_GONE" ]
             }
           },
           "sourceRevisionId" : {
@@ -23455,7 +23455,7 @@
           },
           "ownerMatches" : {
             "type" : [ "boolean", "null" ],
-            "description" : "Null with no checked proof"
+            "description" : "Null when one of the two owners is not known"
           },
           "units" : {
             "type" : "array",

@@ -1,0 +1,152 @@
+package vn.sunvibe.property;
+
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import vn.sunvibe.property.core.domain.model.intake.ScopeHash;
+import vn.sunvibe.shared.generator.id.IdGenerator;
+
+/**
+ * Homes of landlord records and their evidence on paper, written by SQL as the commands of a later slice will write them
+ * (property-create paper-owner spec 4.3, 4.4); the CHECKs of the schema keep the rows honest. Times come from the caller or
+ * from this JVM, never from the database.
+ */
+final class PaperOwnerFixture {
+
+	/** The version of the questions a checker asks. */
+	private static final String QUESTIONS = "paper-check-2026-12";
+	private static final String OPEN = "('DRAFT', 'AWAITING_OWNER', 'OWNER_CONFIRMED', 'CASE_OPEN')";
+
+	private final JdbcTemplate jdbc;
+	private final IdGenerator<String> ids;
+	private final String recorderId;
+	private final String checkerId;
+	private final Set<String> records;
+
+	/** @param records receives every record made here, for the clean-up of the class */
+	PaperOwnerFixture(JdbcTemplate jdbc, IdGenerator<String> ids, String recorderId, String checkerId, Set<String> records) {
+		this.jdbc = jdbc;
+		this.ids = ids;
+		this.recorderId = recorderId;
+		this.checkerId = checkerId;
+		this.records = records;
+	}
+
+	/** A record in use: ACTIVE, its contact checked, no stop yet. */
+	String record(String phone) {
+		String id = ids.generateId();
+		Timestamp now = Timestamp.from(Instant.now());
+		jdbc.update("insert into landlord_parties (id, full_name, phone, state, checked_at, created_by_user_id, name_by_user_id,"
+						+ " phone_by_user_id, created_at, updated_at) values (?, 'Record Holder', ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)", id,
+				phone, now, recorderId, recorderId, recorderId, now, now);
+		records.add(id);
+		return id;
+	}
+
+	/**
+	 * The account result of this lead becomes the record's: the home names no user, its OWNER row names the record, and the
+	 * result names accepted evidence in place of the account's proof. Answers the id of that evidence.
+	 */
+	String paperResult(String leadId, String partyId, Instant calledAt) {
+		Map<String, Object> row = jdbc.queryForMap("select id, result_property_id from inventory_intakes where lead_id = ?"
+				+ " and status = 'COMPLETED' order by intake_no desc limit 1", leadId);
+		String intakeId = (String) row.get("id");
+		String propertyId = (String) row.get("result_property_id");
+		jdbc.update("update properties set owner_id = null where id = ?", propertyId);
+		jdbc.update("update property_ownerships set user_id = null, party_id = ?, verification_state = 'VERIFIED'"
+				+ " where property_id = ? and relation_type = 'OWNER'", partyId, propertyId);
+		String proofId = accepted(intakeId, partyId, calledAt);
+		jdbc.update("update inventory_intakes set proof_id = ? where id = ?", proofId, intakeId);
+		return proofId;
+	}
+
+	/**
+	 * Evidence of this record on the row, accepted after a call at this time. The proof in force is voided first; an open row
+	 * becomes OWNER_CONFIRMED, a completed one keeps the proof it names, as before a restoration.
+	 */
+	String accepted(String intakeId, String partyId, Instant calledAt) {
+		String proofId = evidence(intakeId, partyId, calledAt.minusSeconds(3600), null, null);
+		jdbc.update("update inventory_owner_proofs set owner_check = 'DONE', confirmed_at = ?, statement_version = ?,"
+						+ " check_method = 'CALL', numbers_used = 'LEAD_PHONE,LANDLORD_PHONE', lead_sent_by = 'LANDLORD',"
+						+ " owner_check_by_user_id = ?, owner_check_basis = 'Called both numbers', owner_check_at = ?,"
+						+ " typed_cleared_at = null where id = ?", Timestamp.from(calledAt), QUESTIONS, checkerId,
+				Timestamp.from(calledAt.plusSeconds(60)), proofId);
+		moveOpenRow(intakeId, "OWNER_CONFIRMED");
+		return proofId;
+	}
+
+	/** The same, not checked yet; an open row becomes AWAITING_OWNER. */
+	String waiting(String intakeId, String partyId) {
+		String proofId = evidence(intakeId, partyId, Instant.now(), "Record Holder", "+84990000000");
+		moveOpenRow(intakeId, "AWAITING_OWNER");
+		return proofId;
+	}
+
+	void withdraw(String proofId, Instant at) {
+		jdbc.update("update inventory_owner_proofs set withdrawn_at = ? where id = ?", Timestamp.from(at), proofId);
+	}
+
+	/** The acceptance is cancelled: it never counts again. */
+	void cancel(String proofId, Instant at) {
+		jdbc.update("update inventory_owner_proofs set cancelled_at = ?, cancelled_by_user_id = ?, cancel_basis = 'Wrong person',"
+						+ " voided_at = coalesce(voided_at, ?) where id = ?", Timestamp.from(at), checkerId, Timestamp.from(at),
+				proofId);
+	}
+
+	/** The evidence is corrected: this one is over, as the command leaves it. */
+	void correct(String proofId, Instant at) {
+		jdbc.update("update inventory_owner_proofs set corrected_at = ?, voided_at = coalesce(voided_at, ?) where id = ?",
+				Timestamp.from(at), Timestamp.from(at), proofId);
+	}
+
+	/** The landlord stops everything. */
+	void stopAll(String partyId) {
+		jdbc.update("update landlord_parties set state = 'STOPPED', stops = stops + 1 where id = ?", partyId);
+	}
+
+	/** The record is in use again; what was accepted before the stop stays dead by its count. */
+	void active(String partyId) {
+		jdbc.update("update landlord_parties set state = 'ACTIVE' where id = ?", partyId);
+	}
+
+	void recheck(String partyId, Instant sinceOrNull) {
+		jdbc.update("update landlord_parties set recheck_since = ? where id = ?",
+				sinceOrNull == null ? null : Timestamp.from(sinceOrNull), partyId);
+	}
+
+	/** A released phone is a recheck, then a phone of null. */
+	void phone(String partyId, String phoneOrNull) {
+		jdbc.update("update landlord_parties set phone = ? where id = ?", phoneOrNull, partyId);
+	}
+
+	private String evidence(String intakeId, String partyId, Instant recordedAt, String nameOrNull, String phoneOrNull) {
+		jdbc.update("update inventory_owner_proofs set voided_at = ?, phrase_hash = null where intake_id = ? and withdrawn_at is null"
+				+ " and voided_at is null", Timestamp.from(Instant.now()), intakeId);
+		Map<String, Object> row = jdbc.queryForMap("select lead_id, intent_cycle, source_checklist_id from inventory_intakes"
+				+ " where id = ?", intakeId);
+		List<String> spaceIds = jdbc.queryForList("select space ->> 'spaceId' from inventory_intakes i,"
+				+ " jsonb_array_elements(i.selection::jsonb) space where i.id = ?", String.class, intakeId);
+		String id = ids.generateId();
+		jdbc.update("insert into inventory_owner_proofs (id, intake_id, lead_id, intent_cycle, checklist_id, scope_hash,"
+						+ " owner_check, phrase_failed_attempts, party_id, party_stops, document_type, document_date, file_reference,"
+						+ " name_on_document, typed_phone, recorded_by_user_id, recorded_at, typed_cleared_at) values (?, ?, ?, ?, ?, ?,"
+						+ " 'REQUIRED', 0, ?, (select stops from landlord_parties where id = ?), 'TITLE_CERTIFICATE', ?, ?, ?, ?, ?, ?,"
+						+ " ?)", id, intakeId, row.get("lead_id"), row.get("intent_cycle"), row.get("source_checklist_id"),
+				ScopeHash.of(spaceIds), partyId, partyId, Date.valueOf(LocalDate.of(2020, 5, 4)),
+				String.format("HS-2026-%05d", IntakeApiTestBase.SEQUENCE.incrementAndGet() % 100000), nameOrNull, phoneOrNull,
+				recorderId, Timestamp.from(recordedAt), nameOrNull == null ? Timestamp.from(recordedAt) : null);
+		return id;
+	}
+
+	private void moveOpenRow(String intakeId, String status) {
+		jdbc.update("update inventory_intakes set status = ?, version = version + 1 where id = ? and status in " + OPEN, status,
+				intakeId);
+	}
+}

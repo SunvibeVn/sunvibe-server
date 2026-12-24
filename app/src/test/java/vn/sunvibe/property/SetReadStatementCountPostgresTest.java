@@ -3,6 +3,8 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerAccountUseCase;
@@ -55,6 +58,18 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	 * cases of the COMPLETED results 1, waiting and ruled intakes 1, proofs of the waiting leads 1.
 	 */
 	private static final long READ_1 = 22;
+	/**
+	 * Read 1 where no decided case names a property of the set and no source is marked: the waiting intakes, the proofs of
+	 * their leads and the requalifications have no row to read, so their three statements are not issued.
+	 */
+	private static final long READ_1_UNDISPUTED = 19;
+	/**
+	 * A chunk with a home of a landlord record (property-create paper-owner spec 7.5): the records 1, their staff phones 1, and
+	 * the evidence of the leads on those homes 1, which shares its statement with the proofs of the waiting leads.
+	 */
+	private static final long RECORDS = 3;
+	/** A decided case: its waiting intakes 1, the proofs of their leads 1. */
+	private static final long DECIDED_CASE = 2;
 	/** Read 1b: properties 1, holdings 1. */
 	private static final long READ_1B = 2;
 	/** Read 2: checklists 1, evidence 1, media 1, media variants 1, requalifications 1. */
@@ -246,6 +261,125 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		assertEquals(40, answer.get().size());
 		assertEquals(READ_1, one);
 		assertEquals(READ_1, all);
+	}
+
+	/** Pin (property-create paper-owner): homes of accounts that no decided case names cost the same for one unit and for all. */
+	@Test
+	void forUnits_accountOwnedChunkWithoutDispute_sameStatementsForOneAndAll() throws Exception {
+		Built rows = built();
+		List<String> undisputed = rows.buildings().stream().skip(1).flatMap(building -> building.unitIds().stream()).toList();
+		AtomicReference<List<UnitIntakeView>> answer = new AtomicReference<>();
+
+		long one = counted(() -> unitIntakes.forUnits(List.of(undisputed.getFirst())), answer);
+		assertEquals(1, answer.get().size());
+		long all = counted(() -> unitIntakes.forUnits(undisputed), answer);
+
+		assertEquals(35, answer.get().size());
+		assertEquals(READ_1_UNDISPUTED, one);
+		assertEquals(READ_1_UNDISPUTED, all);
+	}
+
+	// ==================== homes of landlord records ====================
+
+	/** The unit of each home, one lead a home: eight of records, one more whose decided case waits, and four of accounts. */
+	private record Homes(List<String> ofRecords, String ofRecordWithCase, List<String> ofAccounts) {
+	}
+
+	private Homes homes;
+
+	private Homes homes() throws Exception {
+		if (homes == null) {
+			List<String> ofRecords = new ArrayList<>();
+			for (int number = 1; number <= 8; number++) {
+				ofRecords.add(recordHome("Counted Record " + number, false));
+			}
+			String withCase = recordHome("Counted Record With Case", true);
+			List<String> ofAccounts = new ArrayList<>();
+			for (int number = 1; number <= 4; number++) {
+				Passed lead = house(unique("Counted Account " + number));
+				ofAccounts.add(createdHouse(lead, owner()).path("units").path(0).path("unitId").asString());
+			}
+			homes = new Homes(List.copyOf(ofRecords), withCase, List.copyOf(ofAccounts));
+		}
+		return homes;
+	}
+
+	private String recordHome(String street, boolean withCase) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant called = Instant.now().minusSeconds(3600);
+		Passed lead = house(unique(street));
+		JsonNode result = createdHouse(lead, owner());
+		String record = paper.record(recordPhone());
+		paper.paperResult(lead.leadId(), record, called);
+		if (withCase) {
+			Passed rival = house(unique(street + " Rival"));
+			selected(rival.leadId(), rival.spaceIds());
+			String rivalRow = (String) intakeRow(rival.leadId()).get("id");
+			paper.accepted(rivalRow, record, called);
+			Timestamp decided = Timestamp.from(called);
+			jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_property_id, pair_key, scope_hash, signal,"
+							+ " status, outcome, decided_at, created_at) values (?, ?, ?, ?, 'scope', 'ADDRESS', 'DECIDED',"
+							+ " 'SAME_ASSET', ?, ?)", ids.generateId(), rivalRow, result.path("propertyId").asString(),
+					"P:" + ids.generateId(), decided, decided);
+		}
+		return result.path("units").path(0).path("unitId").asString();
+	}
+
+	private static List<String> together(List<String> some, String one, List<String> others) {
+		return Stream.of(some, List.of(one), others).flatMap(List::stream).toList();
+	}
+
+	/** Every unit answers one usable result, so a chunk that the read closed does not pass for a cheap one. */
+	private void assertStatements(long expected, List<String> units) {
+		AtomicReference<List<UnitIntakeView>> answer = new AtomicReference<>();
+
+		long statements = counted(() -> unitIntakes.forUnits(units), answer);
+
+		assertEquals(units.size(), answer.get().size());
+		answer.get().forEach(unit -> {
+			assertEquals(1, unit.intakes().size(), unit.toString());
+			assertEquals("USABLE", unit.intakes().getFirst().state(), unit.toString());
+			assertEquals(List.of(), unit.intakes().getFirst().unitReasons(), unit.toString());
+		});
+		assertEquals(expected, statements);
+	}
+
+	/** Nothing in such a chunk names an account, so read 4 is not issued. */
+	@Test
+	void forUnits_recordOwnedChunk_noAccountAsked() throws Exception {
+		Homes built = homes();
+
+		assertStatements(READ_1_UNDISPUTED - READ_4 + RECORDS, built.ofRecords().subList(0, 1));
+		assertStatements(READ_1_UNDISPUTED - READ_4 + RECORDS, built.ofRecords());
+	}
+
+	@Test
+	void forUnits_recordOwnedChunkWithADecidedCase_evidenceSharesItsStatement() throws Exception {
+		Homes built = homes();
+		long expected = READ_1_UNDISPUTED + DECIDED_CASE - READ_4 + RECORDS - 1;
+
+		assertStatements(expected, List.of(built.ofRecordWithCase()));
+		assertStatements(expected, together(built.ofRecords().subList(0, 7), built.ofRecordWithCase(), List.of()));
+	}
+
+	/** Accounts and records together: read 4 and the three statements of the records. */
+	@Test
+	void forUnits_mixedChunk_threeMore() throws Exception {
+		Homes built = homes();
+
+		assertStatements(READ_1_UNDISPUTED + RECORDS, together(List.of(), built.ofRecords().getFirst(),
+				built.ofAccounts().subList(0, 1)));
+		assertStatements(READ_1_UNDISPUTED + RECORDS, Stream.of(built.ofRecords().subList(0, 4), built.ofAccounts())
+				.flatMap(List::stream).toList());
+	}
+
+	@Test
+	void forUnits_mixedChunkWithADecidedCase_twoMore() throws Exception {
+		Homes built = homes();
+		long expected = READ_1_UNDISPUTED + DECIDED_CASE + RECORDS - 1;
+
+		assertStatements(expected, together(List.of(), built.ofRecordWithCase(), built.ofAccounts().subList(0, 1)));
+		assertStatements(expected, together(built.ofRecords().subList(0, 3), built.ofRecordWithCase(), built.ofAccounts()));
 	}
 
 	@Test

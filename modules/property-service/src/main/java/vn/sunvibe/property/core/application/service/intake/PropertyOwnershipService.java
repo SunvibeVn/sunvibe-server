@@ -33,10 +33,14 @@ public class PropertyOwnershipService implements PropertyOwnershipUseCase {
         List<InventoryReadRepository.PropertyFacts> found = inventory.properties(ids);
         Map<String, List<InventoryReadRepository.HoldingFacts>> holdings = inventory.holdingsOf(
                 found.stream().map(InventoryReadRepository.PropertyFacts::id).toList(), IntakeCommandSupport.today(now));
-        return found.stream().map(property -> new PropertyOwnershipView(property.id(), property.ownerId(),
-                holdings.getOrDefault(property.id(), List.of()).stream()
-                        .map(holding -> new PropertyOwnershipView.Holding(holding.userId(), holding.relationType(),
-                                holding.verificationState()))
-                        .toList())).toList();
+        return found.stream().map(property -> view(property, holdings.getOrDefault(property.id(), List.of()))).toList();
+    }
+
+    private static PropertyOwnershipView view(InventoryReadRepository.PropertyFacts property,
+                                              List<InventoryReadRepository.HoldingFacts> holdings) {
+        return new PropertyOwnershipView(property.id(), property.ownerId(), holdings.stream()
+                .map(holding -> new PropertyOwnershipView.Holding(holding.userId(), holding.relationType(),
+                        holding.verificationState(), IntakeOwners.published(holding.owner()))).toList(),
+                IntakeOwners.published(IntakeOwners.ownerOf(property, holdings)));
     }
 }
