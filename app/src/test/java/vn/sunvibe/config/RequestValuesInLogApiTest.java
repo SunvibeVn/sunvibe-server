@@ -2,6 +2,8 @@ package vn.sunvibe.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
 import java.util.List;
@@ -10,6 +12,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -20,6 +23,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
 import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.RawHttp;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -128,6 +132,24 @@ class RequestValuesInLogApiTest {
 			assertEquals(202, postJson("/api/v1/public/listing-reports", body).status());
 		}
 
+		assertNoLongValue(output);
+	}
+
+	/**
+	 * A header line and a cookie the container cannot read: no log line quotes them. It writes such a line once a day at
+	 * INFO, so the levels are asserted too: another test of the same run may have had that one line.
+	 */
+	@Test
+	void headerTheContainerCannotRead_isNotLogged(CapturedOutput output) throws Exception {
+		for (String logger : List.of("org.apache.coyote.http11.Http11Processor",
+				"org.apache.tomcat.util.http.parser.Cookie")) {
+			assertFalse(LoggerFactory.getLogger(logger).isInfoEnabled(), logger);
+			assertTrue(LoggerFactory.getLogger(logger).isWarnEnabled(), logger);
+		}
+		String path = "/api/v1/public/provinces";
+
+		assertEquals(400, RawHttp.send(port, "GET", path, List.of("X-Name: a\u0001" + LONG_VALUE), null).status());
+		assertEquals(200, RawHttp.send(port, "GET", path, List.of("Cookie: a=\"b c" + LONG_VALUE), null).status());
 		assertNoLongValue(output);
 	}
 

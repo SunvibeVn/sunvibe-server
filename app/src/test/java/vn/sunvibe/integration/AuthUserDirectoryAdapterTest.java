@@ -108,7 +108,7 @@ class AuthUserDirectoryAdapterTest {
 		}
 
 		assertEquals(List.of("notify:" + OWNER + " OWNER_CONFIRMED", "notify:" + OWNER + " OWNER_WITHDRAWN",
-				"notify:" + OWNER + " OWNER_CHECK_REFUSED"), calls);
+				"notify:" + OWNER + " OWNER_CHECK_REFUSED", "notify:" + OWNER + " OWNER_WITHDRAWAL_RECORDED"), calls);
 	}
 
 	@Test

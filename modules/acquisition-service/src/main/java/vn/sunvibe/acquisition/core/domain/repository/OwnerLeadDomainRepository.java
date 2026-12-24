@@ -96,8 +96,10 @@ public interface OwnerLeadDomainRepository {
     List<OwnerLeadId> findOpenIdsByPhone(String phoneNormalized);
 
     /**
-     * One page of the leads that match the criteria, newest first (created time, then id, both descending). The page
-     * is zero-based; the result carries the number of matching leads over all pages.
+     * One page of the leads that match the criteria: first those overdue at {@code criteria.overdueAsOf()}, the longest
+     * overdue first, then all others by created time, newest first; ties by id descending
+     * (acquisition-owner-lead-queue-ui DS-D7). The page is zero-based; the result carries the number of matching leads
+     * over all pages.
      */
     PageResult<OwnerLead> search(LeadSearchCriteria criteria, int page, int size);
 }

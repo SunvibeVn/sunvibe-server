@@ -62,6 +62,10 @@ public class OwnerLeadActivityEntity {
     @Column(name = "next_action_at")
     private Instant nextActionAt;
 
+    /** Null too when closing the lead cleared its time or a new time replaced it. */
+    @Column(name = "completed_next_action_at")
+    private Instant completedNextActionAt;
+
     @Column(name = "occurred_at", nullable = false)
     private Instant occurredAt;
 

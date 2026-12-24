@@ -21,7 +21,7 @@ class OwnerLeadActivityFromChangeTest {
     void from_statusChange_copiesTheChangeAndAddsActorAndTime() {
         OwnerLead lead = lead(OwnerLeadStatus.ASSIGNED, ACTOR);
         Instant nextAction = Instant.parse("2026-12-01T09:00:00Z");
-        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, "waiting", nextAction);
+        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, "waiting", nextAction, null);
         Instant at = Instant.parse("2026-10-17T10:00:00Z");
 
         OwnerLeadActivity activity = OwnerLeadActivity.from(42L, lead.getId(), ACTOR, change, at);
@@ -56,7 +56,7 @@ class OwnerLeadActivityFromChangeTest {
     @Test
     void from_changeWithReferenceAddedLater_keepsIt() {
         OwnerLead lead = lead(OwnerLeadStatus.SURVEY_SCHEDULED, ACTOR);
-        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, null, null)
+        LeadChange change = lead.changeStatus(OwnerLeadStatus.ON_HOLD, null, null, null, null, null)
                 .withReference("01JAPPTAAAAAAAAAAAAAAAAAAA", 3);
 
         OwnerLeadActivity activity = OwnerLeadActivity.from(10L, lead.getId(), ACTOR, change, Instant.now());
@@ -64,6 +64,21 @@ class OwnerLeadActivityFromChangeTest {
         assertEquals(OwnerLeadActivityType.STATUS_CHANGED, activity.getType());
         assertEquals("01JAPPTAAAAAAAAAAAAAAAAAAA", activity.getReferenceId());
         assertEquals(3, activity.getReferenceNo());
+    }
+
+    /** acquisition-owner-lead-queue-ui DS-D4: the entry names the call-back it ended, also with a reference added. */
+    @Test
+    void from_changeWithEndedTime_keepsIt() {
+        Instant ended = Instant.parse("2026-12-01T09:00:00Z");
+        LeadChange change = new LeadChange(OwnerLeadActivityType.NOTE_ADDED, null, null, null, null, "called", null)
+                .withCompletedNextActionAt(ended).withReference("01JAPPTAAAAAAAAAAAAAAAAAAA", 2);
+
+        OwnerLeadActivity activity = OwnerLeadActivity.from(11L, OwnerLeadId.generate(), ACTOR, change, Instant.now());
+
+        assertEquals(ended, activity.getCompletedNextActionAt());
+        assertNull(activity.getNextActionAt());
+        assertEquals("called", activity.getNote());
+        assertEquals("01JAPPTAAAAAAAAAAAAAAAAAAA", activity.getReferenceId());
     }
 
     @Test

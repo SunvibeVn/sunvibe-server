@@ -53,12 +53,12 @@ class OwnerLeadStatusChangeTest {
                 assertEquals(tableFor(from), lead.allowedNextStatuses(), "allowed of " + from);
 
                 if (tableFor(from).contains(to)) {
-                    LeadChange change = lead.changeStatus(to, "reason", OwnerLeadId.generate(), null, null);
+                    LeadChange change = lead.changeStatus(to, "reason", OwnerLeadId.generate(), null, null, null);
                     assertEquals(to, lead.getStatus(), pair);
                     assertEquals(OwnerLeadActivityType.STATUS_CHANGED, change.type(), pair);
                 } else {
                     InvalidLeadTransitionException ex = assertThrows(InvalidLeadTransitionException.class,
-                            () -> lead.changeStatus(to, "reason", OwnerLeadId.generate(), null, null), pair);
+                            () -> lead.changeStatus(to, "reason", OwnerLeadId.generate(), null, null, null), pair);
                     assertEquals(from, ex.getFrom(), pair);
                     assertEquals(to, ex.getTo(), pair);
                     assertEquals(tableFor(from), ex.getAllowed(), pair);
@@ -85,7 +85,7 @@ class OwnerLeadStatusChangeTest {
         for (OwnerLeadStatus from : List.of(ASSIGNED, CONTACTED, ON_HOLD, SURVEY_SCHEDULED)) {
             OwnerLead lead = lead(from, ASSIGNEE);
             InvalidLeadTransitionException ex = assertThrows(InvalidLeadTransitionException.class,
-                    () -> lead.changeStatus(SURVEY_SCHEDULED, null, null, null, null), from.name());
+                    () -> lead.changeStatus(SURVEY_SCHEDULED, null, null, null, null, null), from.name());
             assertEquals(SURVEY_SCHEDULED, ex.getTo());
             assertEquals(tableFor(from), ex.getAllowed(), from.name());
         }
@@ -95,7 +95,7 @@ class OwnerLeadStatusChangeTest {
     void changeStatus_surveyScheduledToOnHold_keepsTheOptionalNote() {
         OwnerLead lead = lead(SURVEY_SCHEDULED, ASSIGNEE);
 
-        LeadChange change = lead.changeStatus(ON_HOLD, null, null, "x".repeat(2000), null);
+        LeadChange change = lead.changeStatus(ON_HOLD, null, null, "x".repeat(2000), null, null);
 
         assertEquals(ON_HOLD, lead.getStatus());
         assertEquals(SURVEY_SCHEDULED, change.fromStatus());
@@ -108,7 +108,7 @@ class OwnerLeadStatusChangeTest {
 
         for (String reason : new String[]{null, "", "   ", "x".repeat(501)}) {
             InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
-                    () -> lead.changeStatus(REJECTED, reason, null, null, null));
+                    () -> lead.changeStatus(REJECTED, reason, null, null, null, null));
             assertEquals("reason", ex.getField());
         }
         assertEquals(ASSIGNED, lead.getStatus());
@@ -119,7 +119,7 @@ class OwnerLeadStatusChangeTest {
     void changeStatus_closeWithFiveHundredCharReason_succeeds() {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
-        lead.changeStatus(REJECTED, "x".repeat(500), null, null, null);
+        lead.changeStatus(REJECTED, "x".repeat(500), null, null, null, null);
 
         assertEquals(REJECTED, lead.getStatus());
         assertEquals(500, lead.getCloseReason().length());
@@ -130,7 +130,7 @@ class OwnerLeadStatusChangeTest {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
         InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
-                () -> lead.changeStatus(DUPLICATE, "same owner", null, null, null));
+                () -> lead.changeStatus(DUPLICATE, "same owner", null, null, null, null));
 
         assertEquals("duplicateOfLeadId", ex.getField());
         assertEquals(ASSIGNED, lead.getStatus());
@@ -141,7 +141,7 @@ class OwnerLeadStatusChangeTest {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
         InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
-                () -> lead.changeStatus(DUPLICATE, "same owner", lead.getId(), null, null));
+                () -> lead.changeStatus(DUPLICATE, "same owner", lead.getId(), null, null, null));
 
         assertEquals("duplicateOfLeadId", ex.getField());
         assertEquals(ASSIGNED, lead.getStatus());
@@ -152,7 +152,7 @@ class OwnerLeadStatusChangeTest {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
         OwnerLeadId other = OwnerLeadId.generate();
 
-        lead.changeStatus(DUPLICATE, "same owner", other, null, null);
+        lead.changeStatus(DUPLICATE, "same owner", other, null, null, null);
 
         assertEquals(DUPLICATE, lead.getStatus());
         assertEquals(other, lead.getDuplicateOfLeadId());
@@ -162,7 +162,7 @@ class OwnerLeadStatusChangeTest {
     void changeStatus_rejectedWithDuplicateOf_doesNotStoreIt() {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
-        lead.changeStatus(REJECTED, "not a fit", OwnerLeadId.generate(), null, null);
+        lead.changeStatus(REJECTED, "not a fit", OwnerLeadId.generate(), null, null, null);
 
         assertNull(lead.getDuplicateOfLeadId());
     }
@@ -172,7 +172,7 @@ class OwnerLeadStatusChangeTest {
         OwnerLead lead = lead(CONTACTED, ASSIGNEE, NEXT_ACTION, 3L);
 
         lead.changeStatus(WITHDRAWN, "  owner changed  \n mind ", null, null,
-                Instant.parse("2026-12-01T09:00:00Z"));
+                Instant.parse("2026-12-01T09:00:00Z"), null);
 
         assertEquals(WITHDRAWN, lead.getStatus());
         assertEquals("owner changed mind", lead.getCloseReason());
@@ -183,7 +183,7 @@ class OwnerLeadStatusChangeTest {
     void changeStatus_toContacted_keepsNextActionAtWhenNoneGiven() {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE, NEXT_ACTION, 3L);
 
-        lead.changeStatus(CONTACTED, null, null, null, null);
+        lead.changeStatus(CONTACTED, null, null, null, null, null);
 
         assertEquals(CONTACTED, lead.getStatus());
         assertEquals(NEXT_ACTION, lead.getNextActionAt());
@@ -194,18 +194,54 @@ class OwnerLeadStatusChangeTest {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE, NEXT_ACTION, 3L);
         Instant later = Instant.parse("2026-12-01T09:00:00Z");
 
-        LeadChange change = lead.changeStatus(ON_HOLD, null, null, "waiting for the owner", later);
+        LeadChange change = lead.changeStatus(ON_HOLD, null, null, "waiting for the owner", later, null);
 
         assertEquals(later, lead.getNextActionAt());
         assertEquals(later, change.nextActionAt());
         assertEquals("waiting for the owner", change.note());
     }
 
+    /** acquisition-owner-lead-queue-ui DS-7: a move to another open status ends the call-back the person saw. */
+    @Test
+    void changeStatus_openTargetWithEndedTime_clearsItAndRecordsIt() {
+        OwnerLead lead = lead(ASSIGNED, ASSIGNEE, NEXT_ACTION, 3L);
+
+        LeadChange change = lead.changeStatus(CONTACTED, null, null, null, null, NEXT_ACTION);
+
+        assertNull(lead.getNextActionAt());
+        assertEquals(NEXT_ACTION, change.completedNextActionAt());
+        assertNull(change.nextActionAt());
+    }
+
+    /** acquisition-owner-lead-queue-ui DS-7: another call-back than the one the person saw stays. */
+    @Test
+    void changeStatus_openTargetWithAnotherEndedTime_keepsTheLead() {
+        OwnerLead lead = lead(ASSIGNED, ASSIGNEE, NEXT_ACTION, 3L);
+
+        LeadChange change = lead.changeStatus(CONTACTED, null, null, null, null, NEXT_ACTION.minusSeconds(60));
+
+        assertEquals(CONTACTED, lead.getStatus());
+        assertEquals(NEXT_ACTION, lead.getNextActionAt());
+        assertNull(change.completedNextActionAt());
+    }
+
+    /** acquisition-owner-lead-queue-ui DS-8, DS-11: closing ends the call-back by itself, as before, and names none. */
+    @Test
+    void changeStatus_closingWithEndedTime_ignoresIt() {
+        OwnerLead lead = lead(CONTACTED, ASSIGNEE, NEXT_ACTION, 3L);
+
+        LeadChange change = lead.changeStatus(REJECTED, "not a fit", null, null, null, NEXT_ACTION);
+
+        assertEquals(REJECTED, lead.getStatus());
+        assertNull(lead.getNextActionAt());
+        assertNull(change.completedNextActionAt());
+    }
+
     @Test
     void changeStatus_returnsStatusChangedWithFromAndTo() {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
-        LeadChange change = lead.changeStatus(CONTACTED, null, null, null, null);
+        LeadChange change = lead.changeStatus(CONTACTED, null, null, null, null, null);
 
         assertEquals(OwnerLeadActivityType.STATUS_CHANGED, change.type());
         assertEquals(ASSIGNED, change.fromStatus());
@@ -219,7 +255,7 @@ class OwnerLeadStatusChangeTest {
     void changeStatus_realChange_movesUpdatedAtAndLeavesVersion() {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
-        lead.changeStatus(CONTACTED, null, null, null, null);
+        lead.changeStatus(CONTACTED, null, null, null, null, null);
 
         assertTrue(lead.getUpdatedAt().isAfter(LONG_AGO));
         assertEquals(3L, lead.getVersion());
@@ -229,7 +265,8 @@ class OwnerLeadStatusChangeTest {
     void changeStatus_failedChange_leavesUpdatedAtAlone() {
         OwnerLead lead = lead(NEW, null);
 
-        assertThrows(InvalidLeadTransitionException.class, () -> lead.changeStatus(CONTACTED, null, null, null, null));
+        assertThrows(InvalidLeadTransitionException.class,
+                () -> lead.changeStatus(CONTACTED, null, null, null, null, null));
 
         assertEquals(LONG_AGO, lead.getUpdatedAt());
     }
@@ -238,7 +275,7 @@ class OwnerLeadStatusChangeTest {
     void changeStatus_noteGiven_isStoredTrimmedInTheChange() {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
-        LeadChange change = lead.changeStatus(CONTACTED, null, null, "  called, no answer  ", null);
+        LeadChange change = lead.changeStatus(CONTACTED, null, null, "  called, no answer  ", null, null);
 
         assertEquals("called, no answer", change.note());
     }
@@ -246,7 +283,7 @@ class OwnerLeadStatusChangeTest {
     @Test
     void changeStatus_multiLineNote_keepsInnerNewlinesAndSpacesInNfc() {
         LeadChange change = lead(ASSIGNED, ASSIGNEE).changeStatus(CONTACTED, null, null,
-                "  Line one\n  cafe\u0301   two\n\nend  ", null);
+                "  Line one\n  cafe\u0301   two\n\nend  ", null, null);
 
         assertEquals("Line one\n  caf\u00e9   two\n\nend", change.note());
     }
@@ -257,7 +294,7 @@ class OwnerLeadStatusChangeTest {
 
         for (String note : new String[]{"", "   ", "x".repeat(2001)}) {
             InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
-                    () -> lead.changeStatus(CONTACTED, null, null, note, null));
+                    () -> lead.changeStatus(CONTACTED, null, null, note, null, null));
             assertEquals("note", ex.getField());
         }
         assertEquals(ASSIGNED, lead.getStatus());
@@ -266,7 +303,7 @@ class OwnerLeadStatusChangeTest {
     @Test
     void changeStatus_nullTarget_throwsOnToStatus() {
         InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
-                () -> lead(ASSIGNED, ASSIGNEE).changeStatus(null, null, null, null, null));
+                () -> lead(ASSIGNED, ASSIGNEE).changeStatus(null, null, null, null, null, null));
 
         assertEquals("toStatus", ex.getField());
     }
@@ -277,7 +314,7 @@ class OwnerLeadStatusChangeTest {
             OwnerLead lead = lead(closed, ASSIGNEE);
 
             InvalidLeadTransitionException ex = assertThrows(InvalidLeadTransitionException.class,
-                    () -> lead.changeStatus(CONTACTED, null, null, null, null));
+                    () -> lead.changeStatus(CONTACTED, null, null, null, null, null));
 
             assertEquals(closed, ex.getFrom());
             assertEquals(CONTACTED, ex.getTo());
@@ -290,7 +327,7 @@ class OwnerLeadStatusChangeTest {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
         InvalidLeadCommandException ex = assertThrows(InvalidLeadCommandException.class,
-                () -> lead.changeStatus(REJECTED, "secret-reason-" + "x".repeat(600), null, null, null));
+                () -> lead.changeStatus(REJECTED, "secret-reason-" + "x".repeat(600), null, null, null, null));
 
         assertFalse(ex.getMessage().contains("secret-reason"));
     }
@@ -325,7 +362,7 @@ class OwnerLeadStatusChangeTest {
         OwnerLead lead = lead(ASSIGNED, ASSIGNEE);
 
         lead.checkMayBecomeDuplicate(false);
-        lead.changeStatus(DUPLICATE, "reason", OwnerLeadId.generate(), null, null);
+        lead.changeStatus(DUPLICATE, "reason", OwnerLeadId.generate(), null, null, null);
 
         assertEquals(DUPLICATE, lead.getStatus());
     }

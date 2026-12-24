@@ -95,7 +95,7 @@ class StaffLeadRequestValidationTest {
         Instant at = Instant.parse(value);
 
         assertEquals(Set.of(), fields(statusChange(0L, null, at)));
-        assertEquals(Set.of(), fields(new AddLeadNoteRequest("note", at)));
+        assertEquals(Set.of(), fields(new AddLeadNoteRequest("note", at, null)));
     }
 
     @ParameterizedTest
@@ -105,7 +105,8 @@ class StaffLeadRequestValidationTest {
         Instant at = Instant.parse(value);
 
         Set<ConstraintViolation<ChangeLeadStatusRequest>> change = VALIDATOR.validate(statusChange(0L, null, at));
-        Set<ConstraintViolation<AddLeadNoteRequest>> note = VALIDATOR.validate(new AddLeadNoteRequest("note", at));
+        Set<ConstraintViolation<AddLeadNoteRequest>> note =
+                VALIDATOR.validate(new AddLeadNoteRequest("note", at, null));
 
         assertEquals(Set.of("nextActionAt"), fieldsOf(change));
         assertEquals(Set.of("nextActionAt"), fieldsOf(note));
@@ -115,9 +116,27 @@ class StaffLeadRequestValidationTest {
 
     @Test
     void validate_nextActionAtMinAndMaxInstant_reportNextActionAt() {
-        assertEquals(Set.of("nextActionAt"), fields(new AddLeadNoteRequest("note", Instant.MIN)));
-        assertEquals(Set.of("nextActionAt"), fields(new AddLeadNoteRequest("note", Instant.MAX)));
-        assertEquals(Set.of(), fields(new AddLeadNoteRequest("note", null)));
+        assertEquals(Set.of("nextActionAt"), fields(new AddLeadNoteRequest("note", Instant.MIN, null)));
+        assertEquals(Set.of("nextActionAt"), fields(new AddLeadNoteRequest("note", Instant.MAX, null)));
+        assertEquals(Set.of(), fields(new AddLeadNoteRequest("note", null, null)));
+    }
+
+    // ==================== completedNextActionAt ====================
+
+    /** acquisition-owner-lead-queue-ui DS-8: the ended call-back has the range of a new one, on both commands. */
+    @ParameterizedTest
+    @ValueSource(strings = {"1969-12-31T23:59:59.999999999Z", "+10000-01-01T00:00:00Z", "-1000000-01-01T00:00:00Z"})
+    void request_endedTimeOutOfRange_isRefused(String value) {
+        Instant at = Instant.parse(value);
+        ChangeLeadStatusRequest change = new ChangeLeadStatusRequest(OwnerLeadStatus.CONTACTED, 0L, null, null, null,
+                null, at);
+        AddLeadNoteRequest note = new AddLeadNoteRequest("note", null, at);
+
+        assertEquals(Set.of("completedNextActionAt"), fields(change));
+        assertEquals(Set.of("completedNextActionAt"), fields(note));
+        assertEquals("Ended next action time must be from 1970-01-01T00:00:00Z to the end of year 9999.",
+                VALIDATOR.validate(note).iterator().next().getMessage());
+        assertEquals(Set.of(), fields(new AddLeadNoteRequest("note", null, Instant.EPOCH)));
     }
 
     // ==================== ward codes ====================
@@ -234,7 +253,8 @@ class StaffLeadRequestValidationTest {
     }
 
     private static ChangeLeadStatusRequest statusChange(Long expectedVersion, String duplicateOf, Instant next) {
-        return new ChangeLeadStatusRequest(OwnerLeadStatus.CONTACTED, expectedVersion, null, duplicateOf, null, next);
+        return new ChangeLeadStatusRequest(OwnerLeadStatus.CONTACTED, expectedVersion, null, duplicateOf, null, next,
+                null);
     }
 
     private static <T> Set<String> fields(T request) {
