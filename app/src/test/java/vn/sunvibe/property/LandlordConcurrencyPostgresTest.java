@@ -375,7 +375,7 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertEquals("REQUIRED", evidenceInForce(recorded.leadId()).get("owner_check"));
 	}
 
-	/** An account confirmed this lead and may take that back at any time. */
+	/** A lead that an account has confirmed. */
 	private Issued confirmedOnAccount(Passed passed, TestUser owner) throws Exception {
 		return onAccountPath(() -> {
 			Issued issued = issued(passed.leadId(), address(owner));

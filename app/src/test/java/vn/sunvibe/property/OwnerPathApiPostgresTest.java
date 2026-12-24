@@ -126,13 +126,16 @@ class OwnerPathApiPostgresTest extends LandlordApiTestBase {
 		assertRequestClosed(passed.leadId());
 	}
 
-	/** The home of the result cannot be read at all: a request binds nobody, as before, and no evidence is taken. */
+	/** The confirmation ended with the lock, and the home cannot be read at all: a request binds nobody, as before; no evidence. */
 	@Test
 	void homeGone_requestAsBefore_evidenceRefused() throws Exception {
 		Passed passed = house(unique("Path Home Gone"));
 		TestUser owner = owner();
 		onAccountPath(() -> createdHouse(passed, owner));
 		String propertyId = (String) intakeRow(passed.leadId()).get("result_property_id");
+		for (String status : List.of("LOCK", "ACTIVE")) {
+			jdbc.update("update users set user_status = ? where id = ?", status, owner.userId());
+		}
 		for (String table : List.of("property_ownerships", "units")) {
 			jdbc.update("delete from " + table + " where property_id = ?", propertyId);
 		}

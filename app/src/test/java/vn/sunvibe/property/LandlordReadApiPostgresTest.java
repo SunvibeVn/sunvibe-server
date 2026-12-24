@@ -43,6 +43,11 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 						+ " where id = ?", reason, now, manager.userId(), now, proofId);
 	}
 
+	/** The fixture's accepted evidence was recorded an hour ago, so what the lead has by now goes back a day. */
+	private void recordedADayEarlier(String leadId) {
+		jdbc.update("update inventory_owner_proofs set recorded_at = recorded_at - interval '1 day' where lead_id = ?", leadId);
+	}
+
 	/** The block and the read tell the same state. */
 	private void assertState(String state, String leadId) throws Exception {
 		JsonNode paperOwner = blockOk(sale, leadId).path("paperOwner");
@@ -104,6 +109,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		assertEquals("DOCUMENT_MISMATCH", landlordOk(sale, lead).path("refusalReason").asString());
 
 		String record = paper.record(recordPhone());
+		recordedADayEarlier(lead);
 		String accepted = paper.accepted(intakeId(lead), record, Instant.now());
 		assertState("CHECKED", lead);
 		paper.recheck(record, Instant.now());
@@ -119,7 +125,9 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		String waitingAgain = paper.waiting(intakeId(lead), record);
 		paper.withdraw(waitingAgain, Instant.now());
 		assertState("WITHDRAWN", lead);
+		recordedADayEarlier(lead);
 		String cancelled = paper.accepted(intakeId(lead), record, Instant.now());
+		assertState("CHECKED", lead);
 		paper.cancel(cancelled, Instant.now());
 		assertState("NONE", lead);
 		String replaced = paper.waiting(intakeId(lead), record);
@@ -278,7 +286,9 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		recorded(passed.leadId(), NAME, phone);
 		Map<String, Object> evidence = evidenceInForce(passed.leadId());
 		String waiting = block(sale, passed.leadId()).rawBody();
+		recordedADayEarlier(passed.leadId());
 		paperOwners().accepted(intakeId(passed.leadId()), record, Instant.now());
+		assertState("CHECKED", passed.leadId());
 		String accepted = block(sale, passed.leadId()).rawBody();
 
 		for (String body : List.of(waiting, accepted)) {
