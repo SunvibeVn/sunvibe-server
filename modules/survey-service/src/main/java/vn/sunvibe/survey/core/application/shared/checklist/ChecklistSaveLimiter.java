@@ -21,7 +21,7 @@ import java.util.function.LongSupplier;
 @Component
 public class ChecklistSaveLimiter {
 
-    /** A save in progress ends within seconds: also its waits for a lock have a limit ({@link ChecklistSaveLockPort}). */
+    /** A save in progress mostly ends within seconds; each of its waits for a lock has a limit. */
     private static final long RETRY_AFTER_ONE_IN_PROGRESS_SECONDS = 2;
 
     private final long nanosPerSave;

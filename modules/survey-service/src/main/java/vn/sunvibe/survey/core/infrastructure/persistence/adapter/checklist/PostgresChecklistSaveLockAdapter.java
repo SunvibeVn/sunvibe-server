@@ -15,15 +15,17 @@ public class PostgresChecklistSaveLockAdapter implements ChecklistSaveLockPort {
 
     /** SQLSTATE lock_not_available. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
+    private static final Duration SHORTEST = Duration.ofMillis(100);
+    private static final Duration LONGEST = Duration.ofSeconds(30);
 
     private final JdbcTemplate jdbcTemplate;
     private final String boundWaitSql;
 
     public PostgresChecklistSaveLockAdapter(JdbcTemplate jdbcTemplate,
             @Value("${app.survey.checklist.save-lock-wait:3s}") Duration wait) {
-        // PostgreSQL reads 0 as no limit
-        if (wait.toMillis() < 1) {
-            throw new IllegalArgumentException("app.survey.checklist.save-lock-wait is at least 1 ms.");
+        // PostgreSQL reads 0 as no limit, and a number without a unit is read as milliseconds
+        if (wait.compareTo(SHORTEST) < 0 || wait.compareTo(LONGEST) > 0) {
+            throw new IllegalArgumentException("app.survey.checklist.save-lock-wait is 100 ms to 30 s.");
         }
         this.jdbcTemplate = jdbcTemplate;
         this.boundWaitSql = "set local lock_timeout = " + wait.toMillis();

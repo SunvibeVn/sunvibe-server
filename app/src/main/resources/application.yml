@@ -364,7 +364,7 @@ app:
       saves-per-minute: 60
       # How many of them may be in progress at the same time for each user; a page of the web app sends one at a time
       saves-in-progress: 4
-      # How long a save waits for each row that another transaction holds (SV-452); then it is answered 429
+      # How long each wait of a save for a lock may last (SV-452), 100 ms to 30 s; then the save is answered 429
       save-lock-wait: 3s
     media:
       # Survey photos (survey-media spec A-1, 5.1): uploads stay off in every committed profile until the owner's

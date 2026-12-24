@@ -1,10 +1,6 @@
 package vn.sunvibe.survey.core.application.shared.checklist;
 
-/**
- * How long a checklist group save waits for a row that another transaction holds (SV-452). Of the commands that lock
- * these rows only the saves have the limit: clients send them again by themselves, so without one each waiting save holds
- * a connection and one of its user's places, and more of them join.
- */
+/** How long a checklist group save waits for a lock that another transaction holds (SV-452). */
 public interface ChecklistSaveLockPort {
 
     /**

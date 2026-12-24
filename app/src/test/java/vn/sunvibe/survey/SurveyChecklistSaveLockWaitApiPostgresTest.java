@@ -53,8 +53,9 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimit
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 
 /**
- * How long a checklist group save waits for a row that another transaction holds (SV-452), with two seconds here: over
- * HTTP, the row held on another connection. Needs Docker.
+ * How long a checklist group save waits for a row that another transaction holds (SV-452), with four seconds here:
+ * over HTTP, the row held on another connection. PostgreSQL looks for a deadlock once, some time after a wait begins:
+ * three seconds here, so that the test of a deadlock has the time to close the circle. Needs Docker.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -62,14 +63,18 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 			"spring.flyway.enabled=true",
 			"spring.jpa.hibernate.ddl-auto=validate",
 			"app.security.rate-limit.enabled=false",
-			"app.survey.checklist.save-lock-wait=2s" })
+			"spring.datasource.hikari.connection-init-sql=set deadlock_timeout = '3s'",
+			"app.survey.checklist.save-lock-wait=4s" })
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
 @ExtendWith(OutputCaptureExtension.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SurveyChecklistSaveLockWaitApiPostgresTest {
 
-	/** The rows a save locks. The saved group is the parts, except for the last: there a removed space changes dimensions. */
+	/**
+	 * The rows a save locks; the photos themselves, locked after their set, are not among them. The saved group is the
+	 * parts, except for the last two: there the identification loses a space, which changes the dimensions and the photos.
+	 */
 	private enum Held {
 		LEAD("select id from owner_leads where id = ? for update"),
 		CHECKLIST("select id from survey_checklists where id = ? for update"),
@@ -77,7 +82,8 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 				+ " for update"),
 		OWN_GROUP("select group_key from survey_checklist_groups where checklist_id = ? and group_key = 'PARTS' for update"),
 		OTHER_GROUP("select group_key from survey_checklist_groups where checklist_id = ? and group_key = 'DIMENSIONS'"
-				+ " for update");
+				+ " for update"),
+		MEDIA_SET("select checklist_id from survey_media_sets where checklist_id = ? for update");
 
 		private final String sql;
 
@@ -146,7 +152,7 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 			assertError(refused, 429, "RATE_LIMITED", null);
 			assertEquals("2", refused.header("Retry-After"));
 			assertEquals("Another change is still running. Try again later.", refused.body().path("message").asString());
-			assertTrue(millis >= 1_900 && millis < 10_000, "ended after " + millis + " ms");
+			assertTrue(millis >= 3_900 && millis < 15_000, "ended after " + millis + " ms");
 		});
 	}
 
@@ -161,6 +167,20 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 
 		assertEquals(stored, storedRows(save));
 		assertEquals(before, checklists.readOk(sale, save.checklistId()).body().path("groups"));
+	}
+
+	/** A caller who may not see the lead learns nothing from the held row: the answer is that of an unknown checklist. */
+	@Test
+	void save_ofALeadTheCallerMayNotSee_isNotFoundWithoutWaiting() throws Exception {
+		TestUser other = survey.user("Lock Other Sale", "SALE");
+		Save save = save(Held.LEAD);
+
+		whileHeld(Held.LEAD, save, () -> {
+			long start = System.nanoTime();
+			assertError(checklists.put(other, save.checklistId(), save.group(), save.version(), save.content(), null, null),
+					404, "NOT_FOUND", null);
+			assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 3_900);
+		});
 	}
 
 	@Test
@@ -224,7 +244,7 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		Save save = save(Held.OWN_GROUP);
 
 		CompletableFuture<Result> answer = new TransactionTemplate(transactionManager).execute(status -> {
-			// The save looks for a deadlock after its first second, this transaction only later: the save is ended
+			// The save looks for a deadlock after three seconds, this transaction only later: the save is ended
 			jdbc.execute("set local deadlock_timeout = '20s'");
 			jdbc.queryForList(Held.OWN_GROUP.sql, save.checklistId());
 			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(() -> called(() -> send(save)));
@@ -262,7 +282,7 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		}
 	}
 
-	/** The limit is the saves' alone: the start of a checklist waits as before. */
+	/** The limit belongs to the transaction of a save. */
 	@Test
 	void start_rowHeldForLongerThanTheLimitOfASave_waits() throws Exception {
 		Visit visit = checklists.visited(leader, sale);
@@ -272,7 +292,7 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(
 					() -> called(() -> checklists.start(sale, visit.appointmentId(), null)));
 			awaitOneWaitsForALock();
-			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(3));
+			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(6));
 			assertFalse(sent.isDone());
 			return sent;
 		});
@@ -287,7 +307,9 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		String id = checklists.started(sale, visit.appointmentId());
 		ObjectNode[] spaces = { checklists.space(checklists.newId(), "P1"), checklists.space(checklists.newId(), "P2") };
 		checklists.saved(sale, id, "identification", c -> c.setAll(checklists.identification("PARTS", spaces)));
-		if (held == Held.OTHER_GROUP) {
+		if (held == Held.OTHER_GROUP || held == Held.MEDIA_SET) {
+			jdbc.update("insert into survey_media_sets (checklist_id, set_version, last_media_no, updated_at)"
+					+ " values (?, 0, 0, now() - interval '1 hour')", id);
 			checklists.saved(sale, id, "dimensions",
 					c -> set(c, "spaces.1.area", checklists.sourced(new BigDecimal("25"), "MEASURED")));
 			JsonNode read = checklists.readOk(sale, id).body();

@@ -9,6 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.sql.SQLException;
 import java.time.Duration;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -37,11 +38,17 @@ class PostgresChecklistSaveLockAdapterTest {
         assertFalse(adapter.isWaitEnded(new CannotAcquireLockException("55P03")));
     }
 
-    /** PostgreSQL reads 0 as no limit. */
+    /** PostgreSQL reads 0 as no limit; three milliseconds are what "3" without a unit means. */
     @ParameterizedTest
-    @ValueSource(strings = {"PT0S", "PT-1S", "PT0.0009S"})
-    void noLimit_isRefusedAtTheStart(String wait) {
+    @ValueSource(strings = {"PT0S", "PT-1S", "PT0.003S", "PT0.099S", "PT30.001S", "PT1H"})
+    void waitOutOfItsRange_isRefusedAtTheStart(String wait) {
         assertThrows(IllegalArgumentException.class, () -> adapter(Duration.parse(wait)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0.1S", "PT30S"})
+    void waitAtTheEdgeOfItsRange_isTaken(String wait) {
+        assertDoesNotThrow(() -> adapter(Duration.parse(wait)));
     }
 
     @Test
