@@ -10,8 +10,8 @@ public interface ChecklistSaveLockPort {
 
     /**
      * Limits every wait for a lock from here to the end of the current transaction, each on its own, and every statement
-     * to the time the transaction has left now. The transaction manager counts that time in whole seconds, and near the end
-     * as none at all, so this is called again before a statement that locks many rows.
+     * to the time the transaction has left now. The transaction manager rounds that time, near the end to no limit at all,
+     * so a save calls this again before each lock that it may reach late.
      *
      * @throws IllegalStateException without an active transaction
      */

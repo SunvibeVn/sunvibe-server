@@ -281,6 +281,15 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		assertEndsWithinItsBound(save, rows, List.of(3_000, 6_000, 7_750, 10_500, 13_500, 16_500));
 	}
 
+	/** The same for a statement that waits for one row. */
+	@Test
+	void save_rowHeldAtTheEndOfItsBound_endsWithinIt() throws Exception {
+		Save save = save(Held.OWN_GROUP);
+
+		assertEndsWithinItsBound(save, List.of(Held.LEAD.of(save), Held.CHECKLIST.of(save), Held.IDENTIFICATION.of(save),
+				Held.OWN_GROUP.of(save)), List.of(3_000, 6_000, 7_750, 14_000));
+	}
+
 	private static Row photo(String id) {
 		return new Row("select id from survey_media where id = ? for update", id);
 	}
@@ -300,7 +309,7 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 
 			assertError(refused, 429, "RATE_LIMITED", null);
 			assertEquals("2", refused.header("Retry-After"));
-			assertTrue(millis >= 6_900 && millis < 11_000, "ended after " + millis + " ms");
+			assertTrue(millis >= 6_900 && millis < 10_500, "ended after " + millis + " ms");
 			await("a place is still taken", this::everyPlaceIsFree);
 		});
 

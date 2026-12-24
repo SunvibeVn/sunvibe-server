@@ -203,7 +203,7 @@ public final class ChecklistServiceHarness {
                 leads, views, snowflakes);
         commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
                 views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
-                new ChecklistGroupChecks(views, leads), snowflakes), reviewSteps,
+                new ChecklistGroupChecks(views, leads), saveLocks, snowflakes), reviewSteps,
                 new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), saveLocks, ulids, snowflakes,
                 new NoTransactions(this::journalBoundary));
         ProxyFactory proxy = new ProxyFactory(commands);

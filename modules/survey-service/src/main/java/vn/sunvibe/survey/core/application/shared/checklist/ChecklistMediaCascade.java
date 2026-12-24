@@ -77,13 +77,14 @@ public class ChecklistMediaCascade {
 
     /**
      * spec A-9: a save that removes a space, or changes the scope from PARTS to another value, ends placements; when
-     * the checklist has a set row, the set and the selected photos on those placements are locked. One statement may wait
-     * for each of the photos, so it gets its limits here (SV-452).
+     * the checklist has a set row, the set and the selected photos on those placements are locked, each
+     * statement with the time the save has left (SV-452).
      */
     public Ended lockEnded(String checklistId, IdentificationContent stored, IdentificationContent next) {
         if (!endsAPlacement(stored, next)) {
             return Ended.NONE;
         }
+        saveLocks.boundWait();
         Optional<MediaSet> set = sets.lockForUpdate(checklistId);
         if (set.isEmpty()) {
             return Ended.NONE;

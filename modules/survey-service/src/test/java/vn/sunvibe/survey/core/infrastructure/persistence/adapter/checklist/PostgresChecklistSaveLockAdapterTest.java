@@ -77,10 +77,11 @@ class PostgresChecklistSaveLockAdapterTest {
     }
 
     /** Nobody knows whether a commit that failed is stored, so it does not get the answer that nothing is. */
-    @Test
-    void isBoundReached_failedCommit_no() {
+    @ParameterizedTest
+    @ValueSource(strings = {"08006", "57014"})
+    void isBoundReached_failedCommit_no(String state) {
         assertFalse(adapter.isBoundReached(new IllegalStateException(new TransactionException("commit",
-                new SQLException("closed", "08006"))), Duration.ofSeconds(11)));
+                new SQLException("reason", state))), Duration.ofSeconds(11)));
     }
 
     @ParameterizedTest

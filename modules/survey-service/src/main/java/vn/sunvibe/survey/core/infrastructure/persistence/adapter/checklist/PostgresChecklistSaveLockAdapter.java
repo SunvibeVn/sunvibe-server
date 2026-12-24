@@ -81,13 +81,18 @@ public class PostgresChecklistSaveLockAdapter implements ChecklistSaveLockPort {
     @Override
     public boolean isBoundReached(RuntimeException failure, Duration ran) {
         return isCausedBy(failure, cause -> cause instanceof TransactionTimedOutException)
-                || ran.compareTo(bound.minus(ROUNDING)) >= 0
+                || ran.compareTo(bound.minus(ROUNDING)) >= 0 && !isCausedBy(failure, PostgresChecklistSaveLockAdapter::isFailedCommit)
                 && isCausedBy(failure, cause -> hasState(cause, QUERY_CANCELED) || isOutOfTime(cause));
     }
 
-    /** Hibernate's refusal of the next statement; a begin, commit or rollback that failed has a cause. */
+    /** Hibernate's refusal of the next statement. */
     private static boolean isOutOfTime(Throwable cause) {
         return cause instanceof TransactionException && cause.getCause() == null;
+    }
+
+    /** Also a begin or a rollback; nobody knows whether the save is stored. */
+    private static boolean isFailedCommit(Throwable cause) {
+        return cause instanceof TransactionException && cause.getCause() != null;
     }
 
     private static boolean isCausedBy(RuntimeException failure, Predicate<Throwable> test) {
