@@ -64,7 +64,8 @@ public class SurveyChecklistController {
             + "CHECKLIST_TAKEOVER_REQUIRED: the caller must take the draft over first; CONCURRENT_MODIFICATION "
             + "(field expectedVersion or otherGroupVersions.<group>)";
     private static final String SAVE_429 = "RATE_LIMITED: too many group saves of this caller in a short time or at the "
-            + "same time, those of every group and checklist together; no entry";
+            + "same time, those of every group and checklist together, or another change of the checklist or its lead ran "
+            + "for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry";
 
     /**
      * GET /api/v1/staff/survey-checklists/{checklistId}

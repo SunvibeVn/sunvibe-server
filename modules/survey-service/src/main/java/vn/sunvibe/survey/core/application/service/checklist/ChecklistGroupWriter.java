@@ -13,6 +13,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade.Ended;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.StoredDataRules;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
@@ -82,11 +83,13 @@ public class ChecklistGroupWriter {
     private final ChecklistViewAssembler views;
     private final ChecklistMediaCascade mediaCascade;
     private final ChecklistGroupChecks checks;
+    private final ChecklistSaveLockPort saveLocks;
     private final IdGenerator<Long> snowflakes;
 
     public ChecklistGroupWriter(SurveyChecklistGroupDomainRepository groups, SurveyChecklistSaveDomainRepository saves,
                                 SurveyLeadPort leads, ChecklistContextLoader loader, ChecklistViewAssembler views,
                                 ChecklistMediaCascade mediaCascade, ChecklistGroupChecks checks,
+                                ChecklistSaveLockPort saveLocks,
                                 @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.groups = groups;
         this.saves = saves;
@@ -95,6 +98,7 @@ public class ChecklistGroupWriter {
         this.views = views;
         this.mediaCascade = mediaCascade;
         this.checks = checks;
+        this.saveLocks = saveLocks;
         this.snowflakes = snowflakes;
     }
 
@@ -169,7 +173,7 @@ public class ChecklistGroupWriter {
         Map<ChecklistGroup, GroupState> cascaded = new LinkedHashMap<>();
         Map<ChecklistGroup, GroupContent> cascadedContent = new LinkedHashMap<>();
         if (group == ChecklistGroup.IDENTIFICATION) {
-            stored = groups.lockForUpdate(id, ChecklistGroup.IDENTIFICATION);
+            stored = lockForUpdate(id, ChecklistGroup.IDENTIFICATION);
             storedG1 = (IdentificationContent) stored.document().content();
             nextG1 = (IdentificationContent) body;
             Map<ChecklistGroup, GroupState> others = groups.findOthers(id, ChecklistGroup.IDENTIFICATION);
@@ -178,14 +182,15 @@ public class ChecklistGroupWriter {
             others.forEach((other, state) -> documents.put(other, state.document()));
             CascadeResult cascade = GroupCascade.of(storedG1, nextG1, documents);
             for (Map.Entry<ChecklistGroup, GroupContent> entry : cascade.changed().entrySet()) {
-                cascaded.put(entry.getKey(), groups.lockForUpdate(id, entry.getKey()));
+                cascaded.put(entry.getKey(), lockForUpdate(id, entry.getKey()));
                 cascadedContent.put(entry.getKey(), entry.getValue());
             }
         } else {
+            saveLocks.boundWait();
             GroupState g1State = groups.lockForShare(id, ChecklistGroup.IDENTIFICATION);
             storedG1 = (IdentificationContent) g1State.document().content();
             nextG1 = storedG1;
-            stored = groups.lockForUpdate(id, group);
+            stored = lockForUpdate(id, group);
         }
         GroupContent next = TemplateV1Rules.canonical(body, nextG1);
 
@@ -271,6 +276,11 @@ public class ChecklistGroupWriter {
             mediaCascade.remove(endedPhotos, viewer.userId(), savedId, now);
         }
         return new Saved(context, true);
+    }
+
+    private GroupState lockForUpdate(SurveyChecklistId id, ChecklistGroup group) {
+        saveLocks.boundWait();
+        return groups.lockForUpdate(id, group);
     }
 
     /**

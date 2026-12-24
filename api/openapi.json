@@ -12833,7 +12833,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together, or another change of the checklist or its lead ran for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -12963,7 +12963,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together, or another change of the checklist or its lead ran for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -13194,7 +13194,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together, or another change of the checklist or its lead ran for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -13324,7 +13324,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together, or another change of the checklist or its lead ran for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -13840,7 +13840,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together, or another change of the checklist or its lead ran for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -14182,7 +14182,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together, or another change of the checklist or its lead ran for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -14613,7 +14613,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together; no entry",
+            "description" : "RATE_LIMITED: too many group saves of this caller in a short time or at the same time, those of every group and checklist together, or another change of the checklist or its lead ran for too long; nothing was stored, and the same request may be sent again after Retry-After; no entry",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
