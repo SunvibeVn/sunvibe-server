@@ -209,12 +209,14 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 				HeldLock fourth = hold("select id from survey_media where id = ? for update", photos.get(3))) {
 			long start = System.nanoTime();
 			CompletableFuture<Result> sent = sent(() -> review.submit(sale, ready.checklistId(), version));
+			// Taken when the answer comes, which may be before the last row is let go
+			CompletableFuture<Long> ended = sent.thenApply(answer -> System.nanoTime());
 			releaseAt(start, 1_500, lead);
 			releaseAt(start, 3_000, first);
 			releaseAt(start, 4_500, second);
 			releaseAt(start, 6_000, third);
 			Result refused = sent.get(20, TimeUnit.SECONDS);
-			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+			long millis = Duration.ofNanos(ended.get(20, TimeUnit.SECONDS) - start).toMillis();
 
 			assertChangeInProgress(refused);
 			// As above: half a second under the earliest end, which is the bound without its rounded last second, and longer
