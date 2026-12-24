@@ -103,6 +103,37 @@ class PaperProofOnAccountPathApiPostgresTest extends IntakeApiTestBase {
 		}
 	}
 
+	/** The manager's signal for other owners on the phone also counts a landlord record: by its live proof, or by its home. */
+	@Test
+	void context_otherLeadOfARecord_countsAsAnotherOwner() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant called = Instant.now().minusSeconds(3600);
+		Passed mine = house(unique("Signals Mine"));
+		proved(mine, owner());
+		Passed proofOnly = selectedHouse("Signals Proof");
+		paper.accepted(intakeId(proofOnly.leadId()), paper.record(recordPhone()), called);
+		Passed home = house(unique("Signals Home"));
+		createdHouse(home, owner());
+		paper.withdraw(paper.paperResult(home.leadId(), paper.record(recordPhone()), called), called.plusSeconds(600));
+		Passed unknown = house(unique("Signals Unknown"));
+		createdHouse(unknown, owner());
+		String ended = paper.record(recordPhone());
+		paper.withdraw(paper.paperResult(unknown.leadId(), ended, called), called.plusSeconds(600));
+		jdbc.update("update property_ownerships set valid_from = ?, valid_to = ? where party_id = ?", today().minusDays(9),
+				today().minusDays(1), ended);
+		for (Passed other : List.of(proofOnly, home, unknown)) {
+			jdbc.update("update owner_leads set phone_normalized = (select phone_normalized from owner_leads where id = ?)"
+					+ " where id = ?", mine.leadId(), other.leadId());
+		}
+
+		Result answer = context(manager, mine.leadId());
+
+		assertEquals(200, answer.status(), answer.rawBody());
+		JsonNode signals = answer.body().path("signals");
+		assertEquals(3, signals.path("otherOpenLeadsOfPhone").asInt(), answer.rawBody());
+		assertEquals(2, signals.path("otherOwnersOnPhone").asInt(), "an owner that is not known counts as nobody else");
+	}
+
 	private JsonNode assertOwnerFieldsNone(String leadId) throws Exception {
 		JsonNode block = blockOk(sale, leadId);
 		assertEquals("NONE", block.path("ownerState").asString(), block.toString());

@@ -18,6 +18,7 @@ import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.IntakeCodes;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
@@ -53,6 +54,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
     private final InventoryReadRepository inventory;
+    private final IntakeOwners owners;
     private final IntakeTrailDomainRepository trail;
     private final IntakeWork work;
 
@@ -168,7 +170,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         List<String> otherLeads = leads.otherOpenLeadIdsOfPhone(lead.leadId(), actor.viewer());
         return new OwnerCheckContext.Signals(ofAccount.stream().filter(evaluator::isLiveNow).count(), refused(ofAccount),
                 ofAccount.stream().filter(item -> creatorProofIds.contains(item.getId())).count(), refused(ofCreator),
-                otherLeads.size(), otherLeads.stream().filter(id -> namesAnother(id, proof.getUserId(), now)).count());
+                otherLeads.size(), otherLeads.stream().filter(id -> namesAnother(id, proof.owner(), now)).count());
     }
 
     /** Only a proof that would count if it were dead needs its liveness read. */
@@ -177,14 +179,16 @@ public class OwnerCheckService implements OwnerCheckUseCase {
                 .filter(item -> item.countsAsRefused(evaluator.isLiveNow(item))).count();
     }
 
-    private boolean namesAnother(String leadId, String userId, Instant now) {
+    /** By the live proof of the other lead, or by the home of its result; an owner that is not known is nobody else. */
+    private boolean namesAnother(String leadId, OwnerRef owner, Instant now) {
         IntakeState other = evaluator.read(leads.systemFacts(List.of(leadId)).get(leadId), now);
-        if (other.proofLive() && !userId.equals(other.proofOrNull().getUserId())) {
+        if (other.proofLive() && !OwnerRef.same(owner, other.proofOrNull().owner())) {
             return true;
         }
         InventoryIntake result = other.latestCompletedOrNull();
-        return result != null && inventory.property(result.getResultPropertyId())
-                .map(InventoryReadRepository.PropertyFacts::ownerId).filter(owner -> !userId.equals(owner)).isPresent();
+        OwnerRef ofHome = result == null ? null
+                : owners.ownerOf(inventory.property(result.getResultPropertyId()).orElse(null));
+        return ofHome != null && !OwnerRef.same(owner, ofHome);
     }
 
     private List<OwnerCheckContext.Refusal> refusals(String leadId) {

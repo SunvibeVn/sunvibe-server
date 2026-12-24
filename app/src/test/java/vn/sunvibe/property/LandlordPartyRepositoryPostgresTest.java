@@ -46,6 +46,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyState;
+import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
 import vn.sunvibe.property.core.domain.model.party.LeadSender;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalChannel;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalInformant;
@@ -114,6 +115,31 @@ class LandlordPartyRepositoryPostgresTest {
 				NOW, NOW.plusSeconds(6));
 		run(() -> parties.update(forgotten));
 		assertEquals(valuesOf(forgotten), valuesOf(read(unused.getId())));
+	}
+
+	/** The facts a standing is read from: no name, no pending value. */
+	@Test
+	void findStandings_everyFact() {
+		LandlordParty plain = inserted(phone());
+		LandlordParty stopped = LandlordParty.load(inserted(phone()).getId(), "Landlord Two", null,
+				LandlordPartyState.STOPPED, 3, NOW, NOW, "Landlord Three", phone(), CREATOR, CREATOR, CREATOR, CREATOR, CREATOR,
+				null, null, 1L, NOW, NOW);
+		run(() -> parties.update(stopped));
+		LandlordParty discarded = LandlordParty.load(inserted(phone()).getId(), "Landlord Four", phone(),
+				LandlordPartyState.ACTIVE, 0, null, null, null, null, CREATOR, CREATOR, CREATOR, null, null, NOW, null, 1L, NOW,
+				NOW);
+		run(() -> parties.update(discarded));
+
+		List<LandlordStandingFacts> found = tx(() -> parties.findStandings(List.of(discarded.getId(), stopped.getId(),
+				plain.getId(), LandlordPartyId.of(id("NONE")))));
+
+		assertEquals(Set.of(
+				new LandlordStandingFacts(plain.getId().getValue(), LandlordPartyState.ACTIVE, 0, false, plain.getPhone(), false),
+				new LandlordStandingFacts(stopped.getId().getValue(), LandlordPartyState.STOPPED, 3, true, null, false),
+				new LandlordStandingFacts(discarded.getId().getValue(), LandlordPartyState.ACTIVE, 0, false,
+						discarded.getPhone(), true)), Set.copyOf(found));
+		assertEquals(3, found.size());
+		assertEquals(List.of(), parties.findStandings(List.of()));
 	}
 
 	/** Each type with exactly what it needs, so the enum and the CHECKs of the table agree. */
