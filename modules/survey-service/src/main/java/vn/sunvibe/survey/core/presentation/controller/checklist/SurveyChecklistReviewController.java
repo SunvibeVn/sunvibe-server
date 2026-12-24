@@ -2,6 +2,7 @@ package vn.sunvibe.survey.core.presentation.controller.checklist;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -122,6 +123,11 @@ public class SurveyChecklistReviewController {
                     + "CHECKLIST_DECISION_NOT_ALLOWED (fields status, lead.status, lead.intentCycle, visit, "
                     + "media.serving, and for PASSED hazards, evidence.rejected, evidence.unavailable, appointment, "
                     + "evidence.coverage)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<ChecklistDecidedResponse> decide(@PathVariable("checklistId") String checklistId,
@@ -160,6 +166,11 @@ public class SurveyChecklistReviewController {
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION (field expectedVersion); "
                     + "SURVEY_NOT_ALLOWED (field checklist): the revision is not the current PASSED of the lead's "
                     + "cycle; INVALID_STATE_TRANSITION (field status): the lead is neither QUALIFIED nor ON_HOLD",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<ChecklistRequalifiedResponse> requalify(@PathVariable("checklistId") String checklistId,

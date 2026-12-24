@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
+import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 import vn.sunvibe.survey.core.domain.model.checklist.IdentificationContent;
 import vn.sunvibe.survey.core.domain.model.checklist.ObservedSpace;
 import vn.sunvibe.survey.core.domain.model.checklist.RentalScope;
@@ -42,16 +43,16 @@ public class ChecklistMediaCascade {
     private final SurveyMediaDomainRepository media;
     private final SurveyMediaJobDomainRepository jobs;
     private final SurveyMediaSelectionDomainRepository selections;
-    private final ChecklistSaveLockPort saveLocks;
+    private final SurveyLockWaitPort lockWaits;
 
     public ChecklistMediaCascade(SurveyMediaSetDomainRepository sets, SurveyMediaDomainRepository media,
                                  SurveyMediaJobDomainRepository jobs,
-                                 SurveyMediaSelectionDomainRepository selections, ChecklistSaveLockPort saveLocks) {
+                                 SurveyMediaSelectionDomainRepository selections, SurveyLockWaitPort lockWaits) {
         this.sets = sets;
         this.media = media;
         this.jobs = jobs;
         this.selections = selections;
-        this.saveLocks = saveLocks;
+        this.lockWaits = lockWaits;
     }
 
     /** A carried photo on a placement a G1 save ends: its selection and the photo as read. */
@@ -84,7 +85,7 @@ public class ChecklistMediaCascade {
         if (!endsAPlacement(stored, next)) {
             return Ended.NONE;
         }
-        saveLocks.boundWait();
+        lockWaits.boundWait();
         Optional<MediaSet> set = sets.lockForUpdate(checklistId);
         if (set.isEmpty()) {
             return Ended.NONE;
@@ -92,7 +93,7 @@ public class ChecklistMediaCascade {
         List<SurveyMediaId> ids = media.findSelectedPlacements(checklistId).stream()
                 .filter(placed -> ended(placed, next)).map(PlacedMedia::id).toList();
         if (!ids.isEmpty()) {
-            saveLocks.boundWait();
+            lockWaits.boundWait();
         }
         List<SurveyMedia> photos = ids.isEmpty() ? List.of() : media.lockForUpdate(ids).stream()
                 .filter(photo -> photo.isSelected() && ended(new PlacedMedia(photo.getId(),
@@ -152,6 +153,7 @@ public class ChecklistMediaCascade {
             return;
         }
         boolean changed = false;
+        lockWaits.boundWait();
         for (SurveyMedia photo : media.lockForUpdate(ids)) {
             if (photo.getStatus() == MediaStatus.AWAITING_CONTENT || photo.getStatus() == MediaStatus.RECEIVING) {
                 photo.expire(now);

@@ -15,17 +15,17 @@ public class ChecklistRateLimitedException extends RuntimeException {
     private final long retryAfterSeconds;
 
     public ChecklistRateLimitedException(long retryAfterSeconds) {
-        this("Too many saves. Try again later.", retryAfterSeconds);
+        this("Too many saves. Try again later.", retryAfterSeconds, null);
     }
 
-    private ChecklistRateLimitedException(String message, long retryAfterSeconds) {
-        super(message);
+    private ChecklistRateLimitedException(String message, long retryAfterSeconds, Throwable cause) {
+        super(message, cause);
         this.retryAfterSeconds = Math.max(1, retryAfterSeconds);
     }
 
     /** A row the save needs was not free in time, or the save did not end in time; nothing of it is stored. */
-    public static ChecklistRateLimitedException rowHeld() {
-        return new ChecklistRateLimitedException("Another change is still running. Try again later.", 2);
+    public static ChecklistRateLimitedException rowHeld(Throwable cause) {
+        return new ChecklistRateLimitedException("Another change is still running. Try again later.", 2, cause);
     }
 
     public long getRetryAfterSeconds() {

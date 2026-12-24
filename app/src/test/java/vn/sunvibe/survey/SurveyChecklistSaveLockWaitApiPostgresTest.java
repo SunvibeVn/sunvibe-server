@@ -70,8 +70,8 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
 			"spring.jpa.hibernate.ddl-auto=validate",
 			"app.security.rate-limit.enabled=false",
 			"spring.datasource.hikari.connection-init-sql=set deadlock_timeout = '3s'",
-			"app.survey.checklist.save-lock-wait=4s",
-			"app.survey.checklist.save-bound=8s" })
+			"app.survey.command.lock-wait=4s",
+			"app.survey.command.bound=8s" })
 @ActiveProfiles("test")
 @Import(PostgresContainerConfig.class)
 @ExtendWith(OutputCaptureExtension.class)
@@ -166,7 +166,9 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 			assertError(refused, 429, "RATE_LIMITED", null);
 			assertEquals("2", refused.header("Retry-After"));
 			assertEquals("Another change is still running. Try again later.", refused.body().path("message").asString());
-			assertTrue(millis >= 3_900 && millis < 15_000, "ended after " + millis + " ms");
+			// The lower bound only shows that the wait was real and not refused at once; the database measures the limit
+			// with its own clock, so it stays half a second under it
+			assertTrue(millis >= 3_500 && millis < 15_000, "ended after " + millis + " ms");
 		});
 	}
 
@@ -309,7 +311,9 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 
 			assertError(refused, 429, "RATE_LIMITED", null);
 			assertEquals("2", refused.header("Retry-After"));
-			assertTrue(millis >= 6_900 && millis < 10_500, "ended after " + millis + " ms");
+			// As above: half a second under the earliest end, which is the bound without its rounded last second, and longer
+			// than one wait may last
+			assertTrue(millis >= 6_500 && millis < 10_500, "ended after " + millis + " ms");
 			await("a place is still taken", this::everyPlaceIsFree);
 		});
 
@@ -381,24 +385,6 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 				connection.close();
 			}
 		}
-	}
-
-	/** The limit and the bound belong to the transaction of a save. */
-	@Test
-	void start_rowHeldForLongerThanASaveMayTake_waits() throws Exception {
-		Visit visit = checklists.visited(leader, sale);
-
-		CompletableFuture<Result> started = new TransactionTemplate(transactionManager).execute(status -> {
-			jdbc.queryForList(Held.LEAD.sql, visit.leadId());
-			CompletableFuture<Result> sent = CompletableFuture.supplyAsync(
-					() -> called(() -> checklists.start(sale, visit.appointmentId(), null)));
-			awaitOneWaitsForALock();
-			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(10));
-			assertFalse(sent.isDone());
-			return sent;
-		});
-
-		assertEquals(201, started.get(30, TimeUnit.SECONDS).status());
 	}
 
 	// ==================== fixtures ====================

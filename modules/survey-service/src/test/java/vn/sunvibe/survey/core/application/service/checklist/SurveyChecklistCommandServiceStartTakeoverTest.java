@@ -293,6 +293,24 @@ class SurveyChecklistCommandServiceStartTakeoverTest {
         assertTrue(update >= 0 && update < setLock, h.journal.toString());
     }
 
+    /** SV-461: one statement waits for each photo, so it begins with the time that is left. */
+    @Test
+    void takeOver_renewsItsLimitRightBeforeItLocksThePhotos() {
+        SurveyChecklist checklist = h.started(LEAD, SALE_A).view().checklist();
+        h.photo(checklist.getId(), EvidenceCategory.EXTERIOR_ACCESS, MediaPlacement.asset(), SALE_A, photo -> photo);
+        h.lead(LEAD, "SURVEY_SCHEDULED", SALE_B);
+        SurveyAppointment visit = h.appointments.all().get(0);
+        h.journalTransactions = true;
+        h.journal.clear();
+
+        h.commands.takeOver(own(SALE_B), new TakeOverChecklistCommand(checklist.getId().getValue(), 0L,
+                "Được giao lại lead", new BasisInput(arrivalDate(visit), "Quản lý giao lại hôm nay")));
+
+        int photos = h.journal.indexOf(h.journal.stream().filter(line -> line.startsWith("media:lock:")).findFirst()
+                .orElseThrow());
+        assertEquals("lock-wait:bound", h.journal.get(photos - 1), h.journal.toString());
+    }
+
     @Test
     void takeOver_withoutPhotos_takesNoMediaLock() {
         SurveyChecklist checklist = h.started(LEAD, SALE_A).view().checklist();

@@ -15,6 +15,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ReviewerExclusionLoad
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.ReadContext;
 import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadHistoryEntry;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMove;
@@ -79,7 +80,7 @@ public class ChecklistDecider {
     private final ChecklistViewAssembler views;
     private final MediaSwitches mediaSwitches;
     private final ChecklistReviewSteps steps;
-    private final TransactionTemplate decisionTransaction;
+    private final SurveyCommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public ChecklistDecider(SurveyChecklistDomainRepository checklists,
@@ -88,7 +89,7 @@ public class ChecklistDecider {
                             SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                             ReviewerExclusionLoader exclusions, SecurityEventRecorder securityEvents,
                             ChecklistViewAssembler views, MediaSwitches mediaSwitches, ChecklistReviewSteps steps,
-                            PlatformTransactionManager transactionManager) {
+                            SurveyCommandTransaction transaction, PlatformTransactionManager transactionManager) {
         this.checklists = checklists;
         this.evidence = evidence;
         this.decisions = decisions;
@@ -100,7 +101,7 @@ public class ChecklistDecider {
         this.views = views;
         this.mediaSwitches = mediaSwitches;
         this.steps = steps;
-        this.decisionTransaction = new TransactionTemplate(transactionManager);
+        this.transaction = transaction;
         this.answerTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction.setReadOnly(true);
     }
@@ -111,14 +112,15 @@ public class ChecklistDecider {
      * excluded (403 CHECKLIST_REVIEW_NOT_ALLOWED, event) → marks among the frozen photos (400) → R2..R6 for PASSED (409).
      * The lead row is locked first, so every rule reads what a hold, a reassignment or a second decision left. No text
      * of the review reaches the lead: its History entry has the outcome and kind, a close reason the fixed one (A-11).
-     * The transaction ends before the answer is built, so the lead row is not held for its reads (spec 9.5).
+     * The transaction ends before the answer is built, so the lead row is not held for its reads (spec 9.5), and its
+     * limits end with it: a failure of the answer never says that nothing was stored (SV-461).
      */
     ChecklistDecideResult decide(SurveyViewer viewer, DecideChecklistCommand command) {
         DecisionBody body = decisionBody(command);
         if (!directory.canSignIn(viewer.userId())) {
             throw new ChecklistReviewNotAllowedException();
         }
-        Decided decided = decisionTransaction.execute(status -> decideInTransaction(viewer, command, body));
+        Decided decided = transaction.run("checklist decision", () -> decideInTransaction(viewer, command, body));
         LeadFacts after = decided.lead();
         return answerTransaction.execute(status -> new ChecklistDecideResult(views.assemble(viewer, after,
                 decided.ofLead(), decided.checklist()),
