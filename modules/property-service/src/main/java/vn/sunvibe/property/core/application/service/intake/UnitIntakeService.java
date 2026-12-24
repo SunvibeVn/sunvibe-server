@@ -21,6 +21,7 @@ import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerStanding;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessPolicy;
@@ -62,7 +63,6 @@ public class UnitIntakeService implements UnitIntakeUseCase {
 
     private static final String MISSING_LEAD = "An intake names a lead that does not exist.";
     private static final String MISSING_ANSWER = "A set read left out an id it was asked for.";
-    private static final OwnerStandingFacts UNKNOWN = new OwnerStandingFacts(false, -1);
 
     private final InventoryReadRepository inventory;
     private final IntakeUnitMappingDomainRepository mappings;
@@ -136,12 +136,14 @@ public class UnitIntakeService implements UnitIntakeUseCase {
             IntakeLead lead = leadsById.get(row.getLeadId());
             SourceStandingFacts source = answered(sources, lead.leadId());
             OwnerRef owner = ownerByProperty.get(propertyId);
-            OwnerStandingFacts standing = owner == null || owner.isParty() ? UNKNOWN : answered(standings, owner.id());
+            OwnerStanding standing = owner == null || owner.isParty() ? OwnerStanding.UNKNOWN
+                    : new OwnerStanding(answered(standings, owner.id()).eligible(), false,
+                            answered(standings, owner.id()).signInLosses());
             List<IntakeSuspension> leadSuspensions = suspensionsByLead.getOrDefault(lead.leadId(), List.of());
             boolean stands = IntakeReadiness.proofStands(proofOf(row, proofById), owner,
-                    named -> named.isParty() ? UNKNOWN.signInLosses() : answered(standings, named.id()).signInLosses());
+                    named -> named.isParty() ? OwnerStanding.UNKNOWN.counter() : answered(standings, named.id()).signInLosses());
             ReadinessPolicy.Result result = ReadinessPolicy.of(IntakeReadiness.readinessFacts(lead, source.revisionIdOrNull(),
-                    source.reasonOrNull(), source.markedRevisions(), leadSuspensions, row, stands, standing.eligible()));
+                    source.reasonOrNull(), source.markedRevisions(), leadSuspensions, row, stands, standing));
             List<InventoryIntake> onProperty = completedByProperty.get(propertyId);
             Map<String, OwnerProof> proofByRow = new HashMap<>();
             onProperty.forEach(completedRow -> proofByRow.put(completedRow.getId(), proofOf(completedRow, proofById)));
@@ -154,7 +156,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
             boolean disputed = IntakeDisputes.ownerDisputedOf(disputes.casesNamingByProperty().get(propertyId),
                     disputes::intake, disputes::proofsOfLead, owner);
             boolean ruledOut = IntakeDisputes.resultRuledOutOf(naming, () -> onProperty, disputes::intake, lead.leadId());
-            UnitStopPolicy.Facts stops = IntakeReadiness.stopFacts(lead.leadId(), owner, standing.eligible(), onProperty,
+            UnitStopPolicy.Facts stops = IntakeReadiness.stopFacts(lead.leadId(), owner, standing, onProperty,
                     unitsByIntake, proofByRow, marksByLead, suspensionsByLead, holdsAlone, disputed, ruledOut, null);
             List<UnitMapping> rowMappings = mapped.stream().filter(mapping -> mapping.intakeId().equals(row.getId())).toList();
             for (IntakeBlockView.ReadinessUnit unit : IntakeReadiness.readinessUnits(row, rowMappings, unitsById,

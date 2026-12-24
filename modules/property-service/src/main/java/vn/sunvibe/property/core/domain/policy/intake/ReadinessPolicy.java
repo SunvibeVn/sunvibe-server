@@ -23,12 +23,15 @@ public final class ReadinessPolicy {
      * @param intentChanged the lead's cycle moved on from the result's
      * @param evidenceGone  a frozen photo of the source lost its content
      * @param evidenceHeld  a frozen photo of the source is held
-     * @param proofInForce  the proof in force stands: not withdrawn, and made after the account's last loss of sign-in
-     * @param ownerEligible the account may own now
+     * @param proofInForce  the proof in force stands: not withdrawn, and made after the account's last loss of sign-in, or
+     *                      after the landlord's last stop
+     * @param ownerEligible the account may own now, or the landlord record may be worked with
      * @param restricted    an unreleased whole-lead suspension holds
+     * @param ownerRecheckDue the contact of the landlord record has to be checked again (property-create paper-owner spec 4.6)
      */
     public record Facts(LeadStatus leadStatus, boolean requalified, boolean intentChanged, boolean evidenceGone,
-                        boolean evidenceHeld, boolean proofInForce, boolean ownerEligible, boolean restricted) {
+                        boolean evidenceHeld, boolean proofInForce, boolean ownerEligible, boolean restricted,
+                        boolean ownerRecheckDue) {
     }
 
     /** The state with every reason of that state. */
@@ -68,6 +71,9 @@ public final class ReadinessPolicy {
         }
         if (!facts.ownerEligible()) {
             suspended.add(ReadinessReason.OWNER_NOT_ELIGIBLE);
+        }
+        if (facts.ownerRecheckDue()) {
+            suspended.add(ReadinessReason.OWNER_RECHECK_REQUIRED);
         }
         if (facts.restricted()) {
             suspended.add(ReadinessReason.RESTRICTED);
