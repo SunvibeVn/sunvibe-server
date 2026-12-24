@@ -3,15 +3,21 @@ package vn.sunvibe.property.core.domain.policy.intake;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy.Completion;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy.Facts;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy.OtherLead;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy.Stop;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,25 +33,26 @@ class UnitStopPolicyTest {
     private static final Instant T4 = T0.plusSeconds(240);
     private static final String U1 = "U1";
     private static final String U2 = "U2";
-    private static final String OWNER = "01OWNER";
-    private static final String STRANGER = "01STRANGER";
+    private static final OwnerRef OWNER = OwnerRef.user("01OWNER");
+    private static final OwnerRef STRANGER = OwnerRef.user("01STRANGER");
+    private static final OwnerRef RECORD = OwnerRef.party("01RECORD");
     private static final List<Stop> NONE = List.of();
     private static final List<Stop> PROPERTY = List.of(Stop.PROPERTY_STOP);
     private static final List<Stop> UNIT = List.of(Stop.UNIT_STOP);
 
     @Test
     void stops_nothingStopped_none() {
-        Facts facts = new Facts(true, true, false, false, List.of(), List.of());
+        Facts facts = new Facts(true, true, false, false, List.of(), List.of(), null);
 
         assertEquals(NONE, UnitStopPolicy.stops(U1, facts));
     }
 
     @Test
     void stops_ownerNotEligibleNotAloneDisputedOrRuledOut_propertyStop() {
-        List<Facts> each = List.of(new Facts(false, true, false, false, List.of(), List.of()),
-                new Facts(true, false, false, false, List.of(), List.of()),
-                new Facts(true, true, true, false, List.of(), List.of()),
-                new Facts(true, true, false, true, List.of(), List.of()));
+        List<Facts> each = List.of(new Facts(false, true, false, false, List.of(), List.of(), null),
+                new Facts(true, false, false, false, List.of(), List.of(), null),
+                new Facts(true, true, true, false, List.of(), List.of(), null),
+                new Facts(true, true, false, true, List.of(), List.of(), null));
 
         for (Facts facts : each) {
             assertEquals(PROPERTY, UnitStopPolicy.stops(U1, facts), facts.toString());
@@ -161,7 +168,8 @@ class UnitStopPolicyTest {
 
     @Test
     void stops_bothGroups_propertyThenUnit() {
-        Facts facts = new Facts(false, true, false, false, List.of(new OtherLead(false, null, Set.of(U1))), List.of());
+        Facts facts = new Facts(false, true, false, false, List.of(new OtherLead(false, null, Set.of(U1))), List.of(),
+                null);
 
         assertEquals(List.of(Stop.PROPERTY_STOP, Stop.UNIT_STOP), UnitStopPolicy.stops(U1, facts));
     }
@@ -178,8 +186,124 @@ class UnitStopPolicyTest {
         assertNull(UnitStopPolicy.ownerConfirmedAt(null, OWNER));
     }
 
+    // ==================== the later check of a landlord record (property-create paper-owner spec 4.7) ====================
+
+    @Test
+    void ownerConfirmedAt_recordsHome_null() {
+        assertNull(UnitStopPolicy.ownerConfirmedAt(new Paper().load(), RECORD));
+    }
+
+    @Test
+    void laterCheckAt_latestAcceptedProofOfTheRecord() {
+        OwnerProof first = new Paper().confirmedAt(T1).load();
+        OwnerProof last = new Paper().confirmedAt(T3).load();
+        OwnerProof between = new Paper().confirmedAt(T2).load();
+        OwnerProof voidedLater = new Paper().confirmedAt(T4).voidedAt(T4).load();
+
+        assertEquals(T1, UnitStopPolicy.laterCheckAt(RECORD, 2, List.of(first)));
+        assertEquals(T3, UnitStopPolicy.laterCheckAt(RECORD, 2, List.of(first, last, between)));
+        assertEquals(T4, UnitStopPolicy.laterCheckAt(RECORD, 2, List.of(first, voidedLater, between)),
+                "it died with a new selection, the check stays");
+        assertNull(UnitStopPolicy.laterCheckAt(RECORD, 2, List.of()));
+    }
+
+    @Test
+    void laterCheckAt_eachProofThatDoesNotCount_null() {
+        Map<String, Paper> each = Map.of("waiting", new Paper().check(OwnerCheckState.REQUIRED),
+                "refused", new Paper().check(OwnerCheckState.REFUSED), "cancelled", new Paper().cancelledAt(T2),
+                "withdrawn", new Paper().withdrawnAt(T2), "corrected", new Paper().correctedAt(T2),
+                "of another record", new Paper().record("01OTHERRECORD"), "before the last stop", new Paper().stops(1),
+                "after an unknown stop", new Paper().stops(3));
+
+        each.forEach((name, paper) -> assertNull(UnitStopPolicy.laterCheckAt(RECORD, 2, List.of(paper.load())), name));
+        assertNull(UnitStopPolicy.laterCheckAt(RECORD, 0, List.of(proof(OwnerCheckState.DONE, null, null))), "of an account");
+        assertNull(UnitStopPolicy.laterCheckAt(RECORD, -1, List.of(new Paper().stops(-1).load())), "nothing known on both sides");
+        assertNull(UnitStopPolicy.laterCheckAt(null, 2, List.of(new Paper().load())), "an owner that is not known");
+    }
+
+    @Test
+    void laterCheckAt_usersHome_null() {
+        assertNull(UnitStopPolicy.laterCheckAt(OWNER, 0, List.of(proof(OwnerCheckState.DONE, null, null))));
+        assertNull(UnitStopPolicy.laterCheckAt(OwnerRef.user("01RECORD"), 2, List.of(new Paper().load())));
+    }
+
+    /** The same end as a later confirmation: strictly after the withdrawal. */
+    @Test
+    void stops_withdrawal_endsOnALaterCheck() {
+        List<OtherLead> withdrew = List.of(new OtherLead(false, T2, Set.of()));
+
+        assertEquals(NONE, UnitStopPolicy.stops(U1, new Facts(true, true, false, false, withdrew, List.of(), T3)));
+        for (Instant notLater : new Instant[] {null, T1, T2}) {
+            assertEquals(PROPERTY, UnitStopPolicy.stops(U1, new Facts(true, true, false, false, withdrew, List.of(), notLater)),
+                    String.valueOf(notLater));
+        }
+        assertEquals(PROPERTY, UnitStopPolicy.stops(U1, new Facts(false, true, false, false, withdrew, List.of(), T3)),
+                "it ends a withdrawal only");
+    }
+
+    /** Evidence of RECORD confirmed at T1 when the landlord had stopped everything twice, unless a test says otherwise. */
+    private static final class Paper {
+
+        private String record = "01RECORD";
+        private int stops = 2;
+        private OwnerCheckState check = OwnerCheckState.DONE;
+        private Instant confirmedAt = T1;
+        private Instant withdrawnAt;
+        private Instant voidedAt;
+        private Instant correctedAt;
+        private Instant cancelledAt;
+
+        private Paper record(String value) {
+            record = value;
+            return this;
+        }
+
+        private Paper stops(int value) {
+            stops = value;
+            return this;
+        }
+
+        private Paper check(OwnerCheckState value) {
+            check = value;
+            return this;
+        }
+
+        private Paper confirmedAt(Instant value) {
+            confirmedAt = value;
+            return this;
+        }
+
+        private Paper withdrawnAt(Instant value) {
+            withdrawnAt = value;
+            return this;
+        }
+
+        private Paper voidedAt(Instant value) {
+            voidedAt = value;
+            return this;
+        }
+
+        private Paper correctedAt(Instant value) {
+            correctedAt = value;
+            return this;
+        }
+
+        private Paper cancelledAt(Instant value) {
+            cancelledAt = value;
+            return this;
+        }
+
+        private OwnerProof load() {
+            return OwnerProof.loadPaper("01PROOF", "01INTAKE", new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"),
+                    "paper-check-2026-12", confirmedAt, withdrawnAt, voidedAt, check, "01MANAGER", "Called", confirmedAt,
+                    new PaperEvidence(record, stops, PaperDocumentType.TITLE_CERTIFICATE, LocalDate.of(2020, 5, 4),
+                            "HS-2026-00001", null, null, "01SALE", T0, CheckMethod.IN_PERSON, List.of(), "LANDLORD", null,
+                            correctedAt, cancelledAt, null, null, null));
+        }
+    }
+
     private static Facts facts(List<OtherLead> otherLeads, List<Completion> completions) {
-        return new Facts(true, true, false, false, otherLeads, completions);
+        return new Facts(true, true, false, false, otherLeads, completions, null);
     }
 
     /** A completion with no owner confirmation of its own. */
@@ -191,6 +315,6 @@ class UnitStopPolicyTest {
     /** A proof of OWNER confirmed at T1. */
     private static OwnerProof proof(OwnerCheckState check, Instant withdrawnAt, Instant voidedAt) {
         return OwnerProof.load("01PROOF", "01INTAKE", "01REQUEST", new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"),
-                OWNER, "owner-link-2026-11", T1, withdrawnAt, voidedAt, check, 0, null, null, 0, null, null, null);
+                OWNER.id(), "owner-link-2026-11", T1, withdrawnAt, voidedAt, check, 0, null, null, 0, null, null, null);
     }
 }

@@ -1,8 +1,13 @@
 package vn.sunvibe.property.core.domain.model.intake;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
+import vn.sunvibe.property.core.domain.model.party.CheckNumber;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -165,6 +170,128 @@ class OwnerProofTest {
         assertFalse(request().toString().contains("{}"));
         assertFalse(request().toString().contains("codehash"));
         assertFalse(proof().toString().contains("scope"));
+    }
+
+    // ==================== evidence on paper (property-create paper-owner spec 4.1, 4.3, 4.4) ====================
+
+    @Test
+    void paper_liveWhileBindingAndStopsMatch() {
+        OwnerProof proof = paper(OwnerCheckState.DONE, evidence(3, null, null));
+
+        assertTrue(proof.isPaper());
+        assertEquals(OwnerRef.party("01PARTY"), proof.owner());
+        assertEquals(3, proof.counter());
+        assertTrue(proof.isLive(BINDING, 3));
+        assertFalse(proof.isLive(BINDING, 4), "the landlord stopped everything since");
+        assertFalse(proof.isLive(new ProofBinding("01LEAD", 1, "01CHECKLIST", "other"), 3));
+        assertNull(proof.getUserId());
+        assertNull(proof.getRequestId());
+        assertThrows(IllegalStateException.class, proof::getSignInLosses);
+        assertFalse(proof().isPaper());
+        assertEquals(OwnerRef.user("01OWNER"), proof().owner());
+        assertEquals(2, proof().counter());
+        assertNull(proof().evidenceOrNull());
+    }
+
+    /** The check happened: a later withdrawal or a new selection does not undo it. */
+    @Test
+    void paper_acceptedStaysAfterWithdrawalAndVoid() {
+        OwnerProof withdrawn = paper(OwnerCheckState.DONE, evidence(0, null, null));
+        withdrawn.withdraw(NOW);
+        OwnerProof voided = paper(OwnerCheckState.DONE, evidence(0, null, null));
+        voided.voidNow(NOW);
+
+        assertTrue(withdrawn.accepted());
+        assertTrue(voided.accepted());
+        assertFalse(withdrawn.inForce());
+        assertFalse(voided.inForce());
+        OwnerProof account = proof();
+        assertFalse(account.accepted());
+        account.checkDone(NOW);
+        account.withdraw(NOW);
+        assertTrue(account.accepted());
+    }
+
+    @Test
+    void paper_cancelled_notAccepted() {
+        OwnerProof cancelled = paper(OwnerCheckState.DONE, evidence(0, null, NOW));
+        cancelled.voidNow(NOW);
+
+        assertTrue(paper(OwnerCheckState.DONE, evidence(0, null, null)).accepted());
+        assertFalse(cancelled.accepted());
+    }
+
+    @Test
+    void paper_waiting_notAccepted() {
+        assertTrue(paper(OwnerCheckState.DONE, evidence(0, null, null)).accepted());
+        assertFalse(paper(OwnerCheckState.REQUIRED, evidence(0, null, null)).accepted());
+        assertFalse(paper(OwnerCheckState.REFUSED, evidence(0, null, null)).accepted());
+    }
+
+    /** A counter that is not known equals nothing, on neither side. */
+    @Test
+    void live_negativeCounter_false() {
+        OwnerProof account = OwnerProof.create("01PROOF", "01INTAKE", "01REQUEST", BINDING, "01OWNER", "owner-link-2026-11", -1,
+                NOW);
+
+        assertFalse(account.isLive(BINDING, -1));
+        assertFalse(paper(OwnerCheckState.DONE, evidence(-1, null, null)).isLive(BINDING, -1));
+        assertFalse(paper(OwnerCheckState.DONE, evidence(0, null, null)).isLive(BINDING, -1));
+    }
+
+    @Test
+    void stoppedAt_laterOfWithdrawalAndCorrection() {
+        OwnerProof withdrawn = paper(OwnerCheckState.DONE, evidence(0, null, null));
+        withdrawn.withdraw(NOW);
+        OwnerProof corrected = paper(OwnerCheckState.DONE, evidence(0, NOW.plusSeconds(5), null));
+        OwnerProof withdrawnFirst = paper(OwnerCheckState.DONE, evidence(0, NOW.plusSeconds(5), null));
+        withdrawnFirst.withdraw(NOW);
+        OwnerProof withdrawnLast = paper(OwnerCheckState.DONE, evidence(0, NOW.plusSeconds(5), null));
+        withdrawnLast.withdraw(NOW.plusSeconds(9));
+        OwnerProof account = proof();
+
+        assertNull(paper(OwnerCheckState.DONE, evidence(0, null, null)).stoppedAtOrNull());
+        assertEquals(NOW, withdrawn.stoppedAtOrNull());
+        assertEquals(NOW.plusSeconds(5), corrected.stoppedAtOrNull());
+        assertEquals(NOW.plusSeconds(5), withdrawnFirst.stoppedAtOrNull());
+        assertEquals(NOW.plusSeconds(9), withdrawnLast.stoppedAtOrNull());
+        assertNull(account.stoppedAtOrNull());
+        account.withdraw(NOW);
+        assertEquals(NOW, account.stoppedAtOrNull());
+    }
+
+    /** The check phrase belongs to accounts: evidence on paper is checked by a call or a meeting. */
+    @Test
+    void paper_phraseMethods_refused() {
+        OwnerProof proof = paper(OwnerCheckState.REQUIRED, evidence(0, null, null));
+
+        assertThrows(IllegalStateException.class,
+                () -> proof.startCheck("hash", NOW.plusSeconds(600), "01MANAGER", "Called", NOW));
+        assertThrows(IllegalStateException.class, proof::countWrongPhrase);
+        assertThrows(IllegalStateException.class, () -> proof.checkDone(NOW));
+        assertThrows(IllegalStateException.class, () -> proof.refuse("01MANAGER", "Stranger", NOW));
+        assertEquals(OwnerCheckState.REQUIRED, proof.getOwnerCheck());
+        assertTrue(proof.inForce());
+    }
+
+    @Test
+    void paper_toString_showsNoEvidence() {
+        OwnerProof proof = paper(OwnerCheckState.REQUIRED, evidence(0, null, null));
+
+        assertEquals("OwnerProof[01PROOF REQUIRED]", proof.toString());
+        assertEquals("PaperEvidence[hidden]", String.valueOf(proof.evidenceOrNull()));
+    }
+
+    private static PaperEvidence evidence(int stops, Instant correctedAt, Instant cancelledAt) {
+        return new PaperEvidence("01PARTY", stops, PaperDocumentType.TITLE_CERTIFICATE, LocalDate.of(2020, 5, 4),
+                "HS-2026-00001", "Record Holder", "+84990000001", "01SALE", NOW.minusSeconds(60), CheckMethod.CALL,
+                List.of(CheckNumber.LEAD_PHONE), "LANDLORD", null, correctedAt, cancelledAt,
+                cancelledAt == null ? null : "01MANAGER", cancelledAt == null ? null : "Wrong person", null);
+    }
+
+    private static OwnerProof paper(OwnerCheckState check, PaperEvidence evidence) {
+        return OwnerProof.loadPaper("01PROOF", "01INTAKE", BINDING, "paper-check-2026-12", NOW, null, null, check,
+                "01MANAGER", "Called the landlord", NOW, evidence);
     }
 
     private static OwnerProof proof() {

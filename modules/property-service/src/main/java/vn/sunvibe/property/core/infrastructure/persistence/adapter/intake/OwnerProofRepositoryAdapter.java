@@ -62,7 +62,7 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
 
     @Override
     public List<OwnerProof> findByLeadId(String leadId) {
-        return jpaRepository.findByLeadIdOrderByConfirmedAtAscIdAsc(leadId).stream().map(this::read).toList();
+        return jpaRepository.findByLeadId(leadId).stream().map(this::read).toList();
     }
 
     @Override
@@ -71,9 +71,9 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
-    public List<OwnerProof> findByLeadIds(Collection<String> leadIds) {
+    public List<OwnerProof> findAcceptedByLeadIds(Collection<String> leadIds) {
         return leadIds.isEmpty() ? List.of()
-                : jpaRepository.findByLeadIdInOrderByLeadIdAscConfirmedAtAscIdAsc(leadIds).stream().map(this::read).toList();
+                : jpaRepository.findAcceptedByLeadIds(leadIds).stream().map(this::read).toList();
     }
 
     @Override

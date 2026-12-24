@@ -758,6 +758,17 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("A1", candidate.path("units").path(0).path("code").asString());
 	}
 
+	/** Pin (property-create paper-owner): two accounts are compared, so the answer is no, not "not known". */
+	@Test
+	void read_intakePairOfTwoAccounts_ownerMatchesIsFalse() throws Exception {
+		Pair pair = competing("Read Two Accounts");
+
+		JsonNode matches = api.get(manager, CASES + "/" + pair.caseId()).body().path("candidate").path("ownerMatches");
+
+		assertTrue(matches.isBoolean(), matches.toString());
+		assertFalse(matches.asBoolean());
+	}
+
 	/** A value that is no number is the mistake of the caller: 400, not a 500 with the value in the error log. */
 	@Test
 	void list_notANumber_400() throws Exception {

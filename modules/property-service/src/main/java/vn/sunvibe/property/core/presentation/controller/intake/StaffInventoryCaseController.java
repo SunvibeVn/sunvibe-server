@@ -42,7 +42,8 @@ public class StaffInventoryCaseController {
     @Operation(summary = "The cases a manager may act on, oldest first; whoever worked a side does not see them")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "A page of cases"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

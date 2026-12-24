@@ -13,6 +13,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade.Ended;
+import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.StoredDataRules;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
@@ -82,11 +83,13 @@ public class ChecklistGroupWriter {
     private final ChecklistViewAssembler views;
     private final ChecklistMediaCascade mediaCascade;
     private final ChecklistGroupChecks checks;
+    private final ChecklistSaveLockPort saveLocks;
     private final IdGenerator<Long> snowflakes;
 
     public ChecklistGroupWriter(SurveyChecklistGroupDomainRepository groups, SurveyChecklistSaveDomainRepository saves,
                                 SurveyLeadPort leads, ChecklistContextLoader loader, ChecklistViewAssembler views,
                                 ChecklistMediaCascade mediaCascade, ChecklistGroupChecks checks,
+                                ChecklistSaveLockPort saveLocks,
                                 @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.groups = groups;
         this.saves = saves;
@@ -95,6 +98,7 @@ public class ChecklistGroupWriter {
         this.views = views;
         this.mediaCascade = mediaCascade;
         this.checks = checks;
+        this.saveLocks = saveLocks;
         this.snowflakes = snowflakes;
     }
 
@@ -103,16 +107,18 @@ public class ChecklistGroupWriter {
     }
 
     /**
-     * Save check order (spec 5.5): (1) body, correction shape and the G1 catalog and pin, before any lookup → (2)..(5)
-     * checklist, visible lead, assignee, read-only, eligible → (6) holder → locks, no group row read before its lock:
-     * a G2..G8 save shares the G1 row then locks its own; a G1 save locks G1, reads the others, cascades and locks each
-     * group it changes in group order → (7) the canonical content equal to the stored one and no cascade: a no-op →
-     * (8) versions → (9) rules that need stored data, on changed units → (10) a correction where the rule asks for one.
-     * Then one save-log row per written group and the correction on the named group's row; the access log and the
-     * History entry, the last writes, are the service's.
+     * What the body alone tells (spec 5.5, step 1): the content and the correction, cleaned, and the refusals found so
+     * far, which only a G1 body still carries on, to the catalog's.
      */
-    Saved save(SurveyViewer viewer, SaveChecklistGroupCommand command, Instant now) {
-        LocalDate today = SurveyTimeRules.vietnamDate(now);
+    record CheckedBody(GroupContent content, ReasonBasis correctionOrNull, List<Violation> violations) {
+    }
+
+    /**
+     * The part of step 1 that needs no database; the service runs it before its transaction.
+     *
+     * @throws ChecklistValidationException when the body is refused and the catalog has nothing to add
+     */
+    static CheckedBody checkBody(SaveChecklistGroupCommand command, Instant now) {
         List<Violation> violations = new ArrayList<>();
         if (command.expectedVersion() == null) {
             violations.add(new Violation("expectedVersion", "expectedVersion is required."));
@@ -121,9 +127,31 @@ public class ChecklistGroupWriter {
             violations.add(new Violation("content", "content is required."));
             ChecklistInputs.throwIfAny(violations);
         }
-        GroupContent body = ChecklistGroupChecks.normalised(command.content(), today, violations);
+        GroupContent content = ChecklistGroupChecks.normalised(command.content(), SurveyTimeRules.vietnamDate(now),
+                violations);
         ReasonBasis correction = command.correctionOrNull() == null ? null : ChecklistInputs.reasonAndBasis(
                 "correction.", command.correctionOrNull().reason(), command.correctionOrNull().basis(), violations);
+        if (command.group() != ChecklistGroup.IDENTIFICATION) {
+            ChecklistInputs.throwIfAny(violations);
+        }
+        return new CheckedBody(content, correction, violations);
+    }
+
+    /**
+     * Save check order (spec 5.5): (1) the body, checked before ({@link #checkBody}), and the G1 catalog and pin,
+     * before any lookup → (2)..(5) checklist, visible lead, assignee, read-only, eligible → (6) holder → locks, no
+     * group row read before its lock:
+     * a G2..G8 save shares the G1 row then locks its own; a G1 save locks G1, reads the others, cascades and locks each
+     * group it changes in group order → (7) the canonical content equal to the stored one and no cascade: a no-op →
+     * (8) versions → (9) rules that need stored data, on changed units → (10) a correction where the rule asks for one.
+     * Then one save-log row per written group and the correction on the named group's row; the access log and the
+     * History entry, the last writes, are the service's.
+     */
+    Saved save(SurveyViewer viewer, SaveChecklistGroupCommand command, CheckedBody checked, Instant now) {
+        LocalDate today = SurveyTimeRules.vietnamDate(now);
+        List<Violation> violations = new ArrayList<>(checked.violations());
+        GroupContent body = checked.content();
+        ReasonBasis correction = checked.correctionOrNull();
         ObservedPlaceNames placeNames = null;
         if (body instanceof IdentificationContent g1) {
             PlacedAddress placed = checks.placeAddress(g1, violations);
@@ -145,7 +173,7 @@ public class ChecklistGroupWriter {
         Map<ChecklistGroup, GroupState> cascaded = new LinkedHashMap<>();
         Map<ChecklistGroup, GroupContent> cascadedContent = new LinkedHashMap<>();
         if (group == ChecklistGroup.IDENTIFICATION) {
-            stored = groups.lockForUpdate(id, ChecklistGroup.IDENTIFICATION);
+            stored = lockForUpdate(id, ChecklistGroup.IDENTIFICATION);
             storedG1 = (IdentificationContent) stored.document().content();
             nextG1 = (IdentificationContent) body;
             Map<ChecklistGroup, GroupState> others = groups.findOthers(id, ChecklistGroup.IDENTIFICATION);
@@ -154,14 +182,15 @@ public class ChecklistGroupWriter {
             others.forEach((other, state) -> documents.put(other, state.document()));
             CascadeResult cascade = GroupCascade.of(storedG1, nextG1, documents);
             for (Map.Entry<ChecklistGroup, GroupContent> entry : cascade.changed().entrySet()) {
-                cascaded.put(entry.getKey(), groups.lockForUpdate(id, entry.getKey()));
+                cascaded.put(entry.getKey(), lockForUpdate(id, entry.getKey()));
                 cascadedContent.put(entry.getKey(), entry.getValue());
             }
         } else {
+            saveLocks.boundWait();
             GroupState g1State = groups.lockForShare(id, ChecklistGroup.IDENTIFICATION);
             storedG1 = (IdentificationContent) g1State.document().content();
             nextG1 = storedG1;
-            stored = groups.lockForUpdate(id, group);
+            stored = lockForUpdate(id, group);
         }
         GroupContent next = TemplateV1Rules.canonical(body, nextG1);
 
@@ -247,6 +276,11 @@ public class ChecklistGroupWriter {
             mediaCascade.remove(endedPhotos, viewer.userId(), savedId, now);
         }
         return new Saved(context, true);
+    }
+
+    private GroupState lockForUpdate(SurveyChecklistId id, ChecklistGroup group) {
+        saveLocks.boundWait();
+        return groups.lockForUpdate(id, group);
     }
 
     /**

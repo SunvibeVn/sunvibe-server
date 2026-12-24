@@ -158,13 +158,25 @@ class CurrentRowPolicyTest {
         assertFalse(CurrentRowPolicy.versionMatches(2L, 3L), "a stale value");
     }
 
+    /**
+     * property-create paper-owner spec 4.7, PS-55: evidence on paper waits for a checker, so the end of an earlier account
+     * request does not send the row back.
+     */
+    @Test
+    void effective_paperWaitsPastAnExpiredRequest() {
+        assertEquals(Optional.of(IntakeStatus.AWAITING_OWNER), effective(IntakeStatus.AWAITING_OWNER,
+                new RowFacts(true, true, false, false, false, true)));
+        assertEquals(Optional.of(IntakeStatus.DRAFT), effective(IntakeStatus.AWAITING_OWNER,
+                new RowFacts(true, true, false, false, false, false)));
+    }
+
     private static Optional<IntakeStatus> effective(IntakeStatus stored, RowFacts facts) {
         return CurrentRowPolicy.effectiveStatus(stored, facts);
     }
 
     private static RowFacts facts(boolean sourceLive, boolean requestExpired, boolean proofLive, boolean openOrWaiting,
                                   boolean waiting) {
-        return new RowFacts(sourceLive, requestExpired, proofLive, openOrWaiting, waiting);
+        return new RowFacts(sourceLive, requestExpired, proofLive, openOrWaiting, waiting, false);
     }
 
     private static InventoryIntake row(int no, String checklist, int cycle) {

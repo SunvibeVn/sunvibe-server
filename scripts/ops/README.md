@@ -51,8 +51,9 @@ Each line has to be true, with its evidence in the record:
    beside it stops the start-up), `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (the address and the user, unset,
    fall back to a local database), `JWT_SECRET`, `AUTH_OTP_HASH_KEY`, `ID_CARD_CRYPTO_KEY`,
    `ID_CARD_CRYPTO_INDEX_KEY`, `ACQUISITION_HASH_KEY`, and the mail values of section 9. Every key is made for
-   production; none comes from a test environment. The start-up refuses a missing one and one that this repository holds
-   for development (section 9, "The start-up stops on").
+   production and for one variable; none comes from a test environment. The start-up refuses a missing one, one that this
+   repository holds for development and one value in two of the variables that table names (section 9, "The start-up
+   stops on").
 6. The proxy in front of the API replaces the client's `X-Forwarded-*` headers, and the API trusts that one address:
    `SERVER_FORWARD_HEADERS_STRATEGY=native` and `SERVER_TOMCAT_REMOTEIP_INTERNAL_PROXIES` (section 10 "Shape"; SV-016).
    It also limits the time a request body may take and the requests of one address (SV-070, owner 2026-11-03): a body
@@ -312,6 +313,7 @@ ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production
    - `staff_without_phone` has to be 0 before the paper path is turned on (SV-398). It also counts an account whose
      phone stands in `username` only, which the staff phone rule does find. **0 is not enough:** the script counts
      missing phones, not whether an ADMIN entered a phone or its holder verified it, which the spec asks for as well.
+     The other condition is the staff phone read of section 7.
 
 **Go back.** The build of the release before starts on this schema: Flyway ignores later versions that already ran, with
 one warning that the schema is newer than its latest migration (tried on a local database, 2026-12-23). No `NOT NULL` is
@@ -756,6 +758,35 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts, set
   `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
   answer to a version already waiting, so activate nothing until the slice is deployed again.
+- **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
+  quarter after that. The paper path has no switch yet; a later release brings it.
+  1. How many accounts there are, and how many have a `username` and no `phone_key`:
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*), count(*) FILTER (WHERE phone_key IS NULL AND username
+     IS NOT NULL AND deleted_at IS NULL) FROM users;"`
+  2. How long the read takes for one number and for 250. The numbers are made up, +84 and nine digits that begin with
+     00. Never put in a real one:
+     ```
+     for numbers in 1 250; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "EXPLAIN (ANALYZE)
+     SELECT u.phone_key FROM users u
+     WHERE u.phone_key = ANY(ARRAY(SELECT '+84' || lpad(n::text, 9, '0') FROM generate_series(1, $numbers) n))
+       AND u.deleted_at IS NULL
+       AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                   WHERE ur.user_id = u.id AND r.name IN ('SALE', 'SALE_LEADER', 'SALES_MANAGER', 'LISTING_REVIEWER',
+                         'ADMIN', 'SUPER_ADMIN', 'EMPLOYEE', 'MANAGER', 'LEADER'))
+     UNION
+     SELECT '+84' || right(regexp_replace(u.username, '[^0-9]', '', 'g'), 9) FROM users u
+     WHERE u.phone_key IS NULL AND u.username IS NOT NULL AND u.deleted_at IS NULL
+       AND right(regexp_replace(u.username, '[^0-9]', '', 'g'), 9)
+           = ANY(ARRAY(SELECT lpad(n::text, 9, '0') FROM generate_series(1, $numbers) n))
+       AND EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                   WHERE ur.user_id = u.id AND r.name IN ('SALE', 'SALE_LEADER', 'SALES_MANAGER', 'LISTING_REVIEWER',
+                         'ADMIN', 'SUPER_ADMIN', 'EMPLOYEE', 'MANAGER', 'LEADER'));"; done
+     ```
+  3. Compare with the limits the hub keeps under SV-353. The path stays off until the numbers are below them. Once the
+     path has been on, a number above them is reported under SV-353 the same day; turning the path off does not settle it.
+- **`LISTING_EVALUATION_CHUNK_FAILED` in several runs in a row** (SV-353): a read that the listing check depends on
+  fails. The WARN line names only the class of the error, so look at the database and at the errors of the other modules
+  at the same time.
 - **The listing job after a rollback** (listing-publish E06-S7c spec section 10): on a server rollback below E06-S7c,
   before it is deployed again, delete every `listing_public_fingerprints` row: the fingerprints of the rollback
   period are stale, and the next run then signals every listing with a publication row once. The lease table needs
@@ -970,7 +1001,25 @@ names every variable at fault, never a value:
 | One of them still holds a placeholder, `${...}` or the `<...>` of a template | the same |
 | One of the keys is not base64; a quote, a space or a line break around it counts too (remove it, the key stays the same) | `... is not base64` |
 | One of them, or `LISTING_REPORT_HASH_KEY`, holds a value of this repository | `... is a value of this repository for development or tests`, for the password `... for development` |
+| Two of them hold the same value (each has its own), or one of them and one of these where it is set: `MAIL_PASSWORD`, `LISTING_READ_SERVICE_KEY`, `LISTING_READ_SERVICE_KEY_NEXT`, `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS`, which differ among themselves too; only `LISTING_REPORT_HASH_KEY` may equal `ACQUISITION_HASH_KEY`, which it is anyway unless set | `<variable> (<property>) and <variable> (<property>) hold the same value` |
 | `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
+
+Of two variables with one value, change the one that comes first here:
+
+1. `JWT_SECRET` or `AUTH_OTP_HASH_KEY`: nothing stored needs the old value. The same holds for a service key,
+   which is changed in the web app too, and for `MAIL_PASSWORD`, which is changed at the mail provider first. When
+   `LISTING_READ_SERVICE_KEY` takes the value of `LISTING_READ_SERVICE_KEY_NEXT`, empty the latter.
+2. The database password: in the database first (`\password <user>` in `psql`, so that it is in no command line), then in
+   `DB_PASSWORD` and `POSTGRES_PASSWORD`. The container reads the latter only for an empty volume.
+3. `LISTING_REPORT_HASH_KEY` alone, or `ACQUISITION_HASH_KEY` together with a report key that holds the same value. Keep the
+   old key in the secret store: the hashes already in the listing reports and the consent records need it.
+4. An ID card key, a retired one included, only by section 15, or the stored numbers can no longer be read. When both
+   variables hold ID card keys, put back what the env file of the last start that worked holds, then make the change of
+   section 15 again: the API never starts with one of them in two places.
+
+Give the API its database password in `DB_PASSWORD` only, the one these checks read: not in
+`SPRING_DATASOURCE_HIKARI_PASSWORD` and not inside `DB_URL`. `POSTGRES_PASSWORD` of the test environment is the same
+password for the database container.
 
 A `JWT_SECRET` that is not base64 or is under 32 bytes stops it in every profile: `JWT_SECRET (app.jwt.secret) must be base64 of at least 32 bytes`.
 

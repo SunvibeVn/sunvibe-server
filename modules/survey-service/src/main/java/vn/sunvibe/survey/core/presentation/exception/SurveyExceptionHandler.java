@@ -29,6 +29,7 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionN
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotReadyException;
+import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReadOnlyException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistSubmissionNotAvailableException;
@@ -204,6 +205,11 @@ public class SurveyExceptionHandler {
     public ResponseEntity<ErrorResponse<ValidationError>> handleChecklistAlreadyStarted(
             ChecklistAlreadyStartedException e) {
         return ChecklistExceptionHandler.handleChecklistAlreadyStarted(e);
+    }
+
+    @ExceptionHandler(ChecklistRateLimitedException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleChecklistRateLimited(ChecklistRateLimitedException e) {
+        return ChecklistExceptionHandler.handleChecklistRateLimited(e);
     }
 
     @ExceptionHandler(ChecklistReadOnlyException.class)

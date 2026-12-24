@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.brokerage.core.application.shared.external.property.IntakeBasisFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.PropertyOwnerFacts;
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
+import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnerView;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 
@@ -31,9 +32,9 @@ class PropertyUnitBasisAdapterTest {
 	}, propertyIds -> {
 		calls.add("ownershipOf " + propertyIds);
 		return List.of(new PropertyOwnershipView("PR1", "O1", List.of(
-				new PropertyOwnershipView.Holding("O1", "OWNER", "UNVERIFIED"),
-				new PropertyOwnershipView.Holding("C1", "CO_OWNER", "VERIFIED"))),
-				new PropertyOwnershipView("PR2", null, List.of()));
+				new PropertyOwnershipView.Holding("O1", "OWNER", "UNVERIFIED", PropertyOwnerView.user("O1")),
+				new PropertyOwnershipView.Holding("C1", "CO_OWNER", "VERIFIED", PropertyOwnerView.user("C1"))),
+				PropertyOwnerView.user("O1")), new PropertyOwnershipView("PR2", null, List.of(), null));
 	});
 
 	@Test

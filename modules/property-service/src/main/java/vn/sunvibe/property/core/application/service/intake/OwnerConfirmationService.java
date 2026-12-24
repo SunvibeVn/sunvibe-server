@@ -252,9 +252,13 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         }
     }
 
-    /** property-create intake spec 4.6 steps 3, 4: the source of the request's row is still live and its creator still the assignee. */
+    /**
+     * property-create intake spec 4.6 steps 3, 4: the source of the request's row is still live and its creator still the
+     * assignee. A row that meanwhile stands on evidence on paper takes no account's confirmation.
+     */
     private static void requireUsable(OwnerRequest request, IntakeState state) {
-        boolean live = isCurrent(state, request) && CurrentRowPolicy.sourceLive(state.currentOrNull(), state.sourceFacts());
+        boolean live = isCurrent(state, request) && !state.onPaper()
+                && CurrentRowPolicy.sourceLive(state.currentOrNull(), state.sourceFacts());
         if (!live || !request.getCreatedByUserId().equals(state.lead().assigneeOrNull())) {
             throw invalid();
         }
@@ -262,7 +266,8 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
 
     /** The proof of this request, when it is live on the current row of its lead. */
     private static Optional<OwnerProof> liveProof(IntakeState state, OwnerRequest request) {
-        boolean live = isCurrent(state, request) && state.proofLive() && state.proofOrNull().getRequestId().equals(request.getId());
+        boolean live = isCurrent(state, request) && state.accountProofLive()
+                && request.getId().equals(state.proofOrNull().getRequestId());
         return live ? Optional.of(state.proofOrNull()) : Optional.empty();
     }
 

@@ -120,8 +120,8 @@ class WireContractTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {405, 415, 500})
-	void status405415500NotListed_areNotChecked(int status) {
+	@ValueSource(ints = {405, 406, 415, 500})
+	void frameworkRefusalOr500NotListed_isNotChecked(int status) {
 		assertEquals(List.of(), contract.check("GET", THING, status, JSON, bytes("{\"code\":\"X\"}")));
 	}
 
