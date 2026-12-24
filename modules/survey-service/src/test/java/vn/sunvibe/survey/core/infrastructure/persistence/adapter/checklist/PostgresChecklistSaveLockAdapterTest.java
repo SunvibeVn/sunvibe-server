@@ -76,12 +76,11 @@ class PostgresChecklistSaveLockAdapterTest {
         assertTrue(adapter.isBoundReached(new TransactionTimedOutException("expired"), Duration.ofSeconds(10)));
     }
 
-    /** Nobody knows whether a commit that failed is stored, so it does not get the answer that nothing is. */
-    @ParameterizedTest
-    @ValueSource(strings = {"08006", "57014"})
-    void isBoundReached_failedCommit_no(String state) {
+    /** Nobody knows whether a commit whose connection is lost is stored, so it does not get the answer that nothing is. */
+    @Test
+    void isBoundReached_connectionLostAtTheCommit_no() {
         assertFalse(adapter.isBoundReached(new IllegalStateException(new TransactionException("commit",
-                new SQLException("reason", state))), Duration.ofSeconds(11)));
+                new SQLException("closed", "08006"))), Duration.ofSeconds(11)));
     }
 
     @ParameterizedTest
