@@ -1301,6 +1301,13 @@ incremental backups are used; `backup-db.sh` makes none. The notes count btree o
 container on the same volume too, a short outage; no dump is needed for it. After it, the queries of line 9 of A1, with `F`
 as above, given to `sudo docker compose $F exec -T postgres sh -c 'psql -X -At -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'`.
 
+**A database that goes away without a word (SV-462).** The API asks for keep-alive on its database connections, and the
+`sysctls` of the `api` service say how soon a silent one is probed: a query whose answer never comes ends after about 2
+minutes, and the pool opens a new connection. Any other host of the API needs the same three `net.ipv4.tcp_keepalive_*`
+values, on the container or the machine; without them Linux waits 2 hours. `sudo docker compose $F exec -T api cat
+/proc/sys/net/ipv4/tcp_keepalive_time` answers 60. This does not cover a query that never reached the database: Linux
+repeats its packets for about 15 minutes first. Nor does it end a query on a database that answers but is slow.
+
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
 
