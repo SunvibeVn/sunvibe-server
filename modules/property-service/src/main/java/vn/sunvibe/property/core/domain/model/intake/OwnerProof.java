@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.domain.model.intake;
 
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.ContactCheck;
 
 import java.time.Instant;
 
@@ -20,8 +21,8 @@ public final class OwnerProof {
     private final String requestId;
     private final ProofBinding binding;
     private final String userId;
-    private final String statementVersion;
-    private final Instant confirmedAt;
+    private String statementVersion;
+    private Instant confirmedAt;
     private final int signInLosses;
     private Instant withdrawnAt;
     private Instant voidedAt;
@@ -33,7 +34,7 @@ public final class OwnerProof {
     private String ownerCheckBasis;
     private Instant ownerCheckAt;
     /** Null for the proof of an account. */
-    private final PaperEvidence evidence;
+    private PaperEvidence evidence;
 
     private OwnerProof(String id, String intakeId, String requestId, ProofBinding binding, String userId,
                        String statementVersion, Instant confirmedAt, Instant withdrawnAt, Instant voidedAt,
@@ -207,6 +208,68 @@ public final class OwnerProof {
         ownerCheckBasis = basis;
         ownerCheckAt = now;
         voidNow(now);
+    }
+
+    /**
+     * An independent checker reached the landlord (property-create paper-owner spec 4.4): what was typed goes, for the record
+     * holds the contact now. Whoever recorded the evidence never checks it, and a letter of authority proves no owner.
+     */
+    public void acceptEvidence(ContactCheck check, String checkerUserId, String basis, Instant now) {
+        requireWaiting();
+        if (checkerUserId.equals(evidence.recordedByUserId())) {
+            throw new IllegalStateException("Evidence is not checked by its recorder.");
+        }
+        if (evidence.documentType() == PaperDocumentType.AUTHORIZATION) {
+            throw new IllegalStateException("A letter of authority is never accepted.");
+        }
+        ownerCheck = OwnerCheckState.DONE;
+        confirmedAt = check.contactedAt();
+        statementVersion = check.questionVersion();
+        checkedBy(checkerUserId, basis, now);
+        evidence = evidence.accepted(check);
+    }
+
+    /**
+     * The evidence is over. It keeps why and who sent the lead, and nothing of a call; what was typed stays for its reader
+     * (property-create paper-owner spec 4.4, 5.3).
+     *
+     * @param leadSentBy a name of {@code LeadSender}, or {@code NOT_ASKED}
+     */
+    public void refuseEvidence(PaperRefusalReason reason, String leadSentBy, String checkerUserId, String basis, Instant now) {
+        requireWaiting();
+        ownerCheck = OwnerCheckState.REFUSED;
+        checkedBy(checkerUserId, basis, now);
+        evidence = evidence.refused(reason, leadSentBy);
+        voidNow(now);
+    }
+
+    /**
+     * An acceptance that named the wrong person never counts again (property-create paper-owner spec 4.4). The check stays a
+     * fact, and evidence that was over before keeps the time it ended.
+     */
+    public void cancelAcceptance(String userId, String basis, Instant now) {
+        if (!isPaper() || !accepted()) {
+            throw new IllegalStateException("Only accepted evidence on paper is cancelled.");
+        }
+        evidence = evidence.cancelled(userId, basis, now);
+        voidNow(now);
+    }
+
+    private void checkedBy(String checkerUserId, String basis, Instant now) {
+        ownerCheckByUserId = checkerUserId;
+        ownerCheckBasis = basis;
+        ownerCheckAt = now;
+    }
+
+    private void requireWaiting() {
+        if (!waitsForCheck()) {
+            throw new IllegalStateException("No evidence on paper waits for a check.");
+        }
+    }
+
+    /** Evidence on paper in force that nobody has accepted or refused. */
+    public boolean waitsForCheck() {
+        return isPaper() && inForce() && ownerCheck == OwnerCheckState.REQUIRED;
     }
 
     /**

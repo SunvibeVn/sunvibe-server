@@ -65,6 +65,20 @@ class IntakeActorResolverTest {
         assertEquals(manager, actor.manager(), "manager");
     }
 
+    /** Who may check a landlord's evidence on paper: a SALE_LEADER is a manager and no checker (paper-owner spec 5.1). */
+    @ParameterizedTest
+    @CsvSource({
+            "ROLE_SALE,          false",
+            "ROLE_SALE_LEADER,   false",
+            "ROLE_SALES_MANAGER, true",
+            "ROLE_ADMIN,         true",
+            "ROLE_SUPER_ADMIN,   true"})
+    void current_eachRole_checkerFlag(String role, boolean checkerRole) {
+        signIn(staff(role));
+
+        assertEquals(checkerRole, resolver.current().checkerRole());
+    }
+
     @Test
     void current_superAdmin_handsTheExpandedRolesToTheLeadPort() {
         signIn(staff("ROLE_SUPER_ADMIN"));

@@ -1,8 +1,11 @@
 package vn.sunvibe.property;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +39,13 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
  */
 @Import(LandlordTestPorts.Config.class)
 abstract class LandlordApiTestBase extends IntakeApiTestBase {
+
+	/** The version of the questions a checker asks. */
+	static final String QUESTIONS = "landlord-check-2026-12";
+	/** The access log rows of a check. */
+	static final String READ = "PAPER_CHECK_READ";
+	static final String DENIED = "PAPER_CHECK_DENIED";
+	static final String UNKNOWN_ID = "01UNKN0WN00000000000000000";
 
 	@Autowired
 	LandlordTestPorts ports;
@@ -145,10 +155,161 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return api.get(caller, base(leadId) + "/landlord");
 	}
 
+	/** The record of this accepted evidence, as a manager may ask for it. */
+	Result landlord(TestUser caller, String leadId, String proofId) throws Exception {
+		return api.get(caller, base(leadId) + "/landlord?proofId=" + proofId);
+	}
+
 	JsonNode landlordOk(TestUser caller, String leadId) throws Exception {
 		Result answer = landlord(caller, leadId);
 		SurveyApiTestSupport.ok(answer);
 		return answer.body();
+	}
+
+	// ==================== the check ====================
+
+	Result checkContext(TestUser caller, String leadId) throws Exception {
+		return api.get(caller, base(leadId) + "/paper-check-context");
+	}
+
+	/** What this checker reads before a call; the answer must be 200. */
+	JsonNode checkContextOk(TestUser caller, String leadId) throws Exception {
+		Result answer = checkContext(caller, leadId);
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** A meeting with the landlord, as a whole body of an acceptance; a minute ago. */
+	static Map<String, Object> meeting(String proofId, long landlordVersion, long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", landlordVersion);
+		body.put("method", "IN_PERSON");
+		body.put("contactedAt", Instant.now().minusSeconds(60).toString());
+		body.put("leadSentBy", "LANDLORD");
+		body.put("nameMatchesPaper", true);
+		body.put("questionVersion", QUESTIONS);
+		body.put("basis", "Met the landlord with the original paper");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	/** The same about the evidence that a checker has just read. */
+	static Map<String, Object> meeting(JsonNode context) {
+		return meeting(context.path("proofId").asString(), context.path("landlordVersion").asLong(), context.path("version").asLong());
+	}
+
+	/** A call instead of the meeting. */
+	static Map<String, Object> call(JsonNode context, String leadSentBy, String... numbersUsed) {
+		Map<String, Object> body = meeting(context);
+		body.put("method", "CALL");
+		body.put("numbersUsed", List.of(numbersUsed));
+		body.put("leadSentBy", leadSentBy);
+		body.put("basis", "Called the landlord");
+		return body;
+	}
+
+	Result accept(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/paper-check", body);
+	}
+
+	/** This checker met the landlord of the evidence that waits; the answer must be 200. */
+	JsonNode accepted(TestUser caller, String leadId) throws Exception {
+		Result answer = accept(caller, leadId, meeting(checkContextOk(caller, leadId)));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** The evidence is refused for this reason, as a whole body. */
+	static Map<String, Object> refusal(String proofId, String reason, long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("reason", reason);
+		body.put("leadSentBy", "NOT_ASKED");
+		body.put("basis", "The checker noted this");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	static Map<String, Object> refusal(JsonNode context, String reason) {
+		return refusal(context.path("proofId").asString(), reason, context.path("version").asLong());
+	}
+
+	Result refusePaper(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/paper-check/refusal", body);
+	}
+
+	/** This checker refuses the evidence that waits; the answer must be 200. */
+	JsonNode paperRefused(TestUser caller, String leadId, String reason) throws Exception {
+		Result answer = refusePaper(caller, leadId, refusal(checkContextOk(caller, leadId), reason));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** An acceptance is cancelled, as a whole body. */
+	static Map<String, Object> cancellation(String proofId, long landlordVersion, long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", landlordVersion);
+		body.put("basis", "The call reached another person");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	static Map<String, Object> cancellation(JsonNode context) {
+		return cancellation(context.path("proofId").asString(), context.path("landlordVersion").asLong(),
+				context.path("version").asLong());
+	}
+
+	Result cancelPaper(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/paper-check/cancellation", body);
+	}
+
+	/** This checker cancels the latest acceptance; the answer must be 200. */
+	JsonNode paperCancelled(TestUser caller, String leadId) throws Exception {
+		Result answer = cancelPaper(caller, leadId, cancellation(checkContextOk(caller, leadId)));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** What a check path does for this caller about evidence of the lead. */
+	interface CheckCall {
+		Result send(TestUser caller, String leadId, String proofId) throws Exception;
+	}
+
+	/** Every path of a landlord's check: its command, sent with versions that are never the current ones, so it stores nothing. */
+	Map<String, CheckCall> checkPaths() {
+		Map<String, CheckCall> paths = new LinkedHashMap<>();
+		paths.put("paper-check-context", (caller, leadId, proofId) -> checkContext(caller, leadId));
+		paths.put("paper-check", (caller, leadId, proofId) -> accept(caller, leadId, meeting(proofId, 99, 99)));
+		paths.put("paper-check/refusal", (caller, leadId, proofId) -> refusePaper(caller, leadId, refusal(proofId, "OTHER", 99)));
+		paths.put("paper-check/cancellation", (caller, leadId, proofId) -> cancelPaper(caller, leadId, cancellation(proofId, 99, 99)));
+		return paths;
+	}
+
+	/** Makes the user one who ran an assignee command on the lead's current intake. */
+	void workedOn(String leadId, TestUser user) {
+		jdbc.update("insert into inventory_intake_events (intake_id, actor_user_id, action, occurred_at) values (?, ?, 'SELECTION', ?)",
+				intakeId(leadId), user.userId(), Timestamp.from(Instant.now()));
+	}
+
+	/** An active Sale has this phone from now on. */
+	void becomesStaffPhone(String phone) throws Exception {
+		jdbc.update("update users set phone_key = ? where id = ?", phone, staff("Phone Employee", "SALE").userId());
+	}
+
+	/** While the body runs, no access log row of this action can be stored. */
+	void whileLogFails(String action, Callable<?> body) throws Exception {
+		jdbc.execute("create function fail_landlord_access_log() returns trigger language plpgsql as"
+				+ " $$ begin raise exception 'Test double: the access log insert failed.'; end $$");
+		jdbc.execute("create trigger fail_landlord_access_log before insert on inventory_access_logs for each row"
+				+ " when (new.action = '" + action + "') execute function fail_landlord_access_log()");
+		try {
+			body.call();
+		} finally {
+			jdbc.execute("drop trigger fail_landlord_access_log on inventory_access_logs");
+			jdbc.execute("drop function fail_landlord_access_log()");
+		}
 	}
 
 	/** Status, headers and body without what is this lead's own: its ids, those of its survey, and the time. */
@@ -161,6 +322,69 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 			body = body.replace(passed.spaceIds().get(i), "SPACE-" + i);
 		}
 		return List.of(answer.status(), headers, body);
+	}
+
+	String proofInForce(String leadId) {
+		return (String) evidenceInForce(leadId).get("id");
+	}
+
+	String partyOf(String leadId) {
+		return (String) evidenceInForce(leadId).get("party_id");
+	}
+
+	/** Every access log row about a landlord's check on this lead, by action. */
+	Map<String, Integer> checkRows(String leadId) {
+		Map<String, Integer> rows = new TreeMap<>();
+		for (String action : List.of(READ, DENIED, "LANDLORD_PHONE_REFUSED")) {
+			if (accessRows(leadId, action) > 0) {
+				rows.put(action, accessRows(leadId, action));
+			}
+		}
+		return rows;
+	}
+
+	void recordedBy(String proofId, TestUser recorder) {
+		jdbc.update("update inventory_owner_proofs set recorded_by_user_id = ? where id = ?", recorder.userId(), proofId);
+	}
+
+	void voided(String proofId) {
+		jdbc.update("update inventory_owner_proofs set voided_at = ? where id = ?", Timestamp.from(Instant.now()), proofId);
+	}
+
+	static Map<String, Object> with(Map<String, Object> body, String field, Object value) {
+		Map<String, Object> changed = new LinkedHashMap<>(body);
+		changed.put(field, value);
+		return changed;
+	}
+
+	/** Everything a check could change: the lead's intakes and evidence, the record and its history, and the trail of actors. */
+	List<Object> storedOf(String leadId) {
+		String record = jdbc.queryForObject("select party_id from inventory_owner_proofs where lead_id = ? and party_id is not null"
+				+ " order by recorded_at desc, id desc limit 1", String.class, leadId);
+		return List.of(jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id", leadId),
+				jdbc.queryForList("select * from inventory_owner_proofs where lead_id = ? order by id", leadId), party(record),
+				jdbc.queryForList("select * from landlord_party_history where party_id = ? order by id", record),
+				jdbc.queryForList("select e.* from inventory_intake_events e join inventory_intakes i on i.id = e.intake_id"
+						+ " where i.lead_id = ? order by e.id", leadId));
+	}
+
+	/** This command is refused with the code at these fields, and nothing changes but the log. */
+	Result assertNothingStored(int status, String code, String leadId, Callable<Result> command, String... fields) throws Exception {
+		List<Object> before = storedOf(leadId);
+
+		Result answer = command.call();
+
+		assertRefused(status, code, answer);
+		List<String> named = new ArrayList<>();
+		answer.body().path("errors").forEach(error -> named.add(error.path("field").asString()));
+		assertEquals(List.of(fields), named, answer.rawBody());
+		assertEquals(before, storedOf(leadId));
+		return answer;
+	}
+
+	/** The latest history entry of the record. */
+	Map<String, Object> lastHistory(Object record) {
+		return jdbc.queryForMap("select * from landlord_party_history where party_id = ? order by occurred_at desc, id desc limit 1", record);
 	}
 
 	/** The evidence in force on the lead's latest row. */

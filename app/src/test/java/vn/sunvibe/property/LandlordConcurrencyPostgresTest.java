@@ -22,6 +22,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
+import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.ChecklistApiTestSupport;
@@ -254,9 +255,13 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 	// ==================== one lead ====================
 
 	private Callable<Result> reassignment(String leadId) {
+		return reassignment(leadId, otherSale);
+	}
+
+	private Callable<Result> reassignment(String leadId, TestUser to) {
 		long version = survey.version(leadId);
 		return () -> api.post(leader, LEADS + "/" + leadId + "/assign",
-				Map.of("assigneeUserId", otherSale.userId(), "expectedVersion", version));
+				Map.of("assigneeUserId", to.userId(), "expectedVersion", version));
 	}
 
 	@Test
@@ -408,6 +413,299 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertRefused(404, "NOT_FOUND", recordedFirst.second());
 		assertNull(jdbc.queryForMap("select withdrawn_at from inventory_owner_proofs where id = ?", endedProof).get("withdrawn_at"));
 		assertEquals("AWAITING_OWNER", blockOk(sale, recorded.leadId()).path("status").asString());
+	}
+
+	// ==================== a check ====================
+
+	private String waiting(String text, String phone) throws Exception {
+		String lead = selectedHouse(text).leadId();
+		recorded(lead, NAME, phone);
+		return lead;
+	}
+
+	/** What this checker read before the race, as an acceptance. */
+	private Callable<Result> accepting(TestUser checker, String leadId) throws Exception {
+		Map<String, Object> body = meeting(checkContextOk(checker, leadId));
+		return () -> accept(checker, leadId, body);
+	}
+
+	private Callable<Result> refusing(TestUser checker, String leadId) throws Exception {
+		Map<String, Object> body = refusal(checkContextOk(checker, leadId), "OTHER");
+		return () -> refusePaper(checker, leadId, body);
+	}
+
+	private Callable<Result> cancelling(TestUser checker, String leadId) throws Exception {
+		Map<String, Object> body = cancellation(checkContextOk(checker, leadId));
+		return () -> cancelPaper(checker, leadId, body);
+	}
+
+	private int checksStored(String leadId, String type) {
+		return count("select count(*) from landlord_party_history where lead_id = ? and type = ?", leadId, type);
+	}
+
+	@Test
+	void accept_vsRecordAgain() throws Exception {
+		String phone = recordPhone();
+		String recorded = waiting("Race Accept Record", phone);
+		Answers recordedFirst = inOrder(leadHeld(recorded), recording(recorded, NAME, phone), accepting(manager, recorded));
+		SurveyApiTestSupport.ok(recordedFirst.first());
+		assertRefused(409, "CONCURRENT_MODIFICATION", recordedFirst.second());
+		assertEquals("REQUIRED", evidenceInForce(recorded).get("owner_check"));
+
+		String accepted = waiting("Race Accept Record Too", recordPhone());
+		String proof = proofInForce(accepted);
+		Answers acceptedFirst = inOrder(leadHeld(accepted), accepting(manager, accepted), recording(accepted, NAME, recordPhone()));
+		SurveyApiTestSupport.ok(acceptedFirst.first());
+		assertRefused(409, "LANDLORD_ALREADY_CHECKED", acceptedFirst.second());
+		assertEquals(proof, proofInForce(accepted));
+	}
+
+	@Test
+	void accept_twice_secondRefused() throws Exception {
+		String lead = waiting("Race Accept Twice", recordPhone());
+
+		Answers answers = inOrder(leadHeld(lead), accepting(manager, lead), accepting(admin, lead));
+
+		SurveyApiTestSupport.ok(answers.first());
+		assertRefused(409, "INTAKE_STATE", answers.second());
+		assertEquals(1, checksStored(lead, "ACCEPTED"));
+		assertEquals(manager.userId(), evidenceInForce(lead).get("owner_check_by_user_id"));
+	}
+
+	@Test
+	void accept_vsRefuse_secondRefused() throws Exception {
+		String accepted = waiting("Race Accept Refuse", recordPhone());
+		Answers acceptedFirst = inOrder(leadHeld(accepted), accepting(manager, accepted), refusing(admin, accepted));
+		SurveyApiTestSupport.ok(acceptedFirst.first());
+		assertRefused(409, "INTAKE_STATE", acceptedFirst.second());
+		assertEquals("DONE", evidenceInForce(accepted).get("owner_check"));
+
+		String refused = waiting("Race Accept Refuse Too", recordPhone());
+		Object record = recordOf(refused);
+		Answers refusedFirst = inOrder(leadHeld(refused), refusing(admin, refused), accepting(manager, refused));
+		SurveyApiTestSupport.ok(refusedFirst.first());
+		assertRefused(409, "INTAKE_STATE", refusedFirst.second());
+		assertEquals(0, checksStored(refused, "ACCEPTED"));
+		assertNull(party(record).get("checked_at"));
+	}
+
+	/** Both speak of the same evidence, read before either of them ran. */
+	@Test
+	void accept_vsCancel_bothOrders() throws Exception {
+		String accepted = waiting("Race Accept Cancel", recordPhone());
+		Answers acceptedFirst = inOrder(leadHeld(accepted), accepting(manager, accepted), cancelling(admin, accepted));
+		SurveyApiTestSupport.ok(acceptedFirst.first());
+		assertRefused(409, "CONCURRENT_MODIFICATION", acceptedFirst.second());
+		assertEquals("DONE", evidenceInForce(accepted).get("owner_check"));
+		SurveyApiTestSupport.ok(cancelling(admin, accepted).call());
+
+		String cancelled = waiting("Race Accept Cancel Too", recordPhone());
+		Answers cancelledFirst = inOrder(leadHeld(cancelled), cancelling(admin, cancelled), accepting(manager, cancelled));
+		assertRefused(409, "INTAKE_STATE", cancelledFirst.first());
+		SurveyApiTestSupport.ok(cancelledFirst.second());
+		assertEquals(0, checksStored(cancelled, "ACCEPTANCE_CANCELLED"));
+	}
+
+	/** A checker who becomes the assignee while their acceptance waits has a part in the lead by then. */
+	@Test
+	void accept_vsReassignment_newAssigneeIsNoChecker() throws Exception {
+		TestUser both = staff("Race Checker", "SALE_LEADER", "SALES_MANAGER");
+		String lead = waiting("Race Accept Reassignment", recordPhone());
+
+		Answers assignedFirst = inOrder(leadHeld(lead), reassignment(lead, both), accepting(both, lead));
+
+		SurveyApiTestSupport.ok(assignedFirst.first());
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", assignedFirst.second());
+		assertEquals("REQUIRED", evidenceInForce(lead).get("owner_check"));
+		assertEquals(1, accessRows(lead, DENIED));
+
+		String accepted = waiting("Race Accept Reassignment Too", recordPhone());
+		Answers acceptedFirst = inOrder(leadHeld(accepted), accepting(both, accepted), reassignment(accepted, both));
+		SurveyApiTestSupport.ok(acceptedFirst.first());
+		SurveyApiTestSupport.ok(acceptedFirst.second());
+		assertEquals("OWNER_CONFIRMED", blockOk(both, accepted).path("status").asString());
+	}
+
+	@Test
+	void accept_vsClosure_bothOrders() throws Exception {
+		String closed = waiting("Race Accept Closure", recordPhone());
+		List<Object> before = storedOf(closed);
+		Answers closedFirst = inOrder(leadHeld(closed), closure(closed), accepting(manager, closed));
+		SurveyApiTestSupport.ok(closedFirst.first());
+		assertRefused(409, "INTAKE_STATE", closedFirst.second());
+		assertEquals(before, storedOf(closed));
+
+		String accepted = waiting("Race Accept Closure Too", recordPhone());
+		Answers acceptedFirst = inOrder(leadHeld(accepted), accepting(manager, accepted), closure(accepted));
+		SurveyApiTestSupport.ok(acceptedFirst.first());
+		SurveyApiTestSupport.ok(acceptedFirst.second());
+		assertEquals("DONE", evidenceInForce(accepted).get("owner_check"));
+		assertTrue(blockOk(manager, accepted).path("status").isNull());
+	}
+
+	/** One landlord, two leads, and nobody checked them yet: the first acceptance changes the record the other checker read. */
+	@Test
+	void accept_twoLeadsNewRecord_secondReadsAgain() throws Exception {
+		String phone = recordPhone();
+		String first = waiting("Race Two New", phone);
+		String second = waiting("Race Two New", phone);
+		Object record = recordOf(first);
+
+		Answers answers = inOrder(recordHeld(record), accepting(manager, first), accepting(admin, second));
+
+		SurveyApiTestSupport.ok(answers.first());
+		assertRefused(409, "CONCURRENT_MODIFICATION", answers.second());
+		assertEquals("REQUIRED", evidenceInForce(second).get("owner_check"));
+		SurveyApiTestSupport.ok(accepting(admin, second).call());
+		assertEquals(evidenceInForce(first).get("owner_check_at"), party(record).get("checked_at"));
+	}
+
+	@Test
+	void accept_twoLeadsUsedRecord_bothOk() throws Exception {
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		String first = waiting("Race Two Used", phone);
+		String second = waiting("Race Two Used", phone);
+		Map<String, Object> before = party(record);
+
+		Answers answers = inOrder(recordHeld(record), accepting(manager, first), accepting(admin, second));
+
+		SurveyApiTestSupport.ok(answers.first());
+		SurveyApiTestSupport.ok(answers.second());
+		assertEquals(before, party(record));
+	}
+
+	/** The checker worked the other lead; a manager decides that both are one home while the cancellation waits (spec 5.2). */
+	@Test
+	void cancel_vsCaseDecision_sideRuleReadAgain() throws Exception {
+		TestUser worker = staff("Race Side Worker", "SALES_MANAGER");
+		String lead = waiting("Race Case", recordPhone());
+		accepted(manager, lead);
+		String rival = waiting("Race Case Rival", recordPhone());
+		accepted(manager, rival);
+		workedOn(rival, worker);
+		String id = ids.generateId();
+		jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_intake_id, pair_key, scope_hash,"
+						+ " candidate_scope_hash, signal, status, created_at) values (?, ?, ?, ?, ?, ?, 'INTAKE', 'OPEN', now())", id,
+				intakeId(lead), intakeId(rival), "I:" + id, evidenceInForce(lead).get("scope_hash"),
+				evidenceInForce(rival).get("scope_hash"));
+		Map<String, Object> decision = Map.of("outcome", "SAME_ASSET", "proceedingIntakeId", intakeId(rival), "basis",
+				"Checked both files", "expectedVersion", 0);
+
+		Answers decidedFirst = inOrder(leadHeld(lead), () -> api.post(manager, CASES + "/" + id + "/decision", decision),
+				cancelling(worker, lead));
+
+		SurveyApiTestSupport.ok(decidedFirst.first());
+		assertRefused(403, "CASE_NOT_ALLOWED", decidedFirst.second());
+		assertNull(evidenceInForce(lead).get("cancelled_at"));
+		SurveyApiTestSupport.ok(cancelling(manager, lead).call());
+	}
+
+	/**
+	 * Whoever typed the contact may check while others have verified it. That ends on another lead while their command waits for
+	 * the record, so it is asked again once the record is held (spec 5.2, 6.2).
+	 */
+	@Test
+	void check_typerMayNoLonger_askedAgain() throws Exception {
+		for (String command : List.of("accept", "refuse", "cancel")) {
+			String phone = recordPhone();
+			String record = paperOwners().record(phone);
+			TestUser typer = staff("Race Typer " + command, "SALES_MANAGER");
+			jdbc.update("update landlord_parties set phone_by_user_id = ? where id = ?", typer.userId(), record);
+			String lead = waiting("Race Typer " + command, phone);
+			if (command.equals("cancel")) {
+				accepted(manager, lead);
+			}
+			JsonNode context = checkContextOk(typer, lead);
+			long next = context.path("landlordVersion").asLong() + 1;
+			Callable<Result> check = switch (command) {
+				case "accept" -> () -> accept(typer, lead, with(meeting(context), "landlordVersion", next));
+				case "refuse" -> () -> refusePaper(typer, lead, refusal(context, "OTHER"));
+				default -> () -> cancelPaper(typer, lead, with(cancellation(context), "landlordVersion", next));
+			};
+			Map<String, Object> evidence = evidenceInForce(lead);
+			Future<Result> late;
+			try (Hold otherLead = new Hold(() -> jdbc.update("update landlord_parties set checked_at = null, version = version + 1"
+					+ " where id = ?", record))) {
+				late = executor.submit(check);
+				awaitWaiters(1);
+			}
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", late.get(60, TimeUnit.SECONDS));
+			assertEquals(evidence, evidenceInForce(lead), command);
+			assertNull(party(record).get("checked_at"), command);
+			assertEquals(1, accessRows(lead, DENIED), command);
+		}
+	}
+
+	/** What a withdrawal of the landlord leaves on evidence of another lead is written while a check of it waits (spec 6.1). */
+	private Hold withdrawing(String proofId) throws Exception {
+		return new Hold(() -> {
+			jdbc.queryForList("select id from landlord_parties where id = (select party_id from inventory_owner_proofs where id = ?)"
+					+ " for no key update", proofId);
+			jdbc.update("update inventory_owner_proofs set withdrawn_at = now() where id = ?", proofId);
+		});
+	}
+
+	@Test
+	void check_evidenceStampedMeanwhile_readAgain() throws Exception {
+		for (boolean accepts : List.of(true, false)) {
+			String lead = waiting("Race Stamped", recordPhone());
+			String proof = proofInForce(lead);
+			Callable<Result> check = accepts ? accepting(manager, lead) : refusing(manager, lead);
+			Future<Result> late;
+			try (Hold stop = withdrawing(proof)) {
+				late = executor.submit(check);
+				awaitWaiters(1);
+			}
+			assertRefused(409, "INTAKE_STATE", late.get(60, TimeUnit.SECONDS));
+			Map<String, Object> stored = jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", proof);
+			assertNotNull(stored.get("withdrawn_at"));
+			assertEquals("REQUIRED", stored.get("owner_check"));
+		}
+
+		String lead = waiting("Race Stamped Accepted", recordPhone());
+		String proof = proofInForce(lead);
+		accepted(manager, lead);
+		Callable<Result> cancelling = cancelling(admin, lead);
+		Future<Result> late;
+		try (Hold stop = withdrawing(proof)) {
+			late = executor.submit(cancelling);
+			awaitWaiters(1);
+		}
+		SurveyApiTestSupport.ok(late.get(60, TimeUnit.SECONDS));
+		Map<String, Object> stored = jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", proof);
+		assertNotNull(stored.get("cancelled_at"));
+		assertNotNull(stored.get("withdrawn_at"), "the cancellation keeps what was written before it");
+	}
+
+	/** The new evidence names the record of the one it replaces, so nothing lets go of it. */
+	@Test
+	void recordThenRecordAgainThenAccept_recordStays() throws Exception {
+		String phone = recordPhone();
+		String lead = waiting("Race Record Stays", phone);
+		Object record = recordOf(lead);
+		SurveyApiTestSupport.ok(recording(lead, NAME, phone).call());
+		accepted(manager, lead);
+		assertEquals(record, recordOf(lead));
+		assertNull(party(record).get("discarded_at"));
+		assertEquals(List.of("CREATED", "ACCEPTED"), historyOf(record));
+
+		// Another lead lets go of a record while its evidence here is accepted, in both orders
+		String known = recordPhone();
+		paperOwners().record(known);
+		for (boolean leavesFirst : List.of(true, false)) {
+			String shared = recordPhone();
+			String leaving = waiting("Race Record Leaving", shared);
+			String staying = waiting("Race Record Staying", shared);
+			Object both = recordOf(staying);
+			Callable<Result> leave = recording(leaving, NAME, known);
+			Callable<Result> accept = accepting(manager, staying);
+			Answers answers = inOrder(recordHeld(both), leavesFirst ? leave : accept, leavesFirst ? accept : leave);
+			SurveyApiTestSupport.ok(answers.first());
+			SurveyApiTestSupport.ok(answers.second());
+			assertNull(party(both).get("discarded_at"));
+			assertNotNull(party(both).get("checked_at"));
+		}
 	}
 
 	/** Requests sent at once are counted one after the other, so no two of them take the last place. */

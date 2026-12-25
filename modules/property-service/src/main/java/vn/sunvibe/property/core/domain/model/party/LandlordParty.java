@@ -121,6 +121,51 @@ public final class LandlordParty {
         }
     }
 
+    // ==================== After a check ====================
+
+    /**
+     * Evidence of this record was accepted (property-create paper-owner spec 4.4): the record is ACTIVE, and its contact is
+     * verified from now on unless it was before. One that was never used takes the name of that evidence, because the checker
+     * compared it with the paper. The same instance when nothing changes, so that one call may serve two homes.
+     *
+     * @param recordedByUserId who typed the name of the evidence
+     * @param usedBefore       evidence of this record counted before this acceptance
+     */
+    public LandlordParty verified(String evidenceName, String recordedByUserId, boolean usedBefore, Instant now) {
+        if (recheckSince != null) {
+            throw new IllegalStateException("The landlord record waits for a recheck.");
+        }
+        if (discardedAt != null) {
+            throw new IllegalStateException("The landlord record is discarded.");
+        }
+        boolean sameName = usedBefore || Objects.equals(fullName, evidenceName);
+        if (sameName && checkedAt != null && state == LandlordPartyState.ACTIVE) {
+            return this;
+        }
+        return withCheck(sameName ? fullName : requiredText(evidenceName, "Full name"), LandlordPartyState.ACTIVE,
+                checkedAt == null ? now : checkedAt, sameName ? nameByUserId : recordedByUserId, now);
+    }
+
+    /**
+     * After a cancellation the verification is read again from the acceptances that remain (property-create paper-owner spec
+     * 4.4). The same instance when it stays and the record is still used. One that no longer is has a new version either way:
+     * the next acceptance may rename it, so a checker who read it before has to read it again.
+     *
+     * @param firstCountingCheckOrNull the earliest acceptance that verifies this contact; null when none does
+     * @param stillUsed                whether an acceptance that counts names it, also one that verifies nothing
+     */
+    public LandlordParty verificationReadAgain(Instant firstCountingCheckOrNull, boolean stillUsed, Instant now) {
+        return stillUsed && Objects.equals(checkedAt, firstCountingCheckOrNull) ? this
+                : withCheck(fullName, state, firstCountingCheckOrNull, nameByUserId, now);
+    }
+
+    private LandlordParty withCheck(String newFullName, LandlordPartyState newState, Instant newCheckedAt,
+                                    String newNameByUserId, Instant now) {
+        return new LandlordParty(id, newFullName, phone, newState, stops, newCheckedAt, recheckSince, pendingName, pendingPhone,
+                createdByUserId, newNameByUserId, phoneByUserId, pendingNameByUserId, pendingPhoneByUserId, discardedAt,
+                forgottenAt, version + 1, createdAt, now);
+    }
+
     // ==================== Getters ====================
 
     public LandlordPartyId getId() {

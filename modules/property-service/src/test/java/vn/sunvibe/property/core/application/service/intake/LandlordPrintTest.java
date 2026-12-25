@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.application.service.intake;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
+import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
 
 import java.io.IOException;
@@ -11,6 +12,7 @@ import java.lang.reflect.RecordComponent;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,6 +28,9 @@ class LandlordPrintTest {
 
     private static final String MARK = "MARKED";
     private static final LocalDate MARKED_DATE = LocalDate.of(2044, 4, 4);
+    private static final Instant MARKED_TIME = Instant.parse("2044-05-05T05:05:05Z");
+    /** An id of evidence and a state name nobody. */
+    private static final List<String> MAY_BE_PRINTED = List.of("proofId", "state", "recordState");
 
     /** The records of the class's package, nested ones too, so a new one is asked without an entry here. */
     private static List<Class<?>> recordsBeside(Class<?> one, Predicate<String> name) throws Exception {
@@ -46,7 +51,7 @@ class LandlordPrintTest {
         return Path.of(one.getResource(one.getSimpleName() + ".class").toURI()).getParent();
     }
 
-    private static Object marked(Class<?> type, String name) {
+    private static Object marked(Class<?> type, String name) throws Exception {
         if (type == String.class) {
             return MARK + name;
         }
@@ -65,8 +70,14 @@ class LandlordPrintTest {
         if (type == List.class) {
             return List.of(MARK + name);
         }
+        if (type == Instant.class) {
+            return MARKED_TIME;
+        }
         if (type.isEnum()) {
             return type.getEnumConstants()[0];
+        }
+        if (type.isRecord()) {
+            return filled(type);
         }
         throw new AssertionError("No marked value for " + type + " " + name);
     }
@@ -76,7 +87,11 @@ class LandlordPrintTest {
         Constructor<?> constructor = type.getDeclaredConstructor(
                 Arrays.stream(components).map(RecordComponent::getType).toArray(Class<?>[]::new));
         constructor.setAccessible(true);
-        return constructor.newInstance(Arrays.stream(components).map(part -> marked(part.getType(), part.getName())).toArray());
+        Object[] values = new Object[components.length];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = marked(components[i].getType(), components[i].getName());
+        }
+        return constructor.newInstance(values);
     }
 
     @Test
@@ -86,13 +101,18 @@ class LandlordPrintTest {
         records.addAll(recordsBeside(LandlordEvidenceCommand.class,
                 name -> name.startsWith("Landlord") || name.startsWith("Paper")));
         records.add(LandlordView.class);
+        records.add(LandlordView.Managed.class);
+        records.addAll(List.of(PaperCheckContext.class, PaperCheckContext.Signals.class, PaperCheckContext.Refusal.class));
 
         for (Class<?> type : records) {
             String printed = filled(type).toString();
-            boolean stateOnly = type == LandlordView.class;
-            String rest = stateOnly ? printed.replace(MARK + "state", "") : printed;
-            assertFalse(rest.contains(MARK), printed);
-            assertFalse(rest.contains(MARKED_DATE.toString()), printed);
+            String rest = printed;
+            for (String name : MAY_BE_PRINTED) {
+                rest = rest.replace(MARK + name, "");
+            }
+            for (String value : List.of(MARK, MARKED_DATE.toString(), MARKED_TIME.toString())) {
+                assertFalse(rest.contains(value), printed);
+            }
         }
     }
 }
