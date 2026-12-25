@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
@@ -39,7 +38,7 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaVariantDomainRe
  *
  * <p>A photo that was being checked at the hour of an older backup is ended by the first sweep after the restore,
  * because its source is gone, though its objects may be good. So the objects of a photo that is still PROCESSING, or
- * ended without a picture less than {@link #ENDED_KEPT} ago, wait: they are neither deleted nor counted.
+ * was REJECTED or FAILED less than {@link #ENDED_KEPT} ago, wait: they are not deleted, and stop no other delete.
  *
  * <p>Quarantine is not judged: ADR-011 decision 5 ends every upload before its source is 55 minutes old, so what is
  * older is no longer usable whatever the database says, and survey-media BR-4 wants it gone within the hour.
@@ -51,8 +50,8 @@ public class MediaOrphanGuard {
     static final Duration ENDED_KEPT = Duration.ofHours(12);
     /** The sweep's window. */
     static final Duration RECENT = Duration.ofHours(48);
+    private static final Duration PAUSE_MARGIN = Duration.ofHours(1);
     static final int PAGE = 1000;
-    private static final Pattern MEDIA_ID = Pattern.compile("[0-9A-HJKMNP-TV-Z]{26}");
 
     private static final Logger log = LoggerFactory.getLogger(MediaOrphanGuard.class);
 
@@ -73,8 +72,11 @@ public class MediaOrphanGuard {
         }
     }
 
-    /** The unreferenced objects over 60 minutes of one listed page: those that must stay, and the proven left-overs. */
-    record Judged(List<ListedObject> held, List<ListedObject> leftOvers) {
+    /**
+     * The unreferenced objects over 60 minutes of one listed page: those that must stay, those that may go, those that
+     * a later pass decides, and how many of the second only the operator's override lets go.
+     */
+    record Judged(List<ListedObject> held, List<ListedObject> leftOvers, List<ListedObject> waiting, int released) {
 
         List<ListedObject> orphans() {
             List<ListedObject> all = new ArrayList<>(held);
@@ -90,22 +92,28 @@ public class MediaOrphanGuard {
         List<ListedObject> unreferenced = old.stream().filter(object -> !stored.contains(object.key())).toList();
         List<ListedObject> held = new ArrayList<>();
         List<ListedObject> leftOvers = new ArrayList<>();
+        List<ListedObject> waiting = new ArrayList<>();
         Map<String, SurveyMedia> photos = photosOf(unreferenced);
         for (ListedObject object : unreferenced) {
             switch (evidence(object.key(), photos.get(photoIdOf(object.key())), now)) {
-                case HELD -> (force ? leftOvers : held).add(object);
+                case HELD -> held.add(object);
                 case LEFT_OVER -> leftOvers.add(object);
-                case WAITS -> {
-                    // decided by a later pass
+                case WAITS -> waiting.add(object);
+                case REFERENCED -> {
+                    // no orphan any more
                 }
             }
         }
-        return new Judged(held, leftOvers);
+        if (force) {
+            leftOvers.addAll(held);
+            return new Judged(List.of(), leftOvers, waiting, held.size());
+        }
+        return new Judged(held, leftOvers, waiting, 0);
     }
 
     private Map<String, SurveyMedia> photosOf(List<ListedObject> objects) {
         List<SurveyMediaId> ids = objects.stream().map(object -> photoIdOf(object.key())).distinct()
-                .filter(id -> MEDIA_ID.matcher(id).matches()).map(SurveyMediaId::of).toList();
+                .filter(SurveyMediaId::isValid).map(SurveyMediaId::of).toList();
         return ids.isEmpty() ? Map.of() : media.findByIds(ids).stream()
                 .collect(Collectors.toMap(photo -> photo.getId().getValue(), Function.identity()));
     }
@@ -116,11 +124,13 @@ public class MediaOrphanGuard {
         }
         return switch (photoOrNull.getStatus()) {
             case PROCESSING -> Evidence.WAITS;
-            case REJECTED, FAILED, CANCELLED -> photoOrNull.getFinishedAt().isAfter(now.minus(ENDED_KEPT))
+            // removed before it was ready, in every later state of the database too
+            case CANCELLED -> Evidence.LEFT_OVER;
+            case REJECTED, FAILED -> photoOrNull.getFinishedAt().isAfter(now.minus(ENDED_KEPT))
                     ? Evidence.WAITS : Evidence.LEFT_OVER;
             // the photo may have become ready since the rows were read: then the object is one of its variants
             case READY -> photoOrNull.getVariants().stream().anyMatch(variant -> variant.storageKey().equals(key))
-                    ? Evidence.WAITS : photoOrNull.getVariants().isEmpty() ? Evidence.HELD : Evidence.LEFT_OVER;
+                    ? Evidence.REFERENCED : photoOrNull.getVariants().isEmpty() ? Evidence.HELD : Evidence.LEFT_OVER;
             case AWAITING_CONTENT, RECEIVING, UPLOAD_EXPIRED -> Evidence.HELD;
         };
     }
@@ -143,19 +153,29 @@ public class MediaOrphanGuard {
         }
     }
 
-    /** The key the sweep lists after: media ids are time-ordered server ULIDs. */
-    static String recentStart(Instant now) {
-        return "media/" + MediaSweeper.ulidTime(now.minus(RECENT));
+    /**
+     * The key the sweep lists after: media ids are time-ordered server ULIDs. During a pause it looks back from the time
+     * the pause began, and an hour more, because the pause is written at the end of the sweep that found its reason: what
+     * was held then stays in view for as long as the pause lasts.
+     */
+    static String recentStart(Instant now, Instant pausedSinceOrNull) {
+        Instant from = pausedSinceOrNull == null || pausedSinceOrNull.isAfter(now) ? now
+                : pausedSinceOrNull.minus(PAUSE_MARGIN);
+        return "media/" + MediaSweeper.ulidTime(from.minus(RECENT));
     }
 
     /** The photo id of a {@code media/} key, or {@code ?} when the segment is no ULID (never a name in a log). */
     static String photoIdOf(String key) {
         String[] parts = key.split("/");
-        return parts.length > 1 && MEDIA_ID.matcher(parts[1]).matches() ? parts[1] : "?";
+        return parts.length > 1 && SurveyMediaId.isValid(parts[1]) ? parts[1] : "?";
     }
 
-    /** Whether nothing may be deleted because so many objects are held; logs the count only. */
-    boolean stops(long held) {
+    /** Whether nothing may be deleted because so many objects are held; logs the counts only. */
+    boolean stops(long held, long released) {
+        if (released > 0) {
+            log.warn("Survey media orphan safety stop is off (app.survey.media.delete-orphans-force): {} object(s) under"
+                    + " media/ belong to no photo that this database knows as finished and may be deleted", released);
+        }
         if (held == 0) {
             return false;
         }
@@ -165,5 +185,5 @@ public class MediaOrphanGuard {
     }
 
     /** What the photo's row says of an object that no variant row references. */
-    private enum Evidence { HELD, LEFT_OVER, WAITS }
+    private enum Evidence { HELD, LEFT_OVER, WAITS, REFERENCED }
 }

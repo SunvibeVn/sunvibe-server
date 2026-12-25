@@ -20,6 +20,11 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import vn.sunvibe.media.common.ProbeResult;
 import vn.sunvibe.media.common.SourceFormat;
@@ -157,7 +162,7 @@ class MediaOrphanStopTest {
     void sweep_force_deletes() {
         List<String> orphans = photos(7, Duration.ofHours(3), false);
 
-        sweeper(true).sweep();
+        assertEquals(1, warningsOf(() -> sweeper(true).sweep()));
 
         assertAllGone(orphans);
         assertNull(health.row.intakePausedSince());
@@ -227,6 +232,44 @@ class MediaOrphanStopTest {
         assertAllGone(objects);
     }
 
+    /** Removed while it was checked, so it was never ready in any later database either: its objects go at once. */
+    @Test
+    void sweep_removedPhotoEndedJustNow_objectsGo() {
+        List<String> objects = photosEnded(1, Duration.ofHours(1), MediaStatus.CANCELLED);
+
+        sweeper().sweep();
+
+        assertAllGone(objects);
+        assertNull(health.row.intakePausedSince());
+    }
+
+    /** After a long downtime a check can end long after its objects were written: over 24 hours is overdue as ever. */
+    @Test
+    void sweep_waitingObjectsOver24Hours_stayAndAreRecorded() {
+        SurveyMedia photo = photo(Duration.ofHours(1), MediaStatus.FAILED);
+        media.put(photo);
+        String key = "media/" + photo.getId() + "/0/" + VariantKind.FULL;
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofHours(25)));
+
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertEquals(MediaIncidentKind.ORPHAN_OVERDUE, incidents.open().get(0).kind());
+        assertNotNull(health.row.intakePausedSince());
+    }
+
+    /** A name of the right length that is no photo id stops the deletes like any other unknown object. */
+    @Test
+    void sweep_nameThatIsNoPhotoId_isHeld() {
+        String key = "media/" + "Z".repeat(26) + "/1/FULL";
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofHours(3)));
+
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertEquals(1, incidents.open().get(0).count());
+    }
+
     /** The photo became ready between the two reads: its objects are its pictures. */
     @Test
     void sweep_photoReadyMeanwhile_itsObjectsStay() {
@@ -239,6 +282,55 @@ class MediaOrphanStopTest {
 
         assertAllStored(objects);
         assertNull(health.row.intakePausedSince());
+    }
+
+    /** The unknown photo is the older one: while it is held, the objects of the photo ended after it stay as well. */
+    @Test
+    void sweep_unknownPhotoOlderThanAnEndedOne_bothStayWhileNothingIsRepaired() {
+        List<String> lost = photos(1, Duration.ofHours(3), false);
+        List<String> ended = photosEnded(1, Duration.ofHours(2), MediaStatus.FAILED);
+        MediaSweeper sweeper = sweeper();
+
+        for (int halfHour = 0; halfHour <= 144; halfHour++) {
+            now.set(NOW.plus(Duration.ofMinutes(30L * halfHour)));
+            sweeper.sweep();
+            assertAllStored(lost);
+            assertAllStored(ended);
+            assertNotNull(health.row.intakePausedSince(), "after " + halfHour + " half hours");
+        }
+
+        rows(lost);
+        sweeper.sweep();
+        sweeper.sweep();
+        assertAllStored(lost);
+        assertAllGone(ended);
+        assertNull(health.row.intakePausedSince());
+    }
+
+    /** A ready photo without any recorded variant explains no object. */
+    @Test
+    void sweep_readyPhotoWithoutVariantRows_objectsStay() {
+        SurveyMedia ready = photo(Duration.ofHours(14), MediaStatus.READY);
+        media.put(InMemoryMediaRepositories.withoutVariants(ready));
+        String key = "media/" + ready.getId() + "/1/" + VariantKind.FULL;
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofHours(14)));
+
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertNotNull(health.row.intakePausedSince());
+    }
+
+    /** A photo that ended just now is neither deleted nor counted, so the run blocks no resume. */
+    @Test
+    void listing_photoEndedLessThan12HoursAgo_objectsWait() {
+        List<String> objects = photosEnded(1, Duration.ofHours(11), MediaStatus.FAILED);
+
+        listing().runOnce();
+
+        assertAllStored(objects);
+        assertEquals(0, runs.run.undeletedCount());
+        assertFalse(runs.blocksResume());
     }
 
     @Test
@@ -337,7 +429,7 @@ class MediaOrphanStopTest {
     void listing_force_deletes() {
         List<String> orphans = photos(8, Duration.ofDays(20), false);
 
-        listing(true).runOnce();
+        assertEquals(1, warningsOf(() -> listing(true).runOnce()));
 
         assertAllGone(orphans);
         assertEquals(0, runs.run.undeletedCount());
@@ -508,6 +600,21 @@ class MediaOrphanStopTest {
         return keys;
     }
 
+    /** How often a pass said how many objects only the override lets go. */
+    private static long warningsOf(Runnable pass) {
+        Logger logger = (Logger) LoggerFactory.getLogger(MediaOrphanGuard.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            pass.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream().map(ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.matches(".*safety stop is off .*: [0-9]+ object.*")).count();
+    }
+
     /** The objects of a first attempt of photos that ended in the state at that age, READY ones with a second attempt. */
     private List<String> photosEnded(int count, Duration age, MediaStatus status) {
         List<String> keys = new ArrayList<>();
@@ -540,7 +647,8 @@ class MediaOrphanStopTest {
             photo.expire(at);
             return photo;
         }
-        photo.commit("quarantine/" + id + "/1", 1000L, at);
+        photo.commit("quarantine/" + id + "/1", 1000L,
+                status == MediaStatus.PROCESSING ? NOW.minus(Duration.ofMinutes(30)) : at);
         switch (status) {
             case READY -> photo.ready(variantsOf(id), SourceFormat.JPEG, at);
             case REJECTED -> photo.reject(MediaStatusReason.UNREADABLE, at);
@@ -549,8 +657,11 @@ class MediaOrphanStopTest {
                 photo.remove(RemovalKind.HOLDER, MediaFixture.SALE, null, null, at);
                 photo.cancel(at);
             }
-            default -> { }
+            default -> {
+                return photo;
+            }
         }
+        photo.markSourceDeleted(at);
         return photo;
     }
 

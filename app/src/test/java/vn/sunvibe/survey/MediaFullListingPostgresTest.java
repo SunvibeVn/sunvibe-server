@@ -113,7 +113,7 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	void setUp() throws Exception {
 		MediaApiTestSupport.deleteStoredMedia();
 		survey = new SurveyApiTestSupport(new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ulids),
-				jdbc, "0838");
+				jdbc, "0839");
 		ChecklistApiTestSupport checklists = new ChecklistApiTestSupport(survey, jdbc, ulids::generateId);
 		media = new MediaApiTestSupport(checklists, jdbc);
 		sale = survey.user("Listing Sale", "SALE");

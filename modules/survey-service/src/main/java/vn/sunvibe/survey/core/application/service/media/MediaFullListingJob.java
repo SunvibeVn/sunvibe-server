@@ -119,7 +119,8 @@ public class MediaFullListingJob {
                 couldNotList(run, e);
                 return;
             }
-            List<ListedObject> orphans = orphanGuard.judge(page, now).orphans();
+            MediaOrphanGuard.Judged judged = orphanGuard.judge(page, now);
+            List<ListedObject> orphans = judged.orphans();
             int overdueBefore = overdue.size();
             if (judgement == null && !orphans.isEmpty()) {
                 try {
@@ -141,9 +142,10 @@ public class MediaFullListingJob {
                 // API can change what this page's orphans are, or leave a later page without rows
                 MediaOrphanGuard.Judged fresh = orphanGuard.judge(page, now);
                 orphans = fresh.orphans();
-                judgement = orphanGuard.stops(fresh.held().size()) ? Judgement.STOP : Judgement.DELETE;
+                judgement = orphanGuard.stops(fresh.held().size(), 0) ? Judgement.STOP : Judgement.DELETE;
             }
             addOverdue(overdue, orphans, now);
+            addOverdue(overdue, judged.waiting(), now);
             int undeleted;
             if (judgement == Judgement.STOP) {
                 orphans.forEach(orphan -> overdue.add(MediaOrphanGuard.photoIdOf(orphan.key())));
@@ -177,14 +179,16 @@ public class MediaFullListingJob {
      */
     private Judgement judgeBucket(ListingRun run, String token, String after, Instant now) {
         AtomicLong held = new AtomicLong();
+        AtomicLong released = new AtomicLong();
         boolean leased = orphanGuard.eachPage(null, now, page -> {
             held.addAndGet(page.held().size());
+            released.addAndGet(page.released());
             return runs.progress(run.id(), token, after, 0, 0, clock.now().plus(LEASE));
         });
         if (!leased) {
             return Judgement.LEASE_LOST;
         }
-        return orphanGuard.stops(held.get()) ? Judgement.STOP : Judgement.DELETE;
+        return orphanGuard.stops(held.get(), released.get()) ? Judgement.STOP : Judgement.DELETE;
     }
 
     /** Deletes the orphans of a page; returns how many stayed. */

@@ -624,8 +624,9 @@ none at all, for as long as it takes. It means an empty or wrongly restored data
 settings of another environment. Raw sources under `quarantine/` are still deleted.
 
 A photo that was still being checked at the hour of the backup fails after the restore, because its source is gone; its
-objects stay for 12 hours, and longer while another object is held. Restore the right backup within that time, or such a
-photo is ready there and its files are gone.
+objects stay for 12 hours, and longer while another object is held. Meanwhile each sweep logs the warning `Survey media
+sweep: N object(s) of photos whose check did not succeed go 12 hours after it ended`. Restore the right backup within that
+time, or such a photo is ready there and its files are gone.
 
 What you see: the error log `Survey media orphan deletion stopped: N object(s) under media/ belong to no photo ...`,
 an open `ORPHAN_OVERDUE` incident, and intake paused with `DELETION_OVERDUE`. The full listing also counts the objects it
@@ -636,14 +637,14 @@ incident's `media_count` is that of the last loop that wrote it. Reads and remov
 2. Compare: is this the right database for these buckets, and is it the backup you meant? List the objects without a row
    with the query of section 4. The logs name only the first 20 photos, mostly the oldest, so they do not answer this.
 3. **Wrong database, wrong bucket or wrong backup:** correct the connection or the store settings, or restore the right
-   backup (section 4), and start again. The next sweep clears the pause; if a full listing had stopped too, the first
+   backup (section 4), and start again. One of the next two sweeps clears the pause; if a full listing had stopped too, the first
    sweep after the next listing does, about 25 hours at most after that one started.
-4. **A file somebody put there by hand:** its name is no photo id. Move it out of the bucket; the next sweep and the next
-   full listing clear the pause.
+4. **A file somebody put there by hand:** its name is no photo id. Delete it, or move it to another private bucket, never
+   to a personal machine; the next sweep and the next full listing clear the pause.
 5. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): keep
    the result of the query, set `APP_SURVEY_MEDIA_DELETE_ORPHANS_FORCE=true` on every instance (one without it would stop
    again) and start. The start logs that the stop is off, and each pass that would have stopped logs its
-   counts. The sweep deletes the last 48 hours at once; the full listing deletes the rest in its next run, at most about
+   counts. The sweep deletes those back to 48 hours before the pause at once; the full listing deletes the rest in its next run, at most about
    25 hours after the last one started, and intake opens after that. Then remove the property and restart (it must not
    stay on). The delete cannot be undone.
 
