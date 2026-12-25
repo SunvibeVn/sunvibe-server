@@ -2,16 +2,19 @@ package vn.sunvibe.property.core.presentation.exception;
 
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
 import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.exception.ResourceNotFoundException;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 import vn.sunvibe.property.core.domain.exception.PropertyAlreadyExistsException;
 import vn.sunvibe.property.core.application.exception.PropertyServiceException;
 import vn.sunvibe.property.core.domain.exception.PropertyValidationException;
@@ -19,6 +22,8 @@ import vn.sunvibe.property.core.domain.exception.PropertyAmenityNotFoundExceptio
 import vn.sunvibe.property.core.domain.exception.PropertyOwnerNotFoundException;
 import vn.sunvibe.property.core.domain.exception.PropertyRuleNotFoundException;
 import vn.sunvibe.property.core.presentation.controller.property.PropertyController;
+
+import java.util.List;
 
 @RestControllerAdvice(basePackageClasses = PropertyController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -52,6 +57,13 @@ public class PropertyExceptionHandler {
                         AppClock.currentUTC()));
     }
 
+    @ExceptionHandler(ChangeInProgressException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(ChangeInProgressException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(ErrorCode.CHANGE_IN_PROGRESS, e.getMessage(), List.of()));
+    }
+
     @ExceptionHandler(PropertyServiceException.class)
     public ResponseEntity<BaseErrorModel> handleUnexpectedPropertyError(PropertyServiceException e) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -65,7 +77,7 @@ public class PropertyExceptionHandler {
         return ResponseEntity.status(status)
                 .body(ErrorResponse.<ValidationError>builder()
                         .message(SystemErrorMessage.VALIDATION_FAILED)
-                        .errors(java.util.List.of(error))
+                        .errors(List.of(error))
                         .build());
     }
 }

@@ -93,7 +93,7 @@ class PaperProofChecksTest {
 
     /** Without what only a decision under the lock of the record asks. */
     private static PaperProofChecks checks(IntakeOwners owners) {
-        return new PaperProofChecks(owners, null, null, null, null, null);
+        return new PaperProofChecks(owners, null, null, null, null, null, null);
     }
 
     private static Carries both(PaperProofChecks checks, IntakeState state) {

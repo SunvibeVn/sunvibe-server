@@ -27,6 +27,8 @@ import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -51,6 +53,8 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     private static final String CASE_READ = "CASE_READ";
     private static final String BASIS_FIELD = "basis";
 
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
     private final DuplicateCaseDomainRepository cases;
     private final InventoryIntakeDomainRepository intakes;
     private final InventoryReadRepository inventory;
@@ -104,9 +108,14 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     }
 
     @Override
-    @Transactional
     public InventoryCaseView decide(String caseId, IntakeActor actor, String outcome, String proceedingIntakeIdOrNull,
                                     String basis, Long expectedVersion) {
+        return commands.run("case decision",
+                () -> decideLocked(caseId, actor, outcome, proceedingIntakeIdOrNull, basis, expectedVersion));
+    }
+
+    private InventoryCaseView decideLocked(String caseId, IntakeActor actor, String outcome, String proceedingIntakeIdOrNull,
+                                           String basis, Long expectedVersion) {
         String text = IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON);
         CaseOutcome decision = outcome(outcome);
         DuplicateCase scalar = found(caseId);
@@ -115,6 +124,7 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         // would run on what the lead was before the command it waited for
         List<IntakeLead> locked = lockSides(scalar, actor);
         requireNotWorked(scalar, actor);
+        lockWaits.boundWait();
         DuplicateCase item = cases.lockById(caseId).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         if (expectedVersion == null || expectedVersion != item.getVersion()) {
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
@@ -178,9 +188,13 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         TreeSet<String> leadIds = new TreeSet<>(intakeIds.stream().map(id -> rowOf(id).getLeadId()).toList());
         List<IntakeLead> locked = new ArrayList<>();
         for (String leadId : leadIds) {
+            lockWaits.boundWait();
             locked.add(support.lockVisibleLead(leadId, actor));
         }
-        intakeIds.forEach(intakes::lockById);
+        for (String intakeId : intakeIds) {
+            lockWaits.boundWait();
+            intakes.lockById(intakeId);
+        }
         return locked;
     }
 

@@ -3,7 +3,6 @@ package vn.sunvibe.property.core.application.service.intake;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.command.PaperCancellationCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
@@ -27,6 +26,8 @@ import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.CheckInput;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -54,7 +55,8 @@ public class PaperCheckService implements PaperCheckUseCase {
     /** A technical bound: ISO dates reach years that the database cannot store. */
     private static final Instant EARLIEST_CONTACT = Instant.parse("2000-01-01T00:00:00Z");
 
-    private final TransactionTemplate transaction;
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
@@ -77,23 +79,23 @@ public class PaperCheckService implements PaperCheckUseCase {
         CheckInput input = new CheckInput(command.method(), command.contactedAt().truncatedTo(ChronoUnit.MICROS),
                 command.numbersUsed() == null ? null : Set.copyOf(command.numbersUsed()), command.leadSentBy(),
                 command.nameMatchesPaper());
-        return run(leadId, actor, () -> acceptLocked(leadId, actor, command, input, basis));
+        return run("paper acceptance", leadId, actor, () -> acceptLocked(leadId, actor, command, input, basis));
     }
 
     @Override
     public IntakeBlockView refuse(String leadId, IntakeActor actor, PaperRefusalCommand command) {
         String basis = LandlordText.basis(command.basis());
-        return run(leadId, actor, () -> refuseLocked(leadId, actor, command, basis));
+        return run("paper refusal", leadId, actor, () -> refuseLocked(leadId, actor, command, basis));
     }
 
     @Override
     public IntakeBlockView cancel(String leadId, IntakeActor actor, PaperCancellationCommand command) {
         String basis = LandlordText.basis(command.basis());
-        return run(leadId, actor, () -> cancelLocked(leadId, actor, command, basis));
+        return run("paper cancellation", leadId, actor, () -> cancelLocked(leadId, actor, command, basis));
     }
 
-    private IntakeBlockView run(String leadId, IntakeActor actor, Supplier<Outcome> command) {
-        Outcome outcome = transaction.execute(status -> command.get());
+    private IntakeBlockView run(String name, String leadId, IntakeActor actor, Supplier<Outcome> command) {
+        Outcome outcome = commands.run(name, command);
         if (outcome.refusalOrNull() == null) {
             return outcome.blockOrNull();
         }
@@ -267,6 +269,7 @@ public class PaperCheckService implements PaperCheckUseCase {
 
     /** The evidence, then its landlord record; what a command decides on is read once both are held. */
     private Held hold(OwnerProof evidence) {
+        lockWaits.boundWait();
         proofs.lockById(evidence.getId()).orElseThrow();
         LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
         return new Held(proofs.findById(evidence.getId()).orElseThrow(), party);
@@ -296,13 +299,14 @@ public class PaperCheckService implements PaperCheckUseCase {
         }
         boolean staffPhone = outcome.refusalOrNull().error() == IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED;
         try {
-            transaction.executeWithoutResult(status -> {
+            commands.run(LandlordAttemptChecks.LOG_ROW, () -> {
                 Instant now = IntakeCommandSupport.now();
                 if (staffPhone) {
                     attempts.logRefusedPhone(actor.userId(), leadId, evidence, now);
                 } else {
                     attempts.logDenial(actor.userId(), leadId, evidence, now);
                 }
+                return null;
             });
         } catch (RuntimeException e) {
             log.warn("The access log row {} was not stored: {}", staffPhone ? LandlordAttemptChecks.PHONE_REFUSED

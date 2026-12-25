@@ -20,6 +20,8 @@ import java.time.Instant;
 @RequiredArgsConstructor
 public class LandlordAttemptChecks {
 
+    /** What the log calls the transaction of an access log row that follows a refusal. */
+    static final String LOG_ROW = "landlord log row";
     static final String CHECK_DENIED = "PAPER_CHECK_DENIED";
     static final String PHONE_REFUSED = "LANDLORD_PHONE_REFUSED";
     private static final String EVIDENCE_TRIED = "LANDLORD_EVIDENCE_TRIED";

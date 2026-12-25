@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.presentation.controller.intake;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -66,7 +67,7 @@ public class MePropertyConfirmationController {
     @Operation(summary = "What the code opens: the parts and the statement to confirm")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The details"),
-            @ApiResponse(responseCode = "400", description = "CONFIRMATION_INVALID or VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "CONFIRMATION_INVALID, VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "No valid access token (security chain)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -75,6 +76,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "404", description = "No such request for this account",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerConfirmationDetails details(@PathVariable("id") String id,
@@ -88,7 +93,7 @@ public class MePropertyConfirmationController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Confirmed"),
             @ApiResponse(responseCode = "400",
-                    description = "CONFIRMATION_INVALID, or VALIDATION_FAILED on currentPassword",
+                    description = "CONFIRMATION_INVALID, VALIDATION_FAILED on currentPassword, or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "No valid access token (security chain)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -101,6 +106,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "423", description = "ACCOUNT_LOCKED",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void confirm(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Confirm request) {
@@ -112,7 +121,7 @@ public class MePropertyConfirmationController {
     @Operation(summary = "Decline a request; staff cannot read that it was declined")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Declined"),
-            @ApiResponse(responseCode = "400", description = "CONFIRMATION_INVALID or VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "CONFIRMATION_INVALID, VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "No valid access token (security chain)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -123,6 +132,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void decline(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Code request) {
@@ -134,7 +147,7 @@ public class MePropertyConfirmationController {
     @Operation(summary = "Enter the phrase the manager read out")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "The owner check is done"),
-            @ApiResponse(responseCode = "400", description = "CONFIRMATION_INVALID or VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "CONFIRMATION_INVALID, VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "No valid access token (security chain)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -145,6 +158,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void check(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Phrase request) {
@@ -156,7 +173,7 @@ public class MePropertyConfirmationController {
     @Operation(summary = "Withdraw a live confirmation with the password")
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "Withdrawn"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on currentPassword",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on currentPassword, or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "No valid access token (security chain)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -169,6 +186,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "423", description = "ACCOUNT_LOCKED",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void withdraw(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Withdrawal request) {

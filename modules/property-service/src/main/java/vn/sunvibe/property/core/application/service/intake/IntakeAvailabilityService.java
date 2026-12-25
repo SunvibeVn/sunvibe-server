@@ -2,7 +2,6 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
@@ -14,6 +13,7 @@ import vn.sunvibe.property.core.domain.model.intake.AvailabilityItem;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -33,14 +33,18 @@ public class IntakeAvailabilityService implements IntakeAvailabilityUseCase {
     private static final Set<String> CHOICES = Arrays.stream(AvailabilityChoice.values()).map(Enum::name)
             .collect(Collectors.toSet());
 
+    private final CommandTransaction commands;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
     private final InventoryIntakeDomainRepository intakes;
 
     @Override
-    @Transactional
     public IntakeBlockView availability(String leadId, IntakeActor actor, List<Item> items, Long expectedVersion) {
+        return commands.run("vacancy record", () -> availabilityLocked(leadId, actor, items, expectedVersion));
+    }
+
+    private IntakeBlockView availabilityLocked(String leadId, IntakeActor actor, List<Item> items, Long expectedVersion) {
         List<String> notes = items.stream().map(item -> IntakeText.require("note", item.note(), IntakeText.MAX_NOTE)).toList();
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
