@@ -52,6 +52,8 @@ class PaperRestorationApiPostgresTest extends LandlordApiTestBase {
 		String proof = proofInForce(passed.leadId());
 		String party = partyOf(passed.leadId());
 		paperOwners().withdraw(proof, at);
+		// It was recorded before the evidence that a test accepts next, which the fixture dates an hour before its call
+		jdbc.update("update inventory_owner_proofs set recorded_at = recorded_at - interval '1 day' where id = ?", proof);
 		return new Ended(passed, home, proof, party);
 	}
 
