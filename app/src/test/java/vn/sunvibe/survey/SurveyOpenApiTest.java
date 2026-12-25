@@ -410,7 +410,7 @@ class SurveyOpenApiTest {
 		JsonNode post = contract.path("paths").path(CHECKLISTS + "/{checklistId}/requalification").path("post");
 
 		assertEquals("requalifySurveyChecklist", post.path("operationId").asString());
-		assertEquals(List.of("200", "400", "401", "403", "404", "409", "413", "503"),
+		assertEquals(List.of("200", "400", "401", "403", "404", "409", "413", "429", "503"),
 				fieldNames(post.path("responses")).stream().sorted().toList());
 		String conflicts = post.path("responses").path("409").path("description").asString();
 		for (String code : List.of("CONCURRENT_MODIFICATION", "SURVEY_NOT_ALLOWED", "INVALID_STATE_TRANSITION")) {
