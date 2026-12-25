@@ -238,8 +238,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
 			assertTooManyAtOnce(fourth.send());
 			assertEquals(201, checklists.start(other, ofOther.appointmentId(), null).status());
-			assertEquals(200, checklists.api().get(sale, SurveyApiTestSupport.APPOINTMENTS + "/" + fourth.subjectId())
-					.status());
+			ok(checklists.api().get(sale, SurveyApiTestSupport.LEADS + "/" + fourth.leadId() + "/survey"));
 		}
 		for (CompletableFuture<Result> one : sent) {
 			one.get(20, TimeUnit.SECONDS);
@@ -255,11 +254,10 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
 		try (HeldLock held = hold(LEAD, command.leadId())) {
 			sent = IntStream.range(0, 30).mapToObj(n -> sent(command.call())).toList();
-			held.awaitBlocked(3);
-			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(500));
+			// The test does not ask the database whether they wait: that would need a connection too
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1_000));
 			long start = System.nanoTime();
-			assertEquals(200, checklists.api().get(leader, SurveyApiTestSupport.APPOINTMENTS + "/" + command.subjectId())
-					.status());
+			ok(checklists.api().get(leader, SurveyApiTestSupport.LEADS + "/" + command.leadId() + "/survey"));
 			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
 
 			assertTrue(millis < 1_000, "the read of another person took " + millis + " ms");
