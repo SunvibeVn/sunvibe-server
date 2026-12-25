@@ -121,7 +121,8 @@ app:
     # form and the surveys have it
     lock-wait: 3s
     # How long the transaction may last, in whole seconds, not shorter than lock-wait and at most 60 s; then the same
-    # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer
+    # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer.
+    # The commands of the brokerage agreements have both limits too
     bound: 10s
   cors:
     allowed-origins: http://localhost:3000
