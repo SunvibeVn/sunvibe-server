@@ -35,7 +35,7 @@ class PaperRestorationApiPostgresTest extends LandlordApiTestBase {
 
 	@Override
 	String phonePrefix() {
-		return "0961";
+		return "0821";
 	}
 
 	/** A result on paper whose own proof is over. */

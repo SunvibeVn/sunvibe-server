@@ -1227,6 +1227,18 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertNamed(named, lead);
 		assertRefused(409, "INTAKE_STATE", cancelPaper(manager, lead, cancellation(checkContextOk(manager, lead))));
 		assertNamed(named, lead);
+
+		String accepted = proofInForce(lead);
+		assertNotEquals(named, accepted);
+		SurveyApiTestSupport.ok(api.post(sale, base(lead) + "/restoration", Map.of("expectedVersion", versionOf(sale, lead))));
+		assertNamed(accepted, lead);
+
+		Passed created = house(unique("Completed Proof Id Of A Completion"));
+		acceptedEvidence(created, NAME, recordPhone());
+		readyToComplete(created);
+		assertNull(intakeRow(created.leadId()).get("proof_id"));
+		completed(created.leadId());
+		assertNamed(proofInForce(created.leadId()), created.leadId());
 	}
 
 	private void assertNamed(String proofId, String leadId) {

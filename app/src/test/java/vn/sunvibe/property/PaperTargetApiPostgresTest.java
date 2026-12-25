@@ -14,10 +14,13 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
+import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -30,6 +33,12 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 
 	private static final String NAME = "Nguyễn Thị Đích";
 	private static final String CLOSED = "OWNER_PROOF_REQUIRED";
+
+	@Autowired
+	private InventoryIntakeReadinessUseCase readiness;
+
+	@Autowired
+	private UnitIntakeUseCase unitIntakes;
 
 	@Override
 	String phonePrefix() {
@@ -228,6 +237,69 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 		JsonNode item = blockOk(sale, passed.leadId()).path("availability").path(0);
 		assertEquals(passed.spaceIds().getFirst(), item.path("spaceId").asString());
 		assertEquals("OCCUPIED", item.path("state").asString());
+	}
+
+	// ==================== a decided case (spec 4.10) ====================
+
+	/** A home of an account and evidence that names a record, ruled to be one home: held and disputed, as between two accounts. */
+	@Test
+	void recordCase_heldAndDisputedAsBefore() throws Exception {
+		TestUser owner = owner();
+		Passed first = house(unique("Record Case Home"));
+		Issued issued = onAccountPath(() -> {
+			Issued confirmation = checked(first, owner);
+			readyToComplete(first);
+			completed(first.leadId());
+			return confirmation;
+		});
+		String home = (String) intakeRow(first.leadId()).get("result_property_id");
+		Passed passed = acceptedHouse("Record Case");
+
+		paperOwners().caseDecided(intakeId(passed.leadId()), home);
+
+		JsonNode block = blockOk(sale, passed.leadId());
+		assertEquals("CASE_OPEN", block.path("status").asString());
+		assertEquals("WAITING", block.path("caseState").asString());
+		assertRefused(409, "INTAKE_STATE", createTarget(passed.leadId(), null));
+		assertRefused(409, "INTAKE_STATE", link(passed, home, unitOf(home)));
+		assertEquals(List.of(List.of("PROPERTY_STOP")),
+				readiness.readiness(first.leadId()).units().stream().map(unit -> unit.reasons()).toList());
+		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(first.leadId(), passed.leadId());
+		onAccountPath(() -> {
+			assertDisputedForTheAccount(first, issued, owner, home);
+			return null;
+		});
+	}
+
+	/** Neither another lead of the account nor its own restoration goes on with the home. */
+	private void assertDisputedForTheAccount(Passed first, Issued issued, TestUser owner, String home) throws Exception {
+		Passed another = house(unique("Record Case Other Lead"));
+		checked(another, owner);
+		assertRefused(409, "INTAKE_DISPUTED", link(another, home, unitOf(home)));
+
+		assertEquals(204, withdraw(owner, issued.requestId(), passwordOf(owner)).status());
+		Issued again = issued(first.leadId(), address(owner));
+		confirmed(owner, again);
+		assertEquals(204, enter(owner, again.requestId(), started(manager, first.leadId())).status());
+		assertRefused(409, "INTAKE_DISPUTED", api.post(sale, base(first.leadId()) + "/restoration",
+				Map.of("expectedVersion", versionOf(sale, first.leadId()))));
+	}
+
+	/** With one record on both sides the decision names the only home to link to. */
+	@Test
+	void recordCase_sameRecord_forcedToTheHome() throws Exception {
+		Passed passed = acceptedHouse("Record Case Same");
+		String home = homeOf(partyOf(passed.leadId()), "Record Case Same Home");
+
+		paperOwners().caseDecided(intakeId(passed.leadId()), home);
+
+		JsonNode block = blockOk(sale, passed.leadId());
+		assertEquals("OWNER_CONFIRMED", block.path("status").asString());
+		assertEquals("DECIDED", block.path("caseState").asString());
+		assertEquals(codeOf(home), block.path("forcedPropertyCode").asString());
+		assertRefused(409, "INTAKE_CREATE_NOT_ALLOWED", createTarget(passed.leadId(), null));
+		Result linked = link(passed, home, unitOf(home));
+		assertEquals(200, linked.status(), linked.rawBody());
 	}
 
 	// ==================== a new selection beside a result ====================
