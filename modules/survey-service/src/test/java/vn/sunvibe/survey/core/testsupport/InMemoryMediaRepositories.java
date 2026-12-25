@@ -56,12 +56,21 @@ public final class InMemoryMediaRepositories {
 
     /** A copy of the photo, as a reload would give it. */
     static SurveyMedia copy(SurveyMedia m) {
+        return copy(m, m.getVariants());
+    }
+
+    /** The photo as if its variant rows were gone. */
+    public static SurveyMedia withoutVariants(SurveyMedia m) {
+        return copy(m, List.of());
+    }
+
+    private static SurveyMedia copy(SurveyMedia m, List<MediaVariant> variants) {
         return SurveyMedia.load(m.getId(), m.getChecklistId(), m.getUploadKey(), m.getMediaNo(), m.getPlacement(),
                 m.getCategory(), m.getCaption(), m.getUploadedByUserId(), m.getCreatedAt(), m.getDeclaredSizeBytes(),
                 m.getSourceSha256(), m.getStatus(), m.getStatusReason(), m.getReceiveToken(), m.getReceiveKey(),
                 m.getReceiveStartedAt(), m.getContentReceivedAt(), m.getSourceStorageKey(), m.getSourceDeletedAt(),
                 m.getSourceFormat(), m.getReadyAt(), m.getFinishedAt(), m.getRemoval(), m.getHold(),
-                m.getContentDeleteRequestedAt(), m.getContentDeletedAt(), m.getContentMissingAt(), m.getVariants(),
+                m.getContentDeleteRequestedAt(), m.getContentDeletedAt(), m.getContentMissingAt(), variants,
                 m.getVersion());
     }
 

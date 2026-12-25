@@ -90,6 +90,11 @@ class MediaSweeperPostgresTest extends MediaApiTestBase {
 		admin = survey.user("Sweep Admin", "ADMIN");
 	}
 
+	@BeforeAll
+	void emptyStore() {
+		MediaApiTestSupport.deleteStoredMedia();
+	}
+
 	@BeforeEach
 	void openIntake() {
 		MediaIntakeFixture.open(jdbc);
@@ -211,7 +216,9 @@ class MediaSweeperPostgresTest extends MediaApiTestBase {
 		String quarantineOrphan = "quarantine/" + UlidCreator.getMonotonicUlid() + "/1";
 		String quarantineYoung = "quarantine/" + UlidCreator.getMonotonicUlid() + "/1";
 		String quarantineProbe = "quarantine/health/" + UlidCreator.getMonotonicUlid();
-		String mediaOrphan = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
+		String failed = media.insertPhoto(draft().id(), sale.userId(), MediaApiTestSupport.Row.FAILED,
+				Instant.now().minus(Duration.ofHours(13)), MediaApiTestSupport.sha(UlidCreator.getUlid().toString()));
+		String mediaOrphan = "media/" + failed + "/1/FULL";
 		String mediaYoung = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
 		String mediaProbe = "health/" + UlidCreator.getMonotonicUlid();
 		MediaApiTestSupport.storedObject(store, Bucket.QUARANTINE, quarantineOrphan, Duration.ofMinutes(56));
@@ -231,9 +238,9 @@ class MediaSweeperPostgresTest extends MediaApiTestBase {
 		assertTrue(MediaApiTestSupport.objectExists(Bucket.MEDIA, mediaProbe));
 	}
 
-	/** SV-213: recent objects the database does not know, more than half of them, stay; intake pauses with an incident. */
+	/** SV-213: recent objects of photos the database does not know stay; intake pauses with an incident. */
 	@Test
-	void mostRecentObjectsWithoutRows_mediaKept_quarantineCleaned_intakePaused() {
+	void recentObjectsOfUnknownPhotos_mediaKept_quarantineCleaned_intakePaused() {
 		List<String> photos = new ArrayList<>();
 		for (int i = 0; i < 1500; i++) {
 			String key = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
