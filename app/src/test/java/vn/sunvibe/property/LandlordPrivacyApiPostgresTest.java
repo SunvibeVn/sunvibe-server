@@ -249,8 +249,9 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		SurveyApiTestSupport.ok(sent(lead, phone));
 		refused("a restoration on evidence that waits", 409, restoration(lead));
 		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		Long version = versionOf(sale, lead);
 		ports.staffContact(LandlordTestPorts.Mode.FAILS);
-		refused("a restoration, the staff answer fails", 500, restoration(lead));
+		refused("a restoration, the staff answer fails", 500, restoration(lead, version));
 		ports.staffContact(LandlordTestPorts.Mode.REAL);
 		done(restoration(lead));
 
@@ -258,7 +259,11 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 	}
 
 	private Result restoration(String lead) throws Exception {
-		return api.post(sale, base(lead) + "/restoration", Map.of("expectedVersion", versionOf(sale, lead)));
+		return restoration(lead, versionOf(sale, lead));
+	}
+
+	private Result restoration(String lead, Long version) throws Exception {
+		return api.post(sale, base(lead) + "/restoration", Map.of("expectedVersion", version));
 	}
 
 	private void refusedCompletions(String lead, String phone, String hash) throws Exception {
