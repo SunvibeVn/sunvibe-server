@@ -37,6 +37,8 @@ import vn.sunvibe.acquisition.core.testsupport.InMemorySaleTerritoryRepository;
 import vn.sunvibe.acquisition.core.testsupport.RecordingIntakeLock;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -87,6 +89,7 @@ class OwnerIntakeSubmitServiceTest {
     private RecordingAreas areas;
     private RecordingDirectory directory;
     private RecordingLock lock;
+    private Integer isolationAtPhoneLock;
     private FakeConsentHasher hasher;
     private Deque<String> scriptedCodes;
     private AtomicInteger codesDrawn;
@@ -117,6 +120,14 @@ class OwnerIntakeSubmitServiceTest {
         };
         service = new OwnerIntakeSubmitService(leads, consents, activities, candidates, idempotencyKeys, territories,
                 areas, directory, hasher, lock, NoLockWaits.transaction(), ids, codes);
+    }
+
+    /** The second of two forms reads what the first one committed while it waited, whatever the database is set to. */
+    @Test
+    void execute_readsCommittedRows() {
+        service.execute(cmd().build());
+
+        assertEquals(TransactionDefinition.ISOLATION_READ_COMMITTED, isolationAtPhoneLock);
     }
 
     // ==================== W9-1 core ====================
@@ -782,6 +793,7 @@ class OwnerIntakeSubmitServiceTest {
         public void lockPhone(String phoneNormalized) {
             events.add("lock:phone:" + phoneNormalized);
             super.lockPhone(phoneNormalized);
+            isolationAtPhoneLock = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
         }
     }
 

@@ -49,6 +49,8 @@ import vn.sunvibe.acquisition.core.testsupport.RecordingIntakeLock;
 import vn.sunvibe.acquisition.core.testsupport.RecordingLeadSurveyPort;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -93,6 +95,8 @@ class OwnerLeadCommandServiceTest {
     private InMemoryOwnerLeadIntentChangeRepository intentChanges;
     private InMemoryNoteIdempotencyKeyRepository noteKeys;
     private RecordingIntakeLock locks;
+    /** How many leads were locked at each call of boundWait. */
+    private List<Integer> lockedAtBoundWait;
     /** What the holder of the key lock does before it lets go of it. */
     private Runnable whileWaitingForTheKey;
     private int minutes;
@@ -115,9 +119,16 @@ class OwnerLeadCommandServiceTest {
                 whileWaitingForTheKey.run();
             }
         };
+        lockedAtBoundWait = new ArrayList<>();
+        NoLockWaits waits = new NoLockWaits() {
+            @Override
+            public void boundWait() {
+                lockedAtBoundWait.add(leads.updateLocks().size());
+            }
+        };
         IdGenerator<Long> ids = new AtomicLong(7_000L)::incrementAndGet;
         service = new OwnerLeadCommandService(leads, activities, candidates, new LeadVisibility(leads), directory,
-                surveys, intentChanges, noteKeys, locks, NoLockWaits.transaction(), new NoLockWaits(), ids);
+                surveys, intentChanges, noteKeys, locks, NoLockWaits.transaction(), waits, ids);
     }
 
     // ==================== survey hooks (survey-schedule spec 4.6, 5.5) ====================
@@ -681,6 +692,7 @@ class OwnerLeadCommandServiceTest {
                 request.stream().map(lead -> input(lead, 0L)).toList()));
 
         assertEquals(sorted.stream().map(OwnerLead::getId).toList(), leads.updateLocks());
+        assertEquals(List.of(0, 1, 2), lockedAtBoundWait, "each wait gets what is left of the time (SV-472)");
         assertEquals(request.stream().map(OwnerLeadCommandServiceTest::id).toList(),
                 result.outcomes().stream().map(AssignLeadsResult.LeadOutcome::leadId).toList());
         assertEquals(List.of(AssignLeadsResult.Outcome.ASSIGNED, AssignLeadsResult.Outcome.ASSIGNED,
@@ -1271,6 +1283,18 @@ class OwnerLeadCommandServiceTest {
         assertEquals(activities.all().get(0).getId(), kept.activityId());
         assertEquals(activities.all().get(0).getOccurredAt(), kept.createdAt());
         assertTrue(kept.requestHash().matches("[0-9a-f]{64}"), kept.requestHash());
+    }
+
+    /** The second sending reads what the first one committed while it waited, whatever the database is set to. */
+    @Test
+    void addNote_withKey_readsCommittedRows() {
+        List<Integer> isolation = new ArrayList<>();
+        whileWaitingForTheKey = () ->
+                isolation.add(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel());
+
+        service.addNote(OWN_A, keyed(stored(OwnerLeadStatus.CONTACTED, SALE_A), "Called", null));
+
+        assertEquals(List.of(TransactionDefinition.ISOLATION_READ_COMMITTED), isolation);
     }
 
     /**

@@ -263,8 +263,8 @@ public class AcquisitionExceptionHandler {
     }
 
     /**
-     * A row-version conflict that reached the handler unmapped, from an assignment or a status change, or a lock wait, a
-     * deadlock victim or a serialization failure (survey-checklist submission spec 5.4: never a 500).
+     * A row-version conflict that reached the handler unmapped, from an assignment or a status change, or a lock
+     * wait outside the commands with limits, a deadlock victim or a serialization failure (survey-checklist submission spec 5.4: never a 500).
      */
     @ExceptionHandler({ObjectOptimisticLockingFailureException.class, OptimisticLockException.class,
             ConcurrencyFailureException.class})

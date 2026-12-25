@@ -10,7 +10,7 @@ import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 /** Commands over in-memory repositories: nothing holds a lock, and no failure is a wait that ended. */
-public final class NoLockWaits implements LockWaitPort {
+public class NoLockWaits implements LockWaitPort {
 
     /** Command transactions without a resource. */
     public static CommandTransaction transaction() {
