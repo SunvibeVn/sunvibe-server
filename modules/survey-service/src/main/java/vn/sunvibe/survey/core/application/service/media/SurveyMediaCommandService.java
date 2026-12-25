@@ -24,6 +24,7 @@ import vn.sunvibe.survey.core.application.query.media.MediaCreateResult;
 import vn.sunvibe.survey.core.application.query.media.MediaStateResult;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
 import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
@@ -57,16 +58,19 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     private final MediaRemovalSteps removals;
     private final MediaHoldSteps holds;
     private final IntakeGate intakeGate;
+    private final SurveyCommandLimiter limiter;
     private final SurveyCommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyMediaCommandService(MediaUploadSteps uploads, MediaRemovalSteps removals, MediaHoldSteps holds,
-                                     IntakeGate intakeGate, SurveyCommandTransaction transaction,
+                                     IntakeGate intakeGate, SurveyCommandLimiter limiter,
+                                     SurveyCommandTransaction transaction,
                                      PlatformTransactionManager transactionManager) {
         this.uploads = uploads;
         this.removals = removals;
         this.holds = holds;
         this.intakeGate = intakeGate;
+        this.limiter = limiter;
         this.transaction = transaction;
         this.answerTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction.setReadOnly(true);
@@ -217,8 +221,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new MediaNotFoundException();
         }
         SurveyMediaId id = SurveyMediaId.of(command.mediaId());
-        return transaction.run("photo removal",
-                () -> removals.removeInTransaction(viewer, viewerCanHold, id, correction));
+        return limiter.run(viewer.userId(), () -> transaction.run("photo removal",
+                () -> removals.removeInTransaction(viewer, viewerCanHold, id, correction)));
     }
 
     // ==================== deselection (survey-checklist submission spec 4.6, 5.4, A-12) ====================
@@ -244,8 +248,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new MediaNotFoundException();
         }
         SurveyMediaId id = SurveyMediaId.of(command.mediaId());
-        return transaction.run("photo deselection",
-                () -> removals.deselectInTransaction(viewer, command.checklistId(), id, correction));
+        return limiter.run(viewer.userId(), () -> transaction.run("photo deselection",
+                () -> removals.deselectInTransaction(viewer, command.checklistId(), id, correction)));
     }
 
     // ==================== security hold (spec A-23) ====================
@@ -262,7 +266,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             throw new ChecklistValidationException(List.of(new Violation("reason", "reason is required.")));
         }
         SurveyMediaId id = adminTarget(mediaId);
-        return transaction.run("photo hold", () -> holds.holdInTransaction(viewer, id, reasonOrNull));
+        return limiter.run(viewer.userId(),
+                () -> transaction.run("photo hold", () -> holds.holdInTransaction(viewer, id, reasonOrNull)));
     }
 
     /**
@@ -273,7 +278,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     @Override
     public MediaStateResult release(SurveyViewer viewer, String mediaId) {
         SurveyMediaId id = adminTarget(mediaId);
-        return transaction.run("photo hold release", () -> holds.releaseInTransaction(viewer, id));
+        return limiter.run(viewer.userId(),
+                () -> transaction.run("photo hold release", () -> holds.releaseInTransaction(viewer, id)));
     }
 
     private static SurveyMediaId adminTarget(String mediaId) {

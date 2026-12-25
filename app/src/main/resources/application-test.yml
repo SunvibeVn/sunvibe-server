@@ -54,6 +54,7 @@ app:
       # Some tests hold a row until several commands wait for it; the tests of the limits set their own
       lock-wait: 30s
       bound: 60s
+      in-progress: 100000
     checklist:
       # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
       saves-per-minute: 100000

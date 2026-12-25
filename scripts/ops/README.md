@@ -1662,3 +1662,7 @@ stack trace, beside the lines `org.hibernate.orm.jdbc.error` writes about the st
 that finds it older than 15 minutes.
 A single line means that two people changed the same lead at once. Many lines, or lines for many minutes, mean that a
 transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_start`, `state`, `wait_event_type`).
+
+A person has at most `app.survey.command.in-progress` of these commands in progress at the same time (SV-473); the next one
+answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
+together with `app.survey.checklist.saves-in-progress` it stays at half of it.

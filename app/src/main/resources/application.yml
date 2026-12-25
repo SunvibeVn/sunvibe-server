@@ -374,6 +374,10 @@ app:
       # How long the transaction may last, in whole seconds, not shorter than lock-wait and at most 60 s; then the same
       # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer
       bound: 10s
+      # How many of the commands a person presses may be in progress at the same time for each user (SV-473), then 429;
+      # a page of the web app sends one at a time, but gives several cancelled photos back at once. With the group saves
+      # below, one person holds at most half of the 20 connections of spring.datasource.hikari.maximum-pool-size
+      in-progress: 6
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
       # a submit also needs uploads on, a decision needs serving on.

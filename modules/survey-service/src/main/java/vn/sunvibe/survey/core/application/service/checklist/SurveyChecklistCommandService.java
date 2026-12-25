@@ -26,6 +26,7 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssemble
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.StartContext;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
 import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityType;
@@ -87,6 +88,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistGroupWriter writer;
     private final ChecklistReviewSteps steps;
     private final ChecklistSaveLimiter saveLimiter;
+    private final SurveyCommandLimiter limiter;
     private final SurveyCommandTransaction transaction;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
@@ -98,7 +100,8 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
-                                         ChecklistSaveLimiter saveLimiter, SurveyCommandTransaction transaction,
+                                         ChecklistSaveLimiter saveLimiter, SurveyCommandLimiter limiter,
+                                         SurveyCommandTransaction transaction,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
                                          @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.checklists = checklists;
@@ -112,6 +115,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         this.writer = writer;
         this.steps = steps;
         this.saveLimiter = saveLimiter;
+        this.limiter = limiter;
         this.transaction = transaction;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
@@ -129,7 +133,8 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         ReasonBasis intake = command.intakeOrNull() == null ? null : ChecklistInputs.reasonAndBasis("intake.",
                 command.intakeOrNull().reason(), command.intakeOrNull().basis(), violations);
         ChecklistInputs.throwIfAny(violations);
-        return transaction.run("checklist start", () -> startInTransaction(viewer, command, intake));
+        return limiter.run(viewer.userId(),
+                () -> transaction.run("checklist start", () -> startInTransaction(viewer, command, intake)));
     }
 
     private ChecklistStartResult startInTransaction(SurveyViewer viewer, StartChecklistCommand command,
@@ -210,7 +215,8 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         }
         ReasonBasis input = ChecklistInputs.reasonAndBasis("", command.reason(), command.basis(), violations);
         ChecklistInputs.throwIfAny(violations);
-        return transaction.run("checklist takeover", () -> takeOverInTransaction(viewer, command, input));
+        return limiter.run(viewer.userId(),
+                () -> transaction.run("checklist takeover", () -> takeOverInTransaction(viewer, command, input)));
     }
 
     private ChecklistTakeoverResult takeOverInTransaction(SurveyViewer viewer, TakeOverChecklistCommand command,
