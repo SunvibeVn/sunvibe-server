@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.presentation.controller.intake;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordEvidenceUseCase;
@@ -51,8 +53,11 @@ public class StaffLandlordController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible, or the intake is off",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public LandlordView readLandlord(@PathVariable("leadId") String leadId) {
-        return reads.read(leadId, actors.current());
+    public LandlordView readLandlord(@PathVariable("leadId") String leadId,
+                                     @Parameter(description = "Managers only: another accepted evidence of this lead than the"
+                                             + " latest; ignored for the lead's assignee and its latest recorder")
+                                     @RequestParam(name = "proofId", required = false) String proofId) {
+        return reads.read(leadId, actors.current(), proofId);
     }
 
     @PutMapping("/landlord-evidence")

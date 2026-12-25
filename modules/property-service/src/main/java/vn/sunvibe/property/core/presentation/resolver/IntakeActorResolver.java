@@ -19,6 +19,7 @@ public class IntakeActorResolver {
 
     private static final Set<String> SALE_ROLES = Set.of("ROLE_SALE", "ROLE_SALE_LEADER");
     private static final Set<String> MANAGER_ROLES = Set.of("ROLE_SALE_LEADER", "ROLE_SALES_MANAGER", "ROLE_ADMIN");
+    private static final Set<String> CHECKER_ROLES = Set.of("ROLE_SALES_MANAGER", "ROLE_ADMIN");
 
     private final IntakeLeadPort leads;
     private final RoleHierarchy roleHierarchy;
@@ -28,7 +29,8 @@ public class IntakeActorResolver {
         Set<String> roles = CurrentPrincipal.expandedAuthorities(roleHierarchy);
         boolean saleRole = roles.stream().anyMatch(SALE_ROLES::contains);
         boolean manager = roles.stream().anyMatch(MANAGER_ROLES::contains);
-        return new IntakeActor(leads.viewerFor(userId, roles), saleRole, manager);
+        boolean checkerRole = roles.stream().anyMatch(CHECKER_ROLES::contains);
+        return new IntakeActor(leads.viewerFor(userId, roles), saleRole, manager, checkerRole);
     }
 
     /** The signed-in user of an owner endpoint: any account, staff included, which the use case then refuses. */

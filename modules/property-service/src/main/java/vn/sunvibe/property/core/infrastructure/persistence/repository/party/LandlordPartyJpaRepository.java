@@ -31,4 +31,6 @@ public interface LandlordPartyJpaRepository extends JpaRepository<LandlordPartyE
     Optional<LandlordPartyEntity> findByPhoneAndDiscardedAtIsNull(String phone);
 
     Optional<LandlordPartyEntity> findByPendingPhone(String pendingPhone);
+
+    long countByPhoneAndDiscardedAtIsNotNull(String phone);
 }
