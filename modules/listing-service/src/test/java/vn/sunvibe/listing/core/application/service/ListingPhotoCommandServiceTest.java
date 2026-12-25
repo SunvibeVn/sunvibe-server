@@ -49,6 +49,7 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryPhotoIntakeHealthRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -267,7 +268,8 @@ class ListingPhotoCommandServiceTest {
     void create_standingGone_notFound() {
         ListingPhotoCommandService noStanding = new ListingPhotoCommandService(listings, photos, jobs,
                 duplicatesOver(photos), new StubAdvertisingRightPort(), photographers, staff, this::generateId,
-                settings(true), gate);
+                settings(true), gate,
+                NoLockWaits.transaction(), new NoLockWaits());
 
         notFound(() -> noStanding.create(new Request().build(), SALE_VIEWER));
         assertNothingSaved(0);
@@ -368,7 +370,8 @@ class ListingPhotoCommandServiceTest {
         twoRevisions.put(listing(LISTING, ListingState.UNPUBLISHED,
                 RevisionFixtures.withStatus(1, RevisionStatus.CANCELLED), draft(2)));
         ListingPhotoCommandService second = new ListingPhotoCommandService(twoRevisions, photos, jobs,
-                duplicatesOver(photos), rights, photographers, staff, this::generateId, settings(true), gate);
+                duplicatesOver(photos), rights, photographers, staff, this::generateId, settings(true), gate,
+                NoLockWaits.transaction(), new NoLockWaits());
         ListingPhoto earlier = stored(received(2, now.minusSeconds(600)));
 
         keyReused(() -> second.create(sameAs(earlier, 2), SALE_VIEWER));
@@ -440,7 +443,8 @@ class ListingPhotoCommandServiceTest {
 
         for (StubAdvertisingRightPort silent : List.of(noLock, noReview)) {
             ListingPhotoCommandService unanswered = new ListingPhotoCommandService(listings, photos, jobs,
-                    duplicatesOver(photos), silent, photographers, staff, this::generateId, settings(true), gate);
+                    duplicatesOver(photos), silent, photographers, staff, this::generateId, settings(true), gate,
+                NoLockWaits.transaction(), new NoLockWaits());
             refused(ListingPhotoRefusedException.Reason.PHOTO_PERMISSION_OFF,
                     () -> unanswered.create(new Request().build(), SALE_VIEWER));
         }
@@ -913,7 +917,8 @@ class ListingPhotoCommandServiceTest {
             return false;
         }, units);
         ListingPhotoCommandService recordedService = new ListingPhotoCommandService(listings, recorded, queue, duplicates,
-                rights, photographers, staff, this::generateId, settings(true), gate);
+                rights, photographers, staff, this::generateId, settings(true), gate,
+                NoLockWaits.transaction(), new NoLockWaits());
 
         recordedService.commitContent(CONTENT, TOKEN, OBJECT, ARRIVED, SALE_VIEWER);
 
@@ -1183,7 +1188,8 @@ class ListingPhotoCommandServiceTest {
     private ListingPhotoCommandService serviceOver(InMemoryListingPhotoRepository repository,
                                                    ListingPhotoSettings settings) {
         return new ListingPhotoCommandService(listings, repository, jobs, duplicatesOver(repository), rights,
-                photographers, staff, this::generateId, settings, gate);
+                photographers, staff, this::generateId, settings, gate,
+                NoLockWaits.transaction(), new NoLockWaits());
     }
 
     private ListingPhotoDuplicates duplicatesOver(InMemoryListingPhotoRepository repository) {

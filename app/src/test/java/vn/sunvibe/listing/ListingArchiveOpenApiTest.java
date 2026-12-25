@@ -107,7 +107,7 @@ class ListingArchiveOpenApiTest {
 					.path("schema").path("$ref").asString(""));
 		}
 		assertEquals(List.of(), wrong);
-		assertEquals(Map.of("archiveListing", List.of("200", "400", "401", "403", "404", "409", "413", "500"),
+		assertEquals(Map.of("archiveListing", List.of("200", "400", "401", "403", "404", "409", "413", "500", "503"),
 				"getListingArchive", List.of("200", "401", "403", "404", "500")), statuses);
 		assertEquals(Map.of("archiveListing", "#/components/schemas/ListingStateChange", "getListingArchive",
 				"#/components/schemas/ListingArchive"), successes);

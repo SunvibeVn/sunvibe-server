@@ -329,7 +329,9 @@ class SurveyOpenApiTest {
 		Set<String> documented = new TreeSet<>();
 		contract.path("paths").properties().forEach(path -> path.getValue().properties().forEach(operation -> {
 			JsonNode busy = operation.getValue().path("responses").path("503");
-			if (busy.path("description").asString("").contains("CHANGE_IN_PROGRESS")) {
+			// ListingOpenApiTest has the commands of a listing
+			if (busy.path("description").asString("").contains("CHANGE_IN_PROGRESS")
+					&& !path.getKey().startsWith("/api/v1/staff/listings")) {
 				assertFalse(busy.path("headers").path("Retry-After").isMissingNode(), path.getKey());
 				if (path.getKey().contains("survey")) {
 					JsonNode tooMany = operation.getValue().path("responses").path("429");

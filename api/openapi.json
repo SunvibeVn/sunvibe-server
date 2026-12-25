@@ -5793,6 +5793,25 @@
               }
             },
             "description" : "INTERNAL_ERROR"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -6278,6 +6297,25 @@
               }
             },
             "description" : "INTERNAL_ERROR; nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -6528,6 +6566,25 @@
               }
             },
             "description" : "INTERNAL_ERROR (also when the put live a valid confirmation tries meets an E05 group or availability code listing does not know; nothing is written)"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -6726,6 +6783,25 @@
               }
             },
             "description" : "INTERNAL_ERROR; nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -6960,7 +7036,7 @@
                 }
               }
             },
-            "description" : "MEDIA_SERVER_BUSY, MEDIA_INTAKE_PAUSED (listing takes no photo for the moment) or MEDIA_STORE_UNAVAILABLE: send the same request again later",
+            "description" : "MEDIA_SERVER_BUSY, MEDIA_INTAKE_PAUSED (listing takes no photo for the moment), MEDIA_STORE_UNAVAILABLE or CHANGE_IN_PROGRESS (another change holds the listing): the photo still waits for its bytes, send the same request again later",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -7285,6 +7361,25 @@
               }
             },
             "description" : "INTERNAL_ERROR (also for an E05 group or an availability code this server does not know, read for the try of the waiting Approved revision); nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -7395,6 +7490,25 @@
               }
             },
             "description" : "INTERNAL_ERROR (also for an E05 group or an availability code this server does not know, read for the try of the waiting Approved revision); nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -7495,6 +7609,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -7669,6 +7802,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -7786,6 +7938,25 @@
               }
             },
             "description" : "INTERNAL_ERROR"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -7978,6 +8149,25 @@
               }
             },
             "description" : "INTERNAL_ERROR: the agreement's terms break the contract, or the put live meets an E05 group or availability code listing does not know; nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -8286,7 +8476,7 @@
                 }
               }
             },
-            "description" : "MEDIA_INTAKE_PAUSED: listing takes no new photo for the moment; send the same request again later",
+            "description" : "MEDIA_INTAKE_PAUSED: listing takes no new photo for the moment; or CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -8397,6 +8587,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -8495,6 +8704,25 @@
               }
             },
             "description" : "LISTING_ARCHIVED, CONCURRENT_MODIFICATION, REVISION_NOT_DRAFT or MEDIA_UPLOAD_IN_PROGRESS (the photo's bytes are arriving)"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -8689,6 +8917,25 @@
               }
             },
             "description" : "INTERNAL_ERROR (also for an E05 group, an availability code or terms this server does not know or that break the contract; nothing is written)"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -8893,6 +9140,25 @@
               }
             },
             "description" : "INTERNAL_ERROR: the unit's profile cannot be read; nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -9010,6 +9276,25 @@
               }
             },
             "description" : "INTERNAL_ERROR: the agreement's terms break the contract; nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -9107,6 +9392,25 @@
               }
             },
             "description" : "INTERNAL_ERROR: the unit's location cannot be read; nothing is logged"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -9214,6 +9518,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -9394,6 +9717,25 @@
               }
             },
             "description" : "INTERNAL_ERROR; nothing is written"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {

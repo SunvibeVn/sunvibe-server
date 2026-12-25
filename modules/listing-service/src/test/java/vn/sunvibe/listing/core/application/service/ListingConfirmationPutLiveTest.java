@@ -21,6 +21,7 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -70,7 +71,8 @@ class ListingConfirmationPutLiveTest {
     private ListingCommandService service() {
         return new ListingCommandService(listings, rights, new StubUnitProfilePort(),
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), RandomGenerator.of("L64X128MixRandom"),
-                new DisplayConditionsAssembler(rights, units, listings), events);
+                new DisplayConditionsAssembler(rights, units, listings), events,
+                NoLockWaits.transaction());
     }
 
     @Test

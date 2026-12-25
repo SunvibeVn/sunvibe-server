@@ -64,7 +64,8 @@ class ListingPublicRaceApiPostgresTest extends ListingPublicReadApiTestBase {
 		long version = dataVersion(listingId);
 		Future<Result> suspension;
 		int whileHeld;
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
 			suspension = executor.submit(() -> suspendAgreement(manager, agreementId, "COMPLAINT",
 					"Tenant reported a different price."));
 			awaitWaiters(1);

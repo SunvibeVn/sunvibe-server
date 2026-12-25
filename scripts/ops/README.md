@@ -1715,16 +1715,20 @@ value or hash in the logs of the API and of PostgreSQL. One line per step; every
 
 ## 16. A 503 of a command that is no fault (SV-461, SV-472)
 
-A command of a survey, of an owner lead, of a territory or of the inventory intake (the owner's confirmations included),
-the public owner form, the direct create of a property or a brokerage agreement, that waits longer than `app.command.lock-wait` for one lock, or
-takes longer than `app.command.bound` in all, stores nothing and answers 503 with `Retry-After: 2`: `CHANGE_IN_PROGRESS`, or `MEDIA_SERVER_BUSY` for a photo upload. A checklist
+A command of a survey, of an owner lead, of a territory, of a listing, of a brokerage agreement or of the inventory intake
+(the owner's confirmations included), the public owner form, or the direct create of a property, that waits longer than
+`app.command.lock-wait` for one lock, or takes longer than `app.command.bound` in all, stores nothing and answers 503 with
+`Retry-After: 2`: `CHANGE_IN_PROGRESS`, or `MEDIA_SERVER_BUSY` for a survey photo upload. A checklist
 save answers 429 instead. The log has a WARN line for each, without a stack trace,
 beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
 `A photo claim release was refused` after a photo upload means that the photo takes its file again only after the next sweep
-that finds it older than 15 minutes. `A landlord log row was refused` follows a refusal that went out as usual; only its row
-in `inventory_access_logs` is missing.
-A single line means that two people changed the same lead at once. Many lines, or lines for many minutes, mean that a
+that finds it older than 15 minutes. `A listing photo claim release was refused` after the upload of a listing photo means
+that the photo takes its file again 15 minutes after that upload began. `A landlord log row was refused` follows a refusal
+that went out as usual; only its row in `inventory_access_logs` is missing.
+An urgent take-down of a listing waits for the whole of `app.command.bound` and is refused only when others hold that
+listing for longer: send it again, and when it keeps coming back look for the transaction as below.
+A single line means that two people changed the same lead or listing at once. Many lines, or lines for many minutes, mean that a
 transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_start`, `state`, `wait_event_type`).
 
 A person has at most `app.survey.command.in-progress` of the survey commands in progress at the same time (SV-473); the next

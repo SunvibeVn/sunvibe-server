@@ -56,6 +56,11 @@ public class NoLockWaits implements LockWaitPort {
     }
 
     @Override
+    public void waitToTheBound() {
+        bounded++;
+    }
+
+    @Override
     public boolean isWaitEnded(RuntimeException failure) {
         return false;
     }

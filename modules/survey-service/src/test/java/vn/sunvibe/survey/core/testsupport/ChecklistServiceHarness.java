@@ -170,6 +170,11 @@ public final class ChecklistServiceHarness {
         }
 
         @Override
+        public void waitToTheBound() {
+            throw new AssertionError("no command of a checklist waits that long");
+        }
+
+        @Override
         public boolean isWaitEnded(RuntimeException failure) {
             return lockWaitEnded;
         }

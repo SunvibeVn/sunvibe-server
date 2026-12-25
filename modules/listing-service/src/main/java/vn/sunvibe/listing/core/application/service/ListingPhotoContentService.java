@@ -25,6 +25,7 @@ import vn.sunvibe.listing.core.application.usecase.ListingPhotoContentUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -128,12 +129,18 @@ public class ListingPhotoContentService implements ListingPhotoContentUseCase {
     /**
      * The end of an upload whose commit gave no result. A refusal rolled back; anything else may have been committed, so
      * the database is asked in every case and no exception is sorted into one of the two (E06-S12 spec 5.5). When it
-     * does not answer either, the object stays: it may be the photo's only source, and the sweep decides.
+     * does not answer either, or not in time, the object stays: it may be the photo's only source, and the sweep
+     * decides.
      */
     private void settle(String listingId, ContentClaim claim, String key) {
         boolean kept;
         try {
             kept = commands.settleContentClaim(listingId, claim.photoId(), claim.token(), key);
+        } catch (ChangeInProgressException e) {
+            // a lock is still held: the claim ends without its row, so that the same request may be sent again
+            log.warn("The upload of listing photo {} could not be settled in time", claim.photoId());
+            release(claim);
+            return;
         } catch (RuntimeException e) {
             log.warn("The upload of listing photo {} could not be settled ({})", claim.photoId(),
                     e.getClass().getSimpleName());

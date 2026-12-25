@@ -1,6 +1,7 @@
 package vn.sunvibe.listing.core.presentation.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -139,6 +140,10 @@ public class ListingReviewController {
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: the agreement's terms break the"
                     + " contract, or the put live meets an E05 group or availability code listing does not know;"
                     + " nothing is written",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse decide(@PathVariable("listingId") String listingId,
@@ -196,6 +201,10 @@ public class ListingReviewController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: the unit's location cannot be read;"
                     + " nothing is logged",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingUnitLocationResponse openUnitLocation(@PathVariable("listingId") String listingId,

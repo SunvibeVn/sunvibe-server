@@ -25,6 +25,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -78,7 +79,8 @@ class ListingPublicationCommandServiceTest {
 
     private ListingPublicationCommandService service() {
         return new ListingPublicationCommandService(listings, rights, new DisplayConditionsAssembler(rights, units,
-                listings), events, () -> "01ID" + String.format("%022d", nextId.incrementAndGet()));
+                listings), events, () -> "01ID" + String.format("%022d", nextId.incrementAndGet()),
+                NoLockWaits.transaction());
     }
 
     @Test

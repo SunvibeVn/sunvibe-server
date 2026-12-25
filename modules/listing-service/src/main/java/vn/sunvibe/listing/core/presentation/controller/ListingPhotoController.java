@@ -113,7 +113,7 @@ public class ListingPhotoController {
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "MEDIA_INTAKE_PAUSED: listing takes no new photo for the"
-                    + " moment; send the same request again later",
+                    + " moment; or " + ListingController.CHANGE_IN_PROGRESS,
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -153,6 +153,10 @@ public class ListingPhotoController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = LISTING_STATE + " or MEDIA_UPLOAD_IN_PROGRESS (the photo's"
                     + " bytes are arriving)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void remove(@PathVariable("listingId") String listingId, @PathVariable("revisionNo") String revisionNo,
@@ -187,6 +191,10 @@ public class ListingPhotoController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = LISTING_STATE + " or PHOTO_LIST_CHANGED (the list is not"
                     + " exactly the photos the Draft holds now; nothing was changed)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void arrange(@PathVariable("listingId") String listingId, @PathVariable("revisionNo") String revisionNo,

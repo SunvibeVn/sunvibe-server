@@ -57,6 +57,7 @@ class PostgresLockWaitAdapterTest {
     @Test
     void boundWait_withoutATransaction_isRefused() {
         assertThrows(IllegalStateException.class, adapter::boundWait);
+        assertThrows(IllegalStateException.class, adapter::waitToTheBound);
     }
 
     /** The statement is cancelled up to a second before the bound, which is rounded. */

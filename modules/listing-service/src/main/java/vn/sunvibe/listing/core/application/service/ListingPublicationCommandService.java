@@ -1,7 +1,6 @@
 package vn.sunvibe.listing.core.application.service;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.listing.core.application.command.PutLiveCommand;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.exception.ListingRefusedException;
@@ -26,6 +25,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.outbox.EventOutboxPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the assigned Sale's put live (listing-publish US-5 AC-1, AC-3, AC-4, E-8; E06-S6 spec
- * E06S6-D5, D8). One read-write transaction with one {@code now}. The checks, in this order, the first failing one
+ * E06S6-D5, D8). One {@link CommandTransaction} with one {@code now}. The checks, in this order, the first failing one
  * answering (the body and the role were checked at the edge): the listing and its agreement's standing naming the caller
  * as the assignee; not archived, stored or effective; the data version against the row; the revision, in the working set
  * of the target, the Approved and the Live revisions, whose version is compared again; the target Approved; the listing
@@ -44,7 +44,6 @@ import java.util.regex.Pattern;
  * listing's event. No log line holds a fact, a term or a reason of E05.
  */
 @Service
-@Transactional
 public class ListingPublicationCommandService implements ListingPublicationCommandUseCase {
 
     private static final Pattern ID = Pattern.compile("^[0-9A-Z]{26}$");
@@ -54,19 +53,25 @@ public class ListingPublicationCommandService implements ListingPublicationComma
     private final DisplayConditionsAssembler assembler;
     private final EventOutboxPort events;
     private final IdGenerator<String> ids;
+    private final CommandTransaction transaction;
 
     public ListingPublicationCommandService(ListingDomainRepository listings, AdvertisingRightPort rights,
                                             DisplayConditionsAssembler assembler, EventOutboxPort events,
-                                            IdGenerator<String> ids) {
+                                            IdGenerator<String> ids, CommandTransaction transaction) {
         this.listings = listings;
         this.rights = rights;
         this.assembler = assembler;
         this.events = events;
         this.ids = ids;
+        this.transaction = transaction;
     }
 
     @Override
     public RevisionCommandResult putLive(PutLiveCommand command, ListingViewer viewer) {
+        return transaction.run("listing put live", () -> putLiveInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult putLiveInTransaction(PutLiveCommand command, ListingViewer viewer) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         long version = command.dataVersion();
         // step (3), listing BR-5, BR-16: a malformed or unknown listing, or a caller who is not the assigned SALE or

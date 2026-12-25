@@ -166,6 +166,11 @@ class CommandTransactionTest {
         }
 
         @Override
+        public void waitToTheBound() {
+            throw new AssertionError("The steps of the command call it.");
+        }
+
+        @Override
         public boolean isWaitEnded(RuntimeException e) {
             return waitEnded;
         }
