@@ -62,7 +62,7 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
  * {@link SurveyChecklistSaveLockWaitApiPostgresTest}. Needs Docker.
  */
 @TestPropertySource(properties = { "app.command.lock-wait=3s", "app.command.bound=7s",
-		"app.survey.command.in-progress=3" })
+		"app.survey.command.in-progress=3", "app.survey.media.starts-in-progress=3" })
 @ExtendWith(OutputCaptureExtension.class)
 class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
@@ -405,6 +405,58 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 		assertEquals("AWAITING_CONTENT", media.row(photo).get("status"));
 		assertEquals(0, objects(photo));
 		assertEquals(202, media.put(sale, photo, PHOTO).status());
+	}
+
+	/** One limit for the records and the starts of uploads of one person; what is refused waited for nothing. */
+	@Test
+	void photoStart_fourthInProgressOfOnePerson_isRefusedAtOnce_andIsTakenLater() throws Exception {
+		Visit visit = checklists.visited(leader, sale);
+		String checklistId = checklists.started(sale, visit.appointmentId());
+		String photo = media.created(sale, checklistId, PHOTO);
+		Map<String, Object> fourth = MediaApiTestSupport.exterior(MediaApiTestSupport.sha("start 3"));
+		List<CompletableFuture<Result>> sent = new ArrayList<>();
+
+		// The records wait for this lock after they have the lead, the upload after the checks of its caller
+		try (HeldLock held = MediaApiTestSupport.holdUserLock(dataSource, jdbc, sale.userId())) {
+			for (int n = 1; n <= 2; n++) {
+				Map<String, Object> body = MediaApiTestSupport.exterior(MediaApiTestSupport.sha("start " + n));
+				sent.add(sent(() -> media.create(sale, checklistId, body)));
+			}
+			sent.add(sent(() -> media.put(sale, photo, PHOTO)));
+			held.awaitBlocked(3);
+
+			long start = System.nanoTime();
+			assertBusy(media.create(sale, checklistId, fourth));
+			assertBusy(media.put(sale, photo, PHOTO));
+			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+			assertTrue(millis < 1_500, "refused after " + millis + " ms, so it waited for the lock");
+		}
+		assertEquals(List.of(201, 201, 202), List.of(sent.get(0).get(20, TimeUnit.SECONDS).status(),
+				sent.get(1).get(20, TimeUnit.SECONDS).status(), sent.get(2).get(20, TimeUnit.SECONDS).status()));
+		assertEquals(201, media.create(sale, checklistId, fourth).status(), "the three have ended");
+	}
+
+	/** Thirty records of one person at a held lead, more than there are connections: the others still get theirs. */
+	@Test
+	void photoRecord_manyAtOnceOfOnePerson_leaveTheConnectionsToTheOthers() throws Exception {
+		Visit visit = checklists.visited(leader, sale);
+		String checklistId = checklists.started(sale, visit.appointmentId());
+		List<CompletableFuture<Result>> sent;
+
+		try (HeldLock held = hold(LEAD, visit.leadId())) {
+			sent = IntStream.range(0, 30).mapToObj(n -> sent(() -> media.create(sale, checklistId,
+					MediaApiTestSupport.exterior(MediaApiTestSupport.sha("many " + n))))).toList();
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1_000));
+			long start = System.nanoTime();
+			ok(checklists.api().get(leader, SurveyApiTestSupport.LEADS + "/" + visit.leadId() + "/survey"));
+			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+			assertTrue(millis < 1_000, "the read of another person took " + millis + " ms");
+		}
+		for (CompletableFuture<Result> one : sent) {
+			one.get(60, TimeUnit.SECONDS);
+		}
 	}
 
 	/** The file was received and stored already: its copy goes, and the same file is stored once when it comes again. */
