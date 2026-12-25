@@ -41,6 +41,7 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionReposito
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeBasisPort;
 import vn.sunvibe.brokerage.core.testsupport.NoDatabaseTransactions;
+import vn.sunvibe.brokerage.core.testsupport.NoLockWaits;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail.Event;
@@ -117,7 +118,8 @@ class AgreementStopCommandServiceTest {
                 new RecordingOwnerAccountPort(calls), agreements, trail,
                 () -> String.format("01JID%021d", sequence.incrementAndGet()), new FixedAgreementSwitches(),
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
-                suspensions);
+                suspensions,
+                NoLockWaits.transaction(), new NoLockWaits());
     }
 
     // ==================== suspension (spec 3.1) ====================

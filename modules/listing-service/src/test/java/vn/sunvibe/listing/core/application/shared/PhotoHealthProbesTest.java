@@ -316,7 +316,7 @@ class PhotoHealthProbesTest {
                 () -> assertDoesNotThrow(() -> probes.poll(NOW)),
                 () -> assertEquals(STORE_PROBE, asked, "the store is asked all the same"),
                 () -> assertDoesNotThrow(() -> probes.beat(NOW)),
-                () -> assertEquals(-1, assertDoesNotThrow(() -> probes.failuresSoFar())),
+                () -> assertEquals(-1, assertDoesNotThrow(() -> probes.beginSweep().failureSeq())),
                 () -> assertEquals(PASSED, assertDoesNotThrow(() -> probes.runAll(NOW))),
                 () -> assertDoesNotThrow(() -> closeSweep(-1, PASSED, 1, 1, NOW)));
 
@@ -417,7 +417,7 @@ class PhotoHealthProbesTest {
     void finishSweep_countsUnreadable_neverOpens() {
         paused(NOT_STARTED, 4);
         health.onCall = failing(new IllegalStateException(PRIVATE_TEXT));
-        long atStart = probes.failuresSoFar();
+        long atStart = probes.beginSweep().failureSeq();
         health.onCall = call -> { };
 
         closeSweep(atStart, PASSED, 0, 0, NOW);
@@ -550,7 +550,7 @@ class PhotoHealthProbesTest {
 
     /** One sweep as the sweep service runs it, with what its steps found overdue. */
     private void sweep(Instant now, int sourcesOverdue, int copiesOverdue) {
-        long atStart = probes.failuresSoFar();
+        long atStart = probes.beginSweep().failureSeq();
         closeSweep(atStart, probes.runAll(now), sourcesOverdue, copiesOverdue, now);
     }
 
