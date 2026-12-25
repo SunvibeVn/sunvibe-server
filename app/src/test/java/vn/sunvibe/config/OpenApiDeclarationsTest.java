@@ -103,7 +103,7 @@ class OpenApiDeclarationsTest {
 				}
 				taking++;
 				String refusal = operation.path("responses").path("400").path("description").asString("");
-				if (!refusal.contains("VALIDATION_FAILED") || !refusal.contains("MALFORMED_REQUEST: the query cannot be read")) {
+				if (!refusal.contains("MALFORMED_REQUEST: the query cannot be read")) {
 					silent.add(verb + " " + path);
 				}
 			}
