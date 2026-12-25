@@ -3,6 +3,8 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -226,6 +228,73 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 		JsonNode item = blockOk(sale, passed.leadId()).path("availability").path(0);
 		assertEquals(passed.spaceIds().getFirst(), item.path("spaceId").asString());
 		assertEquals("OCCUPIED", item.path("state").asString());
+	}
+
+	// ==================== a new selection beside a result ====================
+
+	/** Evidence that waits on the result ends with a new selection; a checker who read it before checks nothing any more. */
+	@Test
+	void newSelection_endsEvidenceWaitingOnTheResult() throws Exception {
+		String phone = recordPhone();
+		Passed passed = house(unique("New Selection Waiting"));
+		String lead = passed.leadId();
+		completedOnPaper(passed, NAME, phone);
+		voided(proofInForce(lead));
+		recorded(lead, NAME, phone);
+		String waiting = proofInForce(lead);
+		String record = partyOf(lead);
+		JsonNode read = checkContextOk(manager, lead);
+		Map<String, Object> result = intakeRow(lead);
+		Passed again = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", unique("New Selection Surveyed"), "A1");
+
+		selected(lead, again.spaceIds());
+
+		Map<String, Object> ended = jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", waiting);
+		assertNotNull(ended.get("voided_at"));
+		assertEquals("REQUIRED", ended.get("owner_check"), "nobody refused it");
+		Map<String, Object> after = jdbc.queryForMap("select * from inventory_intakes where id = ?", result.get("id"));
+		assertEquals("COMPLETED", after.get("status"));
+		assertEquals(result.get("proof_id"), after.get("proof_id"));
+		assertEquals(((Number) result.get("version")).longValue() + 1, ((Number) after.get("version")).longValue());
+		assertNull(party(record).get("discarded_at"), "the result uses the record");
+		assertNotAllowedAnyMore(lead, read);
+
+		recorded(lead, NAME, phone);
+		assertNotEquals(result.get("id"), intakeId(lead));
+		assertEquals("REQUIRED", evidenceInForce(lead).get("owner_check"));
+	}
+
+	private void assertNotAllowedAnyMore(String lead, JsonNode read) throws Exception {
+		assertNothingStored(409, "INTAKE_STATE", lead, () -> accept(manager, lead, meeting(read)));
+		assertNothingStored(409, "INTAKE_STATE", lead, () -> refusePaper(manager, lead, refusal(read, "OTHER")));
+		assertNothingStored(409, "INTAKE_STATE", lead, () -> cancelPaper(manager, lead, cancellation(read)));
+	}
+
+	/** What the result was completed with, and what was accepted after it, go on beside a new selection. */
+	@Test
+	void newSelection_acceptedEvidenceOfTheResult_stays() throws Exception {
+		Passed named = house(unique("New Selection Named"));
+		completedOnPaper(named, NAME, recordPhone());
+		assertResultAsBefore(named);
+
+		Passed later = house(unique("New Selection Later"));
+		completedOnPaper(later, NAME, recordPhone());
+		String record = partyOf(later.leadId());
+		voided(proofInForce(later.leadId()));
+		paperOwners().accepted(intakeId(later.leadId()), record, Instant.now().minusSeconds(60));
+		assertResultAsBefore(later);
+	}
+
+	private void assertResultAsBefore(Passed passed) throws Exception {
+		String lead = passed.leadId();
+		Map<String, Object> result = intakeRow(lead);
+		Map<String, Object> evidence = evidenceInForce(lead);
+		Passed again = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", unique("New Selection Beside"), "A1");
+
+		selected(lead, again.spaceIds());
+
+		assertEquals(result, jdbc.queryForMap("select * from inventory_intakes where id = ?", result.get("id")));
+		assertEquals(evidence, jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", evidence.get("id")));
 	}
 
 	// ==================== preview (spec 4.11, 7.3) ====================
