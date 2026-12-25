@@ -9,6 +9,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLead;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
 import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritory;
 import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritoryChange;
+import vn.sunvibe.acquisition.core.testsupport.NoLockWaits;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryAdministrativeAreaPort;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryLeadAssigneeDirectory;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryOwnerLeadRepository;
@@ -62,7 +63,8 @@ class SaleTerritoryServiceTest {
         directory = new InMemoryLeadAssigneeDirectory().withEligible(SALE_A).withEligible(SALE_B);
         IdGenerator<Long> ids = new AtomicLong(9_000L)::incrementAndGet;
         locks = new RecordingTerritoryLock();
-        service = new SaleTerritoryService(areas, territories, changes, locks, directory, ids);
+        service = new SaleTerritoryService(areas, territories, changes, locks, NoLockWaits.transaction(), directory,
+                ids);
     }
 
     @Test
@@ -172,7 +174,7 @@ class SaleTerritoryServiceTest {
     void assign_samePerson_isNoOp() {
         territories.with(SaleTerritory.load(wardCode(1), SALE_A, OLD_ADMIN, T0));
         InMemoryLeadAssigneeDirectory nobodyEligible = new InMemoryLeadAssigneeDirectory();
-        service = new SaleTerritoryService(areas, territories, changes, locks, nobodyEligible,
+        service = new SaleTerritoryService(areas, territories, changes, locks, NoLockWaits.transaction(), nobodyEligible,
                 new AtomicLong(1L)::incrementAndGet);
 
         SaleTerritoryView view = service.assign(wardCode(1), SALE_A, ADMIN);

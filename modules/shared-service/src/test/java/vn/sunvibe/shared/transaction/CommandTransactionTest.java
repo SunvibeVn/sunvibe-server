@@ -1,14 +1,14 @@
-package vn.sunvibe.survey.core.application.shared.common;
+package vn.sunvibe.shared.transaction;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.SmartTransactionObject;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** SV-461: when a survey command is answered that nothing was stored, and when it keeps its own failure. */
-class SurveyCommandTransactionTest {
+/** SV-461, SV-472: when a command is answered that nothing was stored, and when it keeps its own failure. */
+class CommandTransactionTest {
 
     private static final String COMMAND = "checklist start";
 
@@ -28,7 +28,7 @@ class SurveyCommandTransactionTest {
     private final RuntimeException failure = new IllegalStateException("the failure of the database");
     private final Transactions transactions = new Transactions();
     private final Limits limits = new Limits();
-    private final SurveyCommandTransaction commands = new SurveyCommandTransaction(limits, transactions);
+    private final CommandTransaction commands = new CommandTransaction(limits, transactions);
 
     @Test
     void run_limitsTheTransactionBeforeTheWork_andWritesBeforeTheCommit() {
@@ -41,11 +41,21 @@ class SurveyCommandTransactionTest {
         assertEquals(List.of("begin:10", "limit", "work", "flush", "commit"), journal);
     }
 
+    /** The transaction of a command that must see what the holder of its lock committed says so itself. */
+    @Test
+    void run_withAnIsolation_beginsWithIt_andHasTheSameLimits() {
+        limits.waitEnded = true;
+
+        assertThrows(ChangeInProgressException.class, () -> commands.run(COMMAND, Isolation.READ_COMMITTED, this::fail));
+
+        assertEquals(List.of("begin:10:READ_COMMITTED", "limit", "rollback"), journal);
+    }
+
     @Test
     void run_waitEndedInTheWork_nothingIsStored_andTheCallerIsTold() {
         limits.waitEnded = true;
 
-        SurveyChangeInProgressException refused = assertThrows(SurveyChangeInProgressException.class,
+        ChangeInProgressException refused = assertThrows(ChangeInProgressException.class,
                 () -> commands.run(COMMAND, this::fail));
 
         assertEquals(2, refused.getRetryAfterSeconds());
@@ -56,7 +66,7 @@ class SurveyCommandTransactionTest {
     void run_boundReachedInTheWork_nothingIsStored_andTheCallerIsTold() {
         limits.boundReached = true;
 
-        assertThrows(SurveyChangeInProgressException.class, () -> commands.run(COMMAND, this::fail));
+        assertThrows(ChangeInProgressException.class, () -> commands.run(COMMAND, this::fail));
 
         assertEquals(List.of("begin:10", "limit", "rollback"), journal);
         assertTrue(limits.ran.compareTo(Duration.ofSeconds(5)) < 0, "ran " + limits.ran);
@@ -68,7 +78,7 @@ class SurveyCommandTransactionTest {
         limits.waitEnded = true;
         transactions.flushFailure = failure;
 
-        assertThrows(SurveyChangeInProgressException.class, () -> commands.run(COMMAND, () -> "done"));
+        assertThrows(ChangeInProgressException.class, () -> commands.run(COMMAND, () -> "done"));
 
         assertEquals(List.of("begin:10", "limit", "flush", "rollback"), journal);
     }
@@ -134,7 +144,7 @@ class SurveyCommandTransactionTest {
         throw failure;
     }
 
-    private final class Limits implements SurveyLockWaitPort {
+    private final class Limits implements LockWaitPort {
 
         private boolean waitEnded;
         private boolean boundReached;
@@ -192,7 +202,9 @@ class SurveyCommandTransactionTest {
         @Override
         protected void doBegin(Object transaction, TransactionDefinition definition) {
             throwIfAny(beginFailure);
-            journal.add("begin:" + definition.getTimeout());
+            journal.add("begin:" + definition.getTimeout()
+                    + (definition.getIsolationLevel() == TransactionDefinition.ISOLATION_READ_COMMITTED
+                            ? ":READ_COMMITTED" : ""));
         }
 
         @Override

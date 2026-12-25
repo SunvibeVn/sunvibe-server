@@ -21,6 +21,7 @@ import vn.sunvibe.survey.core.application.service.media.SurveyMediaCommandServic
 import vn.sunvibe.survey.core.application.shared.media.MediaBodySlots;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaContentHeaders;
+import vn.sunvibe.survey.core.application.shared.media.MediaStartLimiter;
 import vn.sunvibe.survey.core.application.shared.media.MediaContentHeaders.ContentHeaders;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.external.media.MediaBodySpool;
@@ -47,16 +48,19 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
     private static final int DRAIN_BUFFER = 64 * 1024;
 
     private final SurveyMediaCommandService commands;
+    private final MediaStartLimiter starts;
     private final MediaBodySlots bodySlots;
     private final MediaObjectStore store;
     private final MediaBodySpool spool;
     private final MediaProbeRequests probes;
     private final MediaClock clock;
 
-    public SurveyMediaContentService(SurveyMediaCommandService commands, MediaBodySlots bodySlots,
-                                     MediaObjectStore store, MediaBodySpool spool, MediaProbeRequests probes,
+    public SurveyMediaContentService(SurveyMediaCommandService commands, MediaStartLimiter starts,
+                                     MediaBodySlots bodySlots, MediaObjectStore store, MediaBodySpool spool,
+                                     MediaProbeRequests probes,
                                      MediaClock clock) {
         this.commands = commands;
+        this.starts = starts;
         this.bodySlots = bodySlots;
         this.store = store;
         this.spool = spool;
@@ -68,8 +72,11 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
     public MediaContentResult upload(SurveyViewer viewer, boolean viewerCanHold, UploadContentCommand command,
                                      ContentBody body) {
         ContentHeaders headers = MediaContentHeaders.check(command);
-        ContentTarget target = commands.authorizeContent(viewer, command.mediaId());
-        try (MediaBodySlots.Lease slots = bodySlots.acquire(viewer.userId())) {
+        // Both may wait for a lock; after them the body slots limit what one user does (SV-473)
+        Start start = starts.run(viewer.userId(), () -> new Start(
+                commands.authorizeContent(viewer, command.mediaId()), bodySlots.acquire(viewer.userId())));
+        ContentTarget target = start.target();
+        try (MediaBodySlots.Lease slots = start.slots()) {
             ContentClaim claim;
             try {
                 claim = commands.claimContent(viewer, viewerCanHold, target, headers);
@@ -83,6 +90,10 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
             }
             return receiveAndCommit(viewer, viewerCanHold, target, headers, claim, body);
         }
+    }
+
+    /** An upload whose caller was checked, with its body slots. */
+    private record Start(ContentTarget target, MediaBodySlots.Lease slots) {
     }
 
     private MediaContentResult receiveAndCommit(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
@@ -108,11 +119,14 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
             write(target, claim, spooled);
         }
         try {
-            return commands.commitContent(viewer, viewerCanHold, target, claim, headers.length());
-        } catch (RuntimeException refused) {
-            deleteQuietly(target, claim.receiveKey());
+            // Without a certain refusal the file stays: a stored photo needs it, and the orphan sweep deletes one that no
+            // photo names (survey-media spec A-17)
+            return commands.commitContent(viewer, viewerCanHold, target, claim, headers.length(),
+                    () -> deleteQuietly(target, claim.receiveKey()));
+        } catch (RuntimeException failed) {
+            // Changes nothing on a photo that is stored: it no longer has this token
             commands.releaseContentClaim(target, claim.token());
-            throw refused;
+            throw failed;
         }
     }
 

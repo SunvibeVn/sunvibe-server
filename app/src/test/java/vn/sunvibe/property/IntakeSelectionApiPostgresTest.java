@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -307,6 +309,29 @@ class IntakeSelectionApiPostgresTest extends IntakeApiTestBase {
 		completeBySql(row.get("id").toString(), passed);
 
 		assertRefused(409, "INTAKE_STATE", select(sale, passed.leadId(), passed.spaceIds(), versionOf(sale, passed.leadId())));
+	}
+
+	/** A result keeps its own proof: the owner confirmed it again, and a new survey starts another intake of the lead. */
+	@Test
+	void newSelection_accountConfirmationOfTheResult_stays() throws Exception {
+		Passed passed = house(unique("Result Confirmed Again"));
+		TestUser owner = owner();
+		Issued issued = checked(passed, owner);
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+		completed(passed.leadId());
+		assertEquals(204, withdraw(owner, issued.requestId(), passwordOf(owner)).status());
+		confirmed(owner, issued(passed.leadId(), address(owner)));
+		Map<String, Object> result = intakeRow(passed.leadId());
+		String confirmation = proofIdOf(passed.leadId());
+		fixture.requalify(leader, passed.checklistId(), "OTHER");
+		Passed again = fixture.revisit(leader, sale, passed.leadId(), "WHOLE", "HOUSE", unique("Result Surveyed Again"), "A1");
+
+		selected(again.leadId(), again.spaceIds());
+
+		assertNotEquals(result.get("id"), intakeRow(passed.leadId()).get("id"), "a row of its own");
+		assertEquals(result, jdbc.queryForMap("select * from inventory_intakes where id = ?", result.get("id")));
+		assertEquals(confirmation, proofIdOf(passed.leadId()));
 	}
 
 	private void completeBySql(String intake, Passed passed) {

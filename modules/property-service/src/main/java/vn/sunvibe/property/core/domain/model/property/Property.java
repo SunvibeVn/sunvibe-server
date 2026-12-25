@@ -165,6 +165,23 @@ public class Property {
      */
     public static Property createFromIntake(IntakeProperty intake) {
         required(intake, "Intake property");
+        requiredText(intake.ownerId(), "Owner id");
+        return ofIntake(intake);
+    }
+
+    /**
+     * The same for the home of a landlord record (property-create paper-owner spec 4.3): the ownership row names its owner, so
+     * the property names no user, and an owner id here is a programming error.
+     */
+    public static Property createFromIntakeOfLandlord(IntakeProperty intake) {
+        required(intake, "Intake property");
+        if (intake.ownerId() != null) {
+            throw new IllegalArgumentException("A property of a landlord record names no user.");
+        }
+        return ofIntake(intake);
+    }
+
+    private static Property ofIntake(IntakeProperty intake) {
         required(intake.code(), "Property code");
         requiredText(intake.title(), "Title");
         required(intake.location(), "Location");
@@ -172,7 +189,6 @@ public class Property {
         required(intake.rentalLayout(), "Rental layout");
         requiredText(intake.intakeId(), "Intake id");
         requiredText(intake.wardCode(), "Ward code");
-        requiredText(intake.ownerId(), "Owner id");
         requiredText(intake.createdBy(), "Created by");
         LocalDateTime now = AppClock.currentLocalTime();
         return new Property(PropertyId.generate(), intake.code(), intake.title(), null, intake.location(), null, null,

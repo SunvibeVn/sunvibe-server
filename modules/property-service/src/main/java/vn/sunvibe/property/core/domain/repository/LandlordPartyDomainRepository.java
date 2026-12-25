@@ -35,6 +35,12 @@ public interface LandlordPartyDomainRepository {
     /** The row under a FOR NO KEY UPDATE lock, read after the lock is taken (paper-owner spec 6.1). */
     Optional<LandlordParty> lockById(LandlordPartyId id);
 
+    /**
+     * The row under a FOR SHARE lock, read after the lock is taken: whoever completes or restores on the record's evidence
+     * keeps it as it is, and lets others do the same (property-create paper-owner spec 6.1).
+     */
+    Optional<LandlordParty> lockForShare(LandlordPartyId id);
+
     /** The record that is not discarded and has this phone in use. */
     Optional<LandlordParty> findByPhone(String phone);
 

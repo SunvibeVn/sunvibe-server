@@ -24,7 +24,6 @@ import org.springframework.test.context.TestPropertySource;
 
 import vn.sunvibe.PostgresContainerConfig.PostgresTestDatabase;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
-import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
@@ -35,8 +34,8 @@ import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
  * connection. The rows are held outside the pool. A command also needs no second connection. Needs Docker.
  */
 @TestPropertySource(properties = {
-		"app.survey.command.lock-wait=1s",
-		"app.survey.command.bound=3s",
+		"app.command.lock-wait=1s",
+		"app.command.bound=3s",
 		"spring.datasource.hikari.maximum-pool-size=1",
 		"spring.datasource.hikari.connection-timeout=20000" })
 class SurveyCommandLockWaitPoolOfOnePostgresTest extends MediaApiTestBase {
@@ -81,16 +80,11 @@ class SurveyCommandLockWaitPoolOfOnePostgresTest extends MediaApiTestBase {
 		survey.cleanUp();
 	}
 
-	/**
-	 * A command of the leads that comes next, and what it calls of the survey in its own transaction, wait as before: the
-	 * lead goes on hold, and its scheduled appointment, held here, is cancelled with it.
-	 */
+	/** What comes next in a transaction without limits waits for longer than both of them. */
 	@Test
 	@Timeout(120)
-	void refusedCommand_leavesNoLimitToTheNextCommandOfTheConnection() throws Exception {
+	void refusedCommand_leavesNoLimitToTheNextTransactionOfTheConnection() throws Exception {
 		Visit visit = checklists.visited(leader, sale);
-		String lead = survey.lead(leader, sale, "CONTACTED");
-		String appointment = survey.booked(sale, lead, SurveyApiTestSupport.startIn(24));
 
 		try (Connection held = hold("select id from owner_leads where id = ? for update", visit.leadId())) {
 			assertError(checklists.start(sale, visit.appointmentId(), null), 503, "CHANGE_IN_PROGRESS", null);
@@ -98,21 +92,14 @@ class SurveyCommandLockWaitPoolOfOnePostgresTest extends MediaApiTestBase {
 		assertEquals("0 0", jdbc.queryForObject("select current_setting('lock_timeout') || ' '"
 				+ " || current_setting('statement_timeout')", String.class));
 
-		CompletableFuture<Result> sent;
-		try (Connection held = hold("select id from survey_appointments where id = ? for update", appointment)) {
-			sent = CompletableFuture.supplyAsync(() -> {
-				try {
-					return survey.moveTo(leader, lead, "ON_HOLD");
-				} catch (Exception e) {
-					throw new IllegalStateException(e);
-				}
-			});
-			LockSupport.parkNanos(TimeUnit.SECONDS.toNanos(6));
-			assertFalse(sent.isDone(), "a command of the leads has no limit");
+		CompletableFuture<String> next;
+		try (Connection held = hold("select id from owner_leads where id = ? for update", visit.leadId())) {
+			next = CompletableFuture.supplyAsync(() -> jdbc.queryForObject(
+					"select id from owner_leads where id = ? for update", String.class, visit.leadId()));
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(4_500));
+			assertFalse(next.isDone(), "the limits of the command are still there");
 		}
-		assertEquals(200, sent.get(30, TimeUnit.SECONDS).status());
-		assertEquals("CANCELLED", jdbc.queryForObject("select status from survey_appointments where id = ?", String.class,
-				appointment));
+		assertEquals(visit.leadId(), next.get(30, TimeUnit.SECONDS));
 	}
 
 	@Test

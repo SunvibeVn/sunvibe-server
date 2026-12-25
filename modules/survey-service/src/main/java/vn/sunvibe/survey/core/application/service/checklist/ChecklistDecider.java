@@ -4,6 +4,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.survey.core.application.command.checklist.DecideChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNotAllowedException;
@@ -15,7 +16,6 @@ import vn.sunvibe.survey.core.application.shared.checklist.ReviewerExclusionLoad
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.ReadContext;
 import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadHistoryEntry;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadMove;
@@ -80,7 +80,7 @@ public class ChecklistDecider {
     private final ChecklistViewAssembler views;
     private final MediaSwitches mediaSwitches;
     private final ChecklistReviewSteps steps;
-    private final SurveyCommandTransaction transaction;
+    private final CommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public ChecklistDecider(SurveyChecklistDomainRepository checklists,
@@ -89,7 +89,7 @@ public class ChecklistDecider {
                             SurveyorDirectoryPort directory, ChecklistContextLoader loader,
                             ReviewerExclusionLoader exclusions, SecurityEventRecorder securityEvents,
                             ChecklistViewAssembler views, MediaSwitches mediaSwitches, ChecklistReviewSteps steps,
-                            SurveyCommandTransaction transaction, PlatformTransactionManager transactionManager) {
+                            CommandTransaction transaction, PlatformTransactionManager transactionManager) {
         this.checklists = checklists;
         this.evidence = evidence;
         this.decisions = decisions;

@@ -47,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
@@ -68,7 +69,6 @@ import vn.sunvibe.survey.core.application.exception.media.MediaRateLimitedExcept
 import vn.sunvibe.survey.core.application.exception.media.MediaUploadDisabledException;
 import vn.sunvibe.survey.core.application.exception.media.MediaUploadKeyReusedException;
 import vn.sunvibe.survey.core.application.exception.appointment.NoCurrentVisitException;
-import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyLeadNotFoundException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyNotAllowedException;
@@ -620,7 +620,7 @@ class SurveyExceptionHandlerTest {
     @Test
     void changeInProgress_is503WithRetryAfterAndNoField() throws Exception {
         ResponseEntity<ErrorResponse<ValidationError>> response = handle(
-                new SurveyChangeInProgressException(new CannotAcquireLockException("held")));
+                new ChangeInProgressException(new CannotAcquireLockException("held")));
 
         assertCode(response, 503, "CHANGE_IN_PROGRESS", null);
         assertEquals("2", response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER));

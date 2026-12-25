@@ -4,7 +4,7 @@ package vn.sunvibe.acquisition.core.application.shared.lock;
  * Serializes concurrent intake submissions so that two requests with the same idempotency key, or the same phone,
  * cannot both pass the duplicate checks (acquisition-owner-intake BR-10), and two sendings of one lead note so that
  * only the first is saved (SV-245). A lock lives until the end of the current transaction, so every method needs an
- * active transaction and throws {@link IllegalStateException} without one.
+ * active transaction and throws {@link IllegalStateException} without one. A wait lasts as long as the command may wait.
  */
 public interface IntakeLockPort {
 

@@ -320,7 +320,10 @@ class SurveyOpenApiTest {
 		assertFalse(responses.path("429").isMissingNode(), responses.toString());
 	}
 
-	/** A pressed command that another change holds up says when to send it again (SV-461); a save answers 429. */
+	/**
+	 * A pressed command that another change holds up says when to send it again (SV-461), and so do those of the leads
+	 * (SV-472); so does a survey command too many at the same time (SV-473); a save answers 429.
+	 */
 	@Test
 	void openApi_pressedCommands_documentTheChangeInProgress() {
 		Set<String> documented = new TreeSet<>();
@@ -328,11 +331,25 @@ class SurveyOpenApiTest {
 			JsonNode busy = operation.getValue().path("responses").path("503");
 			if (busy.path("description").asString("").contains("CHANGE_IN_PROGRESS")) {
 				assertFalse(busy.path("headers").path("Retry-After").isMissingNode(), path.getKey());
-				documented.add(operation.getKey() + " " + path.getKey().replace("/api/v1/staff/", ""));
+				if (path.getKey().contains("survey")) {
+					JsonNode tooMany = operation.getValue().path("responses").path("429");
+					assertTrue(tooMany.path("description").asString("")
+							.contains("commands of this caller at the same time"), path.getKey());
+					assertFalse(tooMany.path("headers").path("Retry-After").isMissingNode(), path.getKey());
+				}
+				documented.add(operation.getKey() + " " + path.getKey().replace("/api/v1/", "").replace("staff/", ""));
 			}
 		}));
 
 		assertEquals(new TreeSet<>(Set.of(
+				"post public/owner-intake-requests",
+				"put sale-territories/{wardCode}",
+				"delete sale-territories/{wardCode}",
+				"post owner-leads/{leadId}/assign",
+				"post owner-leads/assignments",
+				"post owner-leads/{leadId}/status-changes",
+				"post owner-leads/{leadId}/intent-changes",
+				"post owner-leads/{leadId}/activities",
 				"post owner-leads/{leadId}/survey-appointments",
 				"post owner-leads/{leadId}/survey-resumptions",
 				"post survey-appointments/{appointmentId}/changes",
@@ -402,7 +419,7 @@ class SurveyOpenApiTest {
 		JsonNode post = contract.path("paths").path(CHECKLISTS + "/{checklistId}/requalification").path("post");
 
 		assertEquals("requalifySurveyChecklist", post.path("operationId").asString());
-		assertEquals(List.of("200", "400", "401", "403", "404", "409", "413", "503"),
+		assertEquals(List.of("200", "400", "401", "403", "404", "409", "413", "429", "503"),
 				fieldNames(post.path("responses")).stream().sorted().toList());
 		String conflicts = post.path("responses").path("409").path("description").asString();
 		for (String code : List.of("CONCURRENT_MODIFICATION", "SURVEY_NOT_ALLOWED", "INVALID_STATE_TRANSITION")) {

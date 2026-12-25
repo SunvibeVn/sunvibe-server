@@ -18,6 +18,7 @@ import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryChangeDomainRe
 import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.text.Collator;
 import java.util.Comparator;
@@ -42,25 +43,27 @@ import java.util.stream.Collectors;
  * loaded earlier in the transaction.
  */
 @Service
-@Transactional
 public class SaleTerritoryService implements SaleTerritoryUseCase {
 
     private final AdministrativeAreaPort administrativeAreas;
     private final SaleTerritoryDomainRepository territories;
     private final SaleTerritoryChangeDomainRepository changes;
     private final TerritoryLockPort locks;
+    private final CommandTransaction transaction;
     private final LeadAssigneeDirectoryPort assigneeDirectory;
     private final StaffNames staffNames;
     private final IdGenerator<Long> idGenerator;
 
     public SaleTerritoryService(AdministrativeAreaPort administrativeAreas, SaleTerritoryDomainRepository territories,
                                 SaleTerritoryChangeDomainRepository changes, TerritoryLockPort locks,
+                                CommandTransaction transaction,
                                 LeadAssigneeDirectoryPort assigneeDirectory,
                                 @Qualifier("Snowflake") IdGenerator<Long> idGenerator) {
         this.administrativeAreas = administrativeAreas;
         this.territories = territories;
         this.changes = changes;
         this.locks = locks;
+        this.transaction = transaction;
         this.assigneeDirectory = assigneeDirectory;
         this.staffNames = new StaffNames(assigneeDirectory);
         this.idGenerator = idGenerator;
@@ -84,6 +87,10 @@ public class SaleTerritoryService implements SaleTerritoryUseCase {
 
     @Override
     public SaleTerritoryView assign(String wardCode, String userId, String actorId) {
+        return transaction.run("territory assignment", () -> assignInTransaction(wardCode, userId, actorId));
+    }
+
+    private SaleTerritoryView assignInTransaction(String wardCode, String userId, String actorId) {
         AdministrativeWard ward = requireWard(wardCode);
         locks.lockWard(ward.code());
         Optional<SaleTerritory> current = territories.findByWard(wardCode);
@@ -103,6 +110,13 @@ public class SaleTerritoryService implements SaleTerritoryUseCase {
 
     @Override
     public void unassign(String wardCode, String actorId) {
+        transaction.run("territory removal", () -> {
+            unassignInTransaction(wardCode, actorId);
+            return null;
+        });
+    }
+
+    private void unassignInTransaction(String wardCode, String actorId) {
         AdministrativeWard ward = requireWard(wardCode);
         locks.lockWard(ward.code());
         Optional<SaleTerritory> current = territories.findByWard(wardCode);

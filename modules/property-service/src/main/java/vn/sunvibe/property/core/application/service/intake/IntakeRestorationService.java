@@ -13,15 +13,20 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeRestorationUseCase;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessReason;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
+import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
 
 import java.time.Instant;
 
 /**
  * Use Case Implementation - restoration (property-create intake spec 4.2, 4.11, S-9). It needs a live proof of the result's owner
  * with its check DONE, the gate ready and no dispute, and it never picks up an old proof: only the proof in force counts.
+ * Evidence on paper is decided under the lock of its landlord record (property-create paper-owner spec 4.7, 6.1).
  */
 @Service
 @RequiredArgsConstructor
@@ -32,9 +37,12 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
     private final IntakeBlockAssembler assembler;
     private final IntakeReadiness readiness;
     private final IntakeDisputes disputes;
+    private final PaperProofChecks paperProofs;
+    private final IntakeOwners owners;
     private final IntakeLeadPort leads;
     private final InventoryIntakeDomainRepository intakes;
     private final InventoryReadRepository inventory;
+    private final PropertyOwnershipDomainRepository ownerships;
 
     @Override
     @Transactional
@@ -59,6 +67,10 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
         support.settle(state, now);
         row.restore(state.proofOrNull().getId(), now);
         intakes.update(row);
+        if (PaperProofChecks.onPaper(state)) {
+            ownerships.verifyOwner(PropertyId.of(row.getResultPropertyId()),
+                    LandlordPartyId.of(state.proofOrNull().owner().id()), IntakeCommandSupport.today(now));
+        }
         support.event(row.getId(), actor, IntakeEventAction.RESTORATION, now);
         leads.recordActivity(leadId, new IntakeHistoryEntry(IntakeHistoryEntry.Type.INVENTORY_INTAKE_RESTORED, actor.userId(),
                 row.getId(), row.getIntakeNo(), now));
@@ -66,10 +78,24 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
     }
 
     private void requireProofOfTheOwner(IntakeState state, InventoryIntake row) {
-        boolean sameOwner = state.checkDone() && inventory.property(row.getResultPropertyId())
-                .map(InventoryReadRepository.PropertyFacts::ownerId).filter(state.proofOrNull().getUserId()::equals).isPresent();
-        if (!sameOwner) {
+        boolean ofTheOwner = PaperProofChecks.onPaper(state) ? paperOfTheOwner(state, row) : accountOfTheOwner(state, row);
+        if (!ofTheOwner) {
             throw new IntakeRefusedException(IntakeError.OWNER_PROOF_REQUIRED);
         }
+    }
+
+    private boolean accountOfTheOwner(IntakeState state, InventoryIntake row) {
+        return state.checkDone() && inventory.property(row.getResultPropertyId())
+                .map(InventoryReadRepository.PropertyFacts::ownerId).filter(state.proofOrNull().getUserId()::equals).isPresent();
+    }
+
+    /** A staff phone keeps the result closed here; whose home it is, is read once the record is locked. */
+    private boolean paperOfTheOwner(IntakeState state, InventoryIntake row) {
+        if (!paperProofs.carries(state)) {
+            return false;
+        }
+        paperProofs.requireUnderLock(state, row.getResultPropertyId());
+        return OwnerRef.same(state.proofOrNull().owner(),
+                owners.ownerOf(inventory.property(row.getResultPropertyId()).orElse(null)));
     }
 }

@@ -1,17 +1,17 @@
 package vn.sunvibe.survey.core.testsupport;
 
 import org.springframework.transaction.PlatformTransactionManager;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
-import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Duration;
 
 /** The limits of a survey command where no row is ever held. */
-public final class NoLockWaits implements SurveyLockWaitPort {
+public final class NoLockWaits implements LockWaitPort {
 
     /** Command transactions over the given manager. */
-    public static SurveyCommandTransaction transaction(PlatformTransactionManager transactionManager) {
-        return new SurveyCommandTransaction(new NoLockWaits(), transactionManager);
+    public static CommandTransaction transaction(PlatformTransactionManager transactionManager) {
+        return new CommandTransaction(new NoLockWaits(), transactionManager);
     }
 
     @Override

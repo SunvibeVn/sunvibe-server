@@ -148,6 +148,29 @@ class OwnerPathApiPostgresTest extends LandlordApiTestBase {
 				issued.requestId()));
 	}
 
+	/** The same for a result on paper: an account can never answer for it, on the result and on a later intake of the lead. */
+	@Test
+	void homeGone_paperResult_requestRefused() throws Exception {
+		Passed passed = house(unique("Path Paper Home Gone"));
+		String lead = passed.leadId();
+		TestUser owner = owner();
+		String propertyId = completedOnPaper(passed, "Path Landlord", recordPhone()).path("propertyId").asString();
+		voided(proofInForce(lead));
+		for (String table : List.of("property_ownerships", "units")) {
+			jdbc.update("delete from " + table + " where property_id = ?", propertyId);
+		}
+		jdbc.update("delete from properties where id = ?", propertyId);
+
+		assertNothingStored(409, "OWNER_PATH_CLOSED", lead, () -> requestOwner(sale, lead, address(owner), versionOf(sale, lead)));
+
+		Passed again = surveyedAgain(passed);
+		selected(lead, again.spaceIds());
+		assertEquals("DRAFT", intakeRow(lead).get("status"));
+		assertNothingStored(409, "OWNER_PATH_CLOSED", lead, () -> requestOwner(sale, lead, address(owner), versionOf(sale, lead)));
+		assertEquals(0, count("select count(*) from inventory_owner_requests r"
+				+ " join inventory_intakes i on i.id = r.intake_id where i.lead_id = ?", lead));
+	}
+
 	@Test
 	void accountCheckCommands_onPaperRow_409() throws Exception {
 		TestUser twoRoles = staff("Path Two Roles", "SALE", "SALES_MANAGER");

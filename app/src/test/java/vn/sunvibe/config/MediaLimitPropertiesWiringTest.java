@@ -30,7 +30,8 @@ class MediaLimitPropertiesWiringTest {
 	void configuredBudgetsAndBodiesPerUser_reachTheSettings() {
 		runner.withPropertyValues("app.survey.media.budgets.full=7", "app.survey.media.budgets.preview=8",
 				"app.survey.media.budgets.thumbnail=9", "app.survey.media.budgets.list=10",
-				"app.survey.media.bodies.per-user=5", "app.survey.media.bodies.per-instance=11").run(context -> {
+				"app.survey.media.bodies.per-user=5", "app.survey.media.bodies.per-instance=11",
+				"app.survey.media.starts-in-progress=4").run(context -> {
 					MediaReadBudgetLimits budgets = context.getBean(MediaReadBudgetLimits.class);
 					assertThat(budgets.of(MediaCounterKind.FULL)).isEqualTo(7);
 					assertThat(budgets.of(MediaCounterKind.PREVIEW)).isEqualTo(8);
@@ -39,6 +40,7 @@ class MediaLimitPropertiesWiringTest {
 					MediaInstanceSettings instance = context.getBean(MediaInstanceSettings.class);
 					assertThat(instance.bodiesPerUser()).isEqualTo(5);
 					assertThat(instance.bodiesPerInstance()).isEqualTo(11);
+					assertThat(instance.startsPerUser()).isEqualTo(4);
 				});
 	}
 
@@ -47,6 +49,7 @@ class MediaLimitPropertiesWiringTest {
 		runner.run(context -> {
 			assertThat(context.getBean(MediaReadBudgetLimits.class)).isEqualTo(MediaReadBudgetLimits.SPEC);
 			assertThat(context.getBean(MediaInstanceSettings.class).bodiesPerUser()).isEqualTo(3);
+			assertThat(context.getBean(MediaInstanceSettings.class).startsPerUser()).isEqualTo(3);
 		});
 	}
 

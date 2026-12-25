@@ -190,7 +190,7 @@ class SurveyMediaOpenApiTest {
 		request.path("required").forEach(key -> required.add(key.asString()));
 		assertEquals(Set.of("correction"), required);
 		JsonNode responses = removal.path("responses");
-		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413", "422", "503"),
+		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413", "422", "429", "503"),
 				Set.copyOf(fieldNames(responses)));
 		JsonNode ok = responses.path("200").path("content");
 		assertEquals(1, ok.size());
@@ -210,9 +210,9 @@ class SurveyMediaOpenApiTest {
 		JsonNode release = contract.path("paths").path(RELEASE).path("post");
 		assertEquals("holdSurveyMedia", hold.path("operationId").asString());
 		assertEquals("releaseSurveyMediaHold", release.path("operationId").asString());
-		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413", "503"),
+		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413", "429", "503"),
 				Set.copyOf(fieldNames(hold.path("responses"))));
-		assertEquals(Set.of("200", "400", "401", "403", "404", "413", "503"),
+		assertEquals(Set.of("200", "400", "401", "403", "404", "413", "429", "503"),
 				Set.copyOf(fieldNames(release.path("responses"))));
 		JsonNode request = schema("MediaHoldRequest");
 		List<String> reasons = new java.util.ArrayList<>();

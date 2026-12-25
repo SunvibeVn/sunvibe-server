@@ -18,7 +18,7 @@ class MediaBodySlotsTest {
     void acquire_configuredOneBodyPerUser_secondBody429BodiesUntilTheFirstEnds() {
         MediaBodySlots slots = new MediaBodySlots(harness.slots, harness.counters, harness.clock,
                 NoLockWaits.transaction(harness.transactions), harness.transactions,
-                new MediaInstanceSettings(MediaServiceHarness.INSTANCE, 1, 16));
+                new MediaInstanceSettings(MediaServiceHarness.INSTANCE, 1, 16, 100));
 
         try (MediaBodySlots.Lease first = slots.acquire(MediaServiceHarness.SALE_A)) {
             MediaRateLimitedException refused = assertThrows(MediaRateLimitedException.class,

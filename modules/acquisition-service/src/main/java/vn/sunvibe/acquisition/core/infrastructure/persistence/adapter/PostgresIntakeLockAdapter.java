@@ -24,8 +24,9 @@ public class PostgresIntakeLockAdapter implements IntakeLockPort {
     /** Keeps the note keys apart from the locks above, which a public request can take ("NOTE"). */
     private static final int NOTE_NAMESPACE = 0x4E4F5445;
     private static final String NOTE_LOCK_SQL = "select pg_advisory_xact_lock(?, hashtext(?))";
-    private static final String BOUND_WAIT_SQL = "set local lock_timeout = '3s'";
-    private static final String UNBOUND_WAIT_SQL = "set local lock_timeout to default";
+    private static final String LIMIT_SQL = "select current_setting('lock_timeout')";
+    private static final String SET_LIMIT_SQL = "select set_config('lock_timeout', ?, true)";
+    private static final String LIMIT = "3s";
     /** SQLSTATE lock_not_available; Spring has no exception of its own for it. */
     private static final String LOCK_NOT_AVAILABLE = "55P03";
 
@@ -45,7 +46,8 @@ public class PostgresIntakeLockAdapter implements IntakeLockPort {
     public void lockNoteKey(String userId, String key) {
         requireTransaction();
         // Bounded: a waiting request holds a database connection, and clients send a note again when it takes long
-        jdbcTemplate.execute(BOUND_WAIT_SQL);
+        String limitBefore = jdbcTemplate.queryForObject(LIMIT_SQL, String.class);
+        jdbcTemplate.queryForObject(SET_LIMIT_SQL, String.class, LIMIT);
         try {
             jdbcTemplate.query(NOTE_LOCK_SQL, (RowCallbackHandler) resultSet -> { }, NOTE_NAMESPACE,
                     userId + ":" + key);
@@ -56,8 +58,8 @@ public class PostgresIntakeLockAdapter implements IntakeLockPort {
             }
             throw e;
         }
-        // The waits after this one, for the lead's row, stay as they are without a key
-        jdbcTemplate.execute(UNBOUND_WAIT_SQL);
+        // The waits after this one, for the lead's row, keep the limit of the command
+        jdbcTemplate.queryForObject(SET_LIMIT_SQL, String.class, limitBefore);
     }
 
     private void lock(String text) {

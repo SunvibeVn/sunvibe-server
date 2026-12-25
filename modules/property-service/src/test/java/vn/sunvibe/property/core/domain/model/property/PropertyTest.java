@@ -198,6 +198,34 @@ class PropertyTest {
                 () -> Property.createFromIntake(intake(AssetType.HOUSE, RentalLayout.WHOLE, " ")));
     }
 
+    @Test
+    void createFromIntake_withoutUser_throws() {
+        assertThrows(IllegalArgumentException.class, () -> Property.createFromIntake(intakeOf(null)));
+        assertThrows(IllegalArgumentException.class, () -> Property.createFromIntake(intakeOf(" ")));
+    }
+
+    /** property-create paper-owner spec 4.3: the owner is the record on the ownership row, so the home names no user. */
+    @Test
+    void createFromIntakeOfLandlord_hasNoUserOwner() {
+        Property property = Property.createFromIntakeOfLandlord(intakeOf(null));
+
+        assertNull(property.getOwnerId());
+        assertEquals(AssetType.HOUSE, property.getAssetType());
+        assertEquals(RentalLayout.WHOLE, property.getRentalLayout());
+        assertEquals(INTAKE_ID, property.getIntakeId());
+        assertEquals(WARD_CODE, property.getWardCode());
+        assertEquals("1 bach dang", property.getAddressNorm());
+        assertEquals(CREATED_BY, property.getCreatedBy());
+        assertNull(property.getStatus());
+        assertNull(property.getVersion());
+    }
+
+    @Test
+    void createFromIntakeOfLandlord_withUser_throws() {
+        assertThrows(IllegalArgumentException.class, () -> Property.createFromIntakeOfLandlord(intakeOf(OWNER_ID)));
+        assertThrows(IllegalArgumentException.class, () -> Property.createFromIntakeOfLandlord(intakeOf("")));
+    }
+
     /** property-create intake spec 3, 5.1: load checks neither factory's rules, so a stored row always reads back. */
     @Test
     void load_nullLegacyColumns_ok() {
@@ -225,6 +253,11 @@ class PropertyTest {
     private static IntakeProperty intake(AssetType assetType, RentalLayout layout, String wardCode) {
         return new IntakeProperty(PropertyCode.of("SV-HOU-000001"), "Whole house, Hải Châu", INTAKE_LOCATION, assetType,
                 layout, INTAKE_ID, wardCode, "1 bach dang", OWNER_ID, CREATED_BY);
+    }
+
+    private static IntakeProperty intakeOf(String ownerIdOrNull) {
+        return new IntakeProperty(PropertyCode.of("SV-HOU-000001"), "Whole house, Hải Châu", INTAKE_LOCATION, AssetType.HOUSE,
+                RentalLayout.WHOLE, INTAKE_ID, WARD_CODE, "1 bach dang", ownerIdOrNull, CREATED_BY);
     }
 
     private static String fieldOf(Runnable action) {

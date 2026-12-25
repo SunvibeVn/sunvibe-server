@@ -299,7 +299,7 @@ public class PaperCheckService implements PaperCheckUseCase {
             transaction.executeWithoutResult(status -> {
                 Instant now = IntakeCommandSupport.now();
                 if (staffPhone) {
-                    attempts.logRefusedAcceptance(actor.userId(), leadId, evidence, now);
+                    attempts.logRefusedPhone(actor.userId(), leadId, evidence, now);
                 } else {
                     attempts.logDenial(actor.userId(), leadId, evidence, now);
                 }

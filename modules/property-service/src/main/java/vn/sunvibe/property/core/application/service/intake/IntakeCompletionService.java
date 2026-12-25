@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.exception.IntakeError;
@@ -15,6 +16,10 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeCompletionUseCase;
 import vn.sunvibe.property.core.domain.exception.PropertyAlreadyExistsException;
 import vn.sunvibe.property.core.domain.exception.UnitCodeTakenException;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.property.IntakeProperty;
 import vn.sunvibe.property.core.domain.model.property.Property;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
@@ -26,6 +31,7 @@ import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
 import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
 import vn.sunvibe.property.core.domain.model.ownership.PropertyOwnership;
+import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 import vn.sunvibe.property.core.domain.model.unit.Unit;
 import vn.sunvibe.property.core.domain.model.property.vo.IntakePropertyCode;
 import vn.sunvibe.property.core.domain.model.property.vo.Location;
@@ -50,18 +56,26 @@ import java.util.stream.Collectors;
 
 /**
  * Use Case Implementation - completion (property-create intake spec 5.3, S-12..S-18). No surrounding transaction on purpose: a
- * duplicate found here commits its case and CASE_OPEN, and only then answers 409; and the answer is built after the commit. Any
- * other failure stores nothing. It reuses nothing of the legacy create, because an intake property has no legacy columns.
+ * duplicate found here commits its case and CASE_OPEN, and only then answers 409; a landlord's phone that is a staff phone by now
+ * leaves an access log row in a second transaction (property-create paper-owner spec 6.2); and the answer is built after the
+ * commit. Any other failure stores nothing. It reuses nothing of the legacy create, because an intake property has no legacy
+ * columns.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class IntakeCompletionService implements IntakeCompletionUseCase {
+
+    private static final String PHONE_FIELD = "phone";
 
     private final TransactionTemplate transaction;
     private final IntakeCommandSupport support;
     private final IntakePreviewBuilder builder;
     private final IntakeLinkRules linkRules;
     private final IntakeDuplicateGate gate;
+    private final PaperProofChecks paperProofs;
+    private final LandlordRecordChecks recordChecks;
+    private final LandlordAttemptChecks attempts;
     private final WardCreateLockPort wardLock;
     private final IntakeLeadPort leads;
     private final UserDirectoryPort users;
@@ -83,6 +97,10 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         } catch (UnitCodeTakenException e) {
             throw new IntakeRefusedException(IntakeError.INTAKE_SOURCE_INVALID);
         }
+        if (outcome.refusedPhoneOrNull() != null) {
+            logRefusedPhone(leadId, actor, outcome.refusedPhoneOrNull());
+            throw new IntakeRefusedException(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, List.of(PHONE_FIELD));
+        }
         if (outcome.held()) {
             throw new IntakeRefusedException(IntakeError.INTAKE_DUPLICATE_CHECK);
         }
@@ -96,24 +114,21 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         IntakeState state = support.lockedState(lead, now);
         Optional<String> repeat = repeat(state, previewHash);
         if (repeat.isPresent()) {
-            return new Outcome(repeat.get(), false);
+            return Outcome.of(repeat.get());
         }
         requireWork(state);
         support.requireGate(state);
-        support.requireCheckedRow(state);
+        support.requireCheckedRowForCompletion(state);
         IntakeSource source = state.source().orElseThrow(() -> new IntakeRefusedException(IntakeError.INTAKE_STATE));
         IntakePreviewBuilder.requireStorable(source);
-        String owner = state.proofOrNull().getUserId();
-        if (!users.isEligibleOwner(owner)) {
-            throw new IntakeRefusedException(IntakeError.OWNER_PROOF_REQUIRED);
-        }
+        IntakeTarget target = state.currentOrNull().getTarget();
+        LandlordParty landlord = landlordOrNull(state, target);
         requireContactToday(state.currentOrNull(), IntakeCommandSupport.today(now));
         support.requireVersion(state, expectedVersion);
-        String hash = builder.hash(state, source);
+        String hash = builder.hash(state, source, landlord);
         if (!hash.equals(previewHash)) {
             throw new IntakeRefusedException(IntakeError.INTAKE_PREVIEW_STALE);
         }
-        IntakeTarget target = state.currentOrNull().getTarget();
         if (target.mode() == TargetMode.CREATE && (state.forcedPropertyId().isPresent() || state.hasEarlierResult())) {
             throw new IntakeRefusedException(IntakeError.INTAKE_CREATE_NOT_ALLOWED);
         }
@@ -121,21 +136,52 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
             linkRules.require(state, state.currentOrNull(), source, target.propertyIdOrNull(), target.mappings());
         }
         Map<String, Long> versions = builder.versions(target);
+        if (landlord != null && recordChecks.phoneNotAccepted(landlord)) {
+            return new Outcome(null, false, state.proofOrNull());
+        }
 
         InventoryIntake row = support.settle(state, now);
         if (signalHolds(row, target, source, now)) {
             row.openCase(now);
             intakes.update(row);
-            return new Outcome(row.getId(), true);
+            return new Outcome(row.getId(), true, null);
         }
-        Written written = target.mode() == TargetMode.CREATE ? create(row, source, owner, actor) : linked(row, target, source);
+        OwnerRef owner = state.proofOrNull().owner();
+        LocalDate today = IntakeCommandSupport.today(now);
+        Written written = target.mode() == TargetMode.CREATE ? create(row, source, owner, actor, today)
+                : linked(row, target, source, owner, today);
         mappings.saveAll(written.mappings());
         row.complete(written.propertyId(), state.proofOrNull().getId(), versions, hash, actor.userId(), now);
         intakes.update(row);
         support.event(row.getId(), actor, IntakeEventAction.COMPLETION, now);
         leads.recordActivity(leadId, new IntakeHistoryEntry(IntakeHistoryEntry.Type.INVENTORY_INTAKE_COMPLETED, actor.userId(),
                 row.getId(), row.getIntakeNo(), now));
-        return new Outcome(row.getId(), false);
+        return Outcome.of(row.getId());
+    }
+
+    /**
+     * Whoever the proof names may be worked with, asked again under the locks: an account's standing, or the landlord record,
+     * which stays locked and is answered (property-create paper-owner spec 4.11); null for an account.
+     */
+    private LandlordParty landlordOrNull(IntakeState state, IntakeTarget target) {
+        if (PaperProofChecks.onPaper(state)) {
+            return paperProofs.requireUnderLock(state, target.mode() == TargetMode.LINK ? target.propertyIdOrNull() : null);
+        }
+        if (!users.isEligibleOwner(state.proofOrNull().getUserId())) {
+            throw new IntakeRefusedException(IntakeError.OWNER_PROOF_REQUIRED);
+        }
+        return null;
+    }
+
+    /** The refusal goes out even when its row cannot be stored: one line then says so, without an id. */
+    private void logRefusedPhone(String leadId, IntakeActor actor, OwnerProof evidence) {
+        try {
+            transaction.executeWithoutResult(status -> attempts.logRefusedPhone(actor.userId(), leadId, evidence,
+                    IntakeCommandSupport.now()));
+        } catch (RuntimeException e) {
+            log.warn("The access log row {} was not stored: {}", LandlordAttemptChecks.PHONE_REFUSED,
+                    e.getClass().getSimpleName());
+        }
     }
 
     /** property-create intake spec 5.3: a COMPLETED row with an equal hash answers the stored result, another hash 409. An open row goes on. */
@@ -178,13 +224,15 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         return gate.holdsCreate(row, source.wardName(), now);
     }
 
-    private Written create(InventoryIntake row, IntakeSource source, String owner, IntakeActor actor) {
+    private Written create(InventoryIntake row, IntakeSource source, OwnerRef owner, IntakeActor actor, LocalDate today) {
         AssetType type = row.getAssetType();
         PropertyCode code = IntakePropertyCode.of(type, inventory.nextIntakeCodeNumber());
         Location location = Location.of(source.addressText(), source.wardName(), null, source.provinceName(), null,
                 row.getSource().latitude(), row.getSource().longitude());
-        Property property = Property.createFromIntake(new IntakeProperty(code, type.getLabel() + ", " + source.wardName(), location,
-                type, row.getRentalScope(), row.getId(), source.wardCode(), row.getSource().addressNorm(), owner, actor.userId()));
+        IntakeProperty values = new IntakeProperty(code, type.getLabel() + ", " + source.wardName(), location, type,
+                row.getRentalScope(), row.getId(), source.wardCode(), row.getSource().addressNorm(),
+                owner.isParty() ? null : owner.id(), actor.userId());
+        Property property = owner.isParty() ? Property.createFromIntakeOfLandlord(values) : Property.createFromIntake(values);
         properties.save(property);
 
         Map<String, IntakeSource.Space> spaces = spaces(source);
@@ -199,12 +247,22 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
             units.save(unit);
             written.add(new UnitMapping(row.getId(), space.spaceId(), space.code(), unit.getId().getValue(), isCanonical));
         }
-        ownerships.save(PropertyOwnership.createUnverifiedOwner(property.getId(), owner, property.getCreatedAt().toLocalDate()));
+        owned(property, owner, actor, today);
+        return new Written(property.getId().getValue(), written);
+    }
+
+    /** A landlord record was checked and gets no role; an account confirmed by itself and gets the role OWNER. */
+    private void owned(Property property, OwnerRef owner, IntakeActor actor, LocalDate today) {
+        if (owner.isParty()) {
+            ownerships.save(PropertyOwnership.createVerifiedOwner(property.getId(), LandlordPartyId.of(owner.id()), today));
+            return;
+        }
+        ownerships.save(PropertyOwnership.createUnverifiedOwner(property.getId(), owner.id(),
+                property.getCreatedAt().toLocalDate()));
         wardLock.boundOwnerRowWait();
-        if (!users.ensureOwnerRole(owner, actor.userId())) {
+        if (!users.ensureOwnerRole(owner.id(), actor.userId())) {
             throw new IntakeRefusedException(IntakeError.OWNER_PROOF_REQUIRED);
         }
-        return new Written(property.getId().getValue(), written);
     }
 
     /** G3 of this space alone (D5-20); a usable PASSED holds it, and a row without it cannot make a unit. */
@@ -217,8 +275,14 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
                 space.areaSqm().doubleValue(), availability.state().unitState());
     }
 
-    /** property-create intake spec 4.9: a link writes mappings and the result only (US-6 AC-2). */
-    private static Written linked(InventoryIntake row, IntakeTarget target, IntakeSource source) {
+    /**
+     * property-create intake spec 4.9: a link writes mappings and the result only (US-6 AC-2); for a landlord record it
+     * also marks the record's OWNER row of the home as verified (property-create paper-owner spec 4.11).
+     */
+    private Written linked(InventoryIntake row, IntakeTarget target, IntakeSource source, OwnerRef owner, LocalDate today) {
+        if (owner.isParty()) {
+            ownerships.verifyOwner(PropertyId.of(target.propertyIdOrNull()), LandlordPartyId.of(owner.id()), today);
+        }
         Map<String, IntakeSource.Space> spaces = spaces(source);
         return new Written(target.propertyIdOrNull(), target.mappings().stream()
                 .map(mapping -> new UnitMapping(row.getId(), mapping.spaceId(), spaces.get(mapping.spaceId()).code(),
@@ -241,7 +305,15 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         return new CompletionResult(property.id(), property.code(), resultUnits, row.getTarget().mode().name(), row.getCompletedAt());
     }
 
-    private record Outcome(String intakeId, boolean held) {
+    /**
+     * @param held               a duplicate was found: its case is stored
+     * @param refusedPhoneOrNull the evidence whose landlord has a staff phone by now; nothing was written then
+     */
+    private record Outcome(String intakeId, boolean held, OwnerProof refusedPhoneOrNull) {
+
+        static Outcome of(String intakeId) {
+            return new Outcome(intakeId, false, null);
+        }
     }
 
     private record Written(String propertyId, List<UnitMapping> mappings) {

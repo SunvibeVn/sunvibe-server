@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.InventorySearchUseCase;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
@@ -18,8 +19,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Use Case Implementation - search (property-create intake spec 4.7, A-6). Only properties of the confirmed account show, read as
- * scalars, so an odd legacy row fails nothing. Not read-only: it writes the access log row.
+ * Use Case Implementation - search (property-create intake spec 4.7, A-6). Only properties of the owner that the checked proof
+ * names show, read as scalars, so an odd legacy row fails nothing. Not read-only: it writes the access log row.
  */
 @Service
 @RequiredArgsConstructor
@@ -54,7 +55,7 @@ public class InventorySearchService implements InventorySearchUseCase {
         support.requireGate(state);
 
         trail.recordAccess(actor.userId(), leadId, state.currentOrNull().getId(), null, SEARCH_READ, now);
-        String owner = state.proofOrNull().getUserId();
+        OwnerRef owner = state.proofOrNull().owner();
         if (code != null) {
             Optional<PropertyFacts> found = inventory.ownedByCode(owner, code);
             return new SearchPage(found.stream().map(this::item).toList(), 0, PAGE_SIZE, found.isPresent() ? 1 : 0);

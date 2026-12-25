@@ -12,6 +12,7 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakePreviewUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.IntakePreviewView;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 
 import java.time.Instant;
@@ -45,7 +46,12 @@ public class IntakePreviewService implements IntakePreviewUseCase {
         }
         IntakeSource source = state.source().orElseThrow(() -> new IntakeRefusedException(IntakeError.INTAKE_STATE));
         IntakePreviewBuilder.requireStorable(source);
-        trail.recordAccess(actor.userId(), leadId, row.getId(), null, PREVIEW_READ, now);
-        return builder.view(state, source, actor);
+        LandlordParty landlord = builder.landlordOrNull(state);
+        if (landlord == null) {
+            trail.recordAccess(actor.userId(), leadId, row.getId(), null, PREVIEW_READ, now);
+        } else {
+            trail.recordLandlordAccess(actor.userId(), leadId, row.getId(), landlord.getId().getValue(), PREVIEW_READ, now);
+        }
+        return builder.view(state, source, landlord, actor);
     }
 }

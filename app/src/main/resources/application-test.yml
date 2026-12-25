@@ -19,6 +19,10 @@ app:
     worker:
       # The API test contexts start no outbox job; the outbox tests drive the worker's runs directly
       enabled: false
+  command:
+    # Some tests hold a row until several commands wait for it; the tests of the limits set their own
+    lock-wait: 30s
+    bound: 60s
   auth:
     # Test-only key (public, committed; base64 of a plain phrase); never use for real data.
     otp-hash-key: ${AUTH_OTP_HASH_KEY:ZGV2LW9ubHktZmFrZS1hdXRoLW90cC1oYXNoLWtleS1kby1ub3QtdXNlLWFueXdoZXJl}
@@ -51,12 +55,14 @@ app:
       enabled: true
   survey:
     command:
-      # Some tests hold a row until several commands wait for it; the tests of the limits set their own
-      lock-wait: 30s
-      bound: 60s
+      # The API tests send many commands at once; SurveyCommandLockWaitApiPostgresTest sets a limit of its own
+      in-progress: 100000
     checklist:
       # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
       saves-per-minute: 100000
+    media:
+      # As for the commands above
+      starts-in-progress: 100000
   listing:
     # The anonymous listing read is on for the test suite (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7).

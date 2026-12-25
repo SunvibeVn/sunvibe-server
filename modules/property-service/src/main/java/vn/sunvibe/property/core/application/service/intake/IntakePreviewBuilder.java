@@ -10,6 +10,10 @@ import vn.sunvibe.property.core.application.shared.external.user.UserDirectoryPo
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.IntakePreviewView;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.intake.AvailabilityItem;
 import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
@@ -21,6 +25,7 @@ import vn.sunvibe.property.core.domain.policy.intake.PreviewHash;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.UnitFacts;
+import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,6 +49,8 @@ public class IntakePreviewBuilder {
     private final InventoryReadRepository inventory;
     private final UserDirectoryPort users;
     private final IntakeLeadPort leads;
+    private final LandlordPartyDomainRepository parties;
+    private final PaperOwnerAssembler paperOwners;
 
     /** property-create intake spec 4.8: G1 text holding U+0000 cannot reach a property; a 409, never a database error. */
     public static void requireStorable(IntakeSource source) {
@@ -66,7 +73,14 @@ public class IntakePreviewBuilder {
         return versions;
     }
 
-    public String hash(IntakeState state, IntakeSource source) {
+    /** The record behind evidence on paper; null for an account's confirmation. */
+    LandlordParty landlordOrNull(IntakeState state) {
+        OwnerProof proof = state.proofOrNull();
+        return proof.isPaper() ? parties.findById(LandlordPartyId.of(proof.owner().id())).orElseThrow() : null;
+    }
+
+    /** @param landlordOrNull the record behind evidence on paper, as this transaction read it; null for an account */
+    String hash(IntakeState state, IntakeSource source, LandlordParty landlordOrNull) {
         InventoryIntake row = state.currentOrNull();
         IntakeTarget target = row.getTarget();
         Map<String, String> mappings = target.mappings().stream()
@@ -75,7 +89,7 @@ public class IntakePreviewBuilder {
                 row.getSelection().stream().map(SelectedSpace::spaceId).toList(), target.mode().name(),
                 target.propertyIdOrNull(), target.canonicalSpaceIdOrNull(), mappings, versions(target),
                 row.getAvailability().stream().map(IntakePreviewBuilder::line).toList(), state.lead().assigneeOrNull(),
-                state.proofOrNull().getId()));
+                state.proofOrNull().getId(), landlordOrNull == null ? null : landlordOrNull.getCheckedAt()));
     }
 
     private static String line(AvailabilityItem item) {
@@ -83,14 +97,16 @@ public class IntakePreviewBuilder {
                 String.valueOf(item.expectedDateOrNull()), item.receivedByUserId());
     }
 
-    public IntakePreviewView view(IntakeState state, IntakeSource source, IntakeActor actor) {
+    IntakePreviewView view(IntakeState state, IntakeSource source, LandlordParty landlordOrNull, IntakeActor actor) {
         InventoryIntake row = state.currentOrNull();
         IntakeTarget target = row.getTarget();
         boolean link = target.mode() == TargetMode.LINK;
         PropertyFacts property = link ? inventory.property(target.propertyIdOrNull())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.LINK_MAPPING_INVALID)) : null;
         Map<String, UnitFacts> unitsBySpace = link ? unitsBySpace(target) : Map.of();
-        return new IntakePreviewView(hash(state, source), owner(state), property(property, source), units(row, source, unitsBySpace),
+        return new IntakePreviewView(hash(state, source, landlordOrNull), landlordOrNull == null ? owner(state) : null,
+                landlordOrNull == null ? null : landlord(state, landlordOrNull), property(property, source),
+                units(row, source, unitsBySpace),
                 new IntakePreviewView.SourcePart(source.revisionId(), source.decidedAt(), source.addressText()), terms(source),
                 NOT_CARRIED, warnings(state, source, property, unitsBySpace, actor));
     }
@@ -98,6 +114,12 @@ public class IntakePreviewBuilder {
     private IntakePreviewView.Owner owner(IntakeState state) {
         return new IntakePreviewView.Owner("CONFIRMED", state.proofOrNull().getOwnerCheck().name(),
                 users.accountContext(state.proofOrNull().getUserId()).addressMasked());
+    }
+
+    private IntakePreviewView.Landlord landlord(IntakeState state, LandlordParty party) {
+        PaperEvidence evidence = state.proofOrNull().evidenceOrNull();
+        return new IntakePreviewView.Landlord(party.getFullName(), evidence.documentType().name(), evidence.documentDate(),
+                paperOwners.state(state, state.proofOrNull()).name());
     }
 
     private static IntakePreviewView.PropertyPart property(PropertyFacts linkedOrNull, IntakeSource source) {

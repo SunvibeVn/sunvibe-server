@@ -16,5 +16,6 @@ No business entities and no repositories here.
 | `logging` | `CorrelationId`, `RequestId`; `LogText` (cuts and cleans a value the client chose before it is logged) |
 | `security` | `AuthenticatedUser` (caller's user id for any module) |
 | `time` | `AppClock` (`currentUTC()` Instant; `currentLocalTime()` LocalDateTime in the JVM default zone) |
+| `transaction` | `CommandTransaction` (one transaction of a command with a limit for each lock wait and for the whole, `app.command.*`), `LockWaitPort` with its PostgreSQL adapter, `ChangeInProgressException` (each module's handler answers 503 `CHANGE_IN_PROGRESS`) |
 
 Tests: `src/test/java/vn/sunvibe/shared/crypto/AesGcmCryptoServiceTest`, `AesGcmCryptoServiceKeyRotationTest`.

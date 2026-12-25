@@ -95,6 +95,31 @@ class PropertyIntakeRoundTripPostgresTest {
 		assertEquals("PARTS", row.get("rental_layout"));
 	}
 
+	/** property-create paper-owner spec 4.3: the home of a landlord record names no user, also after a load and a save. */
+	@Test
+	void roundTrip_propertyOfLandlord_ownerNull() {
+		Property saved = Property.createFromIntakeOfLandlord(new IntakeProperty(IntakePropertyCode.of(AssetType.HOUSE, 900_075),
+				"Whole house, Hải Châu", Location.of("1 Bạch Đằng", "Hải Châu", null, "Đà Nẵng", null, 16.07, 108.22),
+				AssetType.HOUSE, RentalLayout.WHOLE, "01RTINTAKE0000000000000075", "20242", "1 bach dang", null, ACTOR));
+		inTransaction(() -> {
+			properties.save(saved);
+			return saved;
+		});
+
+		Property loaded = inTransaction(() -> {
+			Property again = properties.findById(saved.getId()).orElseThrow();
+			again.updateBasicInfo("Renamed", null, null, null, null, ACTOR);
+			properties.save(again);
+			return again;
+		});
+
+		assertNull(loaded.getOwnerId());
+		Map<String, Object> row = jdbc.queryForMap("SELECT * FROM properties WHERE id = ?", saved.getId().getValue());
+		assertNull(row.get("owner_id"));
+		assertEquals("Renamed", row.get("title"));
+		assertEquals("01RTINTAKE0000000000000075", row.get("intake_id"));
+	}
+
 	/** S-15, persistence rule: a merge of a loaded row must not clear a column the mapper left out. */
 	@Test
 	void roundTrip_savedAgainAfterLoad_keepsNewColumns() {

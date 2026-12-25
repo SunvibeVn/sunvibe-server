@@ -1,11 +1,15 @@
 package vn.sunvibe.property.core.domain.repository;
 
 import vn.sunvibe.property.core.domain.model.ownership.PropertyOwnership;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
+
+import java.time.LocalDate;
 
 /**
  * Domain Repository Interface - PropertyOwnershipDomainRepository
  * <p>
- * Implementation lives in the Infrastructure layer. Only what property create uses is declared.
+ * Implementation lives in the Infrastructure layer. Only what an intake writes is declared.
  */
 public interface PropertyOwnershipDomainRepository {
 
@@ -13,4 +17,12 @@ public interface PropertyOwnershipDomainRepository {
      * Save an ownership.
      */
     void save(PropertyOwnership ownership);
+
+    /**
+     * Marks the one OWNER row of this landlord record on the home that is valid on that day as VERIFIED (property-create
+     * paper-owner spec 4.3); a verified one stays so. Runs in the caller's transaction.
+     *
+     * @throws IllegalStateException when there is no such row or more than one; the caller's transaction must not commit
+     */
+    void verifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today);
 }
