@@ -307,6 +307,17 @@ class MediaOrphanStopTest {
         assertNull(health.row.intakePausedSince());
     }
 
+    /** The pause is written at the end of the sweep that found its reason, so the view begins an hour earlier. */
+    @Test
+    void recentStart_48HoursBack_and49BeforeThePauseWhileItRuns() {
+        Instant pausedSince = NOW.minus(Duration.ofDays(5));
+
+        assertEquals("media/" + MediaSweeper.ulidTime(NOW.minus(Duration.ofHours(48))),
+                MediaOrphanGuard.recentStart(NOW, null));
+        assertEquals("media/" + MediaSweeper.ulidTime(pausedSince.minus(Duration.ofHours(49))),
+                MediaOrphanGuard.recentStart(NOW, pausedSince));
+    }
+
     /** A ready photo without any recorded variant explains no object. */
     @Test
     void sweep_readyPhotoWithoutVariantRows_objectsStay() {
