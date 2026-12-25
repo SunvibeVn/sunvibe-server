@@ -90,6 +90,28 @@ class OpenApiDeclarationsTest {
 		assertThat(entry.path("allowedValues").path("items").path("type").asString()).isEqualTo("string");
 	}
 
+	/** The container refuses a query that it cannot read before any operation runs ({@code UnreadableParametersApiTest}). */
+	@Test
+	void queries_everyOperationThatTakesOne_namesTheRefusalOfAnUnreadableQuery() {
+		List<String> silent = new ArrayList<>();
+		int taking = 0;
+		for (String path : contract.path("paths").propertyNames()) {
+			for (String verb : contract.path("paths").path(path).propertyNames()) {
+				JsonNode operation = contract.path("paths").path(path).path(verb);
+				if (operation.path("parameters").valueStream().noneMatch(p -> "query".equals(p.path("in").asString()))) {
+					continue;
+				}
+				taking++;
+				String refusal = operation.path("responses").path("400").path("description").asString("");
+				if (!refusal.contains("VALIDATION_FAILED") || !refusal.contains("MALFORMED_REQUEST: the query cannot be read")) {
+					silent.add(verb + " " + path);
+				}
+			}
+		}
+		assertThat(taking).isGreaterThan(10);
+		assertThat(silent).isEmpty();
+	}
+
 	/**
 	 * The security chain is asked itself, with a visitor's request for every operation of the contract. An operation open to
 	 * visitors declares nothing, except that refresh and logout name the refresh cookie. The chain is all this reads: a role
