@@ -55,6 +55,16 @@ class PhotoProcessingPolicyTest {
         assertTrue(PhotoProcessingPolicy.processorLimitFinal(1));
     }
 
+    /** SV-396: a share is judged from 20 copies on, and only more than half puts the database in doubt. */
+    @Test
+    void tooManyUnnamed_sampleAndHalf_onlyAboveBoth() {
+        assertTrue(PhotoProcessingPolicy.tooFewToJudge(19));
+        assertFalse(PhotoProcessingPolicy.tooFewToJudge(20));
+        assertFalse(PhotoProcessingPolicy.tooManyUnnamed(19, 19));
+        assertFalse(PhotoProcessingPolicy.tooManyUnnamed(10, 20));
+        assertTrue(PhotoProcessingPolicy.tooManyUnnamed(11, 20));
+    }
+
     /** No source stays an hour: the sweep comes every 5 minutes, and a source without a waiting photo goes from 55 on. */
     @Test
     void sweepAges_values_fiftyFiveAndSixty() {

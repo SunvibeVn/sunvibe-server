@@ -255,7 +255,7 @@ class ListingPhotoSweepServiceTest {
         world.service.sweep();
         assertEquals(List.of("store.list QUARANTINE " + PhotoObjectKeys.source(id(10_000), id(1)) + " 1000",
                         "store.list MEDIA " + PhotoObjectKeys.variant(id(10_000), 1, VariantKind.FULL) + " 1000"),
-                world.listsAndClear());
+                world.listsAndClear().subList(0, 2), "then the safety stop reads its window before the copy goes (SV-396)");
         assertFalse(world.store.keys(Bucket.QUARANTINE).contains(lastSource));
         assertFalse(world.store.keys(Bucket.MEDIA).contains(lastCopy));
 
@@ -619,7 +619,7 @@ class ListingPhotoSweepServiceTest {
                     null, 3310, Duration.ofSeconds(30), ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5),
                     Duration.ofMinutes(2), Duration.ofMinutes(5));
             service = new ListingPhotoSweepService(photos, jobs, clients, settings, probed.probes,
-                    new TransactionTemplate(transactions), () -> now);
+                    new TransactionTemplate(transactions), new ListingPhotoOrphanGuard(photos, clients, false), () -> now);
         }
 
         private PhotoIntakeHealth health() {

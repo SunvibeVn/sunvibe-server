@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -16,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,11 +31,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import vn.sunvibe.PostgresContainerConfig;
+import vn.sunvibe.listing.core.application.service.ListingPhotoOrphanGuard;
 import vn.sunvibe.listing.core.application.service.ListingPhotoSweepService;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
 import vn.sunvibe.listing.core.application.shared.ListingPhotoProcessingSettings;
@@ -44,6 +49,7 @@ import vn.sunvibe.listing.core.application.shared.PhotoProcessingReadiness;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
@@ -183,13 +189,95 @@ class ListingPhotoSweepPostgresTest {
 		assertEquals(stays, keys(Bucket.MEDIA));
 	}
 
+	/** SV-396: a full store behind a database without its rows, as after a start on an empty or wrong one. */
+	@Test
+	void stepThree_noRowInTheDatabase_everyCopyStays_intakePaused() {
+		Set<String> copies = storedCopies(7, false);
+
+		sweep();
+
+		assertEquals(copies, keys(Bucket.MEDIA));
+		assertEquals(PhotoPauseReason.DELETION_OVERDUE, health.read().pauseReasonOrNull());
+	}
+
+	@Test
+	void stepThree_fewLeftOversAmongNamedCopies_onlyTheyGo() {
+		Set<String> named = storedCopies(7, true);
+		storedCopies(2, false);
+
+		sweep();
+
+		assertEquals(named, keys(Bucket.MEDIA));
+	}
+
+	/** An answer that does not come is not the answer "no row": the copies stay, and a later sweep decides. */
+	@Test
+	void stepThree_databaseGivesNoAnswer_everyCopyStays() {
+		Set<String> named = storedCopies(7, true);
+		Set<String> all = new HashSet<>(named);
+		all.addAll(storedCopies(1, false));
+		for (int failing = 1; failing <= 3; failing++) {
+			int[] left = {failing};
+			sweep(answering(() -> {
+				if (--left[0] == 0) {
+					throw new QueryTimeoutException("no answer");
+				}
+			}));
+			assertEquals(0, left[0], "read " + failing + " was asked");
+			assertEquals(all, keys(Bucket.MEDIA), "read " + failing + " gave no answer");
+		}
+
+		sweep();
+
+		assertEquals(named, keys(Bucket.MEDIA));
+	}
+
+	/** The real repository, with something to do before each read of the copies' rows. */
+	private ListingPhotoDomainRepository answering(Runnable beforeRead) {
+		return (ListingPhotoDomainRepository) Proxy.newProxyInstance(getClass().getClassLoader(),
+				new Class<?>[] {ListingPhotoDomainRepository.class}, (proxy, method, arguments) -> {
+					if (method.getName().equals("findVariantKeysOf")) {
+						beforeRead.run();
+					}
+					try {
+						return method.invoke(photos, arguments);
+					} catch (InvocationTargetException e) {
+						throw e.getCause();
+					}
+				});
+	}
+
+	/** The three copies of so many photos, 60 minutes old, with or without their rows. */
+	private Set<String> storedCopies(int count, boolean withRows) {
+		Set<String> stored = new HashSet<>();
+		for (int number = 0; number < count; number++) {
+			String photoId = ids.generateId();
+			if (withRows) {
+				photoId = insert(received(now.minus(Duration.ofMinutes(2)))).id();
+				String ready = photoId;
+				transactions.executeWithoutResult(status -> assertTrue(
+						photos.finishReady(ready, now, copies(1, VariantKind.values()))));
+			}
+			for (VariantKind kind : VariantKind.values()) {
+				String key = PhotoObjectKeys.variant(photoId, 1, kind);
+				stored(Bucket.MEDIA, key, now.minus(Duration.ofMinutes(60)));
+				stored.add(key);
+			}
+		}
+		return stored;
+	}
+
 	private void sweep() {
+		sweep(photos);
+	}
+
+	private void sweep(ListingPhotoDomainRepository photos) {
 		ListingPhotoProcessingSettings settings = new ListingPhotoProcessingSettings(false, ScannerKind.NONE, null, 3310,
 				Duration.ofSeconds(30), ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5), Duration.ofMinutes(2),
 				Duration.ofMinutes(5));
 		ListingPhotoClients clients = new ListingPhotoClients(store, null, null);
-		new ListingPhotoSweepService(photos, jobs, clients, settings, probesOver(clients), transactions, () -> now)
-				.sweep();
+		new ListingPhotoSweepService(photos, jobs, clients, settings, probesOver(clients), transactions,
+				new ListingPhotoOrphanGuard(photos, clients, false), () -> now).sweep();
 	}
 
 	/** Over the real health row, which {@link ListingPhotoHealthPostgresTest} sets for itself in this shared context. */

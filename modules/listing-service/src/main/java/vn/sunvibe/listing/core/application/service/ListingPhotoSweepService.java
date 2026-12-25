@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +44,8 @@ import java.util.function.Function;
  *
  * <p>It runs with the processing on or off, so switching that off leaves no source behind. Two instances may sweep at
  * once: every step is a guarded update or a delete that may find nothing. No transaction is open while the store is
- * asked. A key whose form is not that of a listing photo's is never touched.
+ * asked. A key whose form is not that of a listing photo's is never touched, and {@link ListingPhotoOrphanGuard} keeps the
+ * copies when so many have no row that the database is in doubt.
  *
  * <p>Around the steps it feeds the health of the intake (E06-S13 spec 5.5): the failures counted before, the probes
  * after, and what it saw itself. {@link PhotoHealthProbes} decides what that means and never throws.
@@ -54,10 +56,8 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
     private static final Logger log = LoggerFactory.getLogger(ListingPhotoSweepService.class);
 
     private static final int PHOTOS_PER_RUN = 500;
-    private static final int KEYS_PER_PAGE = 1_000;
+    private static final int KEYS_PER_PAGE = ListingPhotoOrphanGuard.KEYS_PER_PAGE;
     private static final int PAGES_PER_RUN = 10;
-    /** How far back the media step looks, so that its cost does not grow with the bucket. */
-    private static final Duration MEDIA_WINDOW = Duration.ofHours(48);
 
     private final ListingPhotoDomainRepository photos;
     private final ListingPhotoJobDomainRepository jobs;
@@ -66,6 +66,7 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
     private final PhotoHealthProbes probes;
     /** READ COMMITTED: each guarded update sees what a run has just committed. */
     private final TransactionTemplate transactions;
+    private final ListingPhotoOrphanGuard orphanGuard;
     private final InstantSource clock;
     /** The last key each paging step looked at, null at the beginning of its bucket; guarded by {@link #sweep()}. */
     private String sourcesAfterOrNull;
@@ -77,14 +78,16 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
     @Autowired
     public ListingPhotoSweepService(ListingPhotoDomainRepository photos, ListingPhotoJobDomainRepository jobs,
                                     ListingPhotoClients clients, ListingPhotoProcessingSettings settings,
-                                    PhotoHealthProbes probes, TransactionTemplate transactions) {
-        this(photos, jobs, clients, settings, probes, transactions, AppClock::currentUTC);
+                                    PhotoHealthProbes probes, TransactionTemplate transactions,
+                                    ListingPhotoOrphanGuard orphanGuard) {
+        this(photos, jobs, clients, settings, probes, transactions, orphanGuard, AppClock::currentUTC);
     }
 
     /** The clock is a seam of the tests; production uses {@link AppClock}. */
     public ListingPhotoSweepService(ListingPhotoDomainRepository photos, ListingPhotoJobDomainRepository jobs,
                                     ListingPhotoClients clients, ListingPhotoProcessingSettings settings,
-                                    PhotoHealthProbes probes, TransactionTemplate transactions, InstantSource clock) {
+                                    PhotoHealthProbes probes, TransactionTemplate transactions,
+                                    ListingPhotoOrphanGuard orphanGuard, InstantSource clock) {
         this.photos = photos;
         this.jobs = jobs;
         this.clients = clients;
@@ -92,6 +95,7 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
         this.probes = probes;
         this.transactions = new TransactionTemplate(transactions.getTransactionManager());
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.orphanGuard = orphanGuard;
         this.clock = clock;
     }
 
@@ -193,7 +197,7 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
                         sourcesOverdue.add();
                     }
                 }
-                sourcesAfterOrNull = lastKeyOrNull(listed);
+                sourcesAfterOrNull = ListingPhotoOrphanGuard.lastKeyOrNull(listed);
                 if (sourcesAfterOrNull == null) {
                     sourcesOverdue.endRound();
                     return;
@@ -201,34 +205,43 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
             }
         }
 
-        /** A photo's id starts with the time it was made, so the step begins at the first id of its window. */
+        /**
+         * A photo's id starts with the time it was made, so the step begins at the first id of its window. The copies are
+         * found first and deleted after (SV-396): a part of the round that breaks off deletes nothing and is read again.
+         */
         private void deleteUnnamedVariants() {
-            String windowStart = PhotoObjectKeys.firstIdOf(now.minus(MEDIA_WINDOW));
-            if (variantsAfterOrNull == null || variantsAfterOrNull.compareTo(windowStart) < 0) {
-                variantsAfterOrNull = windowStart;
+            String windowStart = PhotoObjectKeys.firstIdOf(now.minus(ListingPhotoOrphanGuard.MEDIA_WINDOW));
+            String after = variantsAfterOrNull == null || variantsAfterOrNull.compareTo(windowStart) < 0 ? windowStart
+                    : variantsAfterOrNull;
+            Map<String, StoredVariant> unnamed = new LinkedHashMap<>();
+            Set<String> overdue = new HashSet<>();
+            for (int page = 0; page < PAGES_PER_RUN && after != null; page++) {
+                ObjectPage listed = clients.store().list(Bucket.MEDIA, "", after, KEYS_PER_PAGE);
+                unnamed.putAll(orphanGuard.unnamed(ListingPhotoOrphanGuard.oldCopies(listed.objects(), now)));
+                overdue.addAll(oldKeys(listed, PhotoProcessingPolicy.VARIANT_OVERDUE_AGE, PhotoObjectKeys::variantOf)
+                        .keySet());
+                after = ListingPhotoOrphanGuard.lastKeyOrNull(listed);
             }
-            for (int page = 0; page < PAGES_PER_RUN; page++) {
-                ObjectPage listed = clients.store().list(Bucket.MEDIA, "", variantsAfterOrNull, KEYS_PER_PAGE);
-                Map<String, StoredVariant> old = oldKeys(listed, PhotoProcessingPolicy.ORPHAN_VARIANT_AGE,
-                        PhotoObjectKeys::variantOf);
-                Set<String> overdue = oldKeys(listed, PhotoProcessingPolicy.VARIANT_OVERDUE_AGE,
-                        PhotoObjectKeys::variantOf).keySet();
-                Set<StoredVariant> recorded = photos.findVariantKeysOf(
-                        old.values().stream().map(StoredVariant::photoId).distinct().toList());
-                old.forEach((key, variant) -> {
-                    if (recorded.contains(variant)) {
-                        return;
-                    }
-                    if (delete(Bucket.MEDIA, key)) {
-                        variantsDeleted++;
-                    } else if (overdue.contains(key)) {
-                        variantsOverdue.add();
-                    }
-                });
-                variantsAfterOrNull = lastKeyOrNull(listed);
-                if (variantsAfterOrNull == null) {
-                    variantsOverdue.endRound();
-                    return;
+            if (!unnamed.isEmpty()) {
+                deleteUnlessStopped(unnamed, overdue);
+            }
+            variantsAfterOrNull = after;
+            if (after == null) {
+                variantsOverdue.endRound();
+            }
+        }
+
+        /** Copies that the stop holds back count as overdue at once, so that the intake pauses. */
+        private void deleteUnlessStopped(Map<String, StoredVariant> unnamed, Set<String> overdue) {
+            boolean stopped = orphanGuard.stops(now);
+            // the look took its time: a copy whose row is back by now stays
+            for (String key : orphanGuard.unnamed(unnamed).keySet()) {
+                if (stopped) {
+                    variantsOverdue.add();
+                } else if (delete(Bucket.MEDIA, key)) {
+                    variantsDeleted++;
+                } else if (overdue.contains(key)) {
+                    variantsOverdue.add();
                 }
             }
         }
@@ -268,10 +281,5 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
                         variantsDeleted, deletesFailed);
             }
         }
-    }
-
-    /** Where the next page starts; null when this one was the last. */
-    private static String lastKeyOrNull(ObjectPage listed) {
-        return listed.truncated() && !listed.objects().isEmpty() ? listed.objects().getLast().key() : null;
     }
 }

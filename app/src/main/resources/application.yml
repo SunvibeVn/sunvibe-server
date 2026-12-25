@@ -374,6 +374,9 @@ app:
         # Only a clean sweep opens the photo intake, so the first one comes soon after the start.
         start-delay: 10s
         interval: 5m
+      # Turns off the stop that keeps the photo copies when most of them have no row (SV-396). For one start only, by an
+      # operator who knows that those rows are lost for good: scripts/ops/README.md section E1. A copy deleted is gone.
+      delete-orphans-force: false
   survey:
     command:
       # How many of the commands a person presses may be in progress at the same time for each user (SV-473), then 429;
