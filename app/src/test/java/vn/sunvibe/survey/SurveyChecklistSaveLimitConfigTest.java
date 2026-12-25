@@ -22,6 +22,7 @@ class SurveyChecklistSaveLimitConfigTest {
 	private static final String LOCK_WAIT = "app.command.lock-wait";
 	private static final String BOUND = "app.command.bound";
 	private static final String COMMANDS = "app.survey.command.in-progress";
+	private static final String PHOTO_STARTS = "app.survey.media.starts-in-progress";
 
 	@Test
 	void application_theLimitsOfTheSurveyCommands() throws IOException {
@@ -30,6 +31,7 @@ class SurveyChecklistSaveLimitConfigTest {
 		assertEquals("3s", String.valueOf(read("application.yml", LOCK_WAIT)));
 		assertEquals("10s", String.valueOf(read("application.yml", BOUND)));
 		assertEquals("6", String.valueOf(read("application.yml", COMMANDS)));
+		assertEquals("3", String.valueOf(read("application.yml", PHOTO_STARTS)));
 	}
 
 	@ParameterizedTest
@@ -40,6 +42,7 @@ class SurveyChecklistSaveLimitConfigTest {
 		assertNull(read(file, LOCK_WAIT));
 		assertNull(read(file, BOUND));
 		assertNull(read(file, COMMANDS));
+		assertNull(read(file, PHOTO_STARTS));
 	}
 
 	private static Object read(String file, String key) throws IOException {

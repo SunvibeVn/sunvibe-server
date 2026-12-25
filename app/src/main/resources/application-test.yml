@@ -60,6 +60,9 @@ app:
     checklist:
       # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
       saves-per-minute: 100000
+    media:
+      # As for the commands above
+      starts-in-progress: 100000
   listing:
     # The anonymous listing read is on for the test suite (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7).

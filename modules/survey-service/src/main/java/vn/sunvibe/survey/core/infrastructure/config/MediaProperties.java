@@ -42,6 +42,8 @@ public class MediaProperties {
     private final Reads reads = new Reads();
     private final Budgets budgets = new Budgets();
     private final Bodies bodies = new Bodies();
+    /** Photo records and starts of uploads of one user in progress on this instance (SV-473). */
+    private int startsInProgress = 3;
     private final Housekeeping housekeeping = new Housekeeping();
     /** survey-media spec 5.1: the operator sets it for one start after a database restore (the restore runbook). */
     private boolean reconcileAfterRestore = false;

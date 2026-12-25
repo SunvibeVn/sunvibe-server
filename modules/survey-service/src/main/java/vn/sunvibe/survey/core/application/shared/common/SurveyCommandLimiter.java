@@ -10,7 +10,8 @@ import java.util.function.Supplier;
 /**
  * The commands of each user that are in progress at the same time (SV-473), all those a person presses together: each of
  * them may hold a database connection for as long as a command may last. The group saves of a checklist have
- * a limit of their own; photo uploads are not counted. In memory: each instance counts for itself (SV-017).
+ * a limit of their own, and so have the starts of photo uploads ({@code MediaStartLimiter}). In memory: each instance
+ * counts for itself (SV-017).
  */
 @Component
 public class SurveyCommandLimiter {

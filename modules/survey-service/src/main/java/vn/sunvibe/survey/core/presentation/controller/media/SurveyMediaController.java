@@ -154,8 +154,8 @@ public class SurveyMediaController {
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "MEDIA_SERVER_BUSY (with Retry-After): another "
-                    + "change holds what this one needs; MEDIA_INTAKE_PAUSED: uploads are paused for a moment. "
-                    + "Send the same request again later",
+                    + "change holds what this one needs, or the caller has too many in progress; "
+                    + "MEDIA_INTAKE_PAUSED: uploads are paused for a moment. Send the same request again later",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait, on MEDIA_SERVER_BUSY",
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

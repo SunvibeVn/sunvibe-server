@@ -465,8 +465,8 @@ class SurveyMediaContentServiceTest {
         String id = created();
         h.spool.failReceive = true;
         ByteArrayInputStream sent = new ByteArrayInputStream(BYTES);
-        SurveyMediaContentService late = new SurveyMediaContentService(h.commands, h.bodySlots, h.store, h.spool,
-                h.probes, () -> h.clock.now().plus(SurveyMediaContentService.BODY_DEADLINE));
+        SurveyMediaContentService late = new SurveyMediaContentService(h.commands, h.starts, h.bodySlots, h.store,
+                h.spool, h.probes, () -> h.clock.now().plus(SurveyMediaContentService.BODY_DEADLINE));
 
         assertThrows(MediaStoreUnavailableException.class, () -> late.upload(ChecklistServiceHarness.own(SALE_A), false,
                 command(id), new ContentBody(sent)));

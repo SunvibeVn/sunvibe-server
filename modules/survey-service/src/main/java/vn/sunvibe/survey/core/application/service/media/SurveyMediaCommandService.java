@@ -29,6 +29,7 @@ import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaContentHeaders.ContentHeaders;
+import vn.sunvibe.survey.core.application.shared.media.MediaStartLimiter;
 import vn.sunvibe.survey.core.application.shared.media.MediaInputs;
 import vn.sunvibe.survey.core.application.shared.media.MediaInputs.CreateInput;
 import vn.sunvibe.survey.core.application.usecase.media.SurveyMediaCommandUseCase;
@@ -59,11 +60,13 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     private final MediaHoldSteps holds;
     private final IntakeGate intakeGate;
     private final SurveyCommandLimiter limiter;
+    private final MediaStartLimiter starts;
     private final CommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyMediaCommandService(MediaUploadSteps uploads, MediaRemovalSteps removals, MediaHoldSteps holds,
                                      IntakeGate intakeGate, SurveyCommandLimiter limiter,
+                                     MediaStartLimiter starts,
                                      CommandTransaction transaction,
                                      PlatformTransactionManager transactionManager) {
         this.uploads = uploads;
@@ -71,13 +74,15 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
         this.holds = holds;
         this.intakeGate = intakeGate;
         this.limiter = limiter;
+        this.starts = starts;
         this.transaction = transaction;
         this.answerTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction.setReadOnly(true);
     }
 
     /**
-     * Create order (spec 5.4): (1) body, before any lookup → (2) 404 checklist or lead not visible → (3) 403 not the
+     * Create order (spec 5.4): (1) body, before any lookup → 503 the caller has too many starts in
+     * progress (SV-473) → (2) 404 checklist or lead not visible → (3) 403 not the
      * assignee → (4) 409 read-only → (5) 422 ineligible → (6) 409 takeover required → (7) replay → (8) 409 uploads off
      * → (9) 503 intake paused → (10) 400 placement against the current G1 → (11) 429 hourly records, bytes and
      * expensive outcomes → (12) 409 content identity (A-16) → (13) 409 selected or pending limit. Locks: lead and
@@ -87,6 +92,10 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     @Override
     public MediaCreateResult create(SurveyViewer viewer, boolean viewerCanHold, CreateMediaCommand command) {
         CreateInput input = MediaInputs.create(command);
+        return starts.run(viewer.userId(), () -> create(viewer, viewerCanHold, input));
+    }
+
+    private MediaCreateResult create(SurveyViewer viewer, boolean viewerCanHold, CreateInput input) {
         try {
             return inUpload("photo record", () -> uploads.createInTransaction(viewer, viewerCanHold, input));
         } catch (MediaIntakePausedException e) {
