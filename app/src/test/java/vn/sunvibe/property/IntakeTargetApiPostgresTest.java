@@ -593,7 +593,7 @@ class IntakeTargetApiPostgresTest extends IntakeApiTestBase {
 
 		JsonNode preview = previewOk(ready.leadId());
 
-		assertEquals(Set.of("previewHash", "owner", "property", "units", "source", "termsReference", "notCarried", "warnings"),
+		assertEquals(Set.of("previewHash", "owner", "landlord", "property", "units", "source", "termsReference", "notCarried", "warnings"),
 				Set.copyOf(AcquisitionApiTestSupport.fieldNames(preview)));
 		assertEquals(64, preview.path("previewHash").asString().length());
 		assertEquals("Whole house, " + WARD_NAME, preview.path("property").path("title").asString());

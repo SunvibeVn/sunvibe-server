@@ -520,6 +520,10 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		Passed second = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", unique("Context Two Waiting"), "A1");
 		selected(lead, second.spaceIds());
 		assertNotEquals(completedRow, intakeId(lead));
+		// No command leaves two of them waiting any more: the selection ended the one on the result, as
+		// PaperTargetApiPostgresTest.newSelection_endsEvidenceWaitingOnTheResult shows. Rows from before that rule can still
+		// hold both, so the read has to order them.
+		jdbc.update("update inventory_owner_proofs set voided_at = null where id = ?", onCompleted);
 		String onCurrent = paperOwners().waiting(intakeId(lead), record);
 		jdbc.update("update inventory_owner_proofs set recorded_at = recorded_at - interval '1 day' where id = ?", onCurrent);
 
