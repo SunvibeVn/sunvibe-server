@@ -7,6 +7,8 @@ import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.exception.LandlordRecordMovedException;
 import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
+import vn.sunvibe.property.core.domain.model.party.ContactCheck;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
@@ -19,19 +21,24 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * Which landlord record evidence belongs to, and when a record that nobody uses ends (property-create paper-owner spec 4.2,
- * 4.5). It runs in its caller's transaction, under the locks of the lead, the intake and the number. Records are locked in id
+ * Which landlord record evidence belongs to, what a check changes on it, and when a record that nobody uses ends
+ * (property-create paper-owner spec 4.2, 4.4, 4.5). It runs in its caller's transaction, under the locks of the lead and the
+ * intake, and of the number for a command that writes one. Records are locked in id
  * order, and whatever a choice rests on is read again under those locks.
  */
 @Component
 @RequiredArgsConstructor
 public class LandlordRecordSteps {
 
+    private final LandlordRecordChecks checks;
     private final LandlordPartyDomainRepository parties;
     private final OwnerProofDomainRepository proofs;
     private final LandlordLockPort locks;
@@ -82,11 +89,51 @@ public class LandlordRecordSteps {
      */
     void discardUnused(Collection<String> touchedPartyIds, String leadId, String actorUserId, Instant now) {
         for (LandlordParty party : lock(touchedPartyIds, null).values()) {
-            if (party.getDiscardedAt() == null && !used(party) && !proofs.inForceNames(party.getId().getValue(), null)) {
+            if (party.getDiscardedAt() == null && !checks.used(party) && !proofs.inForceNames(party.getId().getValue(), null)) {
                 parties.update(party.discarded(now));
                 record(party.getId(), LandlordPartyHistoryType.DISCARDED, leadId, actorUserId, now);
             }
         }
+    }
+
+    /** The record under its lock, as it is then. */
+    Optional<LandlordParty> lock(LandlordPartyId id) {
+        return lock(Set.of(), id).values().stream().findFirst();
+    }
+
+    /**
+     * Evidence of this locked record is being accepted (spec 4.4). It comes before the evidence itself changes: whether the
+     * record was in use is asked without this acceptance, and the typed name goes with it.
+     */
+    void accept(LandlordParty party, OwnerProof waiting, String basis, ContactCheck check, String userId, Instant now) {
+        PaperEvidence evidence = waiting.evidenceOrNull();
+        store(party, party.verified(evidence.nameOnDocumentOrNull(), evidence.recordedByUserId(), checks.used(party), now));
+        recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTED, waiting, basis, check, userId, now);
+    }
+
+    /** An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now. */
+    void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
+        Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        String id = party.getId().getValue();
+        store(party, party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null), proofs.acceptanceCounts(id), now));
+        recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTANCE_CANCELLED, cancelled, basis, null, userId, now);
+    }
+
+    /**
+     * A record on which nothing changes keeps its version, so one call may serve two homes; a cancellation after which nobody
+     * uses it is the exception ({@link LandlordParty#verificationReadAgain}).
+     */
+    private void store(LandlordParty before, LandlordParty after) {
+        if (after != before) {
+            parties.update(after);
+        }
+    }
+
+    private void recordCheck(LandlordPartyId id, LandlordPartyHistoryType type, OwnerProof evidence, String basis,
+                             ContactCheck checkOrNull, String userId, Instant now) {
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, userId,
+                evidence.getBinding().leadId(), evidence.getId(), basis, checkOrNull, null, now));
     }
 
     private LandlordParty correct(LandlordParty mine, String fullName, String phone, String userId, String leadId, Instant now) {
@@ -112,17 +159,8 @@ public class LandlordRecordSteps {
     }
 
     private boolean ofThisEvidenceOnly(LandlordParty party, OwnerProof evidence) {
-        return party != null && party.getDiscardedAt() == null && !used(party)
+        return party != null && party.getDiscardedAt() == null && !checks.used(party)
                 && !proofs.inForceNames(party.getId().getValue(), evidence.getId());
-    }
-
-    /**
-     * Verified, or named by an acceptance that was not cancelled (spec 4.1). A record that waits for a recheck counts as used
-     * too: its pending contact has to end first.
-     */
-    private boolean used(LandlordParty party) {
-        return party.getCheckedAt() != null || party.getRecheckSince() != null
-                || proofs.acceptanceCounts(party.getId().getValue());
     }
 
     /** Each of these records as it is once its lock is held, in the order of the ids; an unknown id is left out. */

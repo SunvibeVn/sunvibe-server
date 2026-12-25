@@ -47,6 +47,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyState;
 import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
+import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 import vn.sunvibe.property.core.domain.model.party.LeadSender;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalChannel;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalInformant;
@@ -175,6 +176,55 @@ class LandlordPartyRepositoryPostgresTest {
 		run(() -> List.of(second, first, earlier).forEach(parties::recordHistory));
 
 		assertEquals(List.of(earlier, first, second), tx(() -> parties.findHistory(party)));
+	}
+
+	private void recorded(LandlordPartyHistoryType type, LandlordPartyId party, String leadId, Instant at, LeadSender senderOrNull) {
+		ContactCheck check = senderOrNull == null ? null
+				: new ContactCheck(at, CheckMethod.IN_PERSON, Set.of(), senderOrNull, "v1");
+		run(() -> parties.recordHistory(new LandlordPartyHistoryEntry((long) SEQUENCE.incrementAndGet(), party, type, CREATOR, leadId,
+				null, "Called back", check, null, at)));
+	}
+
+	private LeadPhoneMarks marks(String leadId) {
+		return tx(() -> parties.leadPhoneMarks(leadId));
+	}
+
+	/** Each record drops and takes back for itself: one that took the number back says nothing about another. */
+	@Test
+	void leadPhoneMarks_droppedThenRestored() {
+		String lead = id("LEAD");
+		LandlordPartyId first = inserted(phone()).getId();
+		LandlordPartyId second = inserted(phone()).getId();
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_DROPPED, first, id("LEAD"), NOW, null);
+		assertEquals(new LeadPhoneMarks(false, false), marks(lead));
+
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_DROPPED, first, lead, NOW, null);
+		assertEquals(new LeadPhoneMarks(false, true), marks(lead));
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, second, lead, NOW.plusSeconds(1), null);
+		assertEquals(new LeadPhoneMarks(false, true), marks(lead));
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, first, lead, NOW, null);
+		assertEquals(new LeadPhoneMarks(false, false), marks(lead), "of one moment, the later id is the newer one");
+
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_DROPPED, second, lead, NOW.plusSeconds(2), null);
+		assertEquals(new LeadPhoneMarks(false, true), marks(lead));
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, second, lead, NOW.plusSeconds(3), null);
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_DROPPED, first, lead, NOW.plusSeconds(4), null);
+		assertEquals(new LeadPhoneMarks(false, true), marks(lead));
+	}
+
+	/** Staff sent the lead: as a check of the contact heard it, or as the checker recorded it alone (PL-16). */
+	@Test
+	void leadPhoneMarks_staffInTheHistory() {
+		LandlordPartyId party = inserted(phone()).getId();
+		String kept = id("LEAD");
+		recorded(LandlordPartyHistoryType.CONTACT_KEPT, party, kept, NOW, LeadSender.OTHER_NOT_STAFF);
+		assertEquals(new LeadPhoneMarks(false, false), marks(kept));
+		recorded(LandlordPartyHistoryType.CONTACT_KEPT, party, kept, NOW, LeadSender.STAFF);
+		assertEquals(new LeadPhoneMarks(true, false), marks(kept));
+
+		String alone = id("LEAD");
+		recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, alone, NOW, null);
+		assertEquals(new LeadPhoneMarks(true, false), marks(alone));
 	}
 
 	// ==================== one live record per phone ====================

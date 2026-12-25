@@ -124,6 +124,34 @@ class OwnerCheckApiPostgresTest extends IntakeApiTestBase {
 		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", context(manager, lead));
 	}
 
+	/** A SALE_LEADER who has not worked the lead is a checker of an account's confirmation. */
+	@Test
+	void accountCheck_bySaleLeader_ok() throws Exception {
+		Passed passed = confirmedHouse(owner());
+		TestUser independent = boss();
+
+		assertEquals(proofIdOf(passed.leadId()), contextOk(independent, passed.leadId()).path("proofId").asString());
+		started(independent, passed.leadId());
+	}
+
+	/** For an account only the visit behind the current survey counts, not that of a survey the lead stood on before. */
+	@Test
+	void accountCheck_ofALeadWithTwoSurveys_readsTheCurrentOne() throws Exception {
+		TestUser visitorOfTheFirst = boss();
+		Passed first = house(unique("Two Surveys"));
+		assertEquals(1, jdbc.update("update survey_checklist_submissions set visit_performed_by = ? where checklist_id = ?",
+				visitorOfTheFirst.userId(), first.checklistId()));
+		selected(first.leadId(), first.spaceIds());
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", context(visitorOfTheFirst, first.leadId()));
+
+		fixture.requalify(leader, first.checklistId(), "OTHER");
+		Passed second = fixture.revisit(leader, sale, first.leadId(), "WHOLE", "HOUSE", unique("Two Surveys"), "A1");
+		proved(second, owner());
+
+		contextOk(visitorOfTheFirst, first.leadId());
+		started(visitorOfTheFirst, first.leadId());
+	}
+
 	@Test
 	void context_assignee_403() throws Exception {
 		TestUser assignee = boss();

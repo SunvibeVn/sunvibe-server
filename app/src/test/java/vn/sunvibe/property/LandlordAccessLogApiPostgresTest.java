@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 
@@ -54,6 +55,57 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(404, landlord(otherSale, lead).status());
 		blockOk(sale, lead);
 		assertEquals(4, rows(lead, "LANDLORD_READ").size(), "a refused read and the block write none");
+	}
+
+	private void assertOneRow(TestUser reader, String leadId, Object record, String action) {
+		assertEquals(List.of(new TreeMap<>(Map.of("user_id", reader.userId(), "intake_id", intakeId(leadId), "party_id", record))),
+				rows(leadId, action).stream().map(TreeMap::new).toList());
+	}
+
+	/** Each read of the context, with the record it showed, and nothing else. */
+	@Test
+	void context_oneRowWithTheRecord() throws Exception {
+		String lead = selectedHouse("Log Context").leadId();
+		recorded(lead, NAME, recordPhone());
+
+		checkContextOk(manager, lead);
+
+		assertOneRow(manager, lead, partyOf(lead), READ);
+		checkContextOk(manager, lead);
+		assertEquals(2, rows(lead, READ).size());
+		assertEquals(0, rows(lead, "LANDLORD_READ").size());
+	}
+
+	/** A manager reads the record of accepted evidence, which is not that of what waits by now. */
+	@Test
+	void managerRead_oneRowWithTheRecord() throws Exception {
+		String lead = selectedHouse("Log Manager").leadId();
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(7200));
+		paperOwners().withdraw(proof, Instant.now());
+		recorded(lead, NAME, recordPhone());
+
+		landlordOk(manager, lead);
+
+		assertOneRow(manager, lead, record, "LANDLORD_READ");
+	}
+
+	/** Somebody who may not check tries one path after the other: one row, whatever they tried. */
+	@Test
+	void deniedCheck_oneRowPerHour() throws Exception {
+		String lead = selectedHouse("Log Denied").leadId();
+		recorded(lead, NAME, recordPhone());
+		TestUser worker = staff("Log Worker", "SALES_MANAGER");
+		workedOn(lead, worker);
+
+		for (CheckCall path : checkPaths().values()) {
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", path.send(worker, lead, proofInForce(lead)));
+		}
+
+		assertOneRow(worker, lead, partyOf(lead), DENIED);
+		jdbc.update("update inventory_access_logs set accessed_at = accessed_at - interval '61 minutes' where lead_id = ?", lead);
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", checkContext(worker, lead));
+		assertEquals(2, rows(lead, DENIED).size());
 	}
 
 	/** The attempt is stored before anything about the number is asked, so it cannot say more. */

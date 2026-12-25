@@ -34,6 +34,8 @@ public interface InventoryIntakeJpaRepository extends JpaRepository<InventoryInt
 
     List<InventoryIntakeEntity> findByWardCodeAndStatusNotIn(String wardCode, Collection<IntakeStatus> statuses);
 
+    boolean existsByProofIdAndStatus(String proofId, IntakeStatus status);
+
     @Query("select coalesce(max(i.intakeNo), 0) + 1 from InventoryIntakeEntity i where i.leadId = :leadId")
     int nextIntakeNo(@Param("leadId") String leadId);
 }
