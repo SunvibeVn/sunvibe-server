@@ -4,12 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -169,6 +171,38 @@ class SurveyMediaContentServiceTest {
         assertEquals("expensive", refused.getField());
         assertFalse(body.touched());
         assertFalse(h.journal.contains("slot:take"), h.journal.toString());
+    }
+
+    // ==================== the starts in progress, at once (SV-473) ====================
+
+    @Test
+    void tooManyStartsOfTheUser_503Busy_beforeTheSlots_atOnce() {
+        String id = created();
+        h.journal.clear();
+        ContentBody body = body(BYTES);
+
+        MediaServerBusyException refused = h.starts.run(SALE_A, () -> assertThrows(MediaServerBusyException.class,
+                () -> upload(command(id), body)));
+
+        assertEquals(2, refused.getRetryAfterSeconds());
+        assertFalse(body.touched());
+        assertEquals(List.of(), h.journal);
+    }
+
+    /** A slow body has a body slot and no start, so the user goes on with other photos meanwhile. */
+    @Test
+    void start_endsBeforeTheBodyIsRead() {
+        List<String> begunWhileReading = new ArrayList<>();
+        ByteArrayInputStream sent = new ByteArrayInputStream(BYTES) {
+            @Override
+            public synchronized int read(byte[] into, int from, int length) {
+                begunWhileReading.add(h.starts.run(SALE_A, () -> "another start"));
+                return super.read(into, from, length);
+            }
+        };
+
+        assertEquals(MediaStatus.PROCESSING, upload(command(created()), new ContentBody(sent)).media().status());
+        assertFalse(begunWhileReading.isEmpty());
     }
 
     // ==================== (4) body slots, at once ====================
@@ -464,8 +498,8 @@ class SurveyMediaContentServiceTest {
         String id = created();
         h.spool.failReceive = true;
         ByteArrayInputStream sent = new ByteArrayInputStream(BYTES);
-        SurveyMediaContentService late = new SurveyMediaContentService(h.commands, h.bodySlots, h.store, h.spool,
-                h.probes, () -> h.clock.now().plus(SurveyMediaContentService.BODY_DEADLINE));
+        SurveyMediaContentService late = new SurveyMediaContentService(h.commands, h.starts, h.bodySlots, h.store,
+                h.spool, h.probes, () -> h.clock.now().plus(SurveyMediaContentService.BODY_DEADLINE));
 
         assertThrows(MediaStoreUnavailableException.class, () -> late.upload(ChecklistServiceHarness.own(SALE_A), false,
                 command(id), new ContentBody(sent)));
@@ -486,6 +520,28 @@ class SurveyMediaContentServiceTest {
     }
 
     // ==================== commit ====================
+
+    /** SV-474: the photo is stored and names its file, although the server only hears that the connection is gone. */
+    @Test
+    void commit_answerLost_keepsTheFile_andTheSameFileAgainIsAReplay() {
+        String id = created();
+        SurveyMediaId photo = SurveyMediaId.of(id);
+        RuntimeException lost = new IllegalStateException("the connection is gone");
+        h.transactions.afterCommit = () -> {
+            if (h.media.stored(photo).orElseThrow().getStatus() == MediaStatus.PROCESSING) {
+                h.transactions.afterCommit = () -> { };
+                throw lost;
+            }
+        };
+
+        assertSame(lost, assertThrows(RuntimeException.class, () -> upload(command(id), body(BYTES))));
+
+        SurveyMedia stored = h.media.stored(photo).orElseThrow();
+        assertEquals(MediaStatus.PROCESSING, stored.getStatus());
+        assertTrue(h.store.objects.containsKey("QUARANTINE:" + stored.getSourceStorageKey()), "its file is still there");
+        assertNull(upload(command(id), body(BYTES)).historyEntryOrNull());
+        assertEquals(1, h.store.objects.size());
+    }
 
     @Test
     void commit_processingJobHistoryAndSetVersion_inTheLockOrder() {

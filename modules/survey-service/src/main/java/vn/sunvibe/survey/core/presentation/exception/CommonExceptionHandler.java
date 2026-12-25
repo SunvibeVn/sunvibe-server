@@ -20,8 +20,9 @@ import tools.jackson.databind.exc.PropertyBindingException;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
-import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
+import vn.sunvibe.survey.core.application.exception.common.SurveyCommandLimitException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyLeadNotFoundException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyNotAllowedException;
@@ -179,10 +180,17 @@ final class CommonExceptionHandler {
     }
 
     /** SV-461: a row the command needs is held by another change; no entry, for the whole request may be sent again. */
-    static ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(SurveyChangeInProgressException e) {
+    static ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(ChangeInProgressException e) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
                 .body(ErrorResponse.of(ErrorCode.CHANGE_IN_PROGRESS, e.getMessage(), List.of()));
+    }
+
+    /** SV-473: too many commands of the caller at the same time; no entry, for the whole request may be sent again. */
+    static ResponseEntity<ErrorResponse<ValidationError>> handleCommandLimit(SurveyCommandLimitException e) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(ErrorCode.RATE_LIMITED, e.getMessage(), List.of()));
     }
 
     /** A stale version; on a checklist version (survey-checklist spec 7.3) the message says the checklist changed. */

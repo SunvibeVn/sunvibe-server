@@ -5,7 +5,6 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.acquisition.core.application.command.AddLeadNoteCommand;
 import vn.sunvibe.acquisition.core.application.command.AssignLeadCommand;
 import vn.sunvibe.acquisition.core.application.command.AssignLeadsCommand;
@@ -50,6 +49,8 @@ import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadIntentChangeDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -89,7 +90,6 @@ import java.util.Optional;
  * makes them wait for a running decision or submit (survey-checklist submission spec 4.8, 5.4).
  */
 @Service
-@Transactional
 public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
 
     /** How long the key of a note replays it; the clean-up deletes older keys. */
@@ -104,6 +104,8 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
     private final OwnerLeadIntentChangeDomainRepository intentChanges;
     private final NoteIdempotencyKeyDomainRepository noteKeys;
     private final IntakeLockPort locks;
+    private final CommandTransaction transaction;
+    private final LockWaitPort lockWaits;
     private final StaffNames staffNames;
     private final IdGenerator<Long> idGenerator;
 
@@ -112,6 +114,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
                                    LeadVisibility visibility, LeadAssigneeDirectoryPort assigneeDirectory,
                                    LeadSurveyPort surveys, OwnerLeadIntentChangeDomainRepository intentChanges,
                                    NoteIdempotencyKeyDomainRepository noteKeys, IntakeLockPort locks,
+                                   CommandTransaction transaction, LockWaitPort lockWaits,
                                    @Qualifier("Snowflake") IdGenerator<Long> idGenerator) {
         this.leads = leads;
         this.activities = activities;
@@ -122,12 +125,18 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
         this.intentChanges = intentChanges;
         this.noteKeys = noteKeys;
         this.locks = locks;
+        this.transaction = transaction;
+        this.lockWaits = lockWaits;
         this.staffNames = new StaffNames(assigneeDirectory);
         this.idGenerator = idGenerator;
     }
 
     @Override
     public OwnerLeadSummary assign(LeadViewer viewer, AssignLeadCommand command) {
+        return transaction.run("lead assignment", () -> assignInTransaction(viewer, command));
+    }
+
+    private OwnerLeadSummary assignInTransaction(LeadViewer viewer, AssignLeadCommand command) {
         OwnerLead.checkAssignValues(command.assigneeUserId(), command.note());
         OwnerLead lead = visibility.requireVisible(viewer, command.leadId());
         requireVersion(lead, command.expectedVersion());
@@ -147,6 +156,10 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
 
     @Override
     public AssignLeadsResult assignLeads(LeadViewer viewer, AssignLeadsCommand command) {
+        return transaction.run("lead bulk assignment", () -> assignLeadsInTransaction(viewer, command));
+    }
+
+    private AssignLeadsResult assignLeadsInTransaction(LeadViewer viewer, AssignLeadsCommand command) {
         OwnerLead.checkAssignValues(command.assigneeUserId(), command.note());
         // acquisition-owner-lead-bulk-assign BR-9: the assignee is checked once for the whole action, before any lead
         // is read, also when every lead already belongs to them
@@ -160,6 +173,8 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
                 .toList();
         Map<String, AssignLeadsResult.Outcome> decided = new HashMap<>();
         for (AssignLeadsCommand.LeadInput item : lockOrder) {
+            // The waits for the leads before this one have used some of the time the command has
+            lockWaits.boundWait();
             decided.put(item.leadId(), assignOne(viewer, item, command.assigneeUserId(), command.note()));
         }
         return new AssignLeadsResult(command.leads().stream()
@@ -212,6 +227,10 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
 
     @Override
     public OwnerLeadSummary changeStatus(LeadViewer viewer, ChangeLeadStatusCommand command) {
+        return transaction.run("lead status change", () -> changeStatusInTransaction(viewer, command));
+    }
+
+    private OwnerLeadSummary changeStatusInTransaction(LeadViewer viewer, ChangeLeadStatusCommand command) {
         String duplicateOfText = command.duplicateOfLeadId() == null || command.duplicateOfLeadId().isBlank()
                 ? null : command.duplicateOfLeadId();
         OwnerLead.checkStatusChangeValues(command.toStatus(), command.reason(), duplicateOfText != null,
@@ -259,6 +278,10 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
      */
     @Override
     public OwnerLeadSummary changeIntent(LeadViewer viewer, ChangeLeadIntentCommand command) {
+        return transaction.run("lead requirement change", () -> changeIntentInTransaction(viewer, command));
+    }
+
+    private OwnerLeadSummary changeIntentInTransaction(LeadViewer viewer, ChangeLeadIntentCommand command) {
         OwnerLead.checkIntentChangeValues(command.newIntent(), command.askingPrice(), command.reason(),
                 command.basis());
         String reason = OwnerLead.requireReason(command.reason());
@@ -285,8 +308,11 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
     // READ COMMITTED is stated because the key needs it: a request that waited for the lock must then see what the
     // holder committed
     @Override
-    @Transactional(isolation = Isolation.READ_COMMITTED)
     public LeadNoteResult addNote(LeadViewer viewer, AddLeadNoteCommand command) {
+        return transaction.run("lead note", Isolation.READ_COMMITTED, () -> addNoteInTransaction(viewer, command));
+    }
+
+    private LeadNoteResult addNoteInTransaction(LeadViewer viewer, AddLeadNoteCommand command) {
         OwnerLead.checkNoteValues(command.note(), command.nextActionAt(), command.completedNextActionAt());
         String key = command.idempotencyKey();
         if (key != null) {

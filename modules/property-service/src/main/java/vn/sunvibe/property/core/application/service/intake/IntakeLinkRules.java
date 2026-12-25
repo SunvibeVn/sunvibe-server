@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSource;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
@@ -27,7 +28,7 @@ import java.util.stream.Stream;
 
 /**
  * The checks of a link, in the order of property-create intake spec 4.7, with one answer for unknown and foreign, so nobody learns
- * of a property that is not the account's. The target runs them, and completion runs them again.
+ * of a property that is not the owner's. The target runs them, and completion runs them again.
  */
 @Component
 @RequiredArgsConstructor
@@ -39,7 +40,7 @@ public class IntakeLinkRules {
 
     public void require(IntakeState state, InventoryIntake row, IntakeSource source, String propertyId,
                         List<SpaceUnitMapping> mappings) {
-        String owner = state.proofOrNull().getUserId();
+        OwnerRef owner = state.proofOrNull().owner();
         PropertyFacts property = inventory.property(propertyId).filter(found -> inventory.ownsNow(found.id(), owner))
                 .orElseThrow(IntakeLinkRules::invalid);
         requireSameWardAndType(property, source);

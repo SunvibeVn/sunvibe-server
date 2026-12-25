@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.domain.model.ownership;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 
 import java.time.Instant;
@@ -24,6 +25,7 @@ class PropertyOwnershipTest {
     private static final String USER_ID = "01OWNER0000000000000000000";
     /** A 36-character owner id from older data (property-units E-3): it must be accepted and kept as is. */
     private static final String LEGACY_USER_ID = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+    private static final LandlordPartyId PARTY_ID = LandlordPartyId.of("01PARTY0000000000000000000");
     private static final LocalDate VALID_FROM = LocalDate.of(2026, 3, 15);
     private static final Instant CREATED_AT = Instant.parse("2026-10-16T08:00:00Z");
 
@@ -64,6 +66,45 @@ class PropertyOwnershipTest {
                         () -> PropertyOwnership.createUnverifiedOwner(PROPERTY_ID, "   ", VALID_FROM)),
                 () -> assertThrows(IllegalArgumentException.class,
                         () -> PropertyOwnership.createUnverifiedOwner(PROPERTY_ID, "", VALID_FROM)));
+    }
+
+    /** property-create paper-owner spec 4.3: the home of a landlord without an account names the record, and no user. */
+    @Test
+    void createVerifiedOwner_values() {
+        PropertyOwnership ownership = PropertyOwnership.createVerifiedOwner(PROPERTY_ID, PARTY_ID, VALID_FROM);
+
+        assertEquals(OwnershipRelationType.OWNER, ownership.getRelationType());
+        assertEquals(OwnershipVerificationState.VERIFIED, ownership.getVerificationState());
+        assertEquals(VALID_FROM, ownership.getValidFrom());
+        assertNull(ownership.getValidTo());
+        assertEquals(PROPERTY_ID, ownership.getPropertyId());
+        assertEquals(PARTY_ID, ownership.getPartyIdOrNull());
+        assertNull(ownership.getUserId());
+        assertTrue(ownership.getId().getValue().matches(ULID));
+        assertNotNull(ownership.getCreatedAt());
+    }
+
+    @Test
+    void createVerifiedOwner_withoutRecord_throws() {
+        assertThrows(IllegalArgumentException.class,
+                () -> PropertyOwnership.createVerifiedOwner(PROPERTY_ID, null, VALID_FROM));
+    }
+
+    @Test
+    void load_userAndRecord_throws() {
+        assertThrows(IllegalArgumentException.class, () -> loadOf(USER_ID, PARTY_ID));
+    }
+
+    @Test
+    void load_neitherUserNorRecord_throws() {
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> loadOf(null, null)),
+                () -> assertThrows(IllegalArgumentException.class, () -> loadOf(" ", null)));
+    }
+
+    @Test
+    void load_blankUserBesideRecord_throws() {
+        assertThrows(IllegalArgumentException.class, () -> loadOf("", PARTY_ID));
     }
 
     /** property-units BR-9: valid_to is empty or not before valid_from. */
@@ -149,6 +190,11 @@ class PropertyOwnershipTest {
         assertNotEquals(first, PropertyOwnershipId.of("01J9ZK3Q7M8N2P4R6T8V0WXYZ2"));
         assertEquals("01J9ZK3Q7M8N2P4R6T8V0WXYZ1", first.getValue());
         assertEquals("01J9ZK3Q7M8N2P4R6T8V0WXYZ1", first.toString());
+    }
+
+    private static PropertyOwnership loadOf(String userIdOrNull, LandlordPartyId partyIdOrNull) {
+        return PropertyOwnership.load(PropertyOwnershipId.generate(), PROPERTY_ID, userIdOrNull, partyIdOrNull,
+                OwnershipRelationType.OWNER, OwnershipVerificationState.VERIFIED, VALID_FROM, null, CREATED_AT);
     }
 
     private static PropertyOwnership load(LocalDate validFrom, LocalDate validTo) {

@@ -11,10 +11,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.survey.core.application.exception.media.MediaRateLimitedException;
 import vn.sunvibe.survey.core.application.exception.media.MediaServerBusyException;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.domain.policy.media.MediaLimits;
 import vn.sunvibe.survey.core.domain.repository.media.MediaCountersRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaBodySlotDomainRepository;
@@ -38,13 +38,13 @@ public class MediaBodySlots {
     private final SurveyMediaBodySlotDomainRepository slots;
     private final MediaCountersRepository counters;
     private final MediaClock clock;
-    private final SurveyCommandTransaction transaction;
+    private final CommandTransaction transaction;
     private final TransactionTemplate ownTransaction;
     private final MediaInstanceSettings instance;
     private final Semaphore instanceBodies;
 
     public MediaBodySlots(SurveyMediaBodySlotDomainRepository slots, MediaCountersRepository counters,
-                          MediaClock clock, SurveyCommandTransaction transaction,
+                          MediaClock clock, CommandTransaction transaction,
                           PlatformTransactionManager transactionManager, MediaInstanceSettings instance) {
         this.slots = slots;
         this.counters = counters;
@@ -81,7 +81,7 @@ public class MediaBodySlots {
                 }
                 return slots.take(userId, instance.instanceId(), now, now.plus(SLOT_LIFETIME));
             });
-        } catch (SurveyChangeInProgressException e) {
+        } catch (ChangeInProgressException e) {
             throw new MediaServerBusyException(e.getRetryAfterSeconds(), e);
         }
     }

@@ -37,7 +37,7 @@ public record IntakeBlockView(
     /** It names nobody: no name, phone or id (property-create paper-owner spec 7.3). */
     @Schema(name = "IntakePaperOwner")
     public record PaperOwner(@Schema(allowableValues = {"NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED",
-                                     "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED"}) String state,
+                                     "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED", "CASE_ANSWERED"}) String state,
                              @Schema(nullable = true, description = "Only when refused", allowableValues = {"DOCUMENT_MISMATCH",
                                      "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE",
                                      "PHONE_OUTDATED"}) String refusalReason,

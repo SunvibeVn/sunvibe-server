@@ -520,6 +520,10 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		Passed second = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", unique("Context Two Waiting"), "A1");
 		selected(lead, second.spaceIds());
 		assertNotEquals(completedRow, intakeId(lead));
+		// No command leaves two of them waiting any more: the selection ended the one on the result, as
+		// PaperTargetApiPostgresTest.newSelection_endsEvidenceWaitingOnTheResult shows. Rows from before that rule can still
+		// hold both, so the read has to order them.
+		jdbc.update("update inventory_owner_proofs set voided_at = null where id = ?", onCompleted);
 		String onCurrent = paperOwners().waiting(intakeId(lead), record);
 		jdbc.update("update inventory_owner_proofs set recorded_at = recorded_at - interval '1 day' where id = ?", onCurrent);
 
@@ -676,16 +680,17 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertNotEquals(named, proofInForce(passed.leadId()));
 	}
 
-	/** Search, target and availability ask for an account's checked proof still. */
+	/** The assignee goes on as on an account's checked confirmation. */
 	@Test
-	void accept_laterStepsStayClosed() throws Exception {
+	void accept_opensEveryGate() throws Exception {
 		Passed passed = waiting("Accept Later Steps");
+		assertStepsRefused("OWNER_PROOF_REQUIRED", passed);
+
 		accepted(manager, passed.leadId());
 
-		assertRefused(409, "OWNER_PROOF_REQUIRED", search(sale, passed.leadId(), "q=abc"));
-		assertRefused(409, "OWNER_PROOF_REQUIRED", createTarget(passed.leadId(), null));
-		assertRefused(409, "OWNER_PROOF_REQUIRED", availability(passed.leadId(),
-				List.of(availabilityItem(passed.spaceIds().getFirst(), "VACANT", today(), "Said so on the phone"))));
+		assertStepsOpen(sale, passed);
+		SurveyApiTestSupport.ok(stepsToAResult().get("completion").send(sale, passed, versionOf(sale, passed.leadId())));
+		assertEquals("COMPLETED", intakeRow(passed.leadId()).get("status"));
 	}
 
 	/** Two Sales, one number, two names: the paper that is checked first names the record. */
@@ -1228,6 +1233,18 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertNamed(named, lead);
 		assertRefused(409, "INTAKE_STATE", cancelPaper(manager, lead, cancellation(checkContextOk(manager, lead))));
 		assertNamed(named, lead);
+
+		String accepted = proofInForce(lead);
+		assertNotEquals(named, accepted);
+		SurveyApiTestSupport.ok(api.post(sale, base(lead) + "/restoration", Map.of("expectedVersion", versionOf(sale, lead))));
+		assertNamed(accepted, lead);
+
+		Passed created = house(unique("Completed Proof Id Of A Completion"));
+		acceptedEvidence(created, NAME, recordPhone());
+		readyToComplete(created);
+		assertNull(intakeRow(created.leadId()).get("proof_id"));
+		completed(created.leadId());
+		assertNamed(proofInForce(created.leadId()), created.leadId());
 	}
 
 	private void assertNamed(String proofId, String leadId) {

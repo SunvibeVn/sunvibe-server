@@ -7,6 +7,8 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 import vn.sunvibe.survey.core.application.command.common.BasisInput;
 import vn.sunvibe.survey.core.application.command.checklist.IntakeInput;
 import vn.sunvibe.survey.core.application.command.checklist.StartChecklistCommand;
@@ -25,8 +27,8 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistReviewReader
 import vn.sunvibe.survey.core.application.shared.appointment.SurveyBlockAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
-import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandSettings;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveSettings;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.service.checklist.SurveyChecklistReviewCommandService;
@@ -140,7 +142,7 @@ public final class ChecklistServiceHarness {
     public boolean lockWaitEnded;
     public boolean boundReached;
     public Duration ranWhenItFailed;
-    private final SurveyLockWaitPort lockWaits = new SurveyLockWaitPort() {
+    private final LockWaitPort lockWaits = new LockWaitPort() {
         @Override
         public int boundSeconds() {
             return 10;
@@ -207,12 +209,13 @@ public final class ChecklistServiceHarness {
                 lockWaits);
         ChecklistReviewSteps reviewSteps = new ChecklistReviewSteps(groups, media, mediaSets, selections, accessLogs,
                 leads, views, lockWaits, snowflakes);
-        SurveyCommandTransaction transaction = new SurveyCommandTransaction(lockWaits,
+        CommandTransaction transaction = new CommandTransaction(lockWaits,
                 new NoTransactions(this::journalBoundary));
         commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
                 views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
                 new ChecklistGroupChecks(views, leads), lockWaits, snowflakes), reviewSteps,
-                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), transaction, ulids, snowflakes);
+                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), oneAtATime(), transaction,
+                ulids, snowflakes);
         ProxyFactory proxy = new ProxyFactory(commands);
         proxy.addAdvice(new TransactionInterceptor(new NoTransactions(this::journalBoundary),
                 new AnnotationTransactionAttributeSource()));
@@ -224,14 +227,19 @@ public final class ChecklistServiceHarness {
                         records, views, reviewSteps, ulids, snowflakes),
                 new ChecklistDecider(checklists, evidence, decisions, leads, directory, loader, exclusions, recorder,
                         views, switches, reviewSteps, transaction, new NoTransactions(this::journalBoundary)),
-                transaction);
+                oneAtATime(), transaction);
         requalification = new SurveyChecklistRequalificationCommandService(checklists, requalifications, leads,
-                loader, records, views, reviewSteps, transaction, new NoTransactions());
+                loader, records, views, reviewSteps, oneAtATime(), transaction, new NoTransactions());
         queries = new SurveyChecklistQueryService(checklists, appointments, takeovers, accessLogs, leads, directory,
                 loader, views, reviewReader, exclusions, snowflakes);
         surveys = new SurveyQueryService(appointments, accessLogs, leads, directory, new SurveyBlockAssembler(
                 appointments, new InMemorySurveyHistoryRepositories.Resumptions(), directory, views, records,
                 reviewReader), snowflakes, recorder);
+    }
+
+    /** The commands of a user one after the other, so a command that did not give its place back shows. */
+    public static SurveyCommandLimiter oneAtATime() {
+        return new SurveyCommandLimiter(new SurveyCommandSettings(1));
     }
 
     private void journalBoundary(String entry) {
@@ -428,7 +436,7 @@ public final class ChecklistServiceHarness {
     }
 
     /** Command transactions without a limit, for the W15 tests of the appointment commands. */
-    public static SurveyCommandTransaction noTransaction() {
+    public static CommandTransaction noTransaction() {
         return NoLockWaits.transaction(new NoTransactions());
     }
 

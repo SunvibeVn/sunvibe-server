@@ -8,6 +8,7 @@ import vn.sunvibe.property.core.application.shared.PaperPathSwitch;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerPathPolicy;
@@ -36,12 +37,12 @@ class OwnerPathChecks {
     }
 
     /**
-     * A result whose home cannot be read at all keeps the answers it had before there was a paper path: a request on it binds
-     * nobody (property-create intake spec 4.2).
+     * A result of an account whose home cannot be read at all keeps the answers it had before there was a paper path: a
+     * request on it binds nobody (property-create intake spec 4.2). No account ever answers for a result on paper.
      */
     void requireAccount(IntakeState state) {
         OwnerPath path = of(state).orElse(null);
-        if (path != OwnerPath.ACCOUNT && (path != null || homeOfResultExists(state))) {
+        if (path != OwnerPath.ACCOUNT && (path != null || homeOfResultExists(state) || resultOnPaper(state))) {
             throw new IntakeRefusedException(IntakeError.OWNER_PATH_CLOSED);
         }
     }
@@ -85,6 +86,11 @@ class OwnerPathChecks {
     /** Asked only when the owner that decides is not known, so the lead has a result. */
     private boolean homeOfResultExists(IntakeState state) {
         return inventory.property(state.latestCompletedOrNull().getResultPropertyId()).isPresent();
+    }
+
+    /** By the proof that the result was completed or restored with; asked as the one above. */
+    private boolean resultOnPaper(IntakeState state) {
+        return proofs.findById(state.latestCompletedOrNull().getProofId()).filter(OwnerProof::isPaper).isPresent();
     }
 
     private OwnerRef ownerOfHome(InventoryIntake completed) {

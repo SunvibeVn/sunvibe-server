@@ -13,8 +13,9 @@ import java.time.LocalDate;
  * Mapping of the PropertyOwnership domain model to the database.
  * Table: property_ownerships
  * <p>
- * The property and the user are plain id columns, not associations. user_id has no foreign key either:
- * auth-service owns the users (like properties.owner_id). Nothing updates an ownership yet, so no version.
+ * The property, the user and the landlord record are plain id columns, not associations. user_id has no foreign key
+ * either: auth-service owns the users (like properties.owner_id). A CHECK keeps exactly one of user_id and party_id.
+ * Only the verification of a record's row is updated, by one statement, so no version.
  */
 @Entity
 @Table(name = "property_ownerships", indexes = {
@@ -35,8 +36,11 @@ public class PropertyOwnershipEntity {
     @Column(name = "property_id", nullable = false, length = 36)
     private String propertyId;
 
-    @Column(name = "user_id", nullable = false, length = 36)
-    private String userId;
+    @Column(name = "user_id", length = 36)
+    private String userId;  // null = party_id names the holder
+
+    @Column(name = "party_id", length = 26)
+    private String partyId;
 
     @Column(name = "relation_type", nullable = false, length = 40)
     @Enumerated(EnumType.STRING)

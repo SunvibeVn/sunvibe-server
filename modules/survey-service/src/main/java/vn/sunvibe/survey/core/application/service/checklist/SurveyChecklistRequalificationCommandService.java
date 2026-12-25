@@ -4,6 +4,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.survey.core.application.command.checklist.RequalifyCommand;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
@@ -14,7 +15,7 @@ import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.ReadContext;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
 import vn.sunvibe.survey.core.application.shared.common.SurveyRecordReader;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadHistoryEntry;
@@ -70,7 +71,8 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
     private final SurveyRecordReader records;
     private final ChecklistViewAssembler views;
     private final ChecklistReviewSteps steps;
-    private final SurveyCommandTransaction transaction;
+    private final SurveyCommandLimiter limiter;
+    private final CommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyChecklistRequalificationCommandService(SurveyChecklistDomainRepository checklists,
@@ -79,7 +81,8 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
                                                         ChecklistContextLoader loader, SurveyRecordReader records,
                                                         ChecklistViewAssembler views,
                                                         ChecklistReviewSteps steps,
-                                                        SurveyCommandTransaction transaction,
+                                                        SurveyCommandLimiter limiter,
+                                                        CommandTransaction transaction,
                                                         PlatformTransactionManager transactionManager) {
         this.checklists = checklists;
         this.requalifications = requalifications;
@@ -88,6 +91,7 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
         this.records = records;
         this.views = views;
         this.steps = steps;
+        this.limiter = limiter;
         this.transaction = transaction;
         this.answerTransaction = new TransactionTemplate(transactionManager);
         this.answerTransaction.setReadOnly(true);
@@ -96,6 +100,10 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
     @Override
     public ChecklistRequalifyResult mark(SurveyViewer viewer, RequalifyCommand command) {
         MarkBody body = markBody(command);
+        return limiter.run(viewer.userId(), () -> mark(viewer, command, body));
+    }
+
+    private ChecklistRequalifyResult mark(SurveyViewer viewer, RequalifyCommand command, MarkBody body) {
         Marked marked = transaction.run("checklist requalification", () -> markInTransaction(viewer, command, body));
         LeadFacts after = marked.lead();
         return answerTransaction.execute(status -> new ChecklistRequalifyResult(views.assemble(viewer, after,

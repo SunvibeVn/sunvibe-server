@@ -4,7 +4,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.acquisition.core.application.command.OwnerIntakeCommand;
 import vn.sunvibe.acquisition.core.application.exception.IdempotencyKeyReusedException;
 import vn.sunvibe.acquisition.core.application.exception.IntakeValidationException;
@@ -38,6 +37,7 @@ import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.math.BigDecimal;
 import java.security.SecureRandom;
@@ -56,7 +56,6 @@ import java.util.function.Supplier;
  * other and each lookup after the locks sees what the other request committed. A failure stores nothing.
  */
 @Service
-@Transactional(isolation = Isolation.READ_COMMITTED)
 public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
 
     // acquisition-owner-intake BR-10: the same phone, intent, ward and address within 5 minutes is the same submission;
@@ -88,6 +87,7 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
     private final LeadAssigneeDirectoryPort assigneeDirectory;
     private final ConsentHasher consentHasher;
     private final IntakeLockPort intakeLock;
+    private final CommandTransaction transaction;
     private final IdGenerator<Long> idGenerator;
     private final RequestCodeSource requestCodes;
 
@@ -99,9 +99,11 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
                                     SaleTerritoryDomainRepository territories,
                                     AdministrativeAreaPort administrativeAreas,
                                     LeadAssigneeDirectoryPort assigneeDirectory, ConsentHasher consentHasher,
-                                    IntakeLockPort intakeLock, @Qualifier("Snowflake") IdGenerator<Long> idGenerator) {
+                                    IntakeLockPort intakeLock, CommandTransaction transaction,
+                                    @Qualifier("Snowflake") IdGenerator<Long> idGenerator) {
         this(leads, consents, activities, duplicateCandidates, idempotencyKeys, territories, administrativeAreas,
-                assigneeDirectory, consentHasher, intakeLock, idGenerator, RequestCodeSource.secureRandom());
+                assigneeDirectory, consentHasher, intakeLock, transaction, idGenerator,
+                RequestCodeSource.secureRandom());
     }
 
     OwnerIntakeSubmitService(OwnerLeadDomainRepository leads, ConsentRecordDomainRepository consents,
@@ -110,8 +112,8 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
                              IdempotencyKeyDomainRepository idempotencyKeys,
                              SaleTerritoryDomainRepository territories, AdministrativeAreaPort administrativeAreas,
                              LeadAssigneeDirectoryPort assigneeDirectory, ConsentHasher consentHasher,
-                             IntakeLockPort intakeLock, IdGenerator<Long> idGenerator,
-                             RequestCodeSource requestCodes) {
+                             IntakeLockPort intakeLock, CommandTransaction transaction,
+                             IdGenerator<Long> idGenerator, RequestCodeSource requestCodes) {
         this.leads = leads;
         this.consents = consents;
         this.activities = activities;
@@ -122,12 +124,17 @@ public class OwnerIntakeSubmitService implements OwnerIntakeSubmitUseCase {
         this.assigneeDirectory = assigneeDirectory;
         this.consentHasher = consentHasher;
         this.intakeLock = intakeLock;
+        this.transaction = transaction;
         this.idGenerator = idGenerator;
         this.requestCodes = requestCodes;
     }
 
     @Override
     public OwnerIntakeResult execute(OwnerIntakeCommand command) {
+        return transaction.run("owner intake", Isolation.READ_COMMITTED, () -> submit(command));
+    }
+
+    private OwnerIntakeResult submit(OwnerIntakeCommand command) {
         // 0. Parse the phone (no database), then lock: idempotency key first if given, then always the phone.
         //    No lookup may run before the locks.
         PhoneNumber phone = valid(() -> PhoneNumber.parse(command.phone()));

@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
@@ -17,7 +18,6 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssemble
 import vn.sunvibe.survey.core.application.shared.checklist.StoredDataRules;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
-import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyLeadPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistValidationException;
@@ -83,13 +83,13 @@ public class ChecklistGroupWriter {
     private final ChecklistViewAssembler views;
     private final ChecklistMediaCascade mediaCascade;
     private final ChecklistGroupChecks checks;
-    private final SurveyLockWaitPort lockWaits;
+    private final LockWaitPort lockWaits;
     private final IdGenerator<Long> snowflakes;
 
     public ChecklistGroupWriter(SurveyChecklistGroupDomainRepository groups, SurveyChecklistSaveDomainRepository saves,
                                 SurveyLeadPort leads, ChecklistContextLoader loader, ChecklistViewAssembler views,
                                 ChecklistMediaCascade mediaCascade, ChecklistGroupChecks checks,
-                                SurveyLockWaitPort lockWaits,
+                                LockWaitPort lockWaits,
                                 @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.groups = groups;
         this.saves = saves;

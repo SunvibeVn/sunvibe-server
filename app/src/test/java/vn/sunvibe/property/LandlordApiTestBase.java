@@ -287,6 +287,104 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return paths;
 	}
 
+	// ==================== the steps after an acceptance ====================
+
+	/** Every space of the survey selected, and the evidence of this landlord recorded by the Sale and accepted by the manager. */
+	void acceptedEvidence(Passed passed, String fullName, String phone) throws Exception {
+		selected(passed.leadId(), passed.spaceIds());
+		recorded(passed.leadId(), fullName, phone);
+		accepted(manager, passed.leadId());
+	}
+
+	/** What a preview and a completion need on top: a target that is created, and today's availability. */
+	void readyToComplete(Passed passed) throws Exception {
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+	}
+
+	/** The same for the one unit of a home that exists. */
+	void readyToLink(Passed passed, String propertyId) throws Exception {
+		SurveyApiTestSupport.ok(linkTarget(passed.leadId(), propertyId, passed.spaceIds(), List.of(unitOf(propertyId))));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+	}
+
+	String unitOf(String propertyId) {
+		return jdbc.queryForObject("select id from units where property_id = ?", String.class, propertyId);
+	}
+
+	String streetOf(String propertyId) {
+		return jdbc.queryForObject("select street from properties where id = ?", String.class, propertyId);
+	}
+
+	/** The result of a create on this landlord's evidence. */
+	JsonNode completedOnPaper(Passed passed, String fullName, String phone) throws Exception {
+		acceptedEvidence(passed, fullName, phone);
+		readyToComplete(passed);
+		return completed(passed.leadId());
+	}
+
+	/** A manager takes the survey back, and a new one passes at another address, so the next selection makes a row of its own. */
+	Passed newSurvey(Passed before, String text) throws Exception {
+		fixture.requalify(leader, before.checklistId(), "OTHER");
+		return fixture.revisit(leader, sale, before.leadId(), "WHOLE", "HOUSE", unique(text), "A1");
+	}
+
+	/** A step of the assignee that asks for a checked proof, sent with this version of the intake. */
+	interface StepCall {
+		Result send(TestUser caller, Passed passed, Long expectedVersion) throws Exception;
+	}
+
+	/** The steps between an acceptance and a preview, in their order, for a home that is created. */
+	Map<String, StepCall> laterSteps() {
+		Map<String, StepCall> steps = new LinkedHashMap<>();
+		steps.put("inventory-search", (caller, passed, version) -> search(caller, passed.leadId(), "q=abc"));
+		steps.put("target", (caller, passed, version) -> api.put(caller, base(passed.leadId()) + "/target",
+				with(with(Map.of("mode", "CREATE"), "canonicalSpaceId", null), "expectedVersion", version)));
+		steps.put("availability", (caller, passed, version) -> api.put(caller, base(passed.leadId()) + "/availability",
+				with(Map.of("items", passed.spaceIds().stream()
+						.map(id -> availabilityItem(id, "VACANT", today(), "Landlord said so on the phone")).toList()),
+						"expectedVersion", version)));
+		return steps;
+	}
+
+	/** The steps above and the preview: what the gate closes for every reason. */
+	Map<String, StepCall> gatedSteps() {
+		Map<String, StepCall> steps = laterSteps();
+		steps.put("preview", (caller, passed, version) -> preview(caller, passed.leadId()));
+		return steps;
+	}
+
+	/** The steps above and the completion, which sends the hash that this caller's preview shows, if it shows one. */
+	Map<String, StepCall> stepsToAResult() {
+		Map<String, StepCall> steps = gatedSteps();
+		steps.put("completion", (caller, passed, version) -> {
+			Result shown = preview(caller, passed.leadId());
+			String hash = shown.status() == 200 ? shown.body().path("previewHash").asString() : "0".repeat(64);
+			return complete(caller, passed.leadId(), version, hash);
+		});
+		return steps;
+	}
+
+	/** Each step up to the preview answers 409 with the code and stores nothing. */
+	void assertStepsRefused(String code, Passed passed) throws Exception {
+		List<Map<String, Object>> before = jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id",
+				passed.leadId());
+		for (Map.Entry<String, StepCall> step : gatedSteps().entrySet()) {
+			Result answer = step.getValue().send(sale, passed, versionOf(sale, passed.leadId()));
+			assertEquals(409, answer.status(), step.getKey() + " " + answer.rawBody());
+			assertEquals(code, answer.body().path("code").asString(), step.getKey());
+		}
+		assertEquals(before, jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id", passed.leadId()));
+	}
+
+	/** This caller goes through each step up to the preview. */
+	void assertStepsOpen(TestUser caller, Passed passed) throws Exception {
+		for (Map.Entry<String, StepCall> step : gatedSteps().entrySet()) {
+			Result answer = step.getValue().send(caller, passed, versionOf(caller, passed.leadId()));
+			assertEquals(200, answer.status(), step.getKey() + " " + answer.rawBody());
+		}
+	}
+
 	/** Makes the user one who ran an assignee command on the lead's current intake. */
 	void workedOn(String leadId, TestUser user) {
 		jdbc.update("insert into inventory_intake_events (intake_id, actor_user_id, action, occurred_at) values (?, ?, 'SELECTION', ?)",

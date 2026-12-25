@@ -14,7 +14,7 @@ import java.time.LocalDate;
 public record LandlordView(
         @Schema(description = "As in the lead's block: where the latest evidence of the current intake stands, also when managed"
                 + " names another one", allowableValues = {"NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED",
-                "PROPERTY_PAUSED", "CHECKED"}) String state,
+                "PROPERTY_PAUSED", "CHECKED", "CASE_ANSWERED"}) String state,
         @Schema(nullable = true, description = "Only when refused; of the same evidence as the state, also when managed names"
                 + " another one", allowableValues = {"DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER",
                 "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED"}) String refusalReason,

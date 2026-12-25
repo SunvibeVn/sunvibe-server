@@ -115,6 +115,14 @@ app:
     status:
       interval: 5m           # how often the OUTBOX_STATUS line is logged
       queue-age-alert: 5m    # OUTBOX_QUEUE_STALE past this; an unknown consumer's row goes DEAD past it
+  command:
+    # How long each wait of a command for a lock may last (SV-452, SV-461, SV-472), 100 ms to 30 s; then nothing is
+    # stored, and the answer is 503 (429 for a checklist save). The commands of the leads, the territories, the public
+    # form and the surveys have it
+    lock-wait: 3s
+    # How long the transaction may last, in whole seconds, not shorter than lock-wait and at most 60 s; then the same
+    # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer
+    bound: 10s
   cors:
     allowed-origins: http://localhost:3000
   mail:
@@ -368,12 +376,12 @@ app:
         interval: 5m
   survey:
     command:
-      # How long each wait of a survey command for a lock may last (SV-452, SV-461), 100 ms to 30 s; then nothing is
-      # stored, and the answer is 503 (429 for a checklist save)
-      lock-wait: 3s
-      # How long the transaction may last, in whole seconds, not shorter than lock-wait and at most 60 s; then the same
-      # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer
-      bound: 10s
+      # How many of the commands a person presses may be in progress at the same time for each user (SV-473), then 429;
+      # a page of the web app sends one at a time, but gives several cancelled photos back at once. These and the group
+      # saves below, together, take at most half of the 20 of spring.datasource.hikari.maximum-pool-size; with the
+      # starts of photo uploads (media.starts-in-progress, 3) and their bodies (media.bodies.per-user, 3 unless set) one
+      # user comes to 16
+      in-progress: 6
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
       # a submit also needs uploads on, a decision needs serving on.
@@ -389,6 +397,9 @@ app:
       upload-enabled: false
       processing-enabled: true
       serving-enabled: true
+      # How many photo records and starts of uploads one user may have in progress at the same time (SV-473), then 503
+      # MEDIA_SERVER_BUSY; a page of the web app sends 3 files at once
+      starts-in-progress: 3
       store: none
       scanner: none
       processor:

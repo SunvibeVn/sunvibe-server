@@ -52,6 +52,7 @@ public class IntakeCommandSupport {
     private final IntakeTrailDomainRepository trail;
     private final IntakeLeadPort leads;
     private final IntakeEvaluator evaluator;
+    private final PaperProofChecks paperProofs;
 
     /** The time of a command, as PostgreSQL stores it. */
     public static Instant now() {
@@ -114,10 +115,21 @@ public class IntakeCommandSupport {
     }
 
     /**
-     * property-create intake spec 5.4: no live proof or no check DONE answers OWNER_PROOF_REQUIRED, and any other state of 4.2 answers INTAKE_STATE.
+     * property-create intake spec 5.4: no live proof or no check DONE answers OWNER_PROOF_REQUIRED, and any other state of 4.2
+     * answers INTAKE_STATE. Evidence on paper counts when it is accepted and its landlord may be worked with (property-create
+     * paper-owner spec 4.4).
      */
     public void requireCheckedRow(IntakeState state) {
-        if (!state.checkDone()) {
+        requireCheckedRow(state, paperProofs.carries(state));
+    }
+
+    /** The same for a completion, which asks a landlord's phone by itself. */
+    void requireCheckedRowForCompletion(IntakeState state) {
+        requireCheckedRow(state, paperProofs.carriesCompletion(state));
+    }
+
+    private static void requireCheckedRow(IntakeState state, boolean proofCarries) {
+        if (!proofCarries) {
             throw new IntakeRefusedException(IntakeError.OWNER_PROOF_REQUIRED);
         }
         if (state.effectiveOrNull() != IntakeStatus.OWNER_CONFIRMED) {

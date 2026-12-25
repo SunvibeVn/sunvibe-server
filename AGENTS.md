@@ -51,7 +51,8 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
 ## Modules
 - app: Spring Boot entry point (vn.sunvibe.SunvibeServerApplication), the single SecurityFilterChain (app/.../config/SecurityConfig.java)
   and the outbox of ADR-014 (`vn.sunvibe.outbox`).
-- modules/shared-service: shared exceptions, ErrorResponse, crypto, ID generators, AppClock (package vn.sunvibe.shared).
+- modules/shared-service: shared exceptions, ErrorResponse, crypto, ID generators, AppClock, the transaction of a command
+  with its lock-wait limits (package vn.sunvibe.shared).
 - modules/auth-service: login by email or phone, refresh-token rotation, registration, email bind and replace, phone
   verification, password reset, audit, rate limit. A Java Flyway migration lives in src/main/java/db/migration.
 - modules/property-service: properties (prices, images, amenities, rules, documents, availability), units and

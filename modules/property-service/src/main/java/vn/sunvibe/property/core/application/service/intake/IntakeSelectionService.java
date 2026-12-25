@@ -13,6 +13,7 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakeSelectionUseCas
 import vn.sunvibe.property.core.domain.model.intake.IntakeSourceRef;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
@@ -31,8 +32,8 @@ import java.util.stream.Collectors;
  * Use Case Implementation - the selection (property-create intake spec 4.5, S-2): the first one creates the row, a different
  * one goes back to DRAFT and voids the request, the proof, the undecided cases, the target and the availability. Saving the
  * same parts again (any order) changes nothing and writes no trail row, after the same checks and the settle step
- * (property-create SV-202). A landlord record that only the voided evidence used ends as the last write (property-create
- * BR-23).
+ * (property-create SV-202). A row beside a result ends the evidence on paper that waits for its check there (property-create
+ * paper-owner spec 4.4). A landlord record that only the voided evidence used ends as the last write (property-create BR-23).
  */
 @Service
 @RequiredArgsConstructor
@@ -69,17 +70,34 @@ public class IntakeSelectionService implements IntakeSelectionUseCase {
             // property-create SV-202: the same parts again change nothing; the checks and the settle above ran as for any command
             return assembler.block(evaluator.read(lead, now), actor, now);
         }
-        InventoryIntake saved = row == null ? create(lead, source, selection, now) : change(row, selection, now);
+        InventoryIntake saved = row == null ? create(state, source, selection, now) : change(row, selection, now);
         support.event(saved.getId(), actor, IntakeEventAction.SELECTION, now);
         landlordRecords.discardUnused(records, leadId, actor.userId(), now);
         return assembler.block(evaluator.read(lead, now), actor, now);
     }
 
-    private InventoryIntake create(IntakeLead lead, IntakeSource source, List<SelectedSpace> selection, Instant now) {
+    private InventoryIntake create(IntakeState state, IntakeSource source, List<SelectedSpace> selection, Instant now) {
+        IntakeLead lead = state.lead();
+        endEvidenceWaitingOnResults(state, now);
         InventoryIntake row = InventoryIntake.create(ulidGenerator.generateId(), intakes.nextIntakeNo(lead.leadId()),
                 lead.leadId(), lead.intentCycle(), reference(source), selection, now);
         intakes.insert(row);
         return row;
+    }
+
+    /**
+     * Nobody checks it on the old row any more, so a checker who read it finds another version. What was accepted there and
+     * what an account confirmed there stay: the result can still be restored with them.
+     */
+    private void endEvidenceWaitingOnResults(IntakeState state, Instant now) {
+        for (InventoryIntake result : state.rows()) {
+            if (result.getStatus() == IntakeStatus.COMPLETED
+                    && proofs.findInForce(result.getId()).filter(OwnerProof::waitsForCheck).isPresent()) {
+                support.voidWork(result.getId(), now);
+                result.recordChange(now);
+                intakes.update(result);
+            }
+        }
     }
 
     private InventoryIntake change(InventoryIntake row, List<SelectedSpace> selection, Instant now) {

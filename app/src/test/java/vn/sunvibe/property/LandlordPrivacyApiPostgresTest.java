@@ -222,6 +222,75 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		assertNoValueLeft();
 	}
 
+	/** The steps after an acceptance: the preview says the name to the assignee, and nothing else of them holds a value. */
+	@Test
+	void results_leaveNoValue() throws Exception {
+		String phone = phone();
+		Passed passed = selectedHouse("Privacy Result Steps");
+		String lead = passed.leadId();
+		assertFoundIn("The landlord is " + NAME, NAME);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		for (StepCall step : laterSteps().values()) {
+			done(step.send(sale, passed, versionOf(sale, lead)));
+		}
+		Result preview = preview(sale, lead);
+		SurveyApiTestSupport.ok(preview);
+		assertEquals(List.of(NAME), found(preview.rawBody()));
+		String hash = preview.body().path("previewHash").asString();
+
+		refusedCompletions(lead, phone, hash);
+		done(complete(sale, lead, versionOf(sale, lead), hash));
+		refused("another preview afterwards", 409, complete(sale, lead, versionOf(sale, lead), "0".repeat(64)));
+
+		// Ended, not withdrawn: a checker accepts nothing behind a withdrawal
+		voided(proofInForce(lead));
+		refused("a restoration without evidence", 409, restoration(lead));
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		refused("a restoration on evidence that waits", 409, restoration(lead));
+		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		Long version = versionOf(sale, lead);
+		ports.staffContact(LandlordTestPorts.Mode.FAILS);
+		refused("a restoration, the staff answer fails", 500, restoration(lead, version));
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+		done(restoration(lead));
+
+		assertNoValueLeft();
+	}
+
+	private Result restoration(String lead) throws Exception {
+		return restoration(lead, versionOf(sale, lead));
+	}
+
+	private Result restoration(String lead, Long version) throws Exception {
+		return api.post(sale, base(lead) + "/restoration", Map.of("expectedVersion", version));
+	}
+
+	private void refusedCompletions(String lead, String phone, String hash) throws Exception {
+		Long version = versionOf(sale, lead);
+		refused("a completion of a stale version", 409, complete(sale, lead, version + 1, hash));
+		refused("a completion of a stale preview", 409, complete(sale, lead, version, "0".repeat(64)));
+		ports.staffContact(LandlordTestPorts.Mode.FAILS);
+		refused("a completion, the staff answer fails", 500, complete(sale, lead, version, hash));
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+		refused("a completion with a staff phone", 400, complete(sale, lead, version, hash));
+		whileLogFails("LANDLORD_PHONE_REFUSED", () -> {
+			refused("a completion, the log row fails", 400, complete(sale, lead, version, hash));
+			return null;
+		});
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+		String record = partyOf(lead);
+		paperOwners().recheck(record, Instant.now());
+		refused("a completion under a recheck", 409, complete(sale, lead, version, hash));
+		paperOwners().phone(record, null);
+		refused("a completion without a phone", 409, complete(sale, lead, version, hash));
+		paperOwners().phone(record, phone);
+		paperOwners().recheck(record, null);
+		try (Hold held = new Hold("select id from landlord_parties where id = ? for no key update", record)) {
+			refused("a completion while the record is held", 409, complete(sale, lead, version, hash));
+		}
+	}
+
 	private static Map<String, Object> noted(Map<String, Object> body) {
 		return with(body, "basis", NOTE);
 	}
