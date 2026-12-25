@@ -59,6 +59,28 @@ class ListingOpenApiTest {
 		}
 	}
 
+	/** SV-472: a command that another change holds up says when to send it again; a read has no such answer. */
+	@Test
+	void openApi_everyCommandOfAListing_documentsTheChangeInProgress() {
+		List<String> documented = new ArrayList<>();
+		contract.path("paths").properties().stream().filter(path -> path.getKey().startsWith(COLLECTION))
+				.forEach(path -> path.getValue().properties().forEach(operation -> {
+					JsonNode busy = operation.getValue().path("responses").path("503");
+					if (busy.path("description").asString("").contains("CHANGE_IN_PROGRESS")) {
+						assertFalse(busy.path("headers").path("Retry-After").isMissingNode(), path.getKey());
+						documented.add(operation.getValue().path("operationId").asString());
+					}
+				}));
+
+		assertEquals(List.of(
+				"archiveListing", "arrangeListingPhotos", "captureListingRevisionTerms", "copyListingRevision",
+				"createListing", "createListingPhoto", "decideListingRevision", "openListingUnitLocation", "pauseListing",
+				"putListingRevisionLive", "recordListingFreshness", "reinstateListing", "removeListingPhoto",
+				"resumeListing", "saveListingRevisionContent", "startListingRevision", "submitListingRevision",
+				"takeDownListing", "uploadListingPhotoContent", "withdrawListingRevision"),
+				documented.stream().sorted().toList());
+	}
+
 	@Test
 	void openApi_listingOperations_idsTagsAndAnswers() {
 		Map<String, String> operations = Map.of(
@@ -66,7 +88,7 @@ class ListingOpenApiTest {
 				"get " + ITEM, "getListing",
 				"get " + BY_AGREEMENT, "getAgreementListings");
 		Map<String, List<String>> answers = Map.of(
-				"createListing", List.of("201", "400", "401", "403", "404", "409", "413", "500"),
+				"createListing", List.of("201", "400", "401", "403", "404", "409", "413", "500", "503"),
 				"getListing", List.of("200", "401", "403", "404"),
 				"getAgreementListings", List.of("200", "401", "403", "404", "500"));
 		Map<String, String> successes = Map.of(

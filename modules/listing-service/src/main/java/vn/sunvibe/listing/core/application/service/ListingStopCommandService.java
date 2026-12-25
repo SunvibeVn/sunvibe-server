@@ -2,7 +2,6 @@ package vn.sunvibe.listing.core.application.service;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.listing.core.application.command.ListingArchiveCommand;
 import vn.sunvibe.listing.core.application.command.ListingPauseCommand;
 import vn.sunvibe.listing.core.application.command.ListingReinstateCommand;
@@ -39,6 +38,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.outbox.EventOutboxPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -63,7 +63,6 @@ import java.util.regex.Pattern;
  * checks the reviewer role first, step (2), before any statement (E06S9-D15).
  */
 @Service
-@Transactional
 public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     private static final Pattern ID = Pattern.compile("^[0-9A-Z]{26}$");
@@ -73,19 +72,25 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
     private final DisplayConditionsAssembler assembler;
     private final EventOutboxPort events;
     private final IdGenerator<String> ids;
+    private final CommandTransaction transaction;
 
     public ListingStopCommandService(ListingDomainRepository listings, AdvertisingRightPort rights,
                                      DisplayConditionsAssembler assembler, EventOutboxPort events,
-                                     IdGenerator<String> ids) {
+                                     IdGenerator<String> ids, CommandTransaction transaction) {
         this.listings = listings;
         this.rights = rights;
         this.assembler = assembler;
         this.events = events;
         this.ids = ids;
+        this.transaction = transaction;
     }
 
     @Override
     public ListingStateChangeResult pause(ListingPauseCommand command, ListingViewer viewer) {
+        return transaction.run("listing pause", () -> pauseInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult pauseInTransaction(ListingPauseCommand command, ListingViewer viewer) {
         Instant now = now();
         PauseReasonGroup group = PauseReasonGroup.valueOf(command.reasonGroup());
         StopNote note = StopNote.of(command.note());
@@ -97,6 +102,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     @Override
     public ListingStateChangeResult resume(ListingResumeCommand command, ListingViewer viewer) {
+        return transaction.run("listing resumption", () -> resumeInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult resumeInTransaction(ListingResumeCommand command, ListingViewer viewer) {
         Instant now = now();
         Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.PAUSE);
         // step (10), listing-publish US-8 AC-2: a Paused listing only, no reason, no review
@@ -108,6 +117,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     @Override
     public ListingStateChangeResult takeDown(ListingTakedownCommand command, ListingViewer viewer) {
+        return transaction.run("listing takedown", () -> takeDownInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult takeDownInTransaction(ListingTakedownCommand command, ListingViewer viewer) {
         Instant now = now();
         TakedownReasonGroup group = TakedownReasonGroup.valueOf(command.reasonGroup());
         StopNote note = StopNote.of(command.note());
@@ -119,6 +132,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     @Override
     public ListingStateChangeResult reinstate(ListingReinstateCommand command, ListingViewer viewer) {
+        return transaction.run("listing reinstatement", () -> reinstateInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult reinstateInTransaction(ListingReinstateCommand command, ListingViewer viewer) {
         // step (2), listing-publish E06-S9 spec E06S9-D15: the reviewer role, before any statement; the chain answers 403
         if (!ListingAccessPolicy.holdsReviewerRole(viewer.expandedAuthorities())) {
             throw new AccessDeniedException("A reinstatement is for a listing reviewer.");
@@ -151,6 +168,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
      */
     @Override
     public ListingStateChangeResult archive(ListingArchiveCommand command, ListingViewer viewer) {
+        return transaction.run("listing archive", () -> archiveInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult archiveInTransaction(ListingArchiveCommand command, ListingViewer viewer) {
         Instant now = now();
         ArchiveReasonGroup group = ArchiveReasonGroup.valueOf(command.reasonGroup());
         StopNote noteOrNull = StopNote.ofOrNull(command.noteOrNull());

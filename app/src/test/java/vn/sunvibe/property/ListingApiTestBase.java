@@ -1,14 +1,24 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.ConfigurableTransactionManager;
+import org.springframework.transaction.TransactionExecution;
+import org.springframework.transaction.TransactionExecutionListener;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -102,5 +112,79 @@ abstract class ListingApiTestBase extends AgreementStopApiTestBase {
 
 	int outboxCount() {
 		return count("select count(*) from outbox_events");
+	}
+
+	/** Runs the command on this thread, and before each commit of it the action, on the same connection. */
+	void beforeCommitOf(Runnable command, Runnable action) {
+		ConfigurableTransactionManager manager = (ConfigurableTransactionManager) transactionManager;
+		Thread thread = Thread.currentThread();
+		TransactionExecutionListener listener = new TransactionExecutionListener() {
+			@Override
+			public void beforeCommit(TransactionExecution transaction) {
+				if (Thread.currentThread() == thread) {
+					action.run();
+				}
+			}
+		};
+		changeListeners(manager, listeners -> listeners.add(listener));
+		try {
+			command.run();
+		} finally {
+			changeListeners(manager, listeners -> listeners.remove(listener));
+		}
+	}
+
+	/** On a copy: other threads read the list while they commit. */
+	private static void changeListeners(ConfigurableTransactionManager manager,
+			Consumer<List<TransactionExecutionListener>> change) {
+		synchronized (manager) {
+			List<TransactionExecutionListener> listeners = new ArrayList<>(manager.getTransactionExecutionListeners());
+			change.accept(listeners);
+			manager.setTransactionExecutionListeners(listeners);
+		}
+	}
+
+	/**
+	 * A command that has done its work and stands before its commit, so it still holds its locks. A command begins its
+	 * own transaction and refuses to run inside another (SV-472), so a {@link Hold} around it does not do; the
+	 * transaction manager tells this one of the commit instead.
+	 */
+	final class HeldCommand implements AutoCloseable {
+
+		private final CountDownLatch held = new CountDownLatch(1);
+		private final CountDownLatch release = new CountDownLatch(1);
+		private final Future<?> owner;
+
+		HeldCommand(Runnable command) throws Exception {
+			owner = executor.submit(() -> beforeCommitOf(command, this::hold));
+			while (!held.await(100, TimeUnit.MILLISECONDS)) {
+				assertTrue(!owner.isDone() || held.getCount() == 0,
+						() -> "the command ended before its commit: " + end());
+			}
+		}
+
+		private void hold() {
+			held.countDown();
+			try {
+				release.await(120, TimeUnit.SECONDS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}
+
+		private String end() {
+			try {
+				owner.get();
+				return "without one";
+			} catch (Exception e) {
+				return String.valueOf(e.getCause());
+			}
+		}
+
+		@Override
+		public void close() throws Exception {
+			release.countDown();
+			owner.get(30, TimeUnit.SECONDS);
+		}
 	}
 }

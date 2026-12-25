@@ -1,6 +1,7 @@
 package vn.sunvibe.listing.core.presentation.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -54,6 +55,10 @@ public class ListingController {
 
     public static final String PATH = "/api/v1/staff/listings";
 
+    /** The 503 of every command of a listing (SV-472). */
+    static final String CHANGE_IN_PROGRESS = "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was"
+            + " stored, send the same request again";
+
     private static final String BAD_BODY = "VALIDATION_FAILED (one entry per field: dataVersion missing or negative,"
             + " or a field of the body) or MALFORMED_REQUEST (the body cannot be read); answered before the role";
     private static final String DRAFTER_ROLES = "FORBIDDEN: the caller holds neither SALE nor SALE_LEADER; the same for"
@@ -94,6 +99,10 @@ public class ListingController {
                     + " answered) or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingCreatedResponse create(@Valid @RequestBody ListingCreateRequest request) {
@@ -191,6 +200,10 @@ public class ListingController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "LISTING_ARCHIVED, CONCURRENT_MODIFICATION (the data"
                     + " version is stale) or OPEN_REVISION_EXISTS",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse startRevision(@PathVariable("listingId") String listingId,
@@ -218,6 +231,10 @@ public class ListingController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "LISTING_ARCHIVED, CONCURRENT_MODIFICATION or"
                     + " REVISION_NOT_DRAFT",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse saveContent(@PathVariable("listingId") String listingId,
@@ -248,6 +265,10 @@ public class ListingController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: the agreement's terms break the"
                     + " contract; nothing is written",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse captureTerms(@PathVariable("listingId") String listingId,
@@ -283,6 +304,10 @@ public class ListingController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: the unit's profile cannot be read;"
                     + " nothing is written",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse submit(@PathVariable("listingId") String listingId,
@@ -310,6 +335,10 @@ public class ListingController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "LISTING_ARCHIVED, CONCURRENT_MODIFICATION or"
                     + " REVISION_NOT_PENDING",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse withdraw(@PathVariable("listingId") String listingId,
@@ -346,6 +375,10 @@ public class ListingController {
                     + " or OPEN_REVISION_EXISTS",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse copy(@PathVariable("listingId") String listingId,
@@ -408,6 +441,10 @@ public class ListingController {
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR (also when the put live a valid"
                     + " confirmation tries meets an E05 group or availability code listing does not know; nothing is"
                     + " written)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingFreshnessRecordedResponse recordFreshness(

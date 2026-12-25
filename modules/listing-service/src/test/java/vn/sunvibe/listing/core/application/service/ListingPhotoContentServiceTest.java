@@ -34,12 +34,14 @@ import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryPhotoIntakeHealthRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.ProbedIntake;
 import vn.sunvibe.listing.core.testsupport.RecordingListingPhotoStorePort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotoBodySpoolPort;
 import vn.sunvibe.listing.core.testsupport.RecordingPhotographerDirectoryPort;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -59,6 +61,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -333,6 +336,20 @@ class ListingPhotoContentServiceTest {
         assertEquals(List.of(), deletes());
     }
 
+    /** SV-472: another change still holds the listing. The object stays, and the request may be sent again at once. */
+    @Test
+    void upload_settleHeldUp_objectKept_claimGivenBack() {
+        commands.commitUnclear(false);
+        commands.settleHeldUp = true;
+
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        assertEquals(1, store.objects().size());
+        assertEquals(List.of(), deletes());
+        commands.unclear = false;
+        assertDoesNotThrow(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+    }
+
     @Test
     void upload_eachFailure_firstFailureReachesTheCaller() {
         PhotoStoreUnavailableException lost = new PhotoStoreUnavailableException(null);
@@ -451,7 +468,8 @@ class ListingPhotoContentServiceTest {
         return new ListingPhotoCommandService(listings, photos, new InMemoryListingPhotoJobRepository(),
                 new ListingPhotoDuplicates(photos, sha256 -> false, new StubUnitInventoryPort()), rights,
                 new RecordingPhotographerDirectoryPort(), ids -> Map.of(), () -> "01ID" + nextId.incrementAndGet(),
-                settings(true), new PhotoIntakeGate(new InMemoryPhotoIntakeHealthRepository()));
+                settings(true), new PhotoIntakeGate(new InMemoryPhotoIntakeHealthRepository()),
+                NoLockWaits.transaction(), new NoLockWaits());
     }
 
     /** The keys the upload asked the store to delete, each as the call it was. */
@@ -533,6 +551,7 @@ class ListingPhotoContentServiceTest {
         private boolean commits;
         private boolean releaseDown;
         private boolean settleDown;
+        private boolean settleHeldUp;
 
         private UnclearCommands(ListingPhotoCommandUseCase real) {
             this.real = real;
@@ -587,6 +606,9 @@ class ListingPhotoContentServiceTest {
         public boolean settleContentClaim(String listingId, String photoId, String token, String quarantineKey) {
             if (settleDown) {
                 throw new IllegalStateException("the settle did not answer");
+            }
+            if (settleHeldUp) {
+                throw new ChangeInProgressException(new IllegalStateException("held"));
             }
             return real.settleContentClaim(listingId, photoId, token, quarantineKey);
         }

@@ -50,6 +50,7 @@ import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -272,6 +273,12 @@ public class ListingExceptionHandler {
     @ExceptionHandler(ListingChangedException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleListingChanged(ListingChangedException e) {
         return conflict();
+    }
+
+    /** SV-472: a lock the command needs is held by another change; no entry, for the whole request may be sent again. */
+    @ExceptionHandler(ChangeInProgressException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(ChangeInProgressException e) {
+        return retryLater(ErrorCode.CHANGE_IN_PROGRESS, e.getMessage(), e.getRetryAfterSeconds());
     }
 
     /** A lock or serialization failure is a conflict the caller may retry, never a 500. */

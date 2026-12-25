@@ -47,7 +47,8 @@ class ListingFreshnessConcurrencyPostgresTest extends ListingRevisionApiTestBase
 		long version = dataVersion(listingId);
 		RevisionRows before = revisionRows(listingId);
 		Future<Result> later;
-		try (Hold hold = new Hold(() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
+		try (HeldCommand hold = new HeldCommand(
+				() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
 				FreshnessChannel.CALL, FreshnessOutcome.AVAILABLE, true, true, null), viewer()))) {
 			later = executor.submit(() -> record(listingId, version));
 			awaitWaiters(1);
@@ -71,7 +72,8 @@ class ListingFreshnessConcurrencyPostgresTest extends ListingRevisionApiTestBase
 		String listingId = listingInEffect().listingId();
 		long version = dataVersion(listingId);
 		Future<Result> later;
-		try (Hold hold = new Hold(() -> listingCommands.saveContent(new RevisionSaveCommand(listingId, 1, version, TITLE,
+		try (HeldCommand hold = new HeldCommand(
+				() -> listingCommands.saveContent(new RevisionSaveCommand(listingId, 1, version, TITLE,
 				null, noFeatures()), viewer()))) {
 			later = executor.submit(() -> record(listingId, version));
 			awaitWaiters(1);
@@ -97,7 +99,8 @@ class ListingFreshnessConcurrencyPostgresTest extends ListingRevisionApiTestBase
 		String listingId = listingInEffect().listingId();
 		long version = dataVersion(listingId);
 		Future<Result> later;
-		try (Hold hold = new Hold(() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
+		try (HeldCommand hold = new HeldCommand(
+				() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
 				FreshnessChannel.CALL, FreshnessOutcome.AVAILABLE, true, true, null), viewer()))) {
 			later = executor.submit(() -> saveContent(sale, listingId, "1", completeContentBody(version)));
 			awaitWaiters(1);

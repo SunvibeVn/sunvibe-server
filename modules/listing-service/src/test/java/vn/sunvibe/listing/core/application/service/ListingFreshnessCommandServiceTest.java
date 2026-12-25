@@ -21,6 +21,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingState;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -75,13 +76,15 @@ class ListingFreshnessCommandServiceTest {
     private final AtomicInteger nextId = new AtomicInteger();
     private final ListingCommandService service = new ListingCommandService(listings, rights, units,
             () -> "01ID" + nextId.incrementAndGet(), RandomGenerator.of("L64X128MixRandom"),
-            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), new RecordingEventOutboxPort());
+            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), new RecordingEventOutboxPort(),
+                NoLockWaits.transaction());
 
     /** listing-publish E06-S7 spec E06S7-D12: the service whose appends these cases read. */
     private final RecordingEventOutboxPort events = new RecordingEventOutboxPort();
     private final ListingCommandService signalling = new ListingCommandService(listings, rights, units,
             () -> "01ID" + nextId.incrementAndGet(), RandomGenerator.of("L64X128MixRandom"),
-            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), events);
+            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), events,
+                NoLockWaits.transaction());
 
     /** E06S7-D12: a record that is not a valid confirmation appends the listing's signal due now. */
     @Test

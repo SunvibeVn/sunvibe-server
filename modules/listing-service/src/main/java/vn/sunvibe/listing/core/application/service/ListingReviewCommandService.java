@@ -2,7 +2,6 @@ package vn.sunvibe.listing.core.application.service;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.listing.core.application.command.RevisionDecisionCommand;
 import vn.sunvibe.listing.core.application.command.UnitLocationOpenCommand;
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
@@ -48,6 +47,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.outbox.EventOutboxPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -59,7 +59,7 @@ import java.util.stream.Collectors;
 
 /**
  * Use Case Implementation - the review's commands (listing-publish US-4 AC-2 to AC-5, BR-4, BR-6, BR-7; E06-S4 spec
- * sections 3.3, 3.4, E06S4-D3 to D9, D12; plan E06S4-P1, P3, P6, P8). One read-write transaction each, with one
+ * sections 3.3, 3.4, E06S4-D3 to D9, D12; plan E06S4-P1, P3, P6, P8). One {@link CommandTransaction} each, with one
  * {@code now}. The decision checks, in this order (E06S4-D5; the body and the role were checked at the edge): the
  * listing; then, behind its row lock (E06-S13 spec 5.7), archived, stored or because its agreement ended (a standing E05
  * no longer returns reads as ended); the data version; the revision; its status; the reviewer's independence from its
@@ -74,7 +74,6 @@ import java.util.stream.Collectors;
  * location.
  */
 @Service
-@Transactional
 public class ListingReviewCommandService implements ListingReviewCommandUseCase {
 
     private static final Pattern ID = Pattern.compile("^[0-9A-Z]{26}$");
@@ -88,13 +87,15 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
     private final IdGenerator<Long> logIds;
     private final DisplayConditionsAssembler assembler;
     private final EventOutboxPort events;
+    private final CommandTransaction transaction;
 
     /** The access log's id is a Snowflake the application draws (ADR-006, E06S4-D18). */
     public ListingReviewCommandService(ListingDomainRepository listings, ListingPhotoDomainRepository photos,
                                        ListingAccessLogDomainRepository accessLogs, AdvertisingRightPort rights,
                                        UnitInventoryPort units, IdGenerator<String> ids,
                                        @Qualifier("Snowflake") IdGenerator<Long> logIds,
-                                       DisplayConditionsAssembler assembler, EventOutboxPort events) {
+                                       DisplayConditionsAssembler assembler, EventOutboxPort events,
+                                       CommandTransaction transaction) {
         this.listings = listings;
         this.photos = photos;
         this.accessLogs = accessLogs;
@@ -104,6 +105,7 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
         this.logIds = logIds;
         this.assembler = assembler;
         this.events = events;
+        this.transaction = transaction;
     }
 
     /**
@@ -115,6 +117,10 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
      */
     @Override
     public RevisionCommandResult decide(RevisionDecisionCommand command, ListingViewer viewer) {
+        return transaction.run("listing review decision", () -> decideInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult decideInTransaction(RevisionDecisionCommand command, ListingViewer viewer) {
         Instant now = now();
         ListingRow read = rowOf(command.listingId());
         // E06-S13 spec 5.7: the row lock before the standing. The lead's assignee is a managed entity of acquisition, so a
@@ -237,6 +243,10 @@ public class ListingReviewCommandService implements ListingReviewCommandUseCase 
      */
     @Override
     public UnitLocationResult openUnitLocation(UnitLocationOpenCommand command, ListingViewer viewer) {
+        return transaction.run("listing location opening", () -> openUnitLocationInTransaction(command, viewer));
+    }
+
+    private UnitLocationResult openUnitLocationInTransaction(UnitLocationOpenCommand command, ListingViewer viewer) {
         Instant now = now();
         ListingRow row = rowOf(command.listingId());
         Optional<AgreementStandingFacts> standing = standingOf(row.agreementId());

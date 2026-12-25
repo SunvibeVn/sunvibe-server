@@ -42,7 +42,8 @@ class ListingReviewConcurrencyPostgresTest extends ListingReviewApiTestBase {
 		String listingId = pending();
 		long version = dataVersion(listingId);
 		Future<Result> later;
-		try (Hold hold = new Hold(() -> reviewCommands.decide(approvalCommand(listingId, version), reviewerViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> reviewCommands.decide(approvalCommand(listingId, version), reviewerViewer()))) {
 			later = executor.submit(() -> decide(admin, listingId, "1", returnBody(version, List.of("OTHER"), NOTE)));
 			awaitWaiters(1);
 			assertFalse(later.isDone());
@@ -62,7 +63,8 @@ class ListingReviewConcurrencyPostgresTest extends ListingReviewApiTestBase {
 		String listingId = pending();
 		long version = dataVersion(listingId);
 		Future<Result> withdrawal;
-		try (Hold hold = new Hold(() -> reviewCommands.decide(approvalCommand(listingId, version), reviewerViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> reviewCommands.decide(approvalCommand(listingId, version), reviewerViewer()))) {
 			withdrawal = executor.submit(() -> withdraw(sale, listingId, "1", version));
 			awaitWaiters(1);
 			assertFalse(withdrawal.isDone());

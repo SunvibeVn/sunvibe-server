@@ -65,7 +65,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> putLive;
-		try (Hold hold = new Hold(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
 			putLive = executor.submit(() -> putLive(sale, listingId, "2", version));
 			awaitWaiters(1);
 			assertFalse(putLive.isDone(), "the put live finished while the pause held the listing row");
@@ -94,7 +94,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		int decisions = decisionRows(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> approval;
-		try (Hold hold = new Hold(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
 			approval = executor.submit(() -> decide(reviewer, listingId, "2", approval(version)));
 			awaitWaiters(1);
 			assertFalse(approval.isDone(), "the approval finished while the pause held the listing row");
@@ -127,7 +127,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		List<String> records = freshnessRecords(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> record;
-		try (Hold hold = new Hold(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
 			record = executor.submit(() -> recordFreshness(sale, listingId, validRecord(version)));
 			awaitWaiters(1);
 			assertFalse(record.isDone(), "the record finished while the pause held the listing row");
@@ -156,7 +156,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> putLive;
-		try (Hold hold = new Hold(() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
 			putLive = executor.submit(() -> putLive(sale, listingId, "2", version));
 			awaitWaiters(1);
 			assertFalse(putLive.isDone(), "the put live finished while the urgent unpublish held the listing row");
@@ -187,7 +188,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> approval;
-		try (Hold hold = new Hold(() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
 			approval = executor.submit(() -> decide(reviewer, listingId, "1", approval(version)));
 			awaitWaiters(1);
 			assertFalse(approval.isDone(), "the approval finished while the urgent unpublish held the listing row");
@@ -221,7 +223,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		List<String> records = freshnessRecords(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> record;
-		try (Hold hold = new Hold(() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
 			record = executor.submit(() -> recordFreshness(sale, listingId, validRecord(version)));
 			awaitWaiters(1);
 			assertFalse(record.isDone(), "the record finished while the urgent unpublish held the listing row");
@@ -256,7 +259,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> pausing;
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 2, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 2, version), saleViewer()))) {
 			pausing = executor.submit(() -> pause(sale, listingId, pauseBody(version, "OTHER", STOP_NOTE)));
 			awaitWaiters(1);
 			assertFalse(pausing.isDone(), "the pause finished while the put live held the listing row");
@@ -287,7 +291,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> takingDown;
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
 			takingDown = executor.submit(() -> takeDown(manager, listingId, takedownBody(version, "COMPLAINT",
 					TAKEDOWN_NOTE)));
 			awaitWaiters(1);
@@ -315,7 +320,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> takingDown;
-		try (Hold hold = new Hold(() -> reviewCommands.decide(approvalCommand(listingId, 1, version),
+		try (HeldCommand hold = new HeldCommand(() -> reviewCommands.decide(approvalCommand(listingId, 1, version),
 				reviewerViewer()))) {
 			takingDown = executor.submit(() -> takeDown(manager, listingId, takedownBody(version, "COMPLAINT",
 					TAKEDOWN_NOTE)));
@@ -344,7 +349,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> pausing;
-		try (Hold hold = new Hold(() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
+		try (HeldCommand hold = new HeldCommand(
+				() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
 				FreshnessChannel.CALL, FreshnessOutcome.AVAILABLE, true, true, null), saleViewer()))) {
 			pausing = executor.submit(() -> pause(sale, listingId, pauseBody(version, "OTHER", STOP_NOTE)));
 			awaitWaiters(1);
@@ -373,7 +379,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> takingDown;
-		try (Hold hold = new Hold(() -> stops.resume(new ListingResumeCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> stops.resume(new ListingResumeCommand(listingId, version), saleViewer()))) {
 			takingDown = executor.submit(() -> takeDown(manager, listingId, takedownBody(version, "COMPLAINT",
 					TAKEDOWN_NOTE)));
 			awaitWaiters(1);
@@ -421,7 +428,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		String agreementId = drafting.chain().agreementId();
 		long version = versionOf(listingId);
 		Future<Result> suspension;
-		try (Hold hold = new Hold(() -> stops.resume(new ListingResumeCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> stops.resume(new ListingResumeCommand(listingId, version), saleViewer()))) {
 			suspension = executor.submit(() -> suspendAgreement(manager, agreementId, "COMPLAINT",
 					"Tenant reported a different price."));
 			awaitWaiters(1);
@@ -457,7 +465,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		String agreementId = second.chain().agreementId();
 		long version = versionOf(heldFirst);
 		Future<Result> suspension;
-		try (Hold hold = new Hold(() -> stops.reinstate(new ListingReinstateCommand(heldFirst, version,
+		try (HeldCommand hold = new HeldCommand(() -> stops.reinstate(new ListingReinstateCommand(heldFirst, version,
 				REINSTATEMENT_NOTE), reviewerViewer()))) {
 			suspension = executor.submit(() -> suspendAgreement(manager, agreementId, "COMPLAINT",
 					"Tenant reported a different price."));
@@ -542,7 +550,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> pausing;
-		try (Hold hold = new Hold(() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> stops.takeDown(takedownCommand(listingId, version), managerViewer()))) {
 			pausing = executor.submit(() -> pause(sale, listingId, pauseBody(version, "OTHER", STOP_NOTE)));
 			awaitWaiters(1);
 			assertFalse(pausing.isDone(), "the pause finished while the urgent unpublish held the listing row");
@@ -568,7 +577,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> takingDown;
-		try (Hold hold = new Hold(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
 			takingDown = executor.submit(() -> takeDown(manager, listingId, takedownBody(version, "COMPLAINT",
 					TAKEDOWN_NOTE)));
 			awaitWaiters(1);
@@ -597,7 +606,8 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> takingDown;
-		try (Hold hold = new Hold(() -> stops.resume(new ListingResumeCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> stops.resume(new ListingResumeCommand(listingId, version), saleViewer()))) {
 			takingDown = executor.submit(() -> takeDown(manager, listingId, takedownBody(version, "COMPLAINT",
 					TAKEDOWN_NOTE)));
 			awaitWaiters(1);
@@ -623,7 +633,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		String listingId = takenDownFrom("PAUSED").listingId();
 		long version = versionOf(listingId);
 		Future<Result> second;
-		try (Hold hold = new Hold(() -> stops.reinstate(new ListingReinstateCommand(listingId, version,
+		try (HeldCommand hold = new HeldCommand(() -> stops.reinstate(new ListingReinstateCommand(listingId, version,
 				REINSTATEMENT_NOTE), reviewerViewer()))) {
 			second = executor.submit(() -> reinstate(admin, listingId, reinstatementBody(version, REINSTATEMENT_NOTE)));
 			awaitWaiters(1);
@@ -651,7 +661,7 @@ class ListingStopConcurrencyPostgresTest extends ListingStopApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> second;
-		try (Hold hold = new Hold(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(() -> stops.pause(pauseCommand(listingId, version), saleViewer()))) {
 			second = executor.submit(() -> pause(manager, listingId, pauseBody(version, "OWNER_DEFERRAL", STOP_NOTE)));
 			awaitWaiters(1);
 			assertFalse(second.isDone(), "the second pause finished while the first held the listing row");
