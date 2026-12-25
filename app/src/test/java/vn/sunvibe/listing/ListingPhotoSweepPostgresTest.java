@@ -198,7 +198,8 @@ class ListingPhotoSweepPostgresTest {
 		Stream.concat(stays.stream(), goes.stream())
 				.forEach(key -> stored(Bucket.MEDIA, key, now.minus(Duration.ofMinutes(60))));
 
-		sweep();
+		ListingPhotoSweepService sweeps = service(photos);
+		sweeps.sweep();
 
 		assertEquals(Stream.concat(stays.stream(), goes.stream()).collect(Collectors.toSet()), keys(Bucket.MEDIA));
 		assertEquals(PhotoPauseReason.DELETION_OVERDUE, health.read().pauseReasonOrNull());
@@ -206,7 +207,9 @@ class ListingPhotoSweepPostgresTest {
 		Set<String> named = Set.of(PhotoObjectKeys.variant(ready, 2, VariantKind.FULL),
 				PhotoObjectKeys.variant(ready, 2, VariantKind.THUMBNAIL));
 		stays.stream().filter(key -> !named.contains(key)).forEach(key -> store.delete(Bucket.MEDIA, key));
-		sweep();
+		sweeps.sweep();
+		assertEquals(PhotoPauseReason.DELETION_OVERDUE, health.read().pauseReasonOrNull());
+		sweeps.sweep();
 
 		assertEquals(named, keys(Bucket.MEDIA));
 	}
@@ -307,12 +310,16 @@ class ListingPhotoSweepPostgresTest {
 	}
 
 	private void sweep(ListingPhotoDomainRepository photos) {
+		service(photos).sweep();
+	}
+
+	private ListingPhotoSweepService service(ListingPhotoDomainRepository photos) {
 		ListingPhotoProcessingSettings settings = new ListingPhotoProcessingSettings(false, ScannerKind.NONE, null, 3310,
 				Duration.ofSeconds(30), ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5), Duration.ofMinutes(2),
 				Duration.ofMinutes(5));
 		ListingPhotoClients clients = new ListingPhotoClients(store, null, null);
-		new ListingPhotoSweepService(photos, jobs, clients, settings, probesOver(clients), transactions,
-				new ListingPhotoOrphanGuard(photos, ""), () -> now).sweep();
+		return new ListingPhotoSweepService(photos, jobs, clients, settings, probesOver(clients), transactions,
+				new ListingPhotoOrphanGuard(photos, ""), () -> now);
 	}
 
 	/** Over the real health row, which {@link ListingPhotoHealthPostgresTest} sets for itself in this shared context. */

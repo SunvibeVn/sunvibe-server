@@ -494,7 +494,7 @@ keys (step 2) after every restore.
    `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT concat_ws('/', photo_id, attempt, variant) AS key FROM
    listing_photo_variants ORDER BY key;"`
 3. **Wrong database, wrong bucket or wrong backup:** correct the connection or the store settings, or restore the right
-   backup, compare again, and start. The next clean sweep ends the pause.
+   backup, compare again, and start. The pause ends by itself, after about 15 minutes when left-overs had to wait.
 4. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): keep the
    result of step 2, set `APP_LISTING_MEDIA_DELETEORPHANSUNTIL` on every instance to a time two hours ahead, with its zone,
    for example `2027-01-20T16:00:00+07:00`, and start. More than 24 hours ahead refuses the start. The start logs that the
