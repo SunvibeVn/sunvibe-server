@@ -146,6 +146,11 @@ public class MediaFullListingJob {
             }
             addOverdue(overdue, orphans, now);
             addOverdue(overdue, judged.waiting(), now);
+            int waitingOverdue = (int) judged.waiting().stream().filter(object -> isOverdue(object, now)).count();
+            if (waitingOverdue > 0) {
+                log.warn("Survey media full listing run {}: {} object(s) of photos whose check did not succeed go 12 hours"
+                        + " after it ended", run.id(), waitingOverdue);
+            }
             int undeleted;
             if (judgement == Judgement.STOP) {
                 orphans.forEach(orphan -> overdue.add(MediaOrphanGuard.photoIdOf(orphan.key())));
@@ -153,6 +158,8 @@ public class MediaFullListingJob {
             } else {
                 undeleted = delete(run, orphans);
             }
+            // kept past their 24 hours: the next run's end decides about the pause
+            undeleted += waitingOverdue;
             String last = page.objects().isEmpty() ? after : page.objects().get(page.objects().size() - 1).key();
             if (!runs.progress(run.id(), token, last, page.objects().size(), undeleted, clock.now().plus(LEASE))) {
                 leaseLost(run);
@@ -219,10 +226,14 @@ public class MediaFullListingJob {
     /** The photos whose orphans on this page are over 24 hours. */
     private static void addOverdue(Set<String> overdue, List<ListedObject> orphans, Instant now) {
         for (ListedObject orphan : orphans) {
-            if (!orphan.lastModified().isAfter(now.minus(ORPHAN_OVERDUE))) {
+            if (isOverdue(orphan, now)) {
                 overdue.add(MediaOrphanGuard.photoIdOf(orphan.key()));
             }
         }
+    }
+
+    private static boolean isOverdue(ListedObject orphan, Instant now) {
+        return !orphan.lastModified().isAfter(now.minus(ORPHAN_OVERDUE));
     }
 
     private void recordOverdue(Set<String> overdue, int before) {

@@ -345,8 +345,9 @@ public class MediaSweeper {
     }
 
     /**
-     * {@code media/} objects over 60 minutes that no stored variant row references, among the keys of the last 48 hours
-     * (of those before the pause while one runs). They are found first and deleted after: while one must be held, none goes and all are recorded (SV-213).
+     * {@code media/} objects over 60 minutes that no stored variant row references, among the keys of the last 48 hours,
+     * or of those before the pause while one runs. They are found first and deleted after: while one must be held, none
+     * goes and all are recorded (SV-213).
      */
     private boolean deleteMediaOrphans(Overdue overdue) {
         Instant now = clock.now();

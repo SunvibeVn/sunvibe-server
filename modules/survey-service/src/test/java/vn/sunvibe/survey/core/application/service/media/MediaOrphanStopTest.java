@@ -333,6 +333,30 @@ class MediaOrphanStopTest {
         assertFalse(runs.blocksResume());
     }
 
+    /** Behind an older backup only the listing sees such a photo: the pause lasts until its next run, not one sweep. */
+    @Test
+    void listing_photoOlderThanTheSweepsWindow_endedJustNow_keepsThePause() {
+        SurveyMedia photo = photo(Duration.ofDays(3), MediaStatus.PROCESSING);
+        photo.fail(NOW.minus(Duration.ofHours(1)));
+        photo.markSourceDeleted(NOW.minus(Duration.ofHours(1)));
+        media.put(photo);
+        String key = "media/" + photo.getId() + "/0/" + VariantKind.FULL;
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofDays(3)));
+
+        listing().runOnce();
+        sweeper().sweep();
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertEquals(1, runs.run.undeletedCount());
+        assertNotNull(health.row.intakePausedSince());
+
+        now.set(NOW.plus(Duration.ofHours(25)));
+        listing().runOnce();
+        assertAllGone(List.of(key));
+        assertFalse(runs.blocksResume());
+    }
+
     @Test
     void sweep_leftOversOfEndedPhotos_go() {
         List<String> stored = photos(10, Duration.ofHours(5), true);

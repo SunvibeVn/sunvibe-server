@@ -619,14 +619,17 @@ encode the run's outcome and the next due time.
 The store keeps no versions, so a photo deleted by mistake is gone. The sweep and the full listing delete an object under
 `media/` over 60 minutes old that no variant row references only when the row of its photo proves it a left-over: the
 photo was rejected, failed or cancelled, or it is ready with other objects. No photo leaves these states and no part of
-the app deletes such a row, so an older backup says it too. While one other object without a row is there, they delete
-none at all, for as long as it takes. It means an empty or wrongly restored database, or an API started with the store
+the app deletes such a row, so an older backup says it too. While one other object without a row is there, the
+full listing deletes none at all, nor does the sweep while it sees one, for as long as it takes. It means an empty or wrongly restored database, or an API started with the store
 settings of another environment. Raw sources under `quarantine/` are still deleted.
 
 A photo that was still being checked at the hour of the backup fails after the restore, because its source is gone; its
 objects stay for 12 hours, and longer while another object is held. Meanwhile each sweep logs the warning `Survey media
 sweep: N object(s) of photos whose check did not succeed go 12 hours after it ended`. Restore the right backup within that
-time, or such a photo is ready there and its files are gone.
+time, or such a photo is ready there and its files are gone. The sweep does not see a photo older than two days; there
+the full listing logs the warning and opens the incident. An incident with this warning alone, without the error below, is
+also what a downtime of half a day leaves in a sound database: when nothing was restored, wait. It ends by itself, after
+the next full listing at the latest, and the override does not shorten it.
 
 What you see: the error log `Survey media orphan deletion stopped: N object(s) under media/ belong to no photo ...`,
 an open `ORPHAN_OVERDUE` incident, and intake paused with `DELETION_OVERDUE`. The full listing also counts the objects it
@@ -639,12 +642,14 @@ incident's `media_count` is that of the last loop that wrote it. Reads and remov
 3. **Wrong database, wrong bucket or wrong backup:** correct the connection or the store settings, or restore the right
    backup (section 4), and start again. One of the next two sweeps clears the pause; if a full listing had stopped too, the first
    sweep after the next listing does, about 25 hours at most after that one started.
-4. **A file somebody put there by hand:** its name is no photo id. Delete it, or move it to another private bucket, never
-   to a personal machine; the next sweep and the next full listing clear the pause.
+4. **A file somebody put there by hand:** its name is no photo id. The part after `media/` is not 26
+   characters of 0-9 and A-Z without I, L, O and U that begin with 0 to 7. Move it to another private bucket, never to a
+   personal machine; the next sweep and the next full listing clear the pause.
 5. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): keep
    the result of the query, set `APP_SURVEY_MEDIA_DELETE_ORPHANS_FORCE=true` on every instance (one without it would stop
    again) and start. The start logs that the stop is off, and each pass that would have stopped logs its
-   counts. The sweep deletes those back to 48 hours before the pause at once; the full listing deletes the rest in its next run, at most about
+   counts. The sweep deletes those back to 48 hours before the pause at once, except
+   those in their 12 hours; the full listing deletes the rest in its next run, at most about
    25 hours after the last one started, and intake opens after that. Then remove the property and restart (it must not
    stay on). The delete cannot be undone.
 
