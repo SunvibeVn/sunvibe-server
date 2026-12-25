@@ -347,11 +347,29 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return steps;
 	}
 
-	/** Each of these steps answers 409 with the code and stores nothing. */
+	/** The steps above and the preview: what the gate closes for every reason. */
+	Map<String, StepCall> gatedSteps() {
+		Map<String, StepCall> steps = laterSteps();
+		steps.put("preview", (caller, passed, version) -> preview(caller, passed.leadId()));
+		return steps;
+	}
+
+	/** The steps above and the completion, which sends the hash that this caller's preview shows, if it shows one. */
+	Map<String, StepCall> stepsToAResult() {
+		Map<String, StepCall> steps = gatedSteps();
+		steps.put("completion", (caller, passed, version) -> {
+			Result shown = preview(caller, passed.leadId());
+			String hash = shown.status() == 200 ? shown.body().path("previewHash").asString() : "0".repeat(64);
+			return complete(caller, passed.leadId(), version, hash);
+		});
+		return steps;
+	}
+
+	/** Each step up to the preview answers 409 with the code and stores nothing. */
 	void assertStepsRefused(String code, Passed passed) throws Exception {
 		List<Map<String, Object>> before = jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id",
 				passed.leadId());
-		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+		for (Map.Entry<String, StepCall> step : gatedSteps().entrySet()) {
 			Result answer = step.getValue().send(sale, passed, versionOf(sale, passed.leadId()));
 			assertEquals(409, answer.status(), step.getKey() + " " + answer.rawBody());
 			assertEquals(code, answer.body().path("code").asString(), step.getKey());
@@ -359,9 +377,9 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		assertEquals(before, jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id", passed.leadId()));
 	}
 
-	/** This caller goes through each of these steps. */
+	/** This caller goes through each step up to the preview. */
 	void assertStepsOpen(TestUser caller, Passed passed) throws Exception {
-		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+		for (Map.Entry<String, StepCall> step : gatedSteps().entrySet()) {
 			Result answer = step.getValue().send(caller, passed, versionOf(caller, passed.leadId()));
 			assertEquals(200, answer.status(), step.getKey() + " " + answer.rawBody());
 		}

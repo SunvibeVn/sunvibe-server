@@ -689,6 +689,8 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		accepted(manager, passed.leadId());
 
 		assertStepsOpen(sale, passed);
+		SurveyApiTestSupport.ok(stepsToAResult().get("completion").send(sale, passed, versionOf(sale, passed.leadId())));
+		assertEquals("COMPLETED", intakeRow(passed.leadId()).get("status"));
 	}
 
 	/** Two Sales, one number, two names: the paper that is checked first names the record. */

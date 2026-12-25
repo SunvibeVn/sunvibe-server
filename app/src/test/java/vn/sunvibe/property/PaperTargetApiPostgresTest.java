@@ -127,7 +127,7 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 		Long version = versionOf(sale, passed.leadId());
 		ports.staffContact(LandlordTestPorts.Mode.FAILS);
 
-		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+		for (Map.Entry<String, StepCall> step : gatedSteps().entrySet()) {
 			assertEquals(500, step.getValue().send(sale, passed, version).status(), step.getKey());
 		}
 
@@ -141,17 +141,21 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 	void paperSteps_byRole() throws Exception {
 		Passed passed = acceptedHouse("Steps By Role");
 
-		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+		for (Map.Entry<String, StepCall> step : stepsToAResult().entrySet()) {
 			Long version = versionOf(sale, passed.leadId());
+			int reads = count("select count(*) from inventory_access_logs where lead_id = ?", passed.leadId());
 			for (String role : List.of("TENANT", "CUSTOMER", "OWNER", "LISTING_REVIEWER")) {
 				assertEquals(403, step.getValue().send(survey.user("Step " + role, role), passed, version).status(),
 						step.getKey() + " " + role);
 			}
 			for (TestUser caller : List.of(leader, manager, admin)) {
-				assertRefused(403, "INTAKE_NOT_ASSIGNEE", step.getValue().send(caller, passed, version));
+				Result answer = step.getValue().send(caller, passed, version);
+				assertRefused(403, "INTAKE_NOT_ASSIGNEE", answer);
+				assertFalse(answer.rawBody().contains(NAME), step.getKey());
 			}
 			assertRefused(404, "NOT_FOUND", step.getValue().send(otherSale, passed, version));
 			assertEquals(401, step.getValue().send(null, passed, version).status(), step.getKey());
+			assertEquals(reads, count("select count(*) from inventory_access_logs where lead_id = ?", passed.leadId()), step.getKey());
 			SurveyApiTestSupport.ok(step.getValue().send(sale, passed, version));
 		}
 	}
@@ -162,7 +166,7 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 
 		fixture.checklists().reassign(leader, passed.leadId(), otherSale);
 
-		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+		for (Map.Entry<String, StepCall> step : stepsToAResult().entrySet()) {
 			assertRefused(404, "NOT_FOUND", step.getValue().send(sale, passed, versionOf(otherSale, passed.leadId())));
 		}
 		assertStepsOpen(otherSale, passed);

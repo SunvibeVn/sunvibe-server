@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -133,16 +134,22 @@ class PaperCompletionConcurrencyPostgresTest extends LandlordApiTestBase {
 
 		Ready completed = ready("Race Stop Too");
 		Future<Result> completion;
-		Future<String> read;
+		// It has its connection before the completion waits, and the completion waits 3 seconds at most
+		CompletableFuture<Void> connected = new CompletableFuture<>();
+		CompletableFuture<Void> go = new CompletableFuture<>();
+		Future<String> read = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
+			connected.complete(null);
+			go.orTimeout(60, TimeUnit.SECONDS).join();
+			lockRecord(completed.recordId());
+			String result = (String) intakeRow(completed.leadId()).get("status");
+			paperOwners().stopAll(completed.recordId());
+			return result;
+		}));
+		connected.get(60, TimeUnit.SECONDS);
 		try (Hold trail = new Hold(() -> jdbc.execute("lock table inventory_intake_events in share mode"))) {
 			completion = executor.submit(completed.completion());
 			awaitWaiters(1);
-			read = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
-				lockRecord(completed.recordId());
-				String result = (String) intakeRow(completed.leadId()).get("status");
-				paperOwners().stopAll(completed.recordId());
-				return result;
-			}));
+			go.complete(null);
 			awaitWaiters(2);
 		}
 		assertCompleted(completed.leadId(), completion.get(60, TimeUnit.SECONDS));
