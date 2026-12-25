@@ -114,15 +114,22 @@ abstract class ListingApiTestBase extends AgreementStopApiTestBase {
 		return count("select count(*) from outbox_events");
 	}
 
-	/** Runs the command on this thread, and before each commit of it the action, on the same connection. */
-	void beforeCommitOf(Runnable command, Runnable action) {
+	/** Runs the command on this thread, the two actions inside each of its transactions: first and last. */
+	void withinTransactionOf(Runnable command, Runnable first, Runnable last) {
 		ConfigurableTransactionManager manager = (ConfigurableTransactionManager) transactionManager;
 		Thread thread = Thread.currentThread();
 		TransactionExecutionListener listener = new TransactionExecutionListener() {
 			@Override
+			public void afterBegin(TransactionExecution transaction, Throwable beginFailure) {
+				if (Thread.currentThread() == thread && beginFailure == null) {
+					first.run();
+				}
+			}
+
+			@Override
 			public void beforeCommit(TransactionExecution transaction) {
 				if (Thread.currentThread() == thread) {
-					action.run();
+					last.run();
 				}
 			}
 		};
@@ -156,7 +163,7 @@ abstract class ListingApiTestBase extends AgreementStopApiTestBase {
 		private final Future<?> owner;
 
 		HeldCommand(Runnable command) throws Exception {
-			owner = executor.submit(() -> beforeCommitOf(command, this::hold));
+			owner = executor.submit(() -> withinTransactionOf(command, () -> { }, this::hold));
 			while (!held.await(100, TimeUnit.MILLISECONDS)) {
 				assertTrue(!owner.isDone() || held.getCount() == 0,
 						() -> "the command ended before its commit: " + end());

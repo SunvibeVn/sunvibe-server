@@ -142,7 +142,7 @@ class ListingPutLiveStatementsPostgresTest extends ListingPublicationApiTestBase
 	}
 
 	/**
-	 * PL-1, A-2: the Sale's put live, its updates read before its commit: one UPDATE of the
+	 * PL-1, A-2: the Sale's put live, its updates read inside its transaction: one UPDATE of the
 	 * listing row (the row lock {@code SELECT ... FOR UPDATE} moves no counter), and the statements of the whole command
 	 * as measured on the first green run.
 	 */
@@ -153,8 +153,9 @@ class ListingPutLiveStatementsPostgresTest extends ListingPublicationApiTestBase
 		AtomicReference<RevisionCommandResult> answer = new AtomicReference<>();
 
 		AtomicLong updates = new AtomicLong();
-		long statements = counter.count(() -> beforeCommitOf(() -> answer.set(publications.putLive(
-				putLiveCommand(listingId, 1, version), saleViewer())), () -> updates.set(listingUpdates())));
+		long statements = counter.count(() -> withinTransactionOf(() -> answer.set(publications.putLive(
+				putLiveCommand(listingId, 1, version), saleViewer())), () -> updates.set(-listingUpdates()),
+				() -> updates.addAndGet(listingUpdates())));
 
 		assertEquals(new RevisionCommandResult(listingId, 1, RevisionStatus.LIVE, version + 1), answer.get());
 		assertEquals(1, updates.get());
@@ -162,8 +163,8 @@ class ListingPutLiveStatementsPostgresTest extends ListingPublicationApiTestBase
 		// lock, E05's evaluation under its share lock and its terms, property's availability, the freshness summary, the
 		// guarded write with the revision rows and the history row, and the event row; listing-publish E06-S7 (S-9, A-2,
 		// measured on the first green run, 2026-11-28): 93, the publication row's delete, its insert and its two fee rows
-		// added to the guarded write
-		assertEquals(93L, statements);
+		// added to the guarded write; SV-472: 96, the statement that sets the limits and the two reads of this test
+		assertEquals(96L, statements);
 		assertEquals("PUBLISHED", state(listingId));
 	}
 
