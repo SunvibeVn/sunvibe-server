@@ -1,0 +1,321 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import ch.qos.logback.core.read.ListAppender;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/**
+ * Where a landlord's name, phone and paper file are never written (property-create paper-owner spec 9.3; BR-14): no log line,
+ * no refusal, no History entry, no message and no access log row, whatever the command met. Needs Docker.
+ */
+class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
+
+	private static final String NAME = "Nguyễn Thị Dấu Vết";
+	private static final String REFERENCE = "HS-2044-04404";
+	/** What a checker noted. */
+	private static final String NOTE = "Cousin answered, zebra lampshade";
+	private static final List<String> TABLES = List.of("owner_lead_activities", "outbox_events", "auth_email_notifications",
+			"inventory_access_logs", "inventory_intake_events", "landlord_party_history");
+
+	private final Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+	private final Logger application = (Logger) LoggerFactory.getLogger("vn.sunvibe");
+	private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
+	/** Every phone this test typed, by its nine digits, so any way to write it is found. */
+	private final List<String> phones = new ArrayList<>();
+	private final Map<String, Result> refusals = new LinkedHashMap<>();
+	private Level levelBefore;
+
+	@Override
+	String phonePrefix() {
+		return "0844";
+	}
+
+	@BeforeEach
+	void captureLogs() {
+		levelBefore = application.getLevel();
+		application.setLevel(Level.DEBUG);
+		logs.start();
+		root.addAppender(logs);
+	}
+
+	@AfterEach
+	void releaseLogs() {
+		root.detachAppender(logs);
+		logs.stop();
+		application.setLevel(levelBefore);
+	}
+
+	private String phone() {
+		String phone = recordPhone();
+		phones.add(phone.substring(3));
+		return phone;
+	}
+
+	private Map<String, Object> marked(String leadId, String phone) throws Exception {
+		Map<String, Object> body = evidence(NAME, phone, versionOf(sale, leadId));
+		body.put("fileReference", REFERENCE);
+		return body;
+	}
+
+	private Result sent(String leadId, String phone) throws Exception {
+		return record(sale, leadId, marked(leadId, phone));
+	}
+
+	private void refused(String what, int status, Result answer) {
+		assertEquals(status, answer.status(), what + ": " + answer.rawBody());
+		refusals.put(what, answer);
+	}
+
+	/** Which of the typed values this text holds; a phone is searched on the digits alone. */
+	private List<String> found(String text) {
+		List<String> found = new ArrayList<>();
+		for (String value : List.of(NAME, REFERENCE, NOTE)) {
+			if (text.contains(value)) {
+				found.add(value);
+			}
+		}
+		String digits = text.replaceAll("\\D", "");
+		for (String phone : phones) {
+			if (digits.contains(phone)) {
+				found.add(phone);
+			}
+		}
+		return found;
+	}
+
+	private List<String> lines() {
+		List<String> lines = new ArrayList<>();
+		synchronized (logs) {
+			for (ILoggingEvent event : logs.list) {
+				lines.add(event.getLoggerName() + " " + event.getFormattedMessage());
+				for (IThrowableProxy cause = event.getThrowableProxy(); cause != null; cause = cause.getCause()) {
+					lines.add(cause.getClassName() + " " + cause.getMessage());
+				}
+			}
+		}
+		return lines;
+	}
+
+	private void assertFoundIn(String line, String value) {
+		LoggerFactory.getLogger(LandlordPrivacyApiPostgresTest.class).debug("{}", line);
+		List<String> hits = lines().stream().filter(each -> found(each).contains(value)).toList();
+		assertEquals(1, hits.size(), "the search does not see: " + line);
+		synchronized (logs) {
+			logs.list.clear();
+		}
+	}
+
+	@Test
+	void commands_leaveNoValue() throws Exception {
+		Passed passed = selectedHouse("Privacy Lead");
+		String lead = passed.leadId();
+		String first = phone();
+		String national = first.substring(3);
+		assertFoundIn("Called 0" + national.substring(0, 3) + " " + national.substring(3, 6) + "." + national.substring(6), national);
+		assertFoundIn("Spoke with " + NAME, NAME);
+
+		SurveyApiTestSupport.ok(sent(lead, first));
+		SurveyApiTestSupport.ok(sent(lead, phone()));
+		SurveyApiTestSupport.ok(landlord(sale, lead));
+
+		String staffPhone = phone();
+		TestUser employee = staff("Privacy Employee", "SALE");
+		jdbc.update("update users set phone_key = ? where id = ?", staffPhone, employee.userId());
+		refused("a staff phone", 400, sent(lead, staffPhone));
+
+		Map<String, Object> stale = marked(lead, first);
+		stale.put("expectedVersion", 99L);
+		refused("a stale version", 409, record(sale, lead, stale));
+
+		badBodies(lead);
+		portThrows(lead);
+		logRowFails(lead);
+		updateMeetsTheIndex(lead);
+
+		Passed result = house(unique("Privacy Result"));
+		onAccountPath(() -> createdHouse(result, owner()));
+		String proof = paperOwners().paperResult(result.leadId(), paperOwners().record(phone()), Instant.now().minusSeconds(3600));
+		paperOwners().withdraw(proof, Instant.now());
+		refused("another landlord", 409, sent(result.leadId(), phone()));
+
+		Passed parts = fixture.parts(leader, sale, "WHOLE_BUILDING", unique("Privacy Parts"), "P101", "P102");
+		selected(parts.leadId(), List.of(parts.spaceIds().getFirst()));
+		SurveyApiTestSupport.ok(sent(parts.leadId(), phone()));
+		selected(parts.leadId(), List.of(parts.spaceIds().getLast()));
+		SurveyApiTestSupport.ok(landlord(sale, parts.leadId()));
+
+		assertNoValueLeft();
+	}
+
+	/**
+	 * What a checker notes, and what the check read of the landlord: in the evidence and the record's history, where the note
+	 * belongs, and nowhere else.
+	 */
+	@Test
+	void checks_leaveNoValue() throws Exception {
+		String phone = phone();
+		String lead = selectedHouse("Privacy Check").leadId();
+		assertFoundIn("The checker wrote: " + NOTE, NOTE);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		Map<String, Object> accepting = noted(meeting(checkContextOk(manager, lead)));
+
+		TestUser worker = staff("Privacy Worker", "SALES_MANAGER");
+		workedOn(lead, worker);
+		refused("a worker accepts", 403, accept(worker, lead, accepting));
+		refused("a worker reads", 403, checkContext(worker, lead));
+		refused("an unknown field", 400, accept(manager, lead, with(accepting, "note", NOTE + phone)));
+		refused("a number as a value", 400, accept(manager, lead, with(accepting, "leadSentBy", phone)));
+		refused("a number as a time", 400, accept(manager, lead, with(accepting, "contactedAt", phone)));
+		refused("a number in the note", 400, accept(manager, lead, with(accepting, "basis", NOTE + " 079000000000")));
+		refused("another name", 400, accept(manager, lead, with(accepting, "nameMatchesPaper", false)));
+		refused("a stale version", 409, accept(manager, lead, with(accepting, "expectedVersion", 99)));
+		refused("a later number", 400, refusePaper(manager, lead, noted(refusal(checkContextOk(manager, lead), "PHONE_OUTDATED"))));
+		refused("nothing accepted", 409, cancelPaper(manager, lead, noted(cancellation(checkContextOk(manager, lead)))));
+		ports.staffContact(LandlordTestPorts.Mode.FAILS);
+		refused("the staff answer fails", 500, accept(manager, lead, accepting));
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+		refused("a staff phone", 400, accept(manager, lead, accepting));
+		whileLogFails("LANDLORD_PHONE_REFUSED", () -> {
+			refused("the log row fails", 400, accept(admin, lead, accepting));
+			return null;
+		});
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+		String record = partyOf(lead);
+		String another = phone();
+		paperOwners().phone(record, another);
+		refused("another number by now", 409, accept(manager, lead, accepting));
+		paperOwners().phone(record, phone);
+		paperOwners().recheck(record, Instant.now());
+		refused("a recheck", 409, accept(manager, lead, accepting));
+		paperOwners().recheck(record, null);
+
+		done(accept(manager, lead, accepting));
+		refused("accepted before", 409, accept(manager, lead, accepting));
+		done(cancelPaper(manager, lead, noted(cancellation(checkContextOk(manager, lead)))));
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(refusePaper(manager, lead, noted(refusal(checkContextOk(manager, lead), "OTHER"))));
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		refused("a second refusal", 403, refusePaper(manager, lead, noted(refusal(checkContextOk(manager, lead), "OTHER"))));
+
+		assertNoValueLeft();
+	}
+
+	private static Map<String, Object> noted(Map<String, Object> body) {
+		return with(body, "basis", NOTE);
+	}
+
+	/** The block that a command answers with names nobody either. */
+	private void done(Result answer) {
+		SurveyApiTestSupport.ok(answer);
+		assertEquals(List.of(), found(answer.rawBody()), answer.rawBody());
+	}
+
+	private void badBodies(String lead) throws Exception {
+		String phone = phone();
+		Map<String, Object> phoneAsName = marked(lead, phone);
+		phoneAsName.put("0" + phone.substring(3), "x");
+		refused("the phone as a field", 400, record(sale, lead, phoneAsName));
+		Map<String, Object> unknown = marked(lead, phone);
+		unknown.put("note", NAME + " " + phone);
+		refused("an unknown field", 400, record(sale, lead, unknown));
+		Map<String, Object> phoneInName = marked(lead, phone);
+		phoneInName.put("fullName", NAME + " " + phone);
+		refused("the phone in the name", 400, record(sale, lead, phoneInName));
+		for (String field : List.of("documentType", "documentDate", "expectedVersion", "fileReference")) {
+			Map<String, Object> wrongPlace = marked(lead, phone);
+			wrongPlace.put(field, "tel. " + phone);
+			refused("the phone as " + field, 400, record(sale, lead, wrongPlace));
+		}
+		Map<String, Object> nested = marked(lead, phone);
+		nested.put("phone", Map.of("number", phone));
+		refused("the phone in an object", 400, record(sale, lead, nested));
+	}
+
+	private void portThrows(String lead) throws Exception {
+		ports.staffContact(LandlordTestPorts.Mode.FAILS);
+		refused("the staff answer fails", 500, sent(lead, phone()));
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+	}
+
+	private void logRowFails(String lead) throws Exception {
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+		jdbc.execute("create function fail_landlord_privacy_log() returns trigger language plpgsql as"
+				+ " $$ begin raise exception 'Test double: the access log insert failed.'; end $$");
+		jdbc.execute("create trigger fail_landlord_privacy_log before insert on inventory_access_logs for each row"
+				+ " when (new.action = 'LANDLORD_PHONE_REFUSED') execute function fail_landlord_privacy_log()");
+		try {
+			refused("the log row fails", 400, sent(lead, phone()));
+		} finally {
+			jdbc.execute("drop trigger fail_landlord_privacy_log on inventory_access_logs");
+			jdbc.execute("drop function fail_landlord_privacy_log()");
+			ports.staffContact(LandlordTestPorts.Mode.REAL);
+		}
+		assertTrue(lines().stream().anyMatch(line -> line.contains("The access log row LANDLORD_PHONE_REFUSED was not stored")),
+				"the capture sees the application's own lines");
+	}
+
+	/** Another connection takes the number between the question who has it and the correction of this lead's record. */
+	private void updateMeetsTheIndex(String lead) throws Exception {
+		String phone = phone();
+		String holder = ids.generateId();
+		Map<String, Object> body = marked(lead, phone);
+		Future<Result> answer;
+		try (Hold taken = new Hold(() -> jdbc.update("insert into landlord_parties (id, full_name, phone, state, stops,"
+				+ " created_by_user_id, name_by_user_id, phone_by_user_id, version, created_at, updated_at) values (?, 'Record Holder',"
+				+ " ?, 'ACTIVE', 0, ?, ?, ?, 0, now(), now())", holder, phone, sale.userId(), sale.userId(), sale.userId()))) {
+			answer = executor.submit(() -> record(sale, lead, body));
+			awaitWaiter();
+		}
+		Result recorded = answer.get(60, TimeUnit.SECONDS);
+		SurveyApiTestSupport.ok(recorded);
+		assertEquals(holder, evidenceInForce(lead).get("party_id"));
+		assertTrue(lines().stream().anyMatch(line -> line.contains("uq_landlord_parties_phone")),
+				"the driver's message was logged, so its silence about the number says something");
+	}
+
+	private void awaitWaiter() throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		while (count("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()") < 1) {
+			assertTrue(System.nanoTime() < deadline, "the recording never met the index");
+			Thread.sleep(10);
+		}
+	}
+
+	private void assertNoValueLeft() {
+		for (Map.Entry<String, Result> refusal : refusals.entrySet()) {
+			assertEquals(List.of(), found(refusal.getValue().rawBody()), refusal.getKey());
+		}
+		for (String line : lines()) {
+			assertEquals(List.of(), found(line), line);
+		}
+		for (String table : TABLES) {
+			// The history is where a checker's note is kept, and nothing else of these
+			List<String> kept = table.equals("landlord_party_history") ? List.of(NOTE) : List.of();
+			for (String row : jdbc.queryForList("select t::text from " + table + " t", String.class)) {
+				assertEquals(List.of(), found(row).stream().filter(value -> !kept.contains(value)).toList(), table + ": " + row);
+			}
+		}
+	}
+}

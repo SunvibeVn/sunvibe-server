@@ -2,9 +2,11 @@ package vn.sunvibe.property.core.domain.repository;
 
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** Owner proofs (property-create intake I-3). Reads answer the stored row as it stands now. */
 public interface OwnerProofDomainRepository {
@@ -19,6 +21,45 @@ public interface OwnerProofDomainRepository {
 
     /** The one proof of the intake neither withdrawn nor voided, live or not. */
     Optional<OwnerProof> findInForce(String intakeId);
+
+    /** Whether the intake has evidence on paper, in any state. */
+    boolean paperProofOnRow(String intakeId);
+
+    /** Whether evidence for this landlord record was ever accepted and that was not cancelled. */
+    boolean acceptanceCounts(String partyId);
+
+    /** Whether evidence in force names this landlord record, on any lead; the one proof is left out of the question. */
+    boolean inForceNames(String partyId, String exceptProofIdOrNull);
+
+    /** The landlord records that evidence in force on this lead names, on any of its intakes. */
+    Set<String> recordsInForceOnLead(String leadId);
+
+    /** The evidence on paper that was recorded last on this intake, in any state. */
+    Optional<OwnerProof> latestPaperOnRow(String intakeId);
+
+    /** The lead's evidence on paper that was recorded last, on any of its intakes and in any state. */
+    Optional<OwnerProof> latestPaperOnLead(String leadId);
+
+    /** When this landlord record was first checked by nobody of these users; a check that was cancelled is none. */
+    Optional<Instant> firstCheckNotBy(String partyId, Set<String> userIds);
+
+    /** The proof when it is one of this lead. */
+    Optional<OwnerProof> findOnLead(String leadId, String proofId);
+
+    /**
+     * Whether evidence for this landlord record on any lead, or any proof of this lead, was ever withdrawn or corrected
+     * (property-create paper-owner spec 4.7). Evidence that was only replaced or cancelled stopped nothing.
+     */
+    boolean everStopped(String partyId, String leadId);
+
+    /** All evidence that names this landlord record, on any lead and in any state. */
+    List<OwnerProof> findByPartyId(String partyId);
+
+    /** How much of the evidence this user recorded was refused, for whatever landlord. */
+    long refusedOfRecorder(String userId);
+
+    /** How many intakes other than this one have evidence with this reference of a paper file. */
+    long otherIntakesWithFileReference(String fileReference, String intakeId);
 
     Optional<OwnerProof> findByRequestId(String requestId);
 

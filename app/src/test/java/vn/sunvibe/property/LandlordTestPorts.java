@@ -1,0 +1,129 @@
+package vn.sunvibe.property;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+
+import vn.sunvibe.integration.AcquisitionLeadPhoneAdapter;
+import vn.sunvibe.integration.AuthStaffContactAdapter;
+import vn.sunvibe.integration.SurveySourceVisitorAdapter;
+import vn.sunvibe.property.core.application.shared.PaperPathSwitch;
+import vn.sunvibe.property.core.application.shared.external.lead.LeadPhoneFacts;
+import vn.sunvibe.property.core.application.shared.external.lead.LeadPhonePort;
+import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
+import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorPort;
+import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
+
+/**
+ * The paper switch and the three ports of the landlord checks, set by a test at run time, so that every paper test shares one
+ * Spring context (in the way of {@code MediaTestSwitches}). The switch is on; a port passes the question to the real adapter
+ * and counts the call. A test may have a port leave its answer out or fail, but never have it say something the provider did
+ * not say. {@link #reset()} after each test.
+ */
+final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, LeadPhonePort, SourceVisitorPort {
+
+	/** What a port does with a question. */
+	enum Mode {
+		REAL, LEAVES_OUT, FAILS
+	}
+
+	private final StaffContactPort staffContacts;
+	private final LeadPhonePort leadPhones;
+	private final SourceVisitorPort sourceVisitors;
+
+	private volatile boolean paperPath = true;
+	private volatile Mode staffContact = Mode.REAL;
+	private volatile Mode leadPhone = Mode.REAL;
+	private volatile Mode visitor = Mode.REAL;
+	private final AtomicInteger staffContactCalls = new AtomicInteger();
+	private final AtomicInteger leadPhoneCalls = new AtomicInteger();
+	private final AtomicInteger visitorCalls = new AtomicInteger();
+
+	private LandlordTestPorts(StaffContactPort staffContacts, LeadPhonePort leadPhones, SourceVisitorPort sourceVisitors) {
+		this.staffContacts = staffContacts;
+		this.leadPhones = leadPhones;
+		this.sourceVisitors = sourceVisitors;
+	}
+
+	@Override
+	public boolean on() {
+		return paperPath;
+	}
+
+	@Override
+	public Map<String, Boolean> standings(Set<String> phones) {
+		return answer(staffContact, staffContactCalls, Map::of, () -> staffContacts.standings(phones));
+	}
+
+	@Override
+	public Optional<LeadPhoneFacts> facts(String leadId, String phoneOrNull) {
+		return answer(leadPhone, leadPhoneCalls, Optional::empty, () -> leadPhones.facts(leadId, phoneOrNull));
+	}
+
+	@Override
+	public Map<String, SourceVisitorFacts> visitors(Set<String> revisionIds) {
+		return answer(visitor, visitorCalls, Map::of, () -> sourceVisitors.visitors(revisionIds));
+	}
+
+	private static <T> T answer(Mode mode, AtomicInteger calls, Supplier<T> leftOut, Supplier<T> real) {
+		calls.incrementAndGet();
+		return switch (mode) {
+			case REAL -> real.get();
+			case LEAVES_OUT -> leftOut.get();
+			case FAILS -> throw new IllegalStateException("The provider does not answer.");
+		};
+	}
+
+	void paperPath(boolean on) {
+		paperPath = on;
+	}
+
+	void staffContact(Mode mode) {
+		staffContact = mode;
+	}
+
+	void leadPhone(Mode mode) {
+		leadPhone = mode;
+	}
+
+	void visitor(Mode mode) {
+		visitor = mode;
+	}
+
+	/** Since the last {@link #reset()}: a paper test that expects no call of a provider asks this. */
+	int calls() {
+		return staffContactCalls.get() + leadPhoneCalls.get() + visitorCalls.get();
+	}
+
+	int staffContactCalls() {
+		return staffContactCalls.get();
+	}
+
+	void reset() {
+		paperPath = true;
+		staffContact = Mode.REAL;
+		leadPhone = Mode.REAL;
+		visitor = Mode.REAL;
+		staffContactCalls.set(0);
+		leadPhoneCalls.set(0);
+		visitorCalls.set(0);
+	}
+
+	/** Imported by {@link LandlordApiTestBase}: the stand-in wins over the configured switch and the adapters. */
+	@TestConfiguration(proxyBeanMethods = false)
+	static class Config {
+
+		@Bean
+		@Primary
+		LandlordTestPorts landlordTestPorts(AuthStaffContactAdapter staffContacts, AcquisitionLeadPhoneAdapter leadPhones,
+				SurveySourceVisitorAdapter sourceVisitors) {
+			return new LandlordTestPorts(staffContacts, leadPhones, sourceVisitors);
+		}
+	}
+}

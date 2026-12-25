@@ -1,0 +1,182 @@
+package vn.sunvibe.property.core.application.service.intake;
+
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+import vn.sunvibe.property.core.application.exception.IntakeError;
+import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
+import vn.sunvibe.property.core.application.exception.LandlordRecordMovedException;
+import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
+import vn.sunvibe.property.core.domain.model.party.ContactCheck;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
+import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
+import vn.sunvibe.shared.generator.id.IdGenerator;
+
+import java.time.Instant;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/**
+ * Which landlord record evidence belongs to, what a check changes on it, and when a record that nobody uses ends
+ * (property-create paper-owner spec 4.2, 4.4, 4.5). It runs in its caller's transaction, under the locks of the lead and the
+ * intake, and of the number for a command that writes one. Records are locked in id
+ * order, and whatever a choice rests on is read again under those locks.
+ */
+@Component
+@RequiredArgsConstructor
+public class LandlordRecordSteps {
+
+    private final LandlordRecordChecks checks;
+    private final LandlordPartyDomainRepository parties;
+    private final OwnerProofDomainRepository proofs;
+    private final LandlordLockPort locks;
+    private final IdGenerator<String> ulidGenerator;
+    private final IdGenerator<Long> snowflakeGenerator;
+
+    /**
+     * The record that has this phone, in use or pending; else the record of the evidence in force on this intake, corrected in
+     * place while nobody else uses it, so a typing error leaves no second person behind; else a new one.
+     *
+     * @param onlyThisOrNull the record of the lead's result: any other one, or a new one, is LANDLORD_NOT_OF_RESULT, and then
+     *                       nothing was written
+     * @param alsoLock       records that {@link #discardUnused} will visit at the end, so that all are locked in one go
+     * @throws LandlordRecordMovedException the choice does not hold under the locks; the caller's transaction has to end
+     */
+    LandlordParty findOrCreate(String intakeId, String leadId, String fullName, String phone, String userId,
+                               LandlordPartyId onlyThisOrNull, Set<String> alsoLock, Instant now) {
+        Optional<LandlordParty> holder = parties.findByPhone(phone).or(() -> parties.findByPendingPhone(phone));
+        if (onlyThisOrNull != null && holder.map(LandlordParty::getId).filter(onlyThisOrNull::equals).isEmpty()) {
+            throw new IntakeRefusedException(IntakeError.LANDLORD_NOT_OF_RESULT);
+        }
+        if (holder.isPresent()) {
+            LandlordParty found = lock(alsoLock, holder.get().getId()).get(holder.get().getId().getValue());
+            if (found == null || found.getDiscardedAt() != null
+                    || !phone.equals(found.getPhone()) && !phone.equals(found.getPendingPhone())) {
+                throw new LandlordRecordMovedException();
+            }
+            return found;
+        }
+        Optional<OwnerProof> own = proofs.findInForce(intakeId).filter(OwnerProof::isPaper);
+        if (own.isPresent()) {
+            LandlordPartyId id = LandlordPartyId.of(own.get().owner().id());
+            if (parties.findById(id).filter(party -> ofThisEvidenceOnly(party, own.get())).isPresent()) {
+                LandlordParty mine = lock(alsoLock, id).get(id.getValue());
+                if (!ofThisEvidenceOnly(mine, own.get())) {
+                    throw new LandlordRecordMovedException();
+                }
+                return correct(mine, fullName, phone, userId, leadId, now);
+            }
+        }
+        lock(alsoLock, null);
+        return create(fullName, phone, userId, leadId, now);
+    }
+
+    /**
+     * Frees the phone of every record of these that is not in use and that no evidence in force names (BR-23). The last step
+     * of a command, after its last proof is written.
+     */
+    void discardUnused(Collection<String> touchedPartyIds, String leadId, String actorUserId, Instant now) {
+        for (LandlordParty party : lock(touchedPartyIds, null).values()) {
+            if (party.getDiscardedAt() == null && !checks.used(party) && !proofs.inForceNames(party.getId().getValue(), null)) {
+                parties.update(party.discarded(now));
+                record(party.getId(), LandlordPartyHistoryType.DISCARDED, leadId, actorUserId, now);
+            }
+        }
+    }
+
+    /** The record under its lock, as it is then. */
+    Optional<LandlordParty> lock(LandlordPartyId id) {
+        return lock(Set.of(), id).values().stream().findFirst();
+    }
+
+    /**
+     * Evidence of this locked record is being accepted (spec 4.4). It comes before the evidence itself changes: whether the
+     * record was in use is asked without this acceptance, and the typed name goes with it.
+     */
+    void accept(LandlordParty party, OwnerProof waiting, String basis, ContactCheck check, String userId, Instant now) {
+        PaperEvidence evidence = waiting.evidenceOrNull();
+        store(party, party.verified(evidence.nameOnDocumentOrNull(), evidence.recordedByUserId(), checks.used(party), now));
+        recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTED, waiting, basis, check, userId, now);
+    }
+
+    /** An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now. */
+    void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
+        Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        String id = party.getId().getValue();
+        store(party, party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null), proofs.acceptanceCounts(id), now));
+        recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTANCE_CANCELLED, cancelled, basis, null, userId, now);
+    }
+
+    /**
+     * A record on which nothing changes keeps its version, so one call may serve two homes; a cancellation after which nobody
+     * uses it is the exception ({@link LandlordParty#verificationReadAgain}).
+     */
+    private void store(LandlordParty before, LandlordParty after) {
+        if (after != before) {
+            parties.update(after);
+        }
+    }
+
+    private void recordCheck(LandlordPartyId id, LandlordPartyHistoryType type, OwnerProof evidence, String basis,
+                             ContactCheck checkOrNull, String userId, Instant now) {
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, userId,
+                evidence.getBinding().leadId(), evidence.getId(), basis, checkOrNull, null, now));
+    }
+
+    private LandlordParty correct(LandlordParty mine, String fullName, String phone, String userId, String leadId, Instant now) {
+        LandlordParty corrected = mine.corrected(fullName, phone, userId, now);
+        parties.update(corrected);
+        record(corrected.getId(), LandlordPartyHistoryType.NAME_OR_PHONE_CORRECTED, leadId, userId, now);
+        return corrected;
+    }
+
+    /** An insert that finds the phone taken ends the attempt; the next one finds its holder and locks it in order. */
+    private LandlordParty create(String fullName, String phone, String userId, String leadId, Instant now) {
+        LandlordParty created = LandlordParty.create(LandlordPartyId.of(ulidGenerator.generateId()), fullName, phone, userId, now);
+        if (!parties.insertIfAbsent(created)) {
+            throw new LandlordRecordMovedException();
+        }
+        record(created.getId(), LandlordPartyHistoryType.CREATED, leadId, userId, now);
+        return created;
+    }
+
+    private void record(LandlordPartyId id, LandlordPartyHistoryType type, String leadId, String actorUserId, Instant now) {
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, actorUserId, leadId, null,
+                null, null, null, now));
+    }
+
+    private boolean ofThisEvidenceOnly(LandlordParty party, OwnerProof evidence) {
+        return party != null && party.getDiscardedAt() == null && !checks.used(party)
+                && !proofs.inForceNames(party.getId().getValue(), evidence.getId());
+    }
+
+    /** Each of these records as it is once its lock is held, in the order of the ids; an unknown id is left out. */
+    private Map<String, LandlordParty> lock(Collection<String> partyIds, LandlordPartyId oneMoreOrNull) {
+        Set<String> ordered = new TreeSet<>(partyIds);
+        if (oneMoreOrNull != null) {
+            ordered.add(oneMoreOrNull.getValue());
+        }
+        Map<String, LandlordParty> locked = new LinkedHashMap<>();
+        if (ordered.isEmpty()) {
+            return locked;
+        }
+        locks.boundRecordWait();
+        for (String id : ordered) {
+            parties.lockById(LandlordPartyId.of(id)).ifPresent(party -> locked.put(id, party));
+        }
+        return locked;
+    }
+}

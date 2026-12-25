@@ -153,8 +153,11 @@ public class SurveyMediaController {
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "503", description = "MEDIA_INTAKE_PAUSED: uploads are paused for a moment; "
-                    + "send the same request again later",
+            @ApiResponse(responseCode = "503", description = "MEDIA_SERVER_BUSY (with Retry-After): another "
+                    + "change holds what this one needs; MEDIA_INTAKE_PAUSED: uploads are paused for a moment. "
+                    + "Send the same request again later",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait, on MEDIA_SERVER_BUSY",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<SurveyMediaCreateResponse> create(@PathVariable("checklistId") String checklistId,
@@ -199,6 +202,11 @@ public class SurveyMediaController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "422", description = "SURVEYOR_INELIGIBLE: the assignee can no longer take "
                     + "the lead",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<SurveyMediaContentResponse> remove(@PathVariable("mediaId") String mediaId,
@@ -245,6 +253,11 @@ public class SurveyMediaController {
                     + "changes nothing and counts in the hourly list budget",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
                             schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<ChecklistMediaResponse> deselect(@PathVariable("checklistId") String checklistId,
@@ -286,6 +299,11 @@ public class SurveyMediaController {
                     + "removed, or not processing or ready",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "413", description = "PAYLOAD_TOO_LARGE: the body is above 16 KiB",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<SurveyMediaStateResponse> hold(@PathVariable("mediaId") String mediaId,
@@ -318,6 +336,11 @@ public class SurveyMediaController {
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: no such photo",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "413", description = "PAYLOAD_TOO_LARGE: the body is above 16 KiB",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<SurveyMediaStateResponse> release(@PathVariable("mediaId") String mediaId,

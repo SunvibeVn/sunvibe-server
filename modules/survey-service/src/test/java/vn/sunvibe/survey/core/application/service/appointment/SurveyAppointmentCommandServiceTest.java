@@ -102,7 +102,8 @@ class SurveyAppointmentCommandServiceTest {
                 ChecklistServiceHarness.noChecklists(leads, directory), ChecklistServiceHarness.noRecords(),
                 ChecklistServiceHarness.noReviews(directory));
         service = new SurveyAppointmentCommandService(appointments, resumptions, accessLogs, leads, directory,
-                assembler, ChecklistServiceHarness.noRecords(), ulids, snowflakes);
+                assembler, ChecklistServiceHarness.noRecords(), ChecklistServiceHarness.noTransaction(),
+                ulids, snowflakes);
         start = Instant.now().truncatedTo(ChronoUnit.HOURS).plus(Duration.ofDays(1));
     }
 

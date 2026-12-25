@@ -13,11 +13,11 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade.Ended;
-import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.StoredDataRules;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
+import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyLeadPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.domain.exception.checklist.ChecklistValidationException;
@@ -83,13 +83,13 @@ public class ChecklistGroupWriter {
     private final ChecklistViewAssembler views;
     private final ChecklistMediaCascade mediaCascade;
     private final ChecklistGroupChecks checks;
-    private final ChecklistSaveLockPort saveLocks;
+    private final SurveyLockWaitPort lockWaits;
     private final IdGenerator<Long> snowflakes;
 
     public ChecklistGroupWriter(SurveyChecklistGroupDomainRepository groups, SurveyChecklistSaveDomainRepository saves,
                                 SurveyLeadPort leads, ChecklistContextLoader loader, ChecklistViewAssembler views,
                                 ChecklistMediaCascade mediaCascade, ChecklistGroupChecks checks,
-                                ChecklistSaveLockPort saveLocks,
+                                SurveyLockWaitPort lockWaits,
                                 @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.groups = groups;
         this.saves = saves;
@@ -98,7 +98,7 @@ public class ChecklistGroupWriter {
         this.views = views;
         this.mediaCascade = mediaCascade;
         this.checks = checks;
-        this.saveLocks = saveLocks;
+        this.lockWaits = lockWaits;
         this.snowflakes = snowflakes;
     }
 
@@ -186,7 +186,7 @@ public class ChecklistGroupWriter {
                 cascadedContent.put(entry.getKey(), entry.getValue());
             }
         } else {
-            saveLocks.boundWait();
+            lockWaits.boundWait();
             GroupState g1State = groups.lockForShare(id, ChecklistGroup.IDENTIFICATION);
             storedG1 = (IdentificationContent) g1State.document().content();
             nextG1 = storedG1;
@@ -279,7 +279,7 @@ public class ChecklistGroupWriter {
     }
 
     private GroupState lockForUpdate(SurveyChecklistId id, ChecklistGroup group) {
-        saveLocks.boundWait();
+        lockWaits.boundWait();
         return groups.lockForUpdate(id, group);
     }
 

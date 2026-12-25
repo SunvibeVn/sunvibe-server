@@ -1,0 +1,270 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/**
+ * The bodies of the landlord commands (property-create paper-owner spec 7, 7.1; PA-2): what they refuse, at which field, and
+ * that no answer repeats a value. A refused body is no attempt. Needs Docker.
+ */
+class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
+
+	private static final String NAME = "Nguyễn Thị Mẫu";
+
+	private Passed passed;
+	private String evidenceOfCheck;
+
+	@Override
+	String phonePrefix() {
+		return "0846";
+	}
+
+	@BeforeEach
+	void house() throws Exception {
+		if (passed == null) {
+			passed = selectedHouse("Bodies");
+		}
+		jdbc.update("delete from inventory_access_logs where lead_id = ?", passed.leadId());
+	}
+
+	/** The version is never the current one, so a body that is read ends there and no test changes the lead. */
+	private Map<String, Object> body() {
+		return evidence(NAME, "+84900000000", 99L);
+	}
+
+	private Result sent(String field, Object value) throws Exception {
+		Map<String, Object> body = body();
+		body.put(field, value);
+		return record(sale, passed.leadId(), body);
+	}
+
+	private void assertRefusedAt(String field, Object value) throws Exception {
+		Result answer = sent(field, value);
+		SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+		if (value instanceof String text && text.length() > 1) {
+			assertFalse(answer.rawBody().contains(text), answer.rawBody());
+		}
+	}
+
+	/** The body is good: the command goes on and finds that the version is not the current one. */
+	private void assertAccepted(String field, Object value) throws Exception {
+		assertRefused(409, "CONCURRENT_MODIFICATION", sent(field, value));
+	}
+
+	// ==================== the bodies of a check ====================
+
+	/** A command of a check: its path, a good body whose versions are never the current ones, and the fields it needs. */
+	private record CheckBody(String path, Map<String, Object> good, List<String> needed) {
+
+		Map<String, Object> with(String field, Object value) {
+			Map<String, Object> body = new LinkedHashMap<>(good);
+			body.put(field, value);
+			return body;
+		}
+
+		Map<String, Object> without(String field) {
+			Map<String, Object> body = new LinkedHashMap<>(good);
+			body.remove(field);
+			return body;
+		}
+	}
+
+	private List<CheckBody> checkBodies() throws Exception {
+		if (evidenceOfCheck == null) {
+			recorded(passed.leadId(), NAME, recordPhone());
+			evidenceOfCheck = (String) evidenceInForce(passed.leadId()).get("id");
+		}
+		List<CheckBody> bodies = new ArrayList<>();
+		bodies.add(new CheckBody("/paper-check", meeting(evidenceOfCheck, 99, 99), List.of("proofId", "landlordVersion", "method",
+				"contactedAt", "leadSentBy", "nameMatchesPaper", "questionVersion", "basis", "expectedVersion")));
+		bodies.add(new CheckBody("/paper-check/refusal", refusal(evidenceOfCheck, "DOCUMENT_MISSING", 99), List.of("proofId", "reason",
+				"leadSentBy", "basis", "expectedVersion")));
+		bodies.add(new CheckBody("/paper-check/cancellation", cancellation(evidenceOfCheck, 99, 99), List.of("proofId",
+				"landlordVersion", "basis", "expectedVersion")));
+		return bodies;
+	}
+
+	private Result checked(CheckBody check, Map<String, Object> body) throws Exception {
+		return api.post(manager, base(passed.leadId()) + check.path(), body);
+	}
+
+	/** The good body is read to its end: only its versions are wrong, or nothing was accepted that it could cancel. */
+	private void assertRead(CheckBody check, Map<String, Object> body) throws Exception {
+		assertEquals(409, checked(check, body).status(), check.path());
+	}
+
+	@Test
+	void check_unknownField_400() throws Exception {
+		for (CheckBody check : checkBodies()) {
+			for (String field : List.of("identityNumber", "phone", "newPhone", "Basis", "typedPhone")) {
+				Result answer = checked(check, check.with(field, "079000000000"));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+				assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+			}
+			assertRead(check, check.good());
+		}
+	}
+
+	@Test
+	void check_identityNumberInBasis_400() throws Exception {
+		for (CheckBody check : checkBodies()) {
+			for (String text : List.of("CCCD 079000000000", "079 000 000 000", "Passport B1234567", " ", "x".repeat(2001))) {
+				Result answer = checked(check, check.with("basis", text));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+				if (!text.isBlank()) {
+					assertFalse(answer.rawBody().contains(text), answer.rawBody());
+				}
+			}
+			assertRead(check, check.with("basis", "Paper HS-2026-00012, read on 24-12-2026"));
+		}
+	}
+
+	@Test
+	void check_missingEachField_400() throws Exception {
+		for (CheckBody check : checkBodies()) {
+			for (String field : check.needed()) {
+				SurveyApiTestSupport.assertError(checked(check, check.without(field)), 400, "VALIDATION_FAILED", field);
+				SurveyApiTestSupport.assertError(checked(check, check.with(field, null)), 400, "VALIDATION_FAILED", field);
+			}
+			assertRead(check, check.good());
+		}
+		// The numbers of a call are a rule of the check, asked once the versions are right
+		Map<String, Object> call = meeting(checkContextOk(manager, passed.leadId()));
+		call.put("method", "CALL");
+		SurveyApiTestSupport.assertError(checked(checkBodies().getFirst(), call), 400, "PAPER_CHECK_INCOMPLETE", "numbersUsed");
+	}
+
+	private Map<String, Object> callBody(Object numbersUsed) throws Exception {
+		Map<String, Object> body = checkBodies().getFirst().with("method", "CALL");
+		body.put("numbersUsed", numbersUsed);
+		return body;
+	}
+
+	@Test
+	void check_fourNumbers_400() throws Exception {
+		CheckBody check = checkBodies().getFirst();
+		SurveyApiTestSupport.assertError(checked(check, callBody(List.of("LEAD_PHONE", "LANDLORD_PHONE", "LANDLORD_PHONE", "LANDLORD_PHONE"))),
+				400, "VALIDATION_FAILED", "numbersUsed");
+		assertRead(check, callBody(List.of("LEAD_PHONE", "LANDLORD_PHONE", "LANDLORD_PHONE")));
+	}
+
+	@Test
+	void check_nullNumber_400() throws Exception {
+		SurveyApiTestSupport.assertError(checked(checkBodies().getFirst(), callBody(Collections.singletonList(null))), 400,
+				"VALIDATION_FAILED", "numbersUsed[0]");
+	}
+
+	/** Values that no list of the contract holds, and questions that nobody asks any more. */
+	@Test
+	void check_unknownValues_400() throws Exception {
+		CheckBody check = checkBodies().getFirst();
+		for (String field : List.of("method", "leadSentBy")) {
+			for (Object value : List.of("NOT_ASKED", "call", "", 0)) {
+				assertRefused(400, "MALFORMED_REQUEST", checked(check, check.with(field, value)));
+			}
+		}
+		assertRefused(400, "MALFORMED_REQUEST", checked(check, callBody(List.of("OWN_PHONE"))));
+		for (String version : List.of("landlord-check-2026-11", "")) {
+			SurveyApiTestSupport.assertError(checked(check, check.with("questionVersion", version)), 400, "VALIDATION_FAILED",
+					"questionVersion");
+		}
+	}
+
+	private void assertNoAttempt() {
+		assertEquals(0, attempts(passed.leadId()));
+	}
+
+	@Test
+	void evidence_unknownField_400() throws Exception {
+		for (String field : List.of("identityNumber", "photo", "full_name", "Phone")) {
+			Result answer = sent(field, "079000000000");
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		Result valueAsName = sent("0900000000", "x");
+		assertRefused(400, "MALFORMED_REQUEST", valueAsName);
+		assertFalse(valueAsName.rawBody().contains("0900000000"), valueAsName.rawBody());
+		assertNoAttempt();
+	}
+
+	@Test
+	void evidence_unknownDocumentType_400() throws Exception {
+		for (Object type : List.of("LEASE", "title_certificate", "", 0, 1)) {
+			assertRefused(400, "MALFORMED_REQUEST", sent("documentType", type));
+		}
+		assertNoAttempt();
+		for (String type : List.of("TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION")) {
+			assertAccepted("documentType", type);
+		}
+	}
+
+	@Test
+	void evidence_digitInName_400() throws Exception {
+		for (String name : List.of("Nguyễn Thị 079000000000", "Nguyễn ٣ Mẫu", "Nguyễn ² Mẫu", "A", " ", "Nguyễn\nMẫu", "N".repeat(101))) {
+			assertRefusedAt("fullName", name);
+		}
+		assertNoAttempt();
+	}
+
+	@Test
+	void evidence_missingEachField_400() throws Exception {
+		for (String field : List.of("fullName", "phone", "documentType", "documentDate", "fileReference")) {
+			Map<String, Object> absent = body();
+			absent.remove(field);
+			SurveyApiTestSupport.assertError(record(sale, passed.leadId(), absent), 400, "VALIDATION_FAILED", field);
+			assertRefusedAt(field, null);
+		}
+		assertRefusedAt("phone", "12345");
+		assertRefusedAt("phone", "");
+		assertNoAttempt();
+		Map<String, Object> noVersion = body();
+		noVersion.remove("expectedVersion");
+		assertRefused(409, "CONCURRENT_MODIFICATION", record(sale, passed.leadId(), noVersion));
+	}
+
+	@Test
+	void record_fileReferenceForms() throws Exception {
+		for (String reference : List.of("HS-2026-0001", "HS-2026-000001", "HS-1926-00001", "hs-2026-00001", "HS 2026 00001", "HS-2026-0000A",
+				"HS-2026-٠٠٠٠١", "079000000000", "")) {
+			assertRefusedAt("fileReference", reference);
+		}
+		assertNoAttempt();
+		assertAccepted("fileReference", "HS-2026-00001");
+		assertAccepted("fileReference", " HS-2099-99999 ");
+	}
+
+	@Test
+	void record_futureDate_400() throws Exception {
+		assertRefusedAt("documentDate", today().plusDays(1).toString());
+		assertNoAttempt();
+		assertAccepted("documentDate", today().toString());
+	}
+
+	/** Dates that ISO can write and nobody can store, and what is no date. */
+	@Test
+	void record_dateOutOfRange_400() throws Exception {
+		for (String date : List.of("-5000-01-01", "+12000-01-01", "1899-12-31")) {
+			assertRefusedAt("documentDate", date);
+		}
+		for (Object unreadable : List.of("12000-01-01", "2020-02-30", "04/05/2020", "2020-05-04T00:00:00Z", 20200504, 99_999_999_999_999L,
+				true, List.of(2020, 5, 4))) {
+			Result answer = sent("documentDate", unreadable);
+			assertEquals(400, answer.status(), unreadable + " " + answer.rawBody());
+		}
+		assertNoAttempt();
+		assertAccepted("documentDate", "1900-01-01");
+	}
+}

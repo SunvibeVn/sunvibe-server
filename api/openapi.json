@@ -3025,7 +3025,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province is repeated, more than 10 wards are given, rentFrom or rentTo is not an integer from 0 to 999999999999999, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names the parameter (page, province, ward, rentFrom, rentTo or sort), never the value",
+            "description" : "VALIDATION_FAILED: the page is not an integer from 1 to 50, a province or ward is not 1 to 10 letters or digits (an empty one included), the province is repeated, more than 10 wards are given, rentFrom or rentTo is not an integer from 0 to 999999999999999, or the sort is not LATEST_CONFIRMED, RENT_ASC or RENT_DESC; one entry names the parameter (page, province, ward, rentFrom, rentTo or sort), never the value; MALFORMED_REQUEST: the query cannot be read",
             "headers" : {
               "Cache-Control" : {
                 "description" : "no-store on every answer of the path",
@@ -3412,7 +3412,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: status (with its allowedValues), page, size or endsWithin30Days"
+            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: status (with its allowedValues), page, size or endsWithin30Days; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -4369,7 +4369,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: page or size"
+            "description" : "VALIDATION_FAILED: one entry naming the parameter, never its value: page or size; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -5244,7 +5244,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry naming the parameter whose value is unreadable, never the value; also for a cursor that names no listing of a SALE's own (read the first answer again)"
+            "description" : "VALIDATION_FAILED: one entry naming the parameter whose value is unreadable, never the value; also for a cursor that names no listing of a SALE's own (read the first answer again); MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -5487,7 +5487,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: code is missing, blank or longer than 300 characters; one entry naming code, never the value"
+            "description" : "VALIDATION_FAILED: code is missing, blank or longer than 300 characters; one entry naming code, never the value; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -6157,7 +6157,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: one entry, cursor, when it is not 26 characters of 0-9 and A-Z; never the value"
+            "description" : "VALIDATION_FAILED: one entry, cursor, when it is not 26 characters of 0-9 and A-Z; never the value; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -8036,7 +8036,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED: field breaksRules (neither true nor false); answered before the role"
+            "description" : "VALIDATION_FAILED: field breaksRules (neither true nor false); answered before the role; MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -10303,6 +10303,184 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord" : {
+      "get" : {
+        "operationId" : "readLandlord",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Managers only: another accepted evidence of this lead than the latest; ignored for the lead's assignee and its latest recorder",
+          "in" : "query",
+          "name" : "proofId",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeLandlord"
+                }
+              }
+            },
+            "description" : "NONE with no values on a lead without evidence"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, or the intake is off"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "The landlord of a lead's evidence on paper, as recorded on this lead; writes an access log row",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord-evidence" : {
+      "put" : {
+        "operationId" : "recordLandlordEvidence",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordEvidenceRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block, the same for a known phone and a new one"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, MALFORMED_REQUEST, or LANDLORD_CONTACT_NOT_ACCEPTED on phone"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTAKE_NOT_ASSIGNEE, or the caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, LANDLORD_ALREADY_CHECKED, INTAKE_GATE_FAILED, LANDLORD_NOT_OF_RESULT or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "LANDLORD_EVIDENCE_LIMIT: too many attempts on this lead or by this caller"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Record what the paper of a landlord without an account says; it waits for a check and ends what stood on the row before",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/owner-check-context" : {
       "get" : {
         "operationId" : "ownerCheckContext",
@@ -10363,7 +10541,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE"
+            "description" : "OWNER_PATH_CLOSED or INTAKE_STATE"
           }
         },
         "security" : [ {
@@ -10453,7 +10631,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION"
           },
           "413" : {
             "content" : {
@@ -10553,7 +10731,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION"
           },
           "413" : {
             "content" : {
@@ -10653,7 +10831,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
           },
           "413" : {
             "content" : {
@@ -10680,6 +10858,376 @@
           "bearerAuth" : [ ]
         } ],
         "summary" : "Ask an account to confirm; the answer is the same whether the address matched or not",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check" : {
+      "post" : {
+        "operationId" : "acceptPaper",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaperCheckRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST, PAPER_CHECK_INCOMPLETE with the fields that are missing for an acceptance, or LANDLORD_CONTACT_NOT_ACCEPTED"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or its evidence does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED, LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Accept the evidence after a call to the landlord or a meeting with them",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check-context" : {
+      "get" : {
+        "operationId" : "readPaperCheckContext",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaperCheckContext"
+                }
+              }
+            },
+            "description" : "The evidence beside the landlord's record, with signals and earlier refusals"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, or INTAKE_STATE when nothing waits and nothing was accepted"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "What a checker reads before calling or meeting the landlord: the evidence that waits, else the latest acceptance; writes an access log row",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check/cancellation" : {
+      "post" : {
+        "operationId" : "cancelPaperCheck",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaperCheckCancellationRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence; CASE_NOT_ALLOWED: the caller worked on the other side of a decided case; or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or its evidence does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Cancel an acceptance that named the wrong person, before the intake is completed",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/paper-check/refusal" : {
+      "post" : {
+        "operationId" : "refusePaper",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaperCheckRefusalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/IntakeBlockView"
+                }
+              }
+            },
+            "description" : "The block"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST, or PAPER_CHECK_INCOMPLETE on reason: the phone is not outdated"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its evidence, or has refused here before with a reason that counts; or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or its evidence does not exist or is not visible, or the intake is off"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Refuse the evidence, with the reason the Sale is told; an open row goes back to DRAFT",
         "tags" : [ "Inventory intake" ]
       }
     },
@@ -11514,6 +12062,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -11712,6 +12279,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12153,6 +12739,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12264,6 +12869,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the surveyor can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12375,6 +12999,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12486,6 +13129,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the surveyor can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12597,6 +13259,25 @@
               }
             },
             "description" : "PERFORMER_MISMATCH (field performedByUserId): that person did not hold the appointment then; SURVEYOR_INELIGIBLE (field performedByUserId): an own record by someone who can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -13096,6 +13777,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -13604,7 +14304,16 @@
                 }
               }
             },
-            "description" : "MEDIA_INTAKE_PAUSED: uploads are paused for a moment; send the same request again later"
+            "description" : "MEDIA_SERVER_BUSY (with Retry-After): another change holds what this one needs; MEDIA_INTAKE_PAUSED: uploads are paused for a moment. Send the same request again later",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait, on MEDIA_SERVER_BUSY",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -13733,6 +14442,25 @@
               }
             },
             "description" : "RATE_LIMITED (field budget): only a repeat, which changes nothing and counts in the hourly list budget",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -13973,6 +14701,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -14084,6 +14831,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -14325,6 +15091,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -14436,6 +15221,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -14812,7 +15616,7 @@
                 }
               }
             },
-            "description" : "MEDIA_SERVER_BUSY (at once, with Retry-After); MEDIA_INTAKE_PAUSED or MEDIA_STORE_UNAVAILABLE: send the same request again later",
+            "description" : "MEDIA_SERVER_BUSY (with Retry-After): at once, or another change holds what this one needs; MEDIA_INTAKE_PAUSED or MEDIA_STORE_UNAVAILABLE: send the same request again later",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait, on MEDIA_SERVER_BUSY",
@@ -15068,6 +15872,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -15159,6 +15982,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -15270,6 +16112,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take the lead"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -22959,9 +23820,22 @@
             "type" : "string",
             "enum" : [ "NONE", "REQUIRED", "DONE" ]
           },
+          "ownerPath" : {
+            "type" : [ "string", "null" ],
+            "description" : "How this intake learns who owns the home; null when that is not known",
+            "enum" : [ "ACCOUNT", "PAPER", null ]
+          },
           "ownerState" : {
             "type" : "string",
             "enum" : [ "NONE", "WAITING", "CONFIRMED" ]
+          },
+          "paperOwner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/IntakePaperOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The evidence on paper; null unless ownerPath is PAPER"
           },
           "readiness" : {
             "$ref" : "#/components/schemas/IntakeReadiness"
@@ -23088,6 +23962,48 @@
           }
         }
       },
+      "IntakeLandlord" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "fileReference" : {
+            "type" : [ "string", "null" ]
+          },
+          "fullName" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence, and when it is no longer kept"
+          },
+          "managed" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LandlordManaged"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The record of accepted evidence of this lead, for managers who do not work the lead; null for its assignee, for whoever recorded its latest evidence, and without an acceptance that counts"
+          },
+          "phone" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence, and when it is no longer kept"
+          },
+          "refusalReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when refused; of the same evidence as the state, also when managed names another one",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          },
+          "state" : {
+            "type" : "string",
+            "description" : "As in the lead's block: where the latest evidence of the current intake stands, also when managed names another one",
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+          }
+        }
+      },
       "IntakeMappingRequest" : {
         "type" : "object",
         "properties" : {
@@ -23105,6 +24021,29 @@
           }
         },
         "required" : [ "spaceId", "unitId" ]
+      },
+      "IntakePaperOwner" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null before the first evidence of this intake",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "refusalReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when refused",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+          }
+        }
       },
       "IntakePreviewFieldSource" : {
         "type" : "object",
@@ -23642,6 +24581,73 @@
           },
           "unitId" : {
             "type" : "string"
+          }
+        }
+      },
+      "LandlordEvidenceRequest" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date on the document, today at the latest"
+          },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION" ]
+          },
+          "expectedVersion" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64",
+            "description" : "The version of the block; null while it has none"
+          },
+          "fileReference" : {
+            "type" : "string",
+            "description" : "The code of the paper file: HS, the year and five digits",
+            "example" : "HS-2026-00012",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "fullName" : {
+            "type" : "string",
+            "description" : "The landlord's name as on the paper, 2 to 100 characters without a digit",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "phone" : {
+            "type" : "string",
+            "description" : "A Vietnamese phone number of 10 digits",
+            "example" : "+84900000000",
+            "maxLength" : 4000,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "documentDate", "documentType", "fileReference", "fullName", "phone" ]
+      },
+      "LandlordManaged" : {
+        "type" : "object",
+        "properties" : {
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "pendingName" : {
+            "type" : [ "string", "null" ]
+          },
+          "pendingPhone" : {
+            "type" : [ "string", "null" ]
+          },
+          "proofId" : {
+            "type" : "string"
+          },
+          "recheckSince" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "The contact has to be checked again since then"
+          },
+          "recordState" : {
+            "type" : "string",
+            "enum" : [ "ACTIVE", "STOPPED" ]
           }
         }
       },
@@ -27219,6 +28225,318 @@
           },
           "version" : {
             "type" : "string"
+          }
+        }
+      },
+      "PaperCheckCancellationRequest" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string",
+            "description" : "Why it was wrong, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the intake in that answer"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record in that answer"
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The accepted evidence the checker read",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          }
+        },
+        "required" : [ "basis", "expectedVersion", "landlordVersion", "proofId" ]
+      },
+      "PaperCheckContext" : {
+        "type" : "object",
+        "properties" : {
+          "accepted" : {
+            "type" : "boolean",
+            "description" : "True for an acceptance, which can only be cancelled; false for evidence that waits"
+          },
+          "countingRefusalUsed" : {
+            "type" : "boolean",
+            "description" : "A hint: this caller has used their one counting refusal on this lead"
+          },
+          "documentDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION" ]
+          },
+          "fileReference" : {
+            "type" : "string"
+          },
+          "gateReady" : {
+            "type" : "boolean"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "leadPhoneReason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only when the lead's phone never counts",
+            "enum" : [ "NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", null ]
+          },
+          "leadPhoneUsable" : {
+            "type" : "boolean",
+            "description" : "The lead's phone may serve as the independent number when the landlord sent the lead"
+          },
+          "nameAfterCheck" : {
+            "type" : [ "string", "null" ],
+            "description" : "The name to compare with the paper: the stored one of a record in use, else the typed one"
+          },
+          "nameDiffers" : {
+            "type" : "boolean"
+          },
+          "onCurrentIntake" : {
+            "type" : "boolean",
+            "description" : "False: the evidence stands on an earlier intake of the lead and can only be refused or cancelled"
+          },
+          "pendingName" : {
+            "type" : [ "string", "null" ]
+          },
+          "pendingPhone" : {
+            "type" : [ "string", "null" ]
+          },
+          "phoneDiffers" : {
+            "type" : "boolean"
+          },
+          "proofId" : {
+            "type" : "string"
+          },
+          "questionVersion" : {
+            "type" : "string",
+            "description" : "The version of the questions to ask; an acceptance sends it back"
+          },
+          "recheckDue" : {
+            "type" : "boolean",
+            "description" : "True: the landlord's contact waits for a check of its own, which comes first"
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "refusals" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PaperCheckRefusal"
+            }
+          },
+          "sameAsLeadPhone" : {
+            "type" : "boolean",
+            "description" : "The landlord's stored phone is the lead's phone"
+          },
+          "signals" : {
+            "$ref" : "#/components/schemas/PaperCheckSignals"
+          },
+          "stopped" : {
+            "type" : "boolean",
+            "description" : "True: a withdrawal stands in the way, and an acceptance answers INTAKE_STATE"
+          },
+          "storedName" : {
+            "type" : [ "string", "null" ]
+          },
+          "storedPhone" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null after the landlord's record gave up its phone"
+          },
+          "storedPhoneNotAccepted" : {
+            "type" : "boolean",
+            "description" : "A hint: an acceptance would refuse the landlord's stored phone"
+          },
+          "typedName" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null once it is no longer kept"
+          },
+          "typedPhone" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null once it is no longer kept"
+          },
+          "version" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "PaperCheckRefusal" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string"
+          },
+          "checkedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "leadSentBy" : {
+            "type" : [ "string", "null" ],
+            "description" : "Who sent the lead by the landlord's word; null for an account's confirmation",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF", "NOT_ASKED", null ]
+          },
+          "reason" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for the refusal of an account's confirmation",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED", null ]
+          }
+        }
+      },
+      "PaperCheckRefusalRequest" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string",
+            "description" : "What was found, for the next checker, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the intake in that answer"
+          },
+          "leadSentBy" : {
+            "type" : "string",
+            "description" : "Who sent the lead, when the landlord was asked",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF", "NOT_ASKED" ]
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The evidence the checker read",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "reason" : {
+            "type" : "string",
+            "enum" : [ "DOCUMENT_MISMATCH", "LANDLORD_DENIED", "OTHER_PERSON", "OTHER", "DOCUMENT_MISSING", "OUT_OF_SCOPE", "PHONE_OUTDATED" ]
+          }
+        },
+        "required" : [ "basis", "expectedVersion", "leadSentBy", "proofId", "reason" ]
+      },
+      "PaperCheckRequest" : {
+        "type" : "object",
+        "properties" : {
+          "basis" : {
+            "type" : "string",
+            "description" : "What was heard, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "contactedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When they spoke, now at the latest"
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the intake in that answer"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the landlord's record in that answer"
+          },
+          "leadSentBy" : {
+            "type" : "string",
+            "description" : "Who sent the lead, as the landlord said",
+            "enum" : [ "LANDLORD", "OTHER_NOT_STAFF", "STAFF" ]
+          },
+          "method" : {
+            "type" : "string",
+            "enum" : [ "CALL", "IN_PERSON" ]
+          },
+          "nameMatchesPaper" : {
+            "type" : "boolean",
+            "description" : "The name is the one on the paper; must be true"
+          },
+          "numbersUsed" : {
+            "type" : [ "array", "null" ],
+            "description" : "The numbers called; absent for a check in person",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "LEAD_PHONE", "LANDLORD_PHONE", "ORIGINAL_DOCUMENT_PHONE" ]
+            },
+            "maxItems" : 3,
+            "minItems" : 0
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The evidence the checker read",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "questionVersion" : {
+            "type" : "string",
+            "description" : "The version of the questions that were asked, as the context gives it",
+            "example" : "landlord-check-2026-12",
+            "maxLength" : 40,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "basis", "contactedAt", "expectedVersion", "landlordVersion", "leadSentBy", "method", "nameMatchesPaper", "proofId", "questionVersion" ]
+      },
+      "PaperCheckSignals" : {
+        "type" : "object",
+        "properties" : {
+          "discardedRecordsWithPhone" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "evidencesOnLead" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "numbersOnLead" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherIntakesWithFileReference" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherOpenLeadsOfPhone" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "otherOwnersOnPhone" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recordProofs" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recordRefusals" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recorderProofs" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "recorderRefusals" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "staffPhonesRefusedOnLead" : {
+            "type" : "integer",
+            "format" : "int64"
           }
         }
       },

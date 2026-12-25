@@ -91,6 +91,11 @@ public class InventoryIntakeRepositoryAdapter implements InventoryIntakeDomainRe
     }
 
     @Override
+    public boolean completedRowNames(String proofId) {
+        return jpaRepository.existsByProofIdAndStatus(proofId, IntakeStatus.COMPLETED);
+    }
+
+    @Override
     public int nextIntakeNo(String leadId) {
         return jpaRepository.nextIntakeNo(leadId);
     }

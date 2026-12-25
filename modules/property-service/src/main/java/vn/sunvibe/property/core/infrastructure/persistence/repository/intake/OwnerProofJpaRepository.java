@@ -4,8 +4,10 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -18,6 +20,39 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
     Optional<String> lockForUpdate(@Param("id") String id);
 
     Optional<OwnerProofEntity> findByIntakeIdAndWithdrawnAtIsNullAndVoidedAtIsNull(String intakeId);
+
+    boolean existsByIntakeIdAndPartyIdIsNotNull(String intakeId);
+
+    boolean existsByPartyIdAndOwnerCheckAndCancelledAtIsNull(String partyId, OwnerCheckState ownerCheck);
+
+    boolean existsByPartyIdAndWithdrawnAtIsNullAndVoidedAtIsNullAndIdNot(String partyId, String exceptId);
+
+    @Query("select distinct p.partyId from OwnerProofEntity p where p.leadId = :leadId and p.partyId is not null"
+            + " and p.withdrawnAt is null and p.voidedAt is null")
+    List<String> findRecordsInForceOnLead(@Param("leadId") String leadId);
+
+    Optional<OwnerProofEntity> findFirstByIntakeIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(String intakeId);
+
+    Optional<OwnerProofEntity> findFirstByLeadIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(String leadId);
+
+    @Query("select min(p.ownerCheckAt) from OwnerProofEntity p where p.partyId = :partyId"
+            + " and p.ownerCheck = vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.DONE and p.cancelledAt is null"
+            + " and p.ownerCheckByUserId not in :userIds")
+    Optional<Instant> findFirstCheckNotBy(@Param("partyId") String partyId, @Param("userIds") Collection<String> userIds);
+
+    Optional<OwnerProofEntity> findByIdAndLeadId(String id, String leadId);
+
+    @Query("select count(p) > 0 from OwnerProofEntity p where (p.partyId = :partyId or p.leadId = :leadId)"
+            + " and (p.withdrawnAt is not null or p.correctedAt is not null)")
+    boolean existsStopped(@Param("partyId") String partyId, @Param("leadId") String leadId);
+
+    List<OwnerProofEntity> findByPartyId(String partyId);
+
+    long countByRecordedByUserIdAndOwnerCheck(String recordedByUserId, OwnerCheckState ownerCheck);
+
+    @Query("select count(distinct p.intakeId) from OwnerProofEntity p where p.fileReference = :fileReference"
+            + " and p.intakeId <> :intakeId")
+    long countOtherIntakes(@Param("fileReference") String fileReference, @Param("intakeId") String intakeId);
 
     Optional<OwnerProofEntity> findByRequestId(String requestId);
 

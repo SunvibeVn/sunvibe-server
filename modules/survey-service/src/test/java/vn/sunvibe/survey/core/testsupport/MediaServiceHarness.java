@@ -104,8 +104,8 @@ public final class MediaServiceHarness {
                         () -> UlidCreator.getMonotonicUlid().toString()),
                 new MediaRemovalSteps(loader, media, sets, jobs, selections, setLocks, base.leads, references, items,
                         clock),
-                new MediaHoldSteps(loader, media, jobs, setLocks, recorder, items, clock), gate, transactions);
-        bodySlots = new MediaBodySlots(slots, counters, clock, transactions,
+                new MediaHoldSteps(loader, media, jobs, setLocks, recorder, items, clock), gate, NoLockWaits.transaction(transactions), transactions);
+        bodySlots = new MediaBodySlots(slots, counters, clock, NoLockWaits.transaction(transactions), transactions,
                 new MediaInstanceSettings(INSTANCE, 3, 2));
         contents = new SurveyMediaContentService(commands, bodySlots, store, spool, probes, clock);
         counters.accessLogSource = base.accessLogs::all;

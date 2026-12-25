@@ -15,6 +15,9 @@
 # The API sends its mail to a Mailpit of this run (SMTP on 127.0.0.1:1025, its API and inbox on 127.0.0.1:8025), as
 # run-e2e-auth-api does: there the notice an owner gets for a confirmation arrives (SV-161).
 #
+# E2E_PAPER_PATH=true also turns the paper path of an owner on (property-create paper-owner spec 4.8); without it that
+# path is off, as after turn-on.
+#
 # Needs: Docker, a local PostgreSQL and the env vars of .env.example in this shell (as for the plain dev run), the two
 # E2E seeds run against that database. Usage: scripts/dev/run-e2e-media-api.sh   (Ctrl+C stops it and cleans up)
 set -euo pipefail
@@ -24,6 +27,12 @@ COMPOSE=docker/media-processor/compose.dev.yaml
 PROCESSOR_VERSION=${SURVEY_MEDIA_PROCESSOR_VERSION:-dev-8.16.1}
 MAILPIT=sunvibe-e2e-mailpit
 MAILPIT_IMAGE=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+
+paper_path=${E2E_PAPER_PATH:-false}
+if [ "$paper_path" != true ] && [ "$paper_path" != false ]; then
+  echo "survey-media e2e: E2E_PAPER_PATH is true or false" >&2
+  exit 2
+fi
 
 root=$(mktemp -d "${TMPDIR:-/tmp}/sunvibe-e2e-media.XXXXXX")
 mkdir -p "$root/store" "$root/spool" "$root/listing-store" "$root/listing-spool"
@@ -49,6 +58,7 @@ echo "survey-media e2e: Mailpit on 127.0.0.1:8025"
 
 ./gradlew :app:bootRun --args="--spring.profiles.active=dev \
 --app.property.intake.enabled=true \
+--app.property.intake.paper-path.enabled=$paper_path \
 --app.property.direct-create.enabled=false \
 --app.survey.media.upload-enabled=true \
 --app.survey.checklist.submission-enabled=true \

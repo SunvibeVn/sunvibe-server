@@ -45,7 +45,7 @@ class PaperProofOnAccountPathApiPostgresTest extends IntakeApiTestBase {
 		Map<String, Object> before = proof(proofId);
 		int requests = count("select count(*) from inventory_owner_requests where intake_id = ?", intakeId(leadId));
 
-		assertRefused(409, "INTAKE_STATE", requestOwner(sale, leadId, "nobody@example.com", versionOf(sale, leadId)));
+		assertRefused(409, "OWNER_PATH_CLOSED", requestOwner(sale, leadId, "nobody@example.com", versionOf(sale, leadId)));
 
 		assertEquals(requests, count("select count(*) from inventory_owner_requests where intake_id = ?", intakeId(leadId)));
 		assertEquals(before, proof(proofId));
@@ -96,9 +96,9 @@ class PaperProofOnAccountPathApiPostgresTest extends IntakeApiTestBase {
 		for (Map.Entry<String, String> row : Map.of(waits.leadId(), waiting, checked.leadId(), accepted).entrySet()) {
 			String leadId = row.getKey();
 			Map<String, Object> before = proof(row.getValue());
-			assertRefused(409, "INTAKE_STATE", context(manager, leadId));
-			assertRefused(409, "INTAKE_STATE", startCheck(manager, leadId, row.getValue(), "Called", versionOf(manager, leadId)));
-			assertRefused(409, "INTAKE_STATE", refuse(manager, leadId, row.getValue(), "Stranger", versionOf(manager, leadId)));
+			assertRefused(409, "OWNER_PATH_CLOSED", context(manager, leadId));
+			assertRefused(409, "OWNER_PATH_CLOSED", startCheck(manager, leadId, row.getValue(), "Called", versionOf(manager, leadId)));
+			assertRefused(409, "OWNER_PATH_CLOSED", refuse(manager, leadId, row.getValue(), "Stranger", versionOf(manager, leadId)));
 			assertEquals(before, proof(row.getValue()));
 		}
 	}

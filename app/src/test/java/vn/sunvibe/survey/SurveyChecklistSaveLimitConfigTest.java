@@ -19,8 +19,8 @@ class SurveyChecklistSaveLimitConfigTest {
 
 	private static final String LIMIT = "app.survey.checklist.saves-per-minute";
 	private static final String IN_PROGRESS = "app.survey.checklist.saves-in-progress";
-	private static final String LOCK_WAIT = "app.survey.checklist.save-lock-wait";
-	private static final String BOUND = "app.survey.checklist.save-bound";
+	private static final String LOCK_WAIT = "app.survey.command.lock-wait";
+	private static final String BOUND = "app.survey.command.bound";
 
 	@Test
 	void application_sixtySavesAMinute_fourInProgress_threeSecondsForAHeldRow_tenForAll() throws IOException {

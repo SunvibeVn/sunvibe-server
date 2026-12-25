@@ -42,6 +42,9 @@ public final class ErrorCode {
     /** Someone else changed the resource first, so the caller must reload it and try again. */
     public static final String CONCURRENT_MODIFICATION = "CONCURRENT_MODIFICATION";
 
+    /** Someone else is changing the resource now and nothing was stored; the caller may send the same request again. */
+    public static final String CHANGE_IN_PROGRESS = "CHANGE_IN_PROGRESS";
+
     /** The chosen assignee cannot take this work (not a staff member, inactive or without the needed role). */
     public static final String INELIGIBLE_ASSIGNEE = "INELIGIBLE_ASSIGNEE";
 

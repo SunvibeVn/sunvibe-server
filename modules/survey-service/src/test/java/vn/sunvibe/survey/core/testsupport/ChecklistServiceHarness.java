@@ -25,7 +25,8 @@ import vn.sunvibe.survey.core.application.shared.checklist.ChecklistReviewReader
 import vn.sunvibe.survey.core.application.shared.appointment.SurveyBlockAssembler;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistMediaCascade;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLimiter;
-import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveLockPort;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
+import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistSaveSettings;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.service.checklist.SurveyChecklistReviewCommandService;
@@ -129,17 +130,17 @@ public final class ChecklistServiceHarness {
     public final ChecklistViewAssembler views;
     /** The submission switch (checklist submission spec A-3): off, as configured, unless a test turns it on. */
     public boolean submissionOn;
-    /** When on, the transaction boundaries of a decision and of a group save go to the journal ({@code tx:begin}, {@code tx:commit}, ...). */
+    /** When on, the transaction boundaries of the commands go to the journal ({@code tx:begin}, {@code tx:commit}, ...). */
     public boolean journalTransactions;
     /**
-     * Thrown when a save limits its lock waits, once; {@link #lockWaitEnded} says whether a lock was not free in time,
-     * {@link #boundReached} whether the save took too long.
+     * Thrown when a command limits its lock waits, once; {@link #lockWaitEnded} says whether a lock was not free in time,
+     * {@link #boundReached} whether the command took too long.
      */
     public RuntimeException saveFailure;
     public boolean lockWaitEnded;
     public boolean boundReached;
     public Duration ranWhenItFailed;
-    private final ChecklistSaveLockPort saveLocks = new ChecklistSaveLockPort() {
+    private final SurveyLockWaitPort lockWaits = new SurveyLockWaitPort() {
         @Override
         public int boundSeconds() {
             return 10;
@@ -149,6 +150,11 @@ public final class ChecklistServiceHarness {
         public boolean isBoundReached(RuntimeException failure, Duration ran) {
             ranWhenItFailed = ran;
             return boundReached;
+        }
+
+        @Override
+        public void begin() {
+            boundWait();
         }
 
         @Override
@@ -198,14 +204,15 @@ public final class ChecklistServiceHarness {
         views = new ChecklistViewAssembler(checklists, groups, takeovers, saves, leads, directory, mediaSets,
                 revisionPhotos, switches, () -> submissionOn, health, reviewReader);
         ChecklistMediaCascade mediaCascade = new ChecklistMediaCascade(mediaSets, media, mediaJobs, selections,
-                saveLocks);
+                lockWaits);
         ChecklistReviewSteps reviewSteps = new ChecklistReviewSteps(groups, media, mediaSets, selections, accessLogs,
-                leads, views, snowflakes);
+                leads, views, lockWaits, snowflakes);
+        SurveyCommandTransaction transaction = new SurveyCommandTransaction(lockWaits,
+                new NoTransactions(this::journalBoundary));
         commands = new SurveyChecklistCommandService(checklists, groups, takeovers, appointments, directory, loader,
                 views, mediaCascade, new ChecklistGroupWriter(groups, saves, leads, loader, views, mediaCascade,
-                new ChecklistGroupChecks(views, leads), saveLocks, snowflakes), reviewSteps,
-                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), saveLocks, ulids, snowflakes,
-                new NoTransactions(this::journalBoundary));
+                new ChecklistGroupChecks(views, leads), lockWaits, snowflakes), reviewSteps,
+                new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1), () -> 0L), transaction, ulids, snowflakes);
         ProxyFactory proxy = new ProxyFactory(commands);
         proxy.addAdvice(new TransactionInterceptor(new NoTransactions(this::journalBoundary),
                 new AnnotationTransactionAttributeSource()));
@@ -216,9 +223,10 @@ public final class ChecklistServiceHarness {
                 new ChecklistRevisionStarter(checklists, groups, takeovers, mediaSets, selections, directory, loader,
                         records, views, reviewSteps, ulids, snowflakes),
                 new ChecklistDecider(checklists, evidence, decisions, leads, directory, loader, exclusions, recorder,
-                        views, switches, reviewSteps, new NoTransactions(this::journalBoundary)));
+                        views, switches, reviewSteps, transaction, new NoTransactions(this::journalBoundary)),
+                transaction);
         requalification = new SurveyChecklistRequalificationCommandService(checklists, requalifications, leads,
-                loader, records, views, reviewSteps, new NoTransactions());
+                loader, records, views, reviewSteps, transaction, new NoTransactions());
         queries = new SurveyChecklistQueryService(checklists, appointments, takeovers, accessLogs, leads, directory,
                 loader, views, reviewReader, exclusions, snowflakes);
         surveys = new SurveyQueryService(appointments, accessLogs, leads, directory, new SurveyBlockAssembler(
@@ -417,6 +425,11 @@ public final class ChecklistServiceHarness {
 
     private static Instant now() {
         return Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** Command transactions without a limit, for the W15 tests of the appointment commands. */
+    public static SurveyCommandTransaction noTransaction() {
+        return NoLockWaits.transaction(new NoTransactions());
     }
 
     /**

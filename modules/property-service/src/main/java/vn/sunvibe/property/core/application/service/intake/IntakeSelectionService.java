@@ -16,12 +16,14 @@ import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -29,7 +31,8 @@ import java.util.stream.Collectors;
  * Use Case Implementation - the selection (property-create intake spec 4.5, S-2): the first one creates the row, a different
  * one goes back to DRAFT and voids the request, the proof, the undecided cases, the target and the availability. Saving the
  * same parts again (any order) changes nothing and writes no trail row, after the same checks and the settle step
- * (property-create SV-202).
+ * (property-create SV-202). A landlord record that only the voided evidence used ends as the last write (property-create
+ * BR-23).
  */
 @Service
 @RequiredArgsConstructor
@@ -41,6 +44,8 @@ public class IntakeSelectionService implements IntakeSelectionUseCase {
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
     private final InventoryIntakeDomainRepository intakes;
+    private final OwnerProofDomainRepository proofs;
+    private final LandlordRecordSteps landlordRecords;
     private final IdGenerator<String> ulidGenerator;
 
     @Override
@@ -58,6 +63,7 @@ public class IntakeSelectionService implements IntakeSelectionUseCase {
         IntakeSource source = state.source().orElseThrow(() -> new IntakeRefusedException(IntakeError.INTAKE_STATE));
         List<SelectedSpace> selection = selection(source, spaceIds);
 
+        Set<String> records = proofs.recordsInForceOnLead(leadId);
         InventoryIntake row = support.settle(state, now);
         if (row != null && row.sameScope(selection)) {
             // property-create SV-202: the same parts again change nothing; the checks and the settle above ran as for any command
@@ -65,6 +71,7 @@ public class IntakeSelectionService implements IntakeSelectionUseCase {
         }
         InventoryIntake saved = row == null ? create(lead, source, selection, now) : change(row, selection, now);
         support.event(saved.getId(), actor, IntakeEventAction.SELECTION, now);
+        landlordRecords.discardUnused(records, leadId, actor.userId(), now);
         return assembler.block(evaluator.read(lead, now), actor, now);
     }
 

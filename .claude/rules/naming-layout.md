@@ -88,7 +88,8 @@ package-private across areas.
 
 Package names that code compares do not move (spec R-5): the `basePackages` of the exception handlers, the `*JpaConfig`
 scans, and `dto/request/checklist` and `dto/request/media` of survey-service, which `StrictChecklistJsonConfig` compares
-exactly, so they keep their records and gain no sub-package.
+exactly, so they keep their records and gain no sub-package. The same holds for `dto/request/landlord` of
+property-service, which `StrictLandlordJsonConfig` compares.
 
 ## What presentation may use
 
