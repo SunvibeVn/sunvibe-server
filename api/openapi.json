@@ -1998,7 +1998,7 @@
                 }
               }
             },
-            "description" : "CONFIRMATION_INVALID or VALIDATION_FAILED"
+            "description" : "CONFIRMATION_INVALID, VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -2120,7 +2120,7 @@
                 }
               }
             },
-            "description" : "CONFIRMATION_INVALID, or VALIDATION_FAILED on currentPassword"
+            "description" : "CONFIRMATION_INVALID, VALIDATION_FAILED on currentPassword, or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -2252,7 +2252,7 @@
                 }
               }
             },
-            "description" : "CONFIRMATION_INVALID or VALIDATION_FAILED"
+            "description" : "CONFIRMATION_INVALID, VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -2381,7 +2381,7 @@
                 }
               }
             },
-            "description" : "CONFIRMATION_INVALID or VALIDATION_FAILED"
+            "description" : "CONFIRMATION_INVALID, VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -2493,7 +2493,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on currentPassword"
+            "description" : "VALIDATION_FAILED on currentPassword, or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -5232,7 +5232,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -10261,7 +10261,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -10380,7 +10380,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written"
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST or LINK_MAPPING_INVALID; on paper also LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written"
           },
           "401" : {
             "content" : {
@@ -10886,7 +10886,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -11005,7 +11005,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -11124,7 +11124,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED on ownerEmail"
+            "description" : "VALIDATION_FAILED on ownerEmail, or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -11742,6 +11742,16 @@
             },
             "description" : "The block"
           },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST"
+          },
           "401" : {
             "content" : {
               "*/*" : {
@@ -11859,7 +11869,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED or INTAKE_SELECTION_INVALID"
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST or INTAKE_SELECTION_INVALID"
           },
           "401" : {
             "content" : {
@@ -11978,7 +11988,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -12104,7 +12114,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED"
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
           },
           "401" : {
             "content" : {
@@ -12223,7 +12233,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED or LINK_MAPPING_INVALID"
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST or LINK_MAPPING_INVALID"
           },
           "401" : {
             "content" : {

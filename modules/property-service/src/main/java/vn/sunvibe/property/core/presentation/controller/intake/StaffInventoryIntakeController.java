@@ -90,7 +90,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Choose the parts an intake takes; a change voids the request, proof, target and availability")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or INTAKE_SELECTION_INVALID",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST or INTAKE_SELECTION_INVALID",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -114,7 +114,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Ask an account to confirm; the answer is the same whether the address matched or not")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The request and its code, which shows only here"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on ownerEmail",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on ownerEmail, or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -166,7 +166,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Choose a new property, or a link to one the confirmed owner holds")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or LINK_MAPPING_INVALID",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST or LINK_MAPPING_INVALID",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -195,7 +195,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "What the owner said about each selected space, on the day of the contact")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -243,8 +243,8 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Write the result, all or nothing; a repeat with the same hash answers the stored result")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The result"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also"
-                    + " LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST or LINK_MAPPING_INVALID; on"
+                    + " paper also LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -271,6 +271,8 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Let a new checked proof of the owner take over a result")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
+            @ApiResponse(responseCode = "400", description = "MALFORMED_REQUEST",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "INTAKE_NOT_ASSIGNEE",
@@ -312,7 +314,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Open a phrase for 10 minutes; a new start replaces it")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The phrase, which shows only here"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -337,7 +339,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Refuse the proof after reaching a stranger; an open row goes back to DRAFT")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -362,7 +364,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Restrict the whole lead, or one unit of a result of the lead")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -387,7 +389,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Release a suspension of this lead")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

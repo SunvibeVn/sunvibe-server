@@ -78,7 +78,7 @@ public class StaffInventoryCaseController {
     @Operation(summary = "Rule on a case: DIFFERENT_ASSET or SAME_ASSET")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The case"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
