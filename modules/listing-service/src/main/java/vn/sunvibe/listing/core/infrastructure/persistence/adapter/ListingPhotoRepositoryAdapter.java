@@ -295,6 +295,16 @@ public class ListingPhotoRepositoryAdapter implements ListingPhotoDomainReposito
     }
 
     @Override
+    public Set<String> findSettledPhotoIds(Collection<String> photoIds) {
+        return photoIds.isEmpty() ? Set.of() : Set.copyOf(photos.findSettledIds(photoIds));
+    }
+
+    @Override
+    public Set<String> findFailedAfter(Collection<String> photoIds, Instant after) {
+        return photoIds.isEmpty() ? Set.of() : Set.copyOf(photos.findFailedIdsAfter(photoIds, after));
+    }
+
+    @Override
     public Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds) {
         return photoIds.isEmpty() ? Set.of() : Set.copyOf(variants.findKeysOf(photoIds));
     }

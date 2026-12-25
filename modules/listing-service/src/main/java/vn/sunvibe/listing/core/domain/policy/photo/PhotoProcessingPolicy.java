@@ -23,6 +23,11 @@ public final class PhotoProcessingPolicy {
     public static final Duration ORPHAN_SOURCE_AGE = Duration.ofMinutes(55);
     /** A media object this old that no photo records is deleted. */
     public static final Duration ORPHAN_VARIANT_AGE = Duration.ofMinutes(60);
+    /**
+     * The copies of a photo that failed wait this long after its end (SV-396): behind an older backup the sweep itself ends
+     * a photo as failed whose copies are good. Inside the day of ADR-011 decision 5.
+     */
+    public static final Duration FAILED_COPIES_KEPT = Duration.ofHours(12);
     /** ADR-011 decision 5: a quarantine object this old that could not be deleted pauses the intake. */
     public static final Duration SOURCE_OVERDUE_AGE = Duration.ofMinutes(60);
     /** ADR-011 decision 5: so does a media object this old that no photo records. */
