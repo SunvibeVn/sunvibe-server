@@ -2,7 +2,6 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeHistoryEntry;
@@ -20,6 +19,8 @@ import vn.sunvibe.property.core.domain.policy.intake.ReadinessReason;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 
@@ -32,6 +33,8 @@ import java.time.Instant;
 @RequiredArgsConstructor
 public class IntakeRestorationService implements IntakeRestorationUseCase {
 
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
@@ -45,8 +48,11 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
     private final PropertyOwnershipDomainRepository ownerships;
 
     @Override
-    @Transactional
     public IntakeBlockView restore(String leadId, IntakeActor actor, Long expectedVersion) {
+        return commands.run("restoration", () -> restoreLocked(leadId, actor, expectedVersion));
+    }
+
+    private IntakeBlockView restoreLocked(String leadId, IntakeActor actor, Long expectedVersion) {
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         support.requireAssignee(lead, actor);
@@ -68,6 +74,7 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
         row.restore(state.proofOrNull().getId(), now);
         intakes.update(row);
         if (PaperProofChecks.onPaper(state)) {
+            lockWaits.boundWait();
             ownerships.verifyOwner(PropertyId.of(row.getResultPropertyId()),
                     LandlordPartyId.of(state.proofOrNull().owner().id()), IntakeCommandSupport.today(now));
         }

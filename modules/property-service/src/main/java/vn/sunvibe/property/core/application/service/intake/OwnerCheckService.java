@@ -22,6 +22,8 @@ import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -41,6 +43,8 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     private static final String BASIS_FIELD = "basis";
     private static final String CONTEXT_READ = "OWNER_CHECK_CONTEXT";
 
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
@@ -73,8 +77,11 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     }
 
     @Override
-    @Transactional
     public StartedCheck start(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
+        return commands.run("phrase request", () -> startLocked(leadId, actor, proofId, basis, expectedVersion));
+    }
+
+    private StartedCheck startLocked(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
         String text = IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON);
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
@@ -97,8 +104,11 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     }
 
     @Override
-    @Transactional
     public IntakeBlockView refuse(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
+        return commands.run("proof refusal", () -> refuseLocked(leadId, actor, proofId, basis, expectedVersion));
+    }
+
+    private IntakeBlockView refuseLocked(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
         String text = IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON);
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
@@ -158,6 +168,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     }
 
     private OwnerProof locked(String proofId) {
+        lockWaits.boundWait();
         return proofs.lockById(proofId).orElseThrow(() -> new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION));
     }
 

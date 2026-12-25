@@ -2,7 +2,6 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
@@ -22,6 +21,7 @@ import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepositor
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -40,6 +40,7 @@ public class OwnerRequestService implements OwnerRequestUseCase {
     private static final Duration VALID_FOR = Duration.ofDays(7);
     private static final String EMAIL_FIELD = "ownerEmail";
 
+    private final CommandTransaction commands;
     private final IntakeCommandSupport support;
     private final IntakeReadiness readiness;
     private final OwnerPathChecks ownerPaths;
@@ -51,8 +52,11 @@ public class OwnerRequestService implements OwnerRequestUseCase {
     private final IdGenerator<String> ulidGenerator;
 
     @Override
-    @Transactional
     public IssuedRequest request(String leadId, IntakeActor actor, String ownerEmail, Long expectedVersion) {
+        return commands.run("confirmation request", () -> requestLocked(leadId, actor, ownerEmail, expectedVersion));
+    }
+
+    private IssuedRequest requestLocked(String leadId, IntakeActor actor, String ownerEmail, Long expectedVersion) {
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         support.requireAssignee(lead, actor);
