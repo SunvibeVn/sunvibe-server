@@ -60,6 +60,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -1281,9 +1282,12 @@ class OwnerLeadCommandServiceTest {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
         whileWaitingForTheKey = () -> {
             whileWaitingForTheKey = () -> { };
-            service.addNote(OWN_A, keyed(lead, "Called", null));
-            service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.REJECTED, 0L,
-                    "Not for rent", null, null, null, null));
+            // Another request has a thread, and so a transaction, of its own
+            CompletableFuture.runAsync(() -> {
+                service.addNote(OWN_A, keyed(lead, "Called", null));
+                service.changeStatus(OWN_A, new ChangeLeadStatusCommand(id(lead), OwnerLeadStatus.REJECTED, 0L,
+                            "Not for rent", null, null, null, null));
+            }).join();
         };
 
         LeadNoteResult second = service.addNote(OWN_A, keyed(lead, "Called", null));
