@@ -162,6 +162,9 @@ public interface ListingPhotoDomainRepository {
      */
     Set<String> findSettledPhotoIds(Collection<String> photoIds);
 
+    /** Those of the photos that ended as REJECTED or FAILED after this time. */
+    Set<String> findFailedAfter(Collection<String> photoIds, Instant after);
+
     /** The processed copies recorded for these photos. */
     Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds);
 

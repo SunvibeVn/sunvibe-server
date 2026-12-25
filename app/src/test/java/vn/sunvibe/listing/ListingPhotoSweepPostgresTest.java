@@ -103,7 +103,7 @@ class ListingPhotoSweepPostgresTest {
 	@Autowired
 	private IdGenerator<String> ids;
 
-	private final Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+	private Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
 	private Path root;
 	private LocalMediaObjectStore store;
 	private String listing;
@@ -181,12 +181,10 @@ class ListingPhotoSweepPostgresTest {
 		assertEquals(3, jdbc.update("DELETE FROM listing_photo_variants WHERE photo_id = ?", withoutCopies));
 		String waiting = insert(received(now.minus(Duration.ofMinutes(2)))).id();
 		String awaiting = insert(awaiting(now)).id();
-		String failed = insert(received(now.minus(Duration.ofMinutes(2)))).id();
-		String rejected = insert(received(now.minus(Duration.ofMinutes(2)))).id();
-		transactions.executeWithoutResult(status -> {
-			assertTrue(photos.finishFailed(failed, now));
-			assertTrue(photos.finishRejected(rejected, PhotoRejectionReason.UNREADABLE, now));
-		});
+		String failed = failed();
+		String rejected = insert(received(now.minus(Duration.ofHours(13)))).id();
+		transactions.executeWithoutResult(status -> assertTrue(photos.finishRejected(rejected,
+				PhotoRejectionReason.UNREADABLE, now.minus(Duration.ofHours(12)))));
 		Set<String> stays = Set.of(PhotoObjectKeys.variant(ready, 2, VariantKind.FULL),
 				PhotoObjectKeys.variant(ready, 2, VariantKind.THUMBNAIL),
 				PhotoObjectKeys.variant(withoutCopies, 1, VariantKind.FULL),
@@ -202,8 +200,31 @@ class ListingPhotoSweepPostgresTest {
 
 		sweep();
 
-		assertEquals(stays, keys(Bucket.MEDIA));
+		assertEquals(Stream.concat(stays.stream(), goes.stream()).collect(Collectors.toSet()), keys(Bucket.MEDIA));
 		assertEquals(PhotoPauseReason.DELETION_OVERDUE, health.read().pauseReasonOrNull());
+
+		Set<String> named = Set.of(PhotoObjectKeys.variant(ready, 2, VariantKind.FULL),
+				PhotoObjectKeys.variant(ready, 2, VariantKind.THUMBNAIL));
+		stays.stream().filter(key -> !named.contains(key)).forEach(key -> store.delete(Bucket.MEDIA, key));
+		sweep();
+
+		assertEquals(named, keys(Bucket.MEDIA));
+	}
+
+	/** An older backup knows a photo as received whose copies are good: it fails in the first sweep, its copies wait. */
+	@Test
+	void stepThree_photoFailedByTheSameSweep_copiesStayHalfADay() {
+		String photoId = insert(received(now.minus(Duration.ofHours(3)))).id();
+		Set<String> copies = storedCopies(photoId);
+
+		sweep();
+
+		assertEquals("FAILED", jdbc.queryForObject("SELECT status FROM listing_photos WHERE id = ?", String.class, photoId));
+		assertEquals(copies, keys(Bucket.MEDIA));
+
+		now = now.plus(Duration.ofHours(12));
+		sweep();
+		assertEquals(Set.of(), keys(Bucket.MEDIA));
 	}
 
 	/** SV-396: a full store behind a database without its rows, as after a start on an empty or wrong one. */
@@ -224,11 +245,10 @@ class ListingPhotoSweepPostgresTest {
 	@Test
 	void stepThree_databaseGivesNoAnswer_everyCopyStays() {
 		Set<String> named = storedCopies(ready(1, VariantKind.values()));
-		String failed = insert(received(now.minus(Duration.ofMinutes(2)))).id();
-		transactions.executeWithoutResult(status -> assertTrue(photos.finishFailed(failed, now)));
+		String failed = failed();
 		Set<String> all = new HashSet<>(named);
 		all.addAll(storedCopies(failed));
-		for (String unanswered : List.of("findSettledPhotoIds", "findVariantKeysOf")) {
+		for (String unanswered : List.of("findSettledPhotoIds", "findVariantKeysOf", "findFailedAfter")) {
 			AtomicInteger asked = new AtomicInteger();
 			sweep(notAnswering(unanswered, asked));
 			assertEquals(1, asked.get(), unanswered);
@@ -260,6 +280,14 @@ class ListingPhotoSweepPostgresTest {
 	private String ready(int attempt, VariantKind... kinds) {
 		String photoId = insert(received(now.minus(Duration.ofMinutes(2)))).id();
 		transactions.executeWithoutResult(status -> assertTrue(photos.finishReady(photoId, now, copies(attempt, kinds))));
+		return photoId;
+	}
+
+	/** A photo whose check failed 12 hours ago. */
+	private String failed() {
+		String photoId = insert(received(now.minus(Duration.ofHours(13)))).id();
+		transactions.executeWithoutResult(
+				status -> assertTrue(photos.finishFailed(photoId, now.minus(Duration.ofHours(12)))));
 		return photoId;
 	}
 

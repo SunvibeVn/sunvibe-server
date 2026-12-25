@@ -204,4 +204,9 @@ public interface ListingPhotoJpaRepository extends JpaRepository<ListingPhotoEnt
             + " OR p.status = 'READY' AND EXISTS (SELECT 1 FROM listing_photo_variants v WHERE v.photo_id = p.id))",
             nativeQuery = true)
     List<String> findSettledIds(@Param("photoIds") Collection<String> photoIds);
+
+    /** On the primary key of the photos. */
+    @Query(value = "SELECT p.id FROM listing_photos p WHERE p.id IN (:photoIds) AND p.status IN ('REJECTED', 'FAILED')"
+            + " AND p.finished_at > :after", nativeQuery = true)
+    List<String> findFailedIdsAfter(@Param("photoIds") Collection<String> photoIds, @Param("after") Instant after);
 }

@@ -387,6 +387,14 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     }
 
     @Override
+    public Set<String> findFailedAfter(Collection<String> photoIds, Instant after) {
+        contentCalls.add("findFailedAfter");
+        return photoIds.stream().filter(photoId -> stored(photoId)
+                .filter(photo -> photo.status() == PhotoStatus.REJECTED || photo.status() == PhotoStatus.FAILED)
+                .filter(photo -> photo.finishedAtOrNull().isAfter(after)).isPresent()).collect(Collectors.toSet());
+    }
+
+    @Override
     public Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds) {
         contentCalls.add("findVariantKeysOf");
         return photoIds.stream()

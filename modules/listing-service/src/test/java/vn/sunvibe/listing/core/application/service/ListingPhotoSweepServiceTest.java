@@ -674,7 +674,7 @@ class ListingPhotoSweepServiceTest {
         }
 
         private void failed(String photoId) {
-            Instant createdAt = NOW.minus(Duration.ofHours(2));
+            Instant createdAt = NOW.minus(Duration.ofHours(14));
             ListingPhoto photo = ListingPhoto.load(photoId, PhotoFixtures.LISTING, PhotoFixtures.SALE,
                     PhotoFixtures.uploadKey(++failed), PhotoFixtures.SALE, PhotoFixtures.CAPTURED_ON, SpaceLabel.BEDROOM,
                     null, true, true, true, PhotoFixtures.SIZE, PhotoFixtures.SHA256, PhotoStatus.FAILED, createdAt,

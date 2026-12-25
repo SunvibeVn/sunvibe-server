@@ -476,12 +476,17 @@ empty or wrongly restored database, or an API started with the store settings of
 database gives no answer, nothing is deleted either and the next sweep asks again. Sources in the quarantine bucket go at 55
 minutes in any case; none that old is used any more.
 
-One thing the stop does not see: a photo that was still being checked at the hour of the backup fails after the restore,
-because its source is gone, and its copies go with it. Staff see it as failed and add it again.
+While one copy is kept, no other copy goes either. A photo that was still being checked at the hour of the backup fails
+after the restore, because its source is gone; the copies of a failed photo stay for 12 hours, and longer while another copy
+is kept. Restore the right backup within that time, or such a photo is ready there and its files are gone. When this backup
+stays, staff see the photo as failed and add it again.
 
 What you see: the ERROR line `The sweep of the listing photos keeps N copies whose photo the database does not know as
 checked`, at most every 5 minutes, and the intake paused with `DELETION_OVERDUE`. Reading and removing go on. The pause
 lasts until a sweep finds no such copy, however long that takes: the sweep looks back to 48 hours before it began.
+
+No ERROR line does not prove that the database is right: a sweep looks at the photos of the last 48 hours only. Compare the
+keys (step 2) after every restore.
 
 1. **Before any row is restored or copied back, stop every API instance.** Delete nothing in the bucket, by hand neither.
 2. Compare: is this the right database for these buckets, and is it the backup you meant? List the keys of the media
@@ -493,7 +498,7 @@ lasts until a sweep finds no such copy, however long that takes: the sweep looks
 4. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): keep the
    result of step 2, set `APP_LISTING_MEDIA_DELETEORPHANSUNTIL` on every instance to a time two hours ahead, with its zone,
    for example `2027-01-20T16:00:00+07:00`, and start. More than 24 hours ahead refuses the start. The start logs that the
-   stop is off, and each sweep that uses this logs its count. It deletes the copies back to 48 hours before the pause
+   stop is off, and each sweep that uses this logs its counts, page by page. It deletes the copies back to 48 hours before the pause
    began; for older ones see section 7, "A copy of a listing photo that could not be deleted". Then remove the setting. The
    delete cannot be undone.
 
@@ -938,7 +943,7 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   - `PROCESSING_OFF`: `app.listing.media.processing-enabled` is false. No sweep opens the intake while it is.
   - `DELETION_OVERDUE`: an object that should be gone could not be deleted in time, a source of the quarantine after 60
     minutes or a copy of the media bucket after 24 hours; the ERROR line counts both. With the ERROR line `The sweep of
-    the listing photos deletes no copy` beside it, the safety stop holds the copies back: section E1.
+    the listing photos keeps ... copies` beside it, the safety stop holds the copies back: section E1.
   - The row holds one reason, the newest. A sweep names the first it finds of `DELETION_OVERDUE`, `PROCESSING_OFF`,
     `STORE`, `SCANNER`, `PROCESSOR` and `WORKER_STALE`, so when that one is mended the next sweep may name another.
   - Only a clean sweep opens the intake again: it came to its end, nothing was overdue, every probe passed and nothing

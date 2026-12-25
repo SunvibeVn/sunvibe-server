@@ -91,7 +91,7 @@ class ListingPhotoOrphanStopTest {
 
     /** One photo is enough: no share of the copies and no number of them is needed. */
     @Test
-    void sweep_oneUnknownPhotoAmongMany_staysAndPauses_theProvenLeftOversGo() {
+    void sweep_oneUnknownPhotoAmongMany_staysAndPauses_noOtherGoesUntilItIsKnown() {
         List<String> named = photos(100, Duration.ofHours(5), PhotoStatus.READY);
         List<String> earlierAttempt = named.subList(0, 3).stream().map(key -> key.replace("/1/", "/2/")).toList();
         earlierAttempt.forEach(key -> store.stored(Bucket.MEDIA, key, new byte[] {1}, NOW.minus(RECENT)));
@@ -102,11 +102,92 @@ class ListingPhotoOrphanStopTest {
         service.sweep();
 
         assertStored(named);
-        assertStored(unknown);
-        assertGone(earlierAttempt);
-        assertGone(failed);
-        assertGone(rejected);
+        for (List<String> copies : List.of(unknown, earlierAttempt, failed, rejected)) {
+            assertStored(copies);
+        }
         assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull());
+
+        photos.know(unknown, PhotoStatus.READY);
+        service.sweep();
+        assertNull(pauseReasonOrNull());
+        service.sweep();
+        assertStored(unknown);
+        for (List<String> leftOvers : List.of(earlierAttempt, failed, rejected)) {
+            assertGone(leftOvers);
+        }
+    }
+
+    /** Behind an older backup the sweep itself ends a photo as failed: its copies may be good for another half a day. */
+    @Test
+    void sweep_photoFailedJustNow_copiesWaitTwelveHours_intakeOpen() {
+        List<String> copies = photos(1, RECENT, PhotoStatus.FAILED);
+        photos.failedAtOrNull = NOW;
+        now = NOW.plus(Duration.ofHours(12)).minusMillis(1);
+        service.sweep();
+        assertStored(copies);
+        assertNull(pauseReasonOrNull());
+
+        now = NOW.plus(Duration.ofHours(12));
+        service.sweep();
+        assertGone(copies);
+    }
+
+    /** The pause is written at the end of the sweep that found its reason, so a copy may leave the 48 hours in between. */
+    @Test
+    void sweep_copyAtTheEdgeOfTheWindow_pauseStays() {
+        List<String> edge = photos(1, Duration.ofHours(48).minusSeconds(30), null);
+        photos.beforeRead = read -> now = NOW.plus(Duration.ofMinutes(1));
+        service.sweep();
+        assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull());
+
+        service.sweep();
+        assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull());
+        assertStored(edge);
+    }
+
+    /** Another instance paused the intake: a clean round that this one ended before says nothing about that. */
+    @Test
+    void sweep_pausedByAnotherInstance_onlyALaterWholeRoundCounts() {
+        photos(3_400, Duration.ofHours(40), PhotoStatus.READY);
+        service.sweep();
+        service.sweep();
+        assertNull(pauseReasonOrNull());
+        List<String> lost = photos(1, RECENT, null);
+        ListingPhotoSweepService other = service("");
+        now = NOW.plus(Duration.ofMinutes(5));
+        other.sweep();
+        other.sweep();
+        assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull());
+
+        for (int sweep = 1; sweep <= 3; sweep++) {
+            service.sweep();
+            assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull(), "sweep " + sweep);
+        }
+        assertStored(lost);
+    }
+
+    /** The same gap in the middle of a round: what the short window skipped is looked at again. */
+    @Test
+    void sweep_pauseRowGivesNoAnswerWithinARound_theRoundBeginsAnew() {
+        photos(3_400, Duration.ofHours(46), PhotoStatus.READY);
+        List<String> lost = photos(1, Duration.ofHours(45), null);
+        photos(3_400, Duration.ofHours(30), PhotoStatus.READY);
+        for (int sweep = 1; sweep <= 4; sweep++) {
+            service.sweep();
+        }
+        assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull());
+        now = NOW.plus(Duration.ofHours(10));
+        probed.health.onCall = call -> {
+            throw new IllegalStateException("the row is away");
+        };
+        service.sweep();
+        probed.health.onCall = call -> { };
+
+        for (int sweep = 1; sweep <= 4; sweep++) {
+            service.sweep();
+            assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull(), "sweep " + sweep);
+        }
+        assertStored(lost);
     }
 
     /** However many they are: broken runs do not close the intake. */
@@ -268,11 +349,11 @@ class ListingPhotoOrphanStopTest {
         assertStored(first);
     }
 
-    /** No answer is not the answer "no row", whichever of the two reads gives none. */
+    /** No answer is not the answer "no row", whichever of the three reads gives none. */
     @Test
     void sweep_databaseGivesNoAnswer_nothingGoes_nextSweepDeletes() {
         List<String> leftOver = photos(1, RECENT, PhotoStatus.FAILED);
-        for (int failing = 1; failing <= 2; failing++) {
+        for (int failing = 1; failing <= 3; failing++) {
             photos.failsAtRead = failing;
             service.sweep();
             assertEquals(failing, photos.reads, "read " + failing + " was asked");
@@ -393,6 +474,8 @@ class ListingPhotoOrphanStopTest {
         /** Which read gives no answer, counted from 1 since the last sweep began; 0 for none. */
         private int failsAtRead;
         private int reads;
+        /** When the failed photos ended; null for long ago. */
+        private Instant failedAtOrNull;
 
         /** The photos of these keys in that state; a READY one has these copies. */
         private void know(List<String> keys, PhotoStatus status) {
@@ -417,6 +500,13 @@ class ListingPhotoOrphanStopTest {
             return photoIds.stream().filter(id -> known.get(id) == PhotoStatus.FAILED
                     || known.get(id) == PhotoStatus.REJECTED
                     || known.get(id) == PhotoStatus.READY && withCopies.contains(id)).collect(Collectors.toSet());
+        }
+
+        @Override
+        public Set<String> findFailedAfter(Collection<String> photoIds, Instant after) {
+            read();
+            return failedAtOrNull == null || !failedAtOrNull.isAfter(after) ? Set.of()
+                    : photoIds.stream().filter(id -> known.get(id) != PhotoStatus.READY).collect(Collectors.toSet());
         }
 
         @Override

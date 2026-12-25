@@ -40,7 +40,7 @@ import java.util.function.Function;
  * 5.8). Its three steps do not depend on each other: photos that never finished end as FAILED, quarantine objects that no
  * waiting photo and no running upload names go, and media objects that no recorded copy names go. An orphan comes only
  * from a crash between a write and its row, or from a delete that failed; {@link ListingPhotoOrphanGuard} holds a copy that
- * looks like one but may be a good copy of a photo that the database does not know.
+ * looks like one but may be a good copy of a photo that the database does not know, and while it holds one no copy goes.
  *
  * <p>It runs with the processing on or off, so switching that off leaves no source behind. Two instances may sweep at
  * once: every step is a guarded update or a delete that may find nothing. No transaction is open while the store is
@@ -59,6 +59,7 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
     private static final int PAGES_PER_RUN = 10;
     /** How far back the media step looks, so that its cost does not grow with the bucket. */
     private static final Duration MEDIA_WINDOW = Duration.ofHours(48);
+    private static final Duration PAUSE_MARGIN = Duration.ofHours(1);
 
     private final ListingPhotoDomainRepository photos;
     private final ListingPhotoJobDomainRepository jobs;
@@ -72,11 +73,15 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
     /** The last key each paging step looked at, null at the beginning of its bucket; guarded by {@link #sweep()}. */
     private String sourcesAfterOrNull;
     private String variantsAfterOrNull;
-    /** Where the running round of the media step began. */
+    /** Where the running round of the media step began, and when; then when the last whole one began, null for none. */
     private String variantsRoundFrom;
+    private Instant variantsRoundBeganAt;
+    private Instant wholeRoundBeganAtOrNull;
     /** Guarded as the cursors are. */
     private final Overdue sourcesOverdue = new Overdue();
     private final Overdue variantsOverdue = new Overdue();
+    /** Those of them that the guard holds. While there is one, the database is in doubt and no copy goes. */
+    private final Overdue variantsHeld = new Overdue();
 
     @Autowired
     public ListingPhotoSweepService(ListingPhotoDomainRepository photos, ListingPhotoJobDomainRepository jobs,
@@ -112,8 +117,10 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
         boolean variantsDone = step("copies that nothing names", pass::deleteUnnamedVariants);
         pass.report();
         ProbeRun probed = probes.runAll(now());
-        // Before a whole round of the media bucket nobody knows whether a copy is held: that ends no pause
-        long opensAt = variantsOverdue.roundKnown() ? start.failureSeq() : PhotoHealthProbes.UNREADABLE;
+        // Only a whole round since the pause began tells that no copy is held; without one the pause goes on
+        boolean roundCounts = wholeRoundBeganAtOrNull != null && (start.pausedSinceOrNull() == null
+                || !wholeRoundBeganAtOrNull.isBefore(start.pausedSinceOrNull()));
+        long opensAt = roundCounts ? start.failureSeq() : PhotoHealthProbes.OPENS_NOTHING;
         probes.finishSweep(new SweepOutcome(opensAt, photosDone && sourcesDone && variantsDone, probed,
                 sourcesOverdue.count(), variantsOverdue.count()), now());
     }
@@ -141,7 +148,6 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
 
         private int lastRound;
         private int thisRound;
-        private boolean roundKnown;
 
         private void add() {
             thisRound++;
@@ -150,11 +156,11 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
         private void endRound() {
             lastRound = thisRound;
             thisRound = 0;
-            roundKnown = true;
         }
 
-        private boolean roundKnown() {
-            return roundKnown;
+        /** The running round begins anew, so what it has found is found again. */
+        private void restartRound() {
+            thisRound = 0;
         }
 
         private int count() {
@@ -170,7 +176,7 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
         private int photosEnded;
         private int sourcesDeleted;
         private int variantsDeleted;
-        private int variantsHeld;
+        private int copiesHeld;
         private int deletesFailed;
 
         private Pass(Instant now, PhotoHealthProbes.SweepStart start) {
@@ -225,14 +231,23 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
          */
         private void deleteUnnamedVariants() {
             Instant pausedSinceOrNull = start.pausedSinceOrNull();
-            String windowStart = PhotoObjectKeys.firstIdOf(pausedSinceOrNull == null || pausedSinceOrNull.isAfter(now)
-                    ? now.minus(MEDIA_WINDOW) : pausedSinceOrNull.minus(MEDIA_WINDOW));
+            Instant windowEnd = pausedSinceOrNull == null || pausedSinceOrNull.isAfter(now) ? now : pausedSinceOrNull;
+            // The sweep that found the reason for the pause began a little before it, so a later one looks further back
+            String windowStart = PhotoObjectKeys.firstIdOf(windowEnd.minus(MEDIA_WINDOW)
+                    .minus(pausedSinceOrNull == null ? Duration.ZERO : PAUSE_MARGIN));
             // E06-S13 spec N-6, R-7: a copy whose delete fails holds the pause only for the 48 hours of its photo
             String overdueStart = PhotoObjectKeys.firstIdOf(now.minus(MEDIA_WINDOW));
-            if (variantsAfterOrNull == null || windowStart.compareTo(variantsRoundFrom) < 0) {
+            if (variantsAfterOrNull == null
+                    || PhotoObjectKeys.firstIdOf(windowEnd.minus(MEDIA_WINDOW)).compareTo(variantsRoundFrom) < 0) {
+                if (variantsAfterOrNull != null) {
+                    variantsOverdue.restartRound();
+                    variantsHeld.restartRound();
+                }
+                variantsRoundBeganAt = now;
                 variantsRoundFrom = windowStart;
                 variantsAfterOrNull = windowStart;
             } else if (variantsAfterOrNull.compareTo(windowStart) < 0) {
+                variantsRoundFrom = windowStart;
                 variantsAfterOrNull = windowStart;
             }
             for (int page = 0; page < PAGES_PER_RUN; page++) {
@@ -242,11 +257,14 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
                 Set<String> overdue = oldKeys(listed, PhotoProcessingPolicy.VARIANT_OVERDUE_AGE,
                         PhotoObjectKeys::variantOf).keySet();
                 ListingPhotoOrphanGuard.Unnamed unnamed = orphanGuard.unnamed(old.values(), now);
+                unnamed.held().forEach(copy -> {
+                    copiesHeld++;
+                    variantsHeld.add();
+                    variantsOverdue.add();
+                });
+                boolean inDoubt = variantsHeld.count() > 0;
                 old.forEach((key, variant) -> {
-                    if (unnamed.held().contains(variant)) {
-                        variantsHeld++;
-                        variantsOverdue.add();
-                    } else if (!unnamed.leftOvers().contains(variant)) {
+                    if (inDoubt || !unnamed.leftOvers().contains(variant)) {
                         return;
                     } else if (delete(Bucket.MEDIA, key)) {
                         variantsDeleted++;
@@ -257,8 +275,10 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
                 variantsAfterOrNull = lastKeyOrNull(listed);
                 if (variantsAfterOrNull == null) {
                     // without the row of the pause the window may be too short to speak for what is held
-                    if (start.failureSeq() != PhotoHealthProbes.UNREADABLE) {
+                    if (start.isKnown()) {
                         variantsOverdue.endRound();
+                        variantsHeld.endRound();
+                        wholeRoundBeganAtOrNull = variantsRoundBeganAt;
                     }
                     return;
                 }
@@ -290,9 +310,9 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
 
         /** Counts only: a key is private, and an id says nothing the count does not. */
         private void report() {
-            if (variantsHeld > 0) {
+            if (copiesHeld > 0) {
                 log.error("The sweep of the listing photos keeps {} copies whose photo the database does not know as"
-                        + " checked (an empty or wrongly restored database?)", variantsHeld);
+                        + " checked (an empty or wrongly restored database?)", copiesHeld);
             }
             if (photosEnded > 0 && settings.processingEnabled()) {
                 log.error("{} listing photos waited {} minutes for their processing, which is on; they failed",
