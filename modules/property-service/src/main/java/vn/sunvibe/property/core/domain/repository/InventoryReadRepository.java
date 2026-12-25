@@ -62,16 +62,23 @@ public interface InventoryReadRepository {
     /** Every property of a ward, whoever owns it: by {@code ward_code}, or by normalized name on a legacy row (property-create intake spec 4.10). */
     List<PropertyFacts> propertiesOfWard(String wardCode, String normalizedWardName);
 
-    /** The property with this code when {@code ownerId} owns it. */
-    Optional<PropertyFacts> ownedByCode(String ownerId, String propertyCode);
+    /**
+     * The property with this code when this owner has it: an account by the user the property names, a landlord record as in
+     * {@link #ownsNow}.
+     */
+    Optional<PropertyFacts> ownedByCode(OwnerRef owner, String propertyCode);
 
     /** A page of the owner's properties, by id; {@code q} is matched as an escaped substring of street and unit codes. */
-    List<PropertyFacts> ownedPage(String ownerId, String wardCodeOrNull, String qOrNull, int offset, int limit);
+    List<PropertyFacts> ownedPage(OwnerRef owner, String wardCodeOrNull, String qOrNull, int offset, int limit);
 
-    long ownedCount(String ownerId, String wardCodeOrNull, String qOrNull);
+    long ownedCount(OwnerRef owner, String wardCodeOrNull, String qOrNull);
 
-    /** An OWNER ownership row of this user, valid today, on this property (property-create intake spec 4.7; SV-034). */
-    boolean ownsNow(String propertyId, String userId);
+    /**
+     * Whether this owner holds the property today (property-create intake spec 4.7; SV-034): a user by an OWNER ownership row
+     * valid today; a landlord record when the property names no user and its OWNER rows valid today are one, of this record
+     * (property-create paper-owner spec 4.3).
+     */
+    boolean ownsNow(String propertyId, OwnerRef owner);
 
     /**
      * The owners with an OWNER ownership row valid on {@code today} on this property (brokerage-agreement BR-3 (e),
