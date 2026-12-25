@@ -60,8 +60,9 @@ spring:
         # PostgreSQL error messages leave out the failing row and key values, so a constraint violation never
         # writes personal data (name, phone, email, address) to the logs; the constraint name is still logged
         logServerErrorDetail: false
-        # The system then looks for a database that went away without a word, or a query waits for its answer without end
-        # (SV-462). How soon is a setting of the machine: 2 hours on a plain Linux (scripts/ops/README.md section 10)
+        # The system then looks for a database whose machine or network went away without a word, or a query waits for its
+        # answer without end (SV-462). How soon is a setting of the container, or of the machine without one: 2 hours on a
+        # plain Linux (scripts/ops/README.md section 10)
         tcpKeepAlive: true
 # One public answer, GET /actuator/health: UP or DOWN and nothing else (SV-098; what a host may conclude from it:
 # scripts/ops/README.md section 12). HealthEndpointApiTest holds that answer. No rate limit for now: security.md.

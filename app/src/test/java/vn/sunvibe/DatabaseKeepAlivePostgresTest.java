@@ -26,7 +26,8 @@ import org.yaml.snakeyaml.Yaml;
 
 /**
  * SV-462: a connection of the pool asks the system to look for a database that went away without a word, and the API
- * container of the test environment does so after a minute, not after the two hours Linux waits by itself. Needs Docker.
+ * container of the test environment does so after a minute, not after the two hours Linux waits by itself. Needs Docker. No other class uses this context, so it
+ * leaves Spring's cache when done.
  */
 @SpringBootTest(classes = DatabaseKeepAlivePostgresTest.PoolOnly.class, webEnvironment = SpringBootTest.WebEnvironment.NONE,
 		properties = "spring.flyway.enabled=false")
