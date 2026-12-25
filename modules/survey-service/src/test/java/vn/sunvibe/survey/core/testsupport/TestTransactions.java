@@ -14,6 +14,8 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 public final class TestTransactions extends AbstractPlatformTransactionManager {
 
     public final List<String> calls = new ArrayList<>();
+    /** Asked at each commit, whose work is stored already: an exception here is an answer that got lost. */
+    public Runnable afterCommit = () -> { };
 
     @Override
     protected Object doGetTransaction() {
@@ -33,6 +35,7 @@ public final class TestTransactions extends AbstractPlatformTransactionManager {
     @Override
     protected void doCommit(DefaultTransactionStatus status) {
         calls.add("commit");
+        afterCommit.run();
     }
 
     @Override

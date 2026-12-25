@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -486,6 +487,28 @@ class SurveyMediaContentServiceTest {
     }
 
     // ==================== commit ====================
+
+    /** SV-474: the photo is stored and names its file, although the server only hears that the connection is gone. */
+    @Test
+    void commit_answerLost_keepsTheFile_andTheSameFileAgainIsAReplay() {
+        String id = created();
+        SurveyMediaId photo = SurveyMediaId.of(id);
+        RuntimeException lost = new IllegalStateException("the connection is gone");
+        h.transactions.afterCommit = () -> {
+            if (h.media.stored(photo).orElseThrow().getStatus() == MediaStatus.PROCESSING) {
+                h.transactions.afterCommit = () -> { };
+                throw lost;
+            }
+        };
+
+        assertSame(lost, assertThrows(RuntimeException.class, () -> upload(command(id), body(BYTES))));
+
+        SurveyMedia stored = h.media.stored(photo).orElseThrow();
+        assertEquals(MediaStatus.PROCESSING, stored.getStatus());
+        assertTrue(h.store.objects.containsKey("QUARANTINE:" + stored.getSourceStorageKey()), "its file is still there");
+        assertNull(upload(command(id), body(BYTES)).historyEntryOrNull());
+        assertEquals(1, h.store.objects.size());
+    }
 
     @Test
     void commit_processingJobHistoryAndSetVersion_inTheLockOrder() {

@@ -36,6 +36,7 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistSubmissio
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
+import vn.sunvibe.survey.core.application.exception.common.SurveyCommandLimitException;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentIdentityException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentTooLargeException;
@@ -206,6 +207,11 @@ public class SurveyExceptionHandler {
     public ResponseEntity<ErrorResponse<ValidationError>> handleChecklistAlreadyStarted(
             ChecklistAlreadyStartedException e) {
         return ChecklistExceptionHandler.handleChecklistAlreadyStarted(e);
+    }
+
+    @ExceptionHandler(SurveyCommandLimitException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleCommandLimit(SurveyCommandLimitException e) {
+        return CommonExceptionHandler.handleCommandLimit(e);
     }
 
     @ExceptionHandler(ChecklistRateLimitedException.class)

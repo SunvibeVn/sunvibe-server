@@ -12,8 +12,8 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * SV-444, SV-452: sixty group saves a minute for each user, four in progress, and three seconds for a held row; only the
- * tests have more.
+ * SV-444, SV-452: sixty group saves a minute for each user, four in progress, and three seconds for a held row; SV-473:
+ * six pressed commands in progress. Only the tests have more.
  */
 class SurveyChecklistSaveLimitConfigTest {
 
@@ -21,13 +21,15 @@ class SurveyChecklistSaveLimitConfigTest {
 	private static final String IN_PROGRESS = "app.survey.checklist.saves-in-progress";
 	private static final String LOCK_WAIT = "app.survey.command.lock-wait";
 	private static final String BOUND = "app.survey.command.bound";
+	private static final String COMMANDS = "app.survey.command.in-progress";
 
 	@Test
-	void application_sixtySavesAMinute_fourInProgress_threeSecondsForAHeldRow_tenForAll() throws IOException {
+	void application_theLimitsOfTheSurveyCommands() throws IOException {
 		assertEquals("60", String.valueOf(read("application.yml", LIMIT)));
 		assertEquals("4", String.valueOf(read("application.yml", IN_PROGRESS)));
 		assertEquals("3s", String.valueOf(read("application.yml", LOCK_WAIT)));
 		assertEquals("10s", String.valueOf(read("application.yml", BOUND)));
+		assertEquals("6", String.valueOf(read("application.yml", COMMANDS)));
 	}
 
 	@ParameterizedTest
@@ -37,6 +39,7 @@ class SurveyChecklistSaveLimitConfigTest {
 		assertNull(read(file, IN_PROGRESS));
 		assertNull(read(file, LOCK_WAIT));
 		assertNull(read(file, BOUND));
+		assertNull(read(file, COMMANDS));
 	}
 
 	private static Object read(String file, String key) throws IOException {

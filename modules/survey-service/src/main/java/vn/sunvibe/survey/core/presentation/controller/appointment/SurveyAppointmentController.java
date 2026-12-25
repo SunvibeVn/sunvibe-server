@@ -148,6 +148,11 @@ public class SurveyAppointmentController {
             @ApiResponse(responseCode = "422", description = "SURVEYOR_INELIGIBLE: the surveyor can no longer take "
                     + "leads",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
@@ -187,6 +192,11 @@ public class SurveyAppointmentController {
             @ApiResponse(responseCode = "422", description = "SURVEYOR_INELIGIBLE: the surveyor can no longer take "
                     + "leads",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
@@ -225,6 +235,11 @@ public class SurveyAppointmentController {
                     + "see its lead",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION or INVALID_STATE_TRANSITION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
@@ -269,6 +284,11 @@ public class SurveyAppointmentController {
                     + "person did not hold the appointment then; SURVEYOR_INELIGIBLE (field performedByUserId): an "
                     + "own record by someone who can no longer take leads",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
@@ -312,6 +332,11 @@ public class SurveyAppointmentController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "422", description = "SURVEYOR_INELIGIBLE: the assignee can no longer take "
                     + "leads",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",

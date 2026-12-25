@@ -203,6 +203,11 @@ public class SurveyMediaController {
             @ApiResponse(responseCode = "422", description = "SURVEYOR_INELIGIBLE: the assignee can no longer take "
                     + "the lead",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
@@ -249,8 +254,9 @@ public class SurveyMediaController {
             @ApiResponse(responseCode = "422", description = "SURVEYOR_INELIGIBLE: the assignee can no longer take "
                     + "the lead",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "429", description = "RATE_LIMITED (field budget): only a repeat, which "
-                    + "changes nothing and counts in the hourly list budget",
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: without an entry, too many commands of "
+                    + "this caller at the same time (nothing was stored, send the same request again); field "
+                    + "budget, only a repeat, which changes nothing and counts in the hourly list budget",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -300,6 +306,11 @@ public class SurveyMediaController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "413", description = "PAYLOAD_TOO_LARGE: the body is above 16 KiB",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
@@ -336,6 +347,11 @@ public class SurveyMediaController {
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: no such photo",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "413", description = "PAYLOAD_TOO_LARGE: the body is above 16 KiB",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",

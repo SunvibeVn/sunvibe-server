@@ -320,7 +320,10 @@ class SurveyOpenApiTest {
 		assertFalse(responses.path("429").isMissingNode(), responses.toString());
 	}
 
-	/** A pressed command that another change holds up says when to send it again (SV-461); a save answers 429. */
+	/**
+	 * A pressed command that another change holds up says when to send it again (SV-461), and so does one too many at the
+	 * same time (SV-473); a save answers 429.
+	 */
 	@Test
 	void openApi_pressedCommands_documentTheChangeInProgress() {
 		Set<String> documented = new TreeSet<>();
@@ -328,6 +331,11 @@ class SurveyOpenApiTest {
 			JsonNode busy = operation.getValue().path("responses").path("503");
 			if (busy.path("description").asString("").contains("CHANGE_IN_PROGRESS")) {
 				assertFalse(busy.path("headers").path("Retry-After").isMissingNode(), path.getKey());
+				JsonNode tooMany = operation.getValue().path("responses").path("429");
+				assertTrue(!path.getKey().contains("survey")
+						|| tooMany.path("description").asString("").contains("commands of this caller at the same time"),
+						path.getKey());
+				assertTrue(tooMany.isMissingNode() || !tooMany.path("headers").path("Retry-After").isMissingNode(), path.getKey());
 				documented.add(operation.getKey() + " " + path.getKey().replace("/api/v1/staff/", ""));
 			}
 		}));
@@ -402,7 +410,7 @@ class SurveyOpenApiTest {
 		JsonNode post = contract.path("paths").path(CHECKLISTS + "/{checklistId}/requalification").path("post");
 
 		assertEquals("requalifySurveyChecklist", post.path("operationId").asString());
-		assertEquals(List.of("200", "400", "401", "403", "404", "409", "413", "503"),
+		assertEquals(List.of("200", "400", "401", "403", "404", "409", "413", "429", "503"),
 				fieldNames(post.path("responses")).stream().sorted().toList());
 		String conflicts = post.path("responses").path("409").path("description").asString();
 		for (String code : List.of("CONCURRENT_MODIFICATION", "SURVEY_NOT_ALLOWED", "INVALID_STATE_TRANSITION")) {
