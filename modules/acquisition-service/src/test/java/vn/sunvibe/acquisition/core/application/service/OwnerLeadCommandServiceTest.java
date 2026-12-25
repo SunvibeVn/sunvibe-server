@@ -37,6 +37,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntent;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntentChange;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
 import vn.sunvibe.acquisition.core.domain.model.lead.PriceUnit;
+import vn.sunvibe.acquisition.core.testsupport.NoLockWaits;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryDuplicateCandidateRepository;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryNoteIdempotencyKeyRepository;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryOwnerLeadActivityRepository;
@@ -115,7 +116,7 @@ class OwnerLeadCommandServiceTest {
         };
         IdGenerator<Long> ids = new AtomicLong(7_000L)::incrementAndGet;
         service = new OwnerLeadCommandService(leads, activities, candidates, new LeadVisibility(leads), directory,
-                surveys, intentChanges, noteKeys, locks, ids);
+                surveys, intentChanges, noteKeys, locks, NoLockWaits.transaction(), new NoLockWaits(), ids);
     }
 
     // ==================== survey hooks (survey-schedule spec 4.6, 5.5) ====================

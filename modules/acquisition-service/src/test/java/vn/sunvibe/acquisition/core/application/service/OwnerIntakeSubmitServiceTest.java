@@ -24,6 +24,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.PhoneNumber;
 import vn.sunvibe.acquisition.core.domain.model.lead.PriceUnit;
 import vn.sunvibe.acquisition.core.domain.model.lead.RequestCode;
 import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritory;
+import vn.sunvibe.acquisition.core.testsupport.NoLockWaits;
 import vn.sunvibe.acquisition.core.testsupport.FakeConsentHasher;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryAdministrativeAreaPort;
 import vn.sunvibe.acquisition.core.testsupport.InMemoryConsentRecordRepository;
@@ -115,7 +116,7 @@ class OwnerIntakeSubmitServiceTest {
                     : RequestCode.of(scriptedCodes.poll());
         };
         service = new OwnerIntakeSubmitService(leads, consents, activities, candidates, idempotencyKeys, territories,
-                areas, directory, hasher, lock, ids, codes);
+                areas, directory, hasher, lock, NoLockWaits.transaction(), ids, codes);
     }
 
     // ==================== W9-1 core ====================

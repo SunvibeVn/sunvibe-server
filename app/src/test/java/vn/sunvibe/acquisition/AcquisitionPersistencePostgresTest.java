@@ -591,6 +591,18 @@ class AcquisitionPersistencePostgresTest {
 				Integer.class));
 	}
 
+	/** SV-472: the waits after it keep the limit that the command has, here one of its own. */
+	@Test
+	void lockNoteKey_leavesTheLimitOfTheCommandAsItWas() {
+		String after = new TransactionTemplate(transactionManager).execute(status -> {
+			jdbc.execute("set local lock_timeout = 1234");
+			locks.lockNoteKey(ASSIGNEE, "key-0002");
+			return jdbc.queryForObject("SHOW lock_timeout", String.class);
+		});
+
+		assertEquals("1234ms", after);
+	}
+
 	/** History-pages spec HP-12: the same key text of two users is two locks, so one never waits for the other. */
 	@Test
 	void lockNoteKey_isPerUserAndNeedsATransaction() {
