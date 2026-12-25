@@ -36,9 +36,8 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 
 	/** A house whose evidence of this landlord a manager accepted. */
 	private Passed acceptedHouse(String text, String phone) throws Exception {
-		Passed passed = selectedHouse(text);
-		recorded(passed.leadId(), NAME, phone);
-		accepted(manager, passed.leadId());
+		Passed passed = house(unique(text));
+		acceptedEvidence(passed, NAME, phone);
 		return passed;
 	}
 
@@ -237,8 +236,7 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 
 	private Passed previewable(String text, String phone) throws Exception {
 		Passed passed = acceptedHouse(text, phone);
-		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
-		available(passed.leadId(), passed.spaceIds(), "VACANT");
+		readyToComplete(passed);
 		return passed;
 	}
 
@@ -272,8 +270,7 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 
 		JsonNode preview = onAccountPath(() -> {
 			checked(passed, owner());
-			createTarget(passed.leadId(), null);
-			available(passed.leadId(), passed.spaceIds(), "VACANT");
+			readyToComplete(passed);
 			return previewOk(passed.leadId());
 		});
 

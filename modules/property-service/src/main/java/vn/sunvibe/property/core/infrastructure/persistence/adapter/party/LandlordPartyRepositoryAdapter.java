@@ -85,6 +85,11 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
+    public Optional<LandlordParty> lockForShare(LandlordPartyId id) {
+        return jpaRepository.lockForShare(id.getValue()).flatMap(jpaRepository::findById).map(this::read);
+    }
+
+    @Override
     public Optional<LandlordParty> findByPhone(String phone) {
         return jpaRepository.findByPhoneAndDiscardedAtIsNull(phone).map(this::read);
     }

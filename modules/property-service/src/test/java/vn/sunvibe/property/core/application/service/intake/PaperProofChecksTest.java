@@ -66,7 +66,7 @@ class PaperProofChecksTest {
     /** Only the check of the account's own confirmation is asked: no record, no phone, and no account a second time. */
     @Test
     void carries_account_readsNoRecord() {
-        PaperProofChecks checks = new PaperProofChecks(new IntakeOwners(never(InventoryReadRepository.class),
+        PaperProofChecks checks = checks(new IntakeOwners(never(InventoryReadRepository.class),
                 never(UserDirectoryPort.class), never(OwnerStandingPort.class), never(StaffContactPort.class),
                 never(LandlordPartyDomainRepository.class)));
 
@@ -88,7 +88,12 @@ class PaperProofChecksTest {
         IntakeOwners owners = new IntakeOwners(never(InventoryReadRepository.class), never(UserDirectoryPort.class),
                 never(OwnerStandingPort.class), phones -> staffPhones,
                 only(LandlordPartyDomainRepository.class, "findStandings", () -> Optional.ofNullable(factsOrNull).stream().toList()));
-        return both(new PaperProofChecks(owners), state(proofOrNull, live));
+        return both(checks(owners), state(proofOrNull, live));
+    }
+
+    /** Without what only a decision under the lock of the record asks. */
+    private static PaperProofChecks checks(IntakeOwners owners) {
+        return new PaperProofChecks(owners, null, null, null, null, null);
     }
 
     private static Carries both(PaperProofChecks checks, IntakeState state) {

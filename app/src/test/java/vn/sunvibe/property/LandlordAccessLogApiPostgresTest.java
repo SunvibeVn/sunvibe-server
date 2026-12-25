@@ -79,12 +79,10 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 	/** The preview shows a landlord's name, so its row names the record; an account's preview names none. */
 	@Test
 	void preview_paper_oneRowWithTheRecord() throws Exception {
-		Passed paper = selectedHouse("Log Preview");
+		Passed paper = house(unique("Log Preview"));
 		String lead = paper.leadId();
-		recorded(lead, NAME, recordPhone());
-		accepted(manager, lead);
-		createTarget(lead, null);
-		available(lead, paper.spaceIds(), "VACANT");
+		acceptedEvidence(paper, NAME, recordPhone());
+		readyToComplete(paper);
 		assertEquals(0, rows(lead, "PREVIEW").size());
 
 		previewOk(lead);
@@ -94,8 +92,7 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 		Passed account = selectedHouse("Log Preview Account");
 		onAccountPath(() -> {
 			checked(account, owner());
-			createTarget(account.leadId(), null);
-			available(account.leadId(), account.spaceIds(), "VACANT");
+			readyToComplete(account);
 			return previewOk(account.leadId());
 		});
 		List<Map<String, Object>> rows = rows(account.leadId(), "PREVIEW");

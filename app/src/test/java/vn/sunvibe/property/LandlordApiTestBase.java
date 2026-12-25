@@ -289,6 +289,19 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 
 	// ==================== the steps after an acceptance ====================
 
+	/** Every space of the survey selected, and the evidence of this landlord recorded by the Sale and accepted by the manager. */
+	void acceptedEvidence(Passed passed, String fullName, String phone) throws Exception {
+		selected(passed.leadId(), passed.spaceIds());
+		recorded(passed.leadId(), fullName, phone);
+		accepted(manager, passed.leadId());
+	}
+
+	/** What a preview and a completion need on top: a target that is created, and today's availability. */
+	void readyToComplete(Passed passed) throws Exception {
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+	}
+
 	/** A step of the assignee that asks for a checked proof, sent with this version of the intake. */
 	interface StepCall {
 		Result send(TestUser caller, Passed passed, Long expectedVersion) throws Exception;
