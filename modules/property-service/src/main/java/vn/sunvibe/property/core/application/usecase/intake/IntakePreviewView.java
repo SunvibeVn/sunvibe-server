@@ -13,7 +13,12 @@ import java.util.List;
  * canonical {@code unitCode} are null, because the code is drawn at completion. It holds an address and owner statements, so it
  * stays out of every log.
  */
-public record IntakePreviewView(String previewHash, Owner owner, PropertyPart property, List<UnitPart> units, SourcePart source,
+public record IntakePreviewView(String previewHash,
+                                @Schema(nullable = true, description = "The account that confirmed; null when landlord is set")
+                                Owner owner,
+                                @Schema(nullable = true, description = "The landlord of accepted evidence on paper; null when owner"
+                                        + " is set") Landlord landlord,
+                                PropertyPart property, List<UnitPart> units, SourcePart source,
                                 List<TermPart> termsReference,
                                 @ArraySchema(schema = @Schema(allowableValues = {"PHOTOS", "NOTES", "CONTACT", "TERMS"}))
                                 List<String> notCarried,
@@ -23,6 +28,19 @@ public record IntakePreviewView(String previewHash, Owner owner, PropertyPart pr
     @Schema(name = "IntakePreviewOwner")
     public record Owner(@Schema(allowableValues = {"CONFIRMED"}) String state, @Schema(allowableValues = {"DONE"}) String check,
                         String accountAddressMasked) {
+    }
+
+    /** The stored name and the document, and nothing that reaches the landlord (property-create paper-owner spec 4.11). */
+    @Schema(name = "IntakePreviewLandlord")
+    public record Landlord(String fullName,
+                           @Schema(allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT"}) String documentType,
+                           LocalDate documentDate, @Schema(allowableValues = {"CHECKED"}) String state) {
+
+        /** The state only: the rest is the landlord's. */
+        @Override
+        public String toString() {
+            return "Landlord[" + state + "]";
+        }
     }
 
     @Schema(name = "IntakePreviewProperty")

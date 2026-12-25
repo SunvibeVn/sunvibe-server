@@ -109,7 +109,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         }
         requireContactToday(state.currentOrNull(), IntakeCommandSupport.today(now));
         support.requireVersion(state, expectedVersion);
-        String hash = builder.hash(state, source);
+        String hash = builder.hash(state, source, builder.landlordOrNull(state));
         if (!hash.equals(previewHash)) {
             throw new IntakeRefusedException(IntakeError.INTAKE_PREVIEW_STALE);
         }

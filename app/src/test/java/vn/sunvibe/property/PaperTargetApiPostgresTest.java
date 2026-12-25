@@ -2,16 +2,20 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -227,5 +231,67 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 		JsonNode item = blockOk(sale, passed.leadId()).path("availability").path(0);
 		assertEquals(passed.spaceIds().getFirst(), item.path("spaceId").asString());
 		assertEquals("OCCUPIED", item.path("state").asString());
+	}
+
+	// ==================== preview (spec 4.11, 7.3) ====================
+
+	private Passed previewable(String text, String phone) throws Exception {
+		Passed passed = acceptedHouse(text, phone);
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+		return passed;
+	}
+
+	/** Who the landlord is and which paper names them, and nothing that reaches them. */
+	@Test
+	void preview_landlord_noPhone() throws Exception {
+		String phone = recordPhone();
+		Passed passed = previewable("Preview Landlord", phone);
+		Map<String, Object> evidence = evidenceInForce(passed.leadId());
+
+		Result answer = preview(sale, passed.leadId());
+
+		assertEquals(200, answer.status(), answer.rawBody());
+		JsonNode landlord = answer.body().path("landlord");
+		assertEquals(Set.of("fullName", "documentType", "documentDate", "state"),
+				Set.copyOf(AcquisitionApiTestSupport.fieldNames(landlord)));
+		assertEquals(NAME, landlord.path("fullName").asString());
+		assertEquals(evidence.get("document_type"), landlord.path("documentType").asString());
+		assertEquals(evidence.get("document_date").toString(), landlord.path("documentDate").asString());
+		assertEquals("CHECKED", landlord.path("state").asString());
+		assertTrue(answer.body().has("owner") && answer.body().path("owner").isNull(), answer.rawBody());
+		for (String hidden : List.of(phone, "0" + phone.substring(3), evidence.get("file_reference").toString(),
+				evidence.get("party_id").toString(), evidence.get("id").toString())) {
+			assertFalse(answer.rawBody().contains(hidden), "the preview holds a value it hides");
+		}
+	}
+
+	@Test
+	void preview_account_namesNoLandlord() throws Exception {
+		Passed passed = selectedHouse("Preview Account");
+
+		JsonNode preview = onAccountPath(() -> {
+			checked(passed, owner());
+			createTarget(passed.leadId(), null);
+			available(passed.leadId(), passed.spaceIds(), "VACANT");
+			return previewOk(passed.leadId());
+		});
+
+		assertEquals("DONE", preview.path("owner").path("check").asString());
+		assertTrue(preview.has("landlord") && preview.path("landlord").isNull(), preview.toString());
+	}
+
+	/** The hash stays while nothing changes, and moves when the landlord's contact was verified again. */
+	@Test
+	void preview_paper_stableHash() throws Exception {
+		Passed passed = previewable("Preview Hash", recordPhone());
+
+		String hash = previewOk(passed.leadId()).path("previewHash").asString();
+		assertEquals(hash, previewOk(passed.leadId()).path("previewHash").asString());
+
+		assertEquals(1, jdbc.update("update landlord_parties set checked_at = checked_at + interval '1 minute' where id = ?",
+				partyOf(passed.leadId())));
+
+		assertNotEquals(hash, previewOk(passed.leadId()).path("previewHash").asString());
 	}
 }
