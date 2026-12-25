@@ -10073,7 +10073,7 @@
                 }
               }
             },
-            "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION; OWNER_PROOF_REQUIRED also when the evidence on paper is not accepted or no longer stands, or when its landlord cannot be worked with now"
           },
           "413" : {
             "content" : {
@@ -10133,7 +10133,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED or LINK_MAPPING_INVALID"
+            "description" : "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing is written"
           },
           "401" : {
             "content" : {
@@ -10173,7 +10173,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, AVAILABILITY_NOT_CONFIRMED, INTAKE_PREVIEW_STALE, INTAKE_DUPLICATE_CHECK, INTAKE_ALREADY_COMPLETED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, CANONICAL_UNRECONCILED, INTAKE_SOURCE_INVALID or CONCURRENT_MODIFICATION"
+            "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, AVAILABILITY_NOT_CONFIRMED, INTAKE_PREVIEW_STALE, INTAKE_DUPLICATE_CHECK, INTAKE_ALREADY_COMPLETED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, CANONICAL_UNRECONCILED, INTAKE_SOURCE_INVALID or CONCURRENT_MODIFICATION; OWNER_PROOF_REQUIRED also when the evidence on paper is not accepted or no longer stands, or when its landlord cannot be worked with now"
           },
           "413" : {
             "content" : {
@@ -10293,7 +10293,7 @@
                 }
               }
             },
-            "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE or INTAKE_GATE_FAILED"
+            "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE or INTAKE_GATE_FAILED; OWNER_PROOF_REQUIRED also when the evidence on paper is not accepted or no longer stands, or when its landlord cannot be worked with now"
           }
         },
         "security" : [ {
@@ -11291,7 +11291,7 @@
                 }
               }
             },
-            "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or INTAKE_SOURCE_INVALID"
+            "description" : "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or INTAKE_SOURCE_INVALID; OWNER_PROOF_REQUIRED also when the evidence on paper is not accepted or no longer stands, or when its landlord cannot be worked with now"
           }
         },
         "security" : [ {
@@ -11371,7 +11371,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, INTAKE_DISPUTED or CONCURRENT_MODIFICATION"
+            "description" : "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, INTAKE_DISPUTED or CONCURRENT_MODIFICATION; OWNER_PROOF_REQUIRED also when the evidence on paper is not accepted or no longer stands, or when its landlord cannot be worked with now"
           },
           "413" : {
             "content" : {
@@ -11778,7 +11778,7 @@
                 }
               }
             },
-            "description" : "OWNER_PROOF_REQUIRED, CANONICAL_UNRECONCILED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PROOF_REQUIRED, CANONICAL_UNRECONCILED, INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION; OWNER_PROOF_REQUIRED also when the evidence on paper is not accepted or no longer stands, or when its landlord cannot be worked with now"
           },
           "413" : {
             "content" : {
@@ -24000,7 +24000,7 @@
           "state" : {
             "type" : "string",
             "description" : "As in the lead's block: where the latest evidence of the current intake stands, also when managed names another one",
-            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED", "CASE_ANSWERED" ]
           }
         }
       },
@@ -24041,7 +24041,7 @@
           },
           "state" : {
             "type" : "string",
-            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED" ]
+            "enum" : [ "NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED", "CHECKED", "CASE_ANSWERED" ]
           }
         }
       },
@@ -24057,6 +24057,26 @@
           },
           "source" : {
             "type" : [ "string", "null" ]
+          }
+        }
+      },
+      "IntakePreviewLandlord" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : "string",
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT" ]
+          },
+          "fullName" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "CHECKED" ]
           }
         }
       },
@@ -24189,6 +24209,14 @@
       "IntakePreviewView" : {
         "type" : "object",
         "properties" : {
+          "landlord" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/IntakePreviewLandlord"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The landlord of accepted evidence on paper; null when owner is set"
+          },
           "notCarried" : {
             "type" : "array",
             "items" : {
@@ -24197,7 +24225,12 @@
             }
           },
           "owner" : {
-            "$ref" : "#/components/schemas/IntakePreviewOwner"
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/IntakePreviewOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The account that confirmed; null when landlord is set"
           },
           "previewHash" : {
             "type" : "string"
