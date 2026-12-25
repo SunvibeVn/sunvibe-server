@@ -100,8 +100,8 @@ public final class PhotoHealthProbes {
                                int copiesOverdue) {
     }
 
-    /** What a sweep finds when it begins: the failures counted so far, and since when the intake is paused. */
-    public record SweepStart(long failureSeq, Instant pausedSinceOrNull) {
+    /** What a sweep finds when it begins: the failures counted so far, and since when and why the intake is paused. */
+    public record SweepStart(long failureSeq, Instant pausedSinceOrNull, PhotoPauseReason pauseReasonOrNull) {
 
         /** False when the row gave no answer, so that a pause may run that this does not name. */
         public boolean isKnown() {
@@ -112,8 +112,9 @@ public final class PhotoHealthProbes {
     /** With {@link #OPENS_NOTHING} failures when it cannot be read, so that nothing opens on it. */
     public SweepStart beginSweep() {
         return inTransaction(health::read)
-                .map(row -> new SweepStart(row.failureSeq(), row.intakePausedSinceOrNull()))
-                .orElse(new SweepStart(OPENS_NOTHING, null));
+                .map(row -> new SweepStart(row.failureSeq(), row.intakePausedSinceOrNull(),
+                        row.pauseReasonOrNull()))
+                .orElse(new SweepStart(OPENS_NOTHING, null, null));
     }
 
     /** The probes of a sweep, one after another. A pause is written at once; its ERROR line is {@link #finishSweep}'s. */

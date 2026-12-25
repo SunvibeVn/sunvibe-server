@@ -14,6 +14,7 @@ import vn.sunvibe.listing.core.application.shared.PhotoHealthProbes.SweepOutcome
 import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
 import vn.sunvibe.listing.core.application.usecase.ListingPhotoSweepUseCase;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoJobErrorCode;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.listing.core.domain.policy.photo.PhotoProcessingPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository.ReceivedSource;
@@ -117,16 +118,19 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
         boolean variantsDone = step("copies that nothing names", pass::deleteUnnamedVariants);
         pass.report();
         ProbeRun probed = probes.runAll(now());
-        // Only a whole round since the pause began tells that no copy is held; without one the pause goes on
-        boolean roundCounts = wholeRoundBeganAtOrNull != null && (start.pausedSinceOrNull() == null
-                || !wholeRoundBeganAtOrNull.isBefore(start.pausedSinceOrNull()));
-        long opensAt = roundCounts ? start.failureSeq() : PhotoHealthProbes.OPENS_NOTHING;
+        long opensAt = hasWholeRound(start) ? start.failureSeq() : PhotoHealthProbes.OPENS_NOTHING;
         probes.finishSweep(new SweepOutcome(opensAt, photosDone && sourcesDone && variantsDone, probed,
                 sourcesOverdue.count(), variantsOverdue.count()), now());
     }
 
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** Only a whole round since the pause began tells that no copy is held; without one the pause goes on. */
+    private boolean hasWholeRound(PhotoHealthProbes.SweepStart start) {
+        return wholeRoundBeganAtOrNull != null && (start.pausedSinceOrNull() == null
+                || !wholeRoundBeganAtOrNull.isBefore(start.pausedSinceOrNull()));
     }
 
     /** Whether the step came to its end. */
@@ -262,10 +266,16 @@ public class ListingPhotoSweepService implements ListingPhotoSweepUseCase {
                     variantsHeld.add();
                     variantsOverdue.add();
                 });
-                boolean inDoubt = variantsHeld.count() > 0;
+                // Another instance, or this one before its start, may have held a copy that this round has not come to yet
+                boolean inDoubt = variantsHeld.count() > 0
+                        || start.pauseReasonOrNull() == PhotoPauseReason.DELETION_OVERDUE && !hasWholeRound(start);
                 old.forEach((key, variant) -> {
-                    if (inDoubt || !unnamed.leftOvers().contains(variant)) {
+                    if (!unnamed.leftOvers().contains(variant)) {
                         return;
+                    }
+                    if (inDoubt) {
+                        // The pause, and with it the longer look back, lasts until a later round has deleted it
+                        variantsOverdue.add();
                     } else if (delete(Bucket.MEDIA, key)) {
                         variantsDeleted++;
                     } else if (overdue.contains(key) && key.compareTo(overdueStart) >= 0) {

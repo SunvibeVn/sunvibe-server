@@ -107,10 +107,12 @@ class ListingPhotoOrphanStopTest {
         }
         assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull());
 
+        now = NOW.plus(Duration.ofDays(3));
         photos.know(unknown, PhotoStatus.READY);
         service.sweep();
-        assertNull(pauseReasonOrNull());
+        assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull(), "the left-overs are still there");
         service.sweep();
+        assertNull(pauseReasonOrNull());
         assertStored(unknown);
         for (List<String> leftOvers : List.of(earlierAttempt, failed, rejected)) {
             assertGone(leftOvers);
@@ -130,6 +132,25 @@ class ListingPhotoOrphanStopTest {
         now = NOW.plus(Duration.ofHours(12));
         service.sweep();
         assertGone(copies);
+    }
+
+    /** What was held is known only in memory, so a new instance deletes nothing before it has been through the bucket. */
+    @Test
+    void sweep_afterARestart_leftOverOnAnEarlierPageThanTheHeldCopy_stays() {
+        List<String> failed = photos(1, Duration.ofHours(5), PhotoStatus.FAILED);
+        photos.failedAtOrNull = NOW;
+        photos(400, Duration.ofHours(4), PhotoStatus.READY);
+        List<String> unknown = photos(1, RECENT, null);
+        service.sweep();
+        now = NOW.plus(Duration.ofHours(13));
+
+        ListingPhotoSweepService restarted = service("");
+        for (int sweep = 1; sweep <= 3; sweep++) {
+            restarted.sweep();
+            assertStored(failed);
+            assertStored(unknown);
+        }
+        assertEquals(PhotoPauseReason.DELETION_OVERDUE, pauseReasonOrNull());
     }
 
     /** The pause is written at the end of the sweep that found its reason, so a copy may leave the 48 hours in between. */
