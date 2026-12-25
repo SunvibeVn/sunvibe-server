@@ -14608,7 +14608,7 @@
                 }
               }
             },
-            "description" : "MEDIA_SERVER_BUSY (with Retry-After): another change holds what this one needs; MEDIA_INTAKE_PAUSED: uploads are paused for a moment. Send the same request again later",
+            "description" : "MEDIA_SERVER_BUSY (with Retry-After): another change holds what this one needs, or the caller has too many in progress; MEDIA_INTAKE_PAUSED: uploads are paused for a moment. Send the same request again later",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait, on MEDIA_SERVER_BUSY",

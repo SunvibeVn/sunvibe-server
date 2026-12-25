@@ -378,8 +378,9 @@ app:
     command:
       # How many of the commands a person presses may be in progress at the same time for each user (SV-473), then 429;
       # a page of the web app sends one at a time, but gives several cancelled photos back at once. These and the group
-      # saves below, together, take at most half of the 20 of spring.datasource.hikari.maximum-pool-size; photo uploads
-      # are not counted
+      # saves below, together, take at most half of the 20 of spring.datasource.hikari.maximum-pool-size; with the
+      # starts of photo uploads (media.starts-in-progress, 3) and their bodies (media.bodies.per-user, 3 unless set) one
+      # user comes to 16
       in-progress: 6
     checklist:
       # Survey checklist submission and review (survey-checklist submission spec A-3): off until the owner opens review;
@@ -396,6 +397,9 @@ app:
       upload-enabled: false
       processing-enabled: true
       serving-enabled: true
+      # How many photo records and starts of uploads one user may have in progress at the same time (SV-473), then 503
+      # MEDIA_SERVER_BUSY; a page of the web app sends 3 files at once
+      starts-in-progress: 3
       store: none
       scanner: none
       processor:

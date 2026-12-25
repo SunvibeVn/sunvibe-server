@@ -30,6 +30,7 @@ import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaBodySlots;
 import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import vn.sunvibe.survey.core.application.shared.media.MediaInstanceSettings;
+import vn.sunvibe.survey.core.application.shared.media.MediaStartLimiter;
 import vn.sunvibe.survey.core.application.shared.media.MediaItemAssembler;
 import vn.sunvibe.survey.core.application.shared.media.MediaLimitCounter;
 import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
@@ -81,6 +82,7 @@ public final class MediaServiceHarness {
     public final vn.sunvibe.survey.core.application.shared.external.media.EvidenceReferencePort references =
             id -> referenced.contains(id.getValue());
     public final MediaBodySlots bodySlots;
+    public final MediaStartLimiter starts;
     public final SecurityEventRecorder recorder;
     public final SurveyMediaCommandService commands;
     public final SurveyMediaContentService contents;
@@ -98,6 +100,8 @@ public final class MediaServiceHarness {
         revisionPhotos = new vn.sunvibe.survey.core.application.shared.common.RevisionPhotos(media, selections);
         setLocks = new vn.sunvibe.survey.core.application.shared.media.MediaSetLocks(sets, selections);
         MediaItemAssembler items = new MediaItemAssembler(base.directory);
+        MediaInstanceSettings instance = new MediaInstanceSettings(INSTANCE, 3, 2, 1);
+        starts = new MediaStartLimiter(instance);
         commands = new SurveyMediaCommandService(
                 new MediaUploadSteps(loader, base.groups, media, sets, jobs, revisionPhotos, base.leads,
                         new MediaLimitCounter(counters), gate, switches, items, clock,
@@ -105,10 +109,10 @@ public final class MediaServiceHarness {
                 new MediaRemovalSteps(loader, media, sets, jobs, selections, setLocks, base.leads, references, items,
                         clock),
                 new MediaHoldSteps(loader, media, jobs, setLocks, recorder, items, clock), gate,
-                ChecklistServiceHarness.oneAtATime(), NoLockWaits.transaction(transactions), transactions);
+                ChecklistServiceHarness.oneAtATime(), starts, NoLockWaits.transaction(transactions), transactions);
         bodySlots = new MediaBodySlots(slots, counters, clock, NoLockWaits.transaction(transactions), transactions,
-                new MediaInstanceSettings(INSTANCE, 3, 2));
-        contents = new SurveyMediaContentService(commands, bodySlots, store, spool, probes, clock);
+                instance);
+        contents = new SurveyMediaContentService(commands, starts, bodySlots, store, spool, probes, clock);
         counters.accessLogSource = base.accessLogs::all;
         lists = new SurveyMediaQueryService(loader, base.checklists, base.appointments, base.groups, revisionPhotos, sets,
                 health, base.directory, switches, new MediaItemAssembler(base.directory),

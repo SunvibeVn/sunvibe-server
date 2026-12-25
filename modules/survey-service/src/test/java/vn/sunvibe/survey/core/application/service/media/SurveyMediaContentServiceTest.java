@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -170,6 +171,38 @@ class SurveyMediaContentServiceTest {
         assertEquals("expensive", refused.getField());
         assertFalse(body.touched());
         assertFalse(h.journal.contains("slot:take"), h.journal.toString());
+    }
+
+    // ==================== the starts in progress, at once (SV-473) ====================
+
+    @Test
+    void tooManyStartsOfTheUser_503Busy_beforeTheSlots_atOnce() {
+        String id = created();
+        h.journal.clear();
+        ContentBody body = body(BYTES);
+
+        MediaServerBusyException refused = h.starts.run(SALE_A, () -> assertThrows(MediaServerBusyException.class,
+                () -> upload(command(id), body)));
+
+        assertEquals(2, refused.getRetryAfterSeconds());
+        assertFalse(body.touched());
+        assertEquals(List.of(), h.journal);
+    }
+
+    /** A slow body has a body slot and no start, so the user goes on with other photos meanwhile. */
+    @Test
+    void start_endsBeforeTheBodyIsRead() {
+        List<String> begunWhileReading = new ArrayList<>();
+        ByteArrayInputStream sent = new ByteArrayInputStream(BYTES) {
+            @Override
+            public synchronized int read(byte[] into, int from, int length) {
+                begunWhileReading.add(h.starts.run(SALE_A, () -> "another start"));
+                return super.read(into, from, length);
+            }
+        };
+
+        assertEquals(MediaStatus.PROCESSING, upload(command(created()), new ContentBody(sent)).media().status());
+        assertFalse(begunWhileReading.isEmpty());
     }
 
     // ==================== (4) body slots, at once ====================
@@ -465,8 +498,8 @@ class SurveyMediaContentServiceTest {
         String id = created();
         h.spool.failReceive = true;
         ByteArrayInputStream sent = new ByteArrayInputStream(BYTES);
-        SurveyMediaContentService late = new SurveyMediaContentService(h.commands, h.bodySlots, h.store, h.spool,
-                h.probes, () -> h.clock.now().plus(SurveyMediaContentService.BODY_DEADLINE));
+        SurveyMediaContentService late = new SurveyMediaContentService(h.commands, h.starts, h.bodySlots, h.store,
+                h.spool, h.probes, () -> h.clock.now().plus(SurveyMediaContentService.BODY_DEADLINE));
 
         assertThrows(MediaStoreUnavailableException.class, () -> late.upload(ChecklistServiceHarness.own(SALE_A), false,
                 command(id), new ContentBody(sent)));
