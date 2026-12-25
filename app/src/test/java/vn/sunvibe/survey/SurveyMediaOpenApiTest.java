@@ -81,9 +81,11 @@ class SurveyMediaOpenApiTest {
 		}
 		assertFalse(responses.path("429").path("headers").path("Retry-After").isMissingNode(),
 				"spec 7.3: Retry-After always on 429");
+		assertFalse(responses.path("503").path("headers").path("Retry-After").isMissingNode(),
+				"Retry-After on MEDIA_SERVER_BUSY");
 
 		String descriptions = responses.toString();
-		for (String code : List.of("VALIDATION_FAILED", "NOT_FOUND", "CHECKLIST_READ_ONLY",
+		for (String code : List.of("VALIDATION_FAILED", "NOT_FOUND", "CHECKLIST_READ_ONLY", "MEDIA_SERVER_BUSY",
 				"CHECKLIST_TAKEOVER_REQUIRED", "IDEMPOTENCY_KEY_REUSED", "MEDIA_UPLOAD_DISABLED",
 				"MEDIA_DUPLICATE_CONTENT", "MEDIA_FROM_OTHER_VISIT", "MEDIA_LIMIT_REACHED", "PAYLOAD_TOO_LARGE",
 				"SURVEYOR_INELIGIBLE", "RATE_LIMITED", "MEDIA_INTAKE_PAUSED")) {
@@ -188,7 +190,8 @@ class SurveyMediaOpenApiTest {
 		request.path("required").forEach(key -> required.add(key.asString()));
 		assertEquals(Set.of("correction"), required);
 		JsonNode responses = removal.path("responses");
-		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413", "422"), Set.copyOf(fieldNames(responses)));
+		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413", "422", "503"),
+				Set.copyOf(fieldNames(responses)));
 		JsonNode ok = responses.path("200").path("content");
 		assertEquals(1, ok.size());
 		assertEquals("#/components/schemas/SurveyMediaContentResponse", ok.properties().iterator().next().getValue()
@@ -207,10 +210,10 @@ class SurveyMediaOpenApiTest {
 		JsonNode release = contract.path("paths").path(RELEASE).path("post");
 		assertEquals("holdSurveyMedia", hold.path("operationId").asString());
 		assertEquals("releaseSurveyMediaHold", release.path("operationId").asString());
-		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413"), Set.copyOf(fieldNames(hold.path(
-				"responses"))));
-		assertEquals(Set.of("200", "400", "401", "403", "404", "413"), Set.copyOf(fieldNames(release.path(
-				"responses"))));
+		assertEquals(Set.of("200", "400", "401", "403", "404", "409", "413", "503"),
+				Set.copyOf(fieldNames(hold.path("responses"))));
+		assertEquals(Set.of("200", "400", "401", "403", "404", "413", "503"),
+				Set.copyOf(fieldNames(release.path("responses"))));
 		JsonNode request = schema("MediaHoldRequest");
 		List<String> reasons = new java.util.ArrayList<>();
 		request.path("properties").path("reason").path("enum").forEach(value -> {

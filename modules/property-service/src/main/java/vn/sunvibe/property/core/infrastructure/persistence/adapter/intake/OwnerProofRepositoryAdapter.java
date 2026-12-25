@@ -5,15 +5,18 @@ import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.IntakeEntityMapper;
 import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.OwnerProofJpaRepository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** Repository Implementation - owner proofs. As for intake rows, no entity stays managed. */
 @Service
@@ -27,6 +30,9 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
              where id = ? and phrase_hash is not null and phrase_failed_attempts < ?
             returning phrase_failed_attempts
             """;
+
+    /** The id of no proof. */
+    private static final String NO_ID = "";
 
     private final OwnerProofJpaRepository jpaRepository;
     private final IntakeEntityMapper mapper;
@@ -53,6 +59,67 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     @Override
     public Optional<OwnerProof> findInForce(String intakeId) {
         return jpaRepository.findByIntakeIdAndWithdrawnAtIsNullAndVoidedAtIsNull(intakeId).map(this::read);
+    }
+
+    @Override
+    public boolean paperProofOnRow(String intakeId) {
+        return jpaRepository.existsByIntakeIdAndPartyIdIsNotNull(intakeId);
+    }
+
+    @Override
+    public boolean acceptanceCounts(String partyId) {
+        return jpaRepository.existsByPartyIdAndOwnerCheckAndCancelledAtIsNull(partyId, OwnerCheckState.DONE);
+    }
+
+    @Override
+    public boolean inForceNames(String partyId, String exceptProofIdOrNull) {
+        return jpaRepository.existsByPartyIdAndWithdrawnAtIsNullAndVoidedAtIsNullAndIdNot(partyId,
+                exceptProofIdOrNull == null ? NO_ID : exceptProofIdOrNull);
+    }
+
+    @Override
+    public Set<String> recordsInForceOnLead(String leadId) {
+        return Set.copyOf(jpaRepository.findRecordsInForceOnLead(leadId));
+    }
+
+    @Override
+    public Optional<OwnerProof> latestPaperOnRow(String intakeId) {
+        return jpaRepository.findFirstByIntakeIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(intakeId).map(this::read);
+    }
+
+    @Override
+    public Optional<OwnerProof> latestPaperOnLead(String leadId) {
+        return jpaRepository.findFirstByLeadIdAndPartyIdIsNotNullOrderByRecordedAtDescIdDesc(leadId).map(this::read);
+    }
+
+    @Override
+    public Optional<Instant> firstCheckNotBy(String partyId, Set<String> userIds) {
+        return jpaRepository.findFirstCheckNotBy(partyId, userIds);
+    }
+
+    @Override
+    public Optional<OwnerProof> findOnLead(String leadId, String proofId) {
+        return jpaRepository.findByIdAndLeadId(proofId, leadId).map(this::read);
+    }
+
+    @Override
+    public boolean everStopped(String partyId, String leadId) {
+        return jpaRepository.existsStopped(partyId, leadId);
+    }
+
+    @Override
+    public List<OwnerProof> findByPartyId(String partyId) {
+        return jpaRepository.findByPartyId(partyId).stream().map(this::read).toList();
+    }
+
+    @Override
+    public long refusedOfRecorder(String userId) {
+        return jpaRepository.countByRecordedByUserIdAndOwnerCheck(userId, OwnerCheckState.REFUSED);
+    }
+
+    @Override
+    public long otherIntakesWithFileReference(String fileReference, String intakeId) {
+        return jpaRepository.countOtherIntakes(fileReference, intakeId);
     }
 
     @Override

@@ -718,7 +718,7 @@ class BrokerageOpenApiTest {
 
 	/**
 	 * E05-S7 spec section 4, S7-D1, S7-D13, A-2, OA-1: the list's id, tag, four parameters with their bounds and defaults,
-	 * status an array of the seven codes, and its answers, with no MALFORMED_REQUEST documented.
+	 * status an array of the seven codes, and its answers; MALFORMED_REQUEST is that of a query nobody can read (SV-458).
 	 */
 	@Test
 	void openApi_listOperation_parametersAndAnswers() {
@@ -753,7 +753,7 @@ class BrokerageOpenApiTest {
 			assertEquals("#/components/schemas/ErrorResponse", schemaRef(responses.path(code)), code);
 		}
 		assertTrue(responses.path("400").path("description").asString().contains("VALIDATION_FAILED"));
-		assertTrue(!responses.toString().contains("MALFORMED_REQUEST"), responses.toString());
+		assertTrue(responses.path("400").path("description").asString().contains("MALFORMED_REQUEST"), responses.toString());
 	}
 
 	/** E05-S7 spec section 4, S7-D5, OA-1: the three list schemas, their closed values and nullable fields. */
@@ -802,7 +802,7 @@ class BrokerageOpenApiTest {
 
 	/**
 	 * E05-S7 spec section 4, S7-D7, S7-D13, OA-1: the history's id, tag, two parameters with their bounds and defaults,
-	 * and its answers, with no MALFORMED_REQUEST documented.
+	 * and its answers; MALFORMED_REQUEST is that of a query nobody can read (SV-458).
 	 */
 	@Test
 	void openApi_historyOperation_parametersAndAnswers() {
@@ -833,7 +833,7 @@ class BrokerageOpenApiTest {
 		}
 		assertTrue(responses.path("400").path("description").asString().contains("VALIDATION_FAILED"));
 		assertTrue(responses.path("404").path("description").asString().contains("NOT_FOUND"));
-		assertTrue(!responses.toString().contains("MALFORMED_REQUEST"), responses.toString());
+		assertTrue(responses.path("400").path("description").asString().contains("MALFORMED_REQUEST"), responses.toString());
 	}
 
 	/** E05-S7 spec section 4, S7-D7, S7-D8, OA-1: the two history schemas, their closed values and nullable fields. */

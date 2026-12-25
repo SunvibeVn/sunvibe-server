@@ -22,11 +22,19 @@ public enum IntakeError {
     INTAKE_PREVIEW_STALE(409, "The preview is out of date. Reload it."),
     INTAKE_DUPLICATE_CHECK(409, "This intake needs a manager check."),
     INTAKE_ALREADY_COMPLETED(409, "The intake is already completed."),
+    OWNER_PATH_CLOSED(409, "This owner path is closed for this intake."),
+    LANDLORD_ALREADY_CHECKED(409, "The landlord's evidence is already checked. A manager corrects it."),
+    LANDLORD_NOT_OF_RESULT(409, "The evidence names another landlord than the result of this lead."),
+    LANDLORD_CONTACT_NOT_ACCEPTED(400, "The landlord's phone is not accepted."),
+    LANDLORD_PHONE_DIFFERS(409, "The phone on this evidence is not the phone of the landlord's record."),
+    LANDLORD_RECHECK_PENDING(409, "The landlord's contact waits for a new check."),
+    PAPER_CHECK_INCOMPLETE(400, "This check is not enough to accept the evidence."),
     INTAKE_SELECTION_INVALID(400, "The selection does not fit the source."),
     LINK_MAPPING_INVALID(400, "The link is not valid."),
     CONFIRMATION_INVALID(400, "The confirmation is not valid."),
     ACCOUNT_LOCKED(423, "The account is locked for a while."),
-    OWNER_REQUEST_LIMIT(429, "Too many requests for this intake today.");
+    OWNER_REQUEST_LIMIT(429, "Too many requests for this intake today."),
+    LANDLORD_EVIDENCE_LIMIT(429, "Too many attempts. Try again later.");
 
     private final int status;
     private final String message;

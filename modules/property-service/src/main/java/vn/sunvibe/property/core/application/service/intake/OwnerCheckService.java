@@ -17,12 +17,9 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
-import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
-import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.IntakeCodes;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
-import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 
@@ -31,7 +28,6 @@ import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Use Case Implementation - the owner check (property-create intake spec 4.6 step 6, 5.4, S-8). Nobody who worked the lead runs it,
@@ -53,10 +49,10 @@ public class OwnerCheckService implements OwnerCheckUseCase {
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
-    private final InventoryReadRepository inventory;
-    private final IntakeOwners owners;
     private final IntakeTrailDomainRepository trail;
     private final IntakeWork work;
+    private final OwnerPathChecks ownerPaths;
+    private final CheckSignalAssembler signals;
 
     /** Not read-only: it writes the access log row (property-create intake spec 4.12). */
     @Override
@@ -67,12 +63,13 @@ public class OwnerCheckService implements OwnerCheckUseCase {
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         IntakeState state = evaluator.read(lead, now);
         requireNotWorked(state, actor);
+        ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED, OwnerCheckState.DONE));
         OwnerProof proof = state.proofOrNull();
         trail.recordAccess(actor.userId(), leadId, state.currentOrNull().getId(), null, CONTEXT_READ, now);
         OwnerAccountFacts account = users.accountContext(proof.getUserId());
         return new OwnerCheckContext(proof.getId(), account.addressMasked(), account.ageDays(), proof.getConfirmedAt(),
-                proof.getOwnerCheckBasis(), signals(lead, proof, actor, now), refusals(leadId));
+                proof.getOwnerCheckBasis(), signals.ofAccount(lead, proof, actor, now), refusals(leadId));
     }
 
     @Override
@@ -83,6 +80,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
+        ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED));
         requireProof(state, proofId);
         support.requireVersion(state, expectedVersion);
@@ -107,6 +105,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
         requireNoRefusalBy(actor, leadId);
+        ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED));
         requireProof(state, proofId);
         support.requireVersion(state, expectedVersion);
@@ -160,35 +159,6 @@ public class OwnerCheckService implements OwnerCheckUseCase {
 
     private OwnerProof locked(String proofId) {
         return proofs.lockById(proofId).orElseThrow(() -> new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION));
-    }
-
-    private OwnerCheckContext.Signals signals(IntakeLead lead, OwnerProof proof, IntakeActor actor, Instant now) {
-        String creator = requests.findById(proof.getRequestId()).map(OwnerRequest::getCreatedByUserId).orElseThrow();
-        List<OwnerProof> ofAccount = proofs.findByUserId(proof.getUserId());
-        List<OwnerProof> ofCreator = proofs.findByRequestCreator(creator);
-        Set<String> creatorProofIds = ofCreator.stream().map(OwnerProof::getId).collect(Collectors.toSet());
-        List<String> otherLeads = leads.otherOpenLeadIdsOfPhone(lead.leadId(), actor.viewer());
-        return new OwnerCheckContext.Signals(ofAccount.stream().filter(evaluator::isLiveNow).count(), refused(ofAccount),
-                ofAccount.stream().filter(item -> creatorProofIds.contains(item.getId())).count(), refused(ofCreator),
-                otherLeads.size(), otherLeads.stream().filter(id -> namesAnother(id, proof.owner(), now)).count());
-    }
-
-    /** Only a proof that would count if it were dead needs its liveness read. */
-    private long refused(List<OwnerProof> items) {
-        return items.stream().filter(item -> item.countsAsRefused(false))
-                .filter(item -> item.countsAsRefused(evaluator.isLiveNow(item))).count();
-    }
-
-    /** By the live proof of the other lead, or by the home of its result; an owner that is not known is nobody else. */
-    private boolean namesAnother(String leadId, OwnerRef owner, Instant now) {
-        IntakeState other = evaluator.read(leads.systemFacts(List.of(leadId)).get(leadId), now);
-        if (other.proofLive() && !OwnerRef.same(owner, other.proofOrNull().owner())) {
-            return true;
-        }
-        InventoryIntake result = other.latestCompletedOrNull();
-        OwnerRef ofHome = result == null ? null
-                : owners.ownerOf(inventory.property(result.getResultPropertyId()).orElse(null));
-        return ofHome != null && !OwnerRef.same(owner, ofHome);
     }
 
     private List<OwnerCheckContext.Refusal> refusals(String leadId) {

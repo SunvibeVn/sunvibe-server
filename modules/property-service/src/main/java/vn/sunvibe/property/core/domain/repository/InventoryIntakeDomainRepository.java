@@ -45,6 +45,9 @@ public interface InventoryIntakeDomainRepository {
     /** The open rows of a ward: the competing intakes of the signal (property-create intake spec 4.10). */
     List<InventoryIntake> findOpenOfWard(String wardCode);
 
+    /** Whether a COMPLETED row, on any lead, was completed with this proof. */
+    boolean completedRowNames(String proofId);
+
     /** The highest number of the lead plus one; only under the lead lock is it safe to use. */
     int nextIntakeNo(String leadId);
 }

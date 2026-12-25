@@ -115,7 +115,7 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409",
-                    description = "INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION",
+                    description = "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "OWNER_REQUEST_LIMIT, or too many requests from this address",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
@@ -267,7 +267,7 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "INTAKE_STATE",
+            @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED or INTAKE_STATE",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerCheckContext ownerCheckContext(@PathVariable("leadId") String leadId) {
@@ -287,7 +287,7 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "INTAKE_STATE or CONCURRENT_MODIFICATION",
+            @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerCheckUseCase.StartedCheck startOwnerCheck(@PathVariable("leadId") String leadId,
@@ -308,7 +308,7 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "INTAKE_STATE or CONCURRENT_MODIFICATION",
+            @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView refuseOwner(@PathVariable("leadId") String leadId,

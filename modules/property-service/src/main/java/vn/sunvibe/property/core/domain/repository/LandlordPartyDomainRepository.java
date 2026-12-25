@@ -4,6 +4,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
+import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 
 import java.util.Collection;
 import java.util.List;
@@ -40,6 +41,9 @@ public interface LandlordPartyDomainRepository {
     /** The record this phone waits on for a recheck. */
     Optional<LandlordParty> findByPendingPhone(String phone);
 
+    /** How many records that nobody used had this phone. */
+    long discardedWithPhone(String phone);
+
     /**
      * Writes every field, the version unchecked: only under {@link #lockById} of the same transaction.
      *
@@ -52,4 +56,7 @@ public interface LandlordPartyDomainRepository {
 
     /** Oldest first: by time, then id. */
     List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId);
+
+    /** What was said about this lead's phone, whatever record it was said about (property-create paper-owner spec 4.4). */
+    LeadPhoneMarks leadPhoneMarks(String leadId);
 }

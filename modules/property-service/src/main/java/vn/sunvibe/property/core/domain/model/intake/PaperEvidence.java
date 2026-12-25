@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.domain.model.intake;
 
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.model.party.CheckNumber;
+import vn.sunvibe.property.core.domain.model.party.ContactCheck;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,6 +31,33 @@ public record PaperEvidence(String partyId, int partyStops, PaperDocumentType do
 
     public PaperEvidence {
         numbersUsed = numbersUsed.stream().sorted().toList();
+    }
+
+    /** Whether the typed name and phone are there and no check, correction or cancellation has left anything. */
+    boolean asTyped() {
+        return nameOnDocumentOrNull != null && typedPhoneOrNull != null && typedClearedAtOrNull == null
+                && checkMethodOrNull == null && numbersUsed.isEmpty() && leadSentByOrNull == null
+                && refusalReasonOrNull == null && correctedAtOrNull == null && cancelledAtOrNull == null
+                && cancelledByUserIdOrNull == null && cancelBasisOrNull == null;
+    }
+
+    /** As a checker accepted it; the mark of what the daily job cleared stays empty. */
+    PaperEvidence accepted(ContactCheck check) {
+        return new PaperEvidence(partyId, partyStops, documentType, documentDate, fileReference, null, null, recordedByUserId,
+                recordedAt, check.method(), List.copyOf(check.numbersUsed()), check.leadSentBy().name(), null, correctedAtOrNull,
+                cancelledAtOrNull, cancelledByUserIdOrNull, cancelBasisOrNull, typedClearedAtOrNull);
+    }
+
+    PaperEvidence refused(PaperRefusalReason reason, String leadSentBy) {
+        return new PaperEvidence(partyId, partyStops, documentType, documentDate, fileReference, nameOnDocumentOrNull,
+                typedPhoneOrNull, recordedByUserId, recordedAt, checkMethodOrNull, numbersUsed, leadSentBy, reason,
+                correctedAtOrNull, cancelledAtOrNull, cancelledByUserIdOrNull, cancelBasisOrNull, typedClearedAtOrNull);
+    }
+
+    PaperEvidence cancelled(String userId, String basis, Instant now) {
+        return new PaperEvidence(partyId, partyStops, documentType, documentDate, fileReference, nameOnDocumentOrNull,
+                typedPhoneOrNull, recordedByUserId, recordedAt, checkMethodOrNull, numbersUsed, leadSentByOrNull,
+                refusalReasonOrNull, correctedAtOrNull, now, userId, basis, typedClearedAtOrNull);
     }
 
     /** Nothing of the paper, the landlord or the staff is ever printed. */

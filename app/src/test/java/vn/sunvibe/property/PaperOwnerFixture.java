@@ -89,6 +89,14 @@ final class PaperOwnerFixture {
 		return proofId;
 	}
 
+	/** The evidence waits no more: a checker refused it, as the command leaves it. */
+	void refuse(Object proofId, String reason, String leadSentBy, String byUserId) {
+		Timestamp now = Timestamp.from(Instant.now());
+		jdbc.update("update inventory_owner_proofs set owner_check = 'REFUSED', refusal_reason = ?, voided_at = ?, lead_sent_by = ?,"
+						+ " owner_check_by_user_id = ?, owner_check_basis = 'The checker noted this', owner_check_at = ? where id = ?",
+				reason, now, leadSentBy, byUserId, now, proofId);
+	}
+
 	void withdraw(String proofId, Instant at) {
 		jdbc.update("update inventory_owner_proofs set withdrawn_at = ? where id = ?", Timestamp.from(at), proofId);
 	}

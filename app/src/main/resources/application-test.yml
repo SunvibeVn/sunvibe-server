@@ -50,12 +50,13 @@ app:
     owner-online-answers:
       enabled: true
   survey:
+    command:
+      # Some tests hold a row until several commands wait for it; the tests of the limits set their own
+      lock-wait: 30s
+      bound: 60s
     checklist:
       # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
       saves-per-minute: 100000
-      # Some tests hold a row until several saves wait for it; SurveyChecklistSaveLockWaitApiPostgresTest sets its own
-      save-lock-wait: 30s
-      save-bound: 60s
   listing:
     # The anonymous listing read is on for the test suite (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7).

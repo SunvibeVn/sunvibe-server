@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.infrastructure.persistence.adapter.checklist;
+package vn.sunvibe.survey.core.infrastructure.persistence.adapter.common;
 
 import org.hibernate.TransactionException;
 import org.junit.jupiter.api.Test;
@@ -18,9 +18,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** SV-452: which failure is the end of a lock wait, and which limits there are; the wait itself needs PostgreSQL. */
-class PostgresChecklistSaveLockAdapterTest {
+class PostgresSurveyLockWaitAdapterTest {
 
-    private final PostgresChecklistSaveLockAdapter adapter = adapter(Duration.ofSeconds(3));
+    private final PostgresSurveyLockWaitAdapter adapter = adapter(Duration.ofSeconds(3));
 
     @Test
     void isWaitEnded_lockNotAvailable_anywhereAmongTheCauses() {
@@ -101,12 +101,12 @@ class PostgresChecklistSaveLockAdapterTest {
         assertEquals(seconds, adapter(Duration.ofSeconds(3), Duration.ofSeconds(seconds)).boundSeconds());
     }
 
-    private static PostgresChecklistSaveLockAdapter adapter(Duration wait) {
+    private static PostgresSurveyLockWaitAdapter adapter(Duration wait) {
         return adapter(wait, wait.compareTo(Duration.ofSeconds(10)) <= 0 ? Duration.ofSeconds(10) : Duration.ofSeconds(60));
     }
 
-    private static PostgresChecklistSaveLockAdapter adapter(Duration wait, Duration bound) {
-        return new PostgresChecklistSaveLockAdapter(new JdbcTemplate(), wait, bound);
+    private static PostgresSurveyLockWaitAdapter adapter(Duration wait, Duration bound) {
+        return new PostgresSurveyLockWaitAdapter(new JdbcTemplate(), wait, bound);
     }
 
     private static RuntimeException failure(String state) {

@@ -1,0 +1,77 @@
+package vn.sunvibe.property.core.domain.policy.party;
+
+import org.junit.jupiter.api.Test;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
+import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
+import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
+import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.party.CheckMethod;
+import vn.sunvibe.property.core.domain.model.party.PaperOwnerState;
+import vn.sunvibe.property.core.domain.policy.party.PaperOwnerStatePolicy.StateFacts;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.DONE;
+import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.REFUSED;
+import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.REQUIRED;
+
+/** The table of property-create paper-owner spec 5.3: each line, and each pair of lines that can match together. */
+class PaperOwnerStatePolicyTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-24T02:00:00Z");
+
+    private static OwnerProof proof(OwnerCheckState check, Instant withdrawnAt, Instant voidedAt, Instant cancelledAt) {
+        boolean checked = check != REQUIRED;
+        PaperEvidence evidence = new PaperEvidence("01PARTY", 0, PaperDocumentType.TITLE_CERTIFICATE, LocalDate.of(2020, 5, 4),
+                "HS-2026-00012", checked ? null : "Landlord One", checked ? null : "+84900000001", "01SALE", NOW,
+                check == DONE ? CheckMethod.IN_PERSON : null, List.of(), checked ? "LANDLORD" : null,
+                check == REFUSED ? PaperRefusalReason.PHONE_OUTDATED : null, null, cancelledAt,
+                cancelledAt == null ? null : "01MANAGER", cancelledAt == null ? null : "Wrong person", null);
+        return OwnerProof.loadPaper("01PROOF", "01INTAKE", new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"),
+                check == DONE ? "paper-check-2026-12" : null, check == DONE ? NOW : null, withdrawnAt, voidedAt, check,
+                checked ? "01MANAGER" : null, checked ? "A basis" : null, checked ? NOW : null, evidence);
+    }
+
+    private static void assertState(PaperOwnerState expected, OwnerProof proofOrNull, boolean stopped, boolean recheck,
+                                    boolean standing, boolean kept) {
+        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, stopped, recheck, standing, kept)));
+    }
+
+    /** Whatever is known about the record, with this evidence the answer is the same. */
+    private static void assertWhateverTheRecord(PaperOwnerState expected, OwnerProof proofOrNull) {
+        for (int facts = 0; facts < 16; facts++) {
+            assertState(expected, proofOrNull, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0, (facts & 8) != 0);
+        }
+    }
+
+    @Test
+    void of_eachRow_firstMatchWins() {
+        assertWhateverTheRecord(PaperOwnerState.NONE, null);
+        assertWhateverTheRecord(PaperOwnerState.REFUSED, proof(REFUSED, null, NOW, null));
+        assertWhateverTheRecord(PaperOwnerState.REFUSED, proof(REFUSED, NOW, NOW, null));
+        assertWhateverTheRecord(PaperOwnerState.CHECK_REQUIRED, proof(REQUIRED, null, null, null));
+        assertWhateverTheRecord(PaperOwnerState.WITHDRAWN, proof(REQUIRED, NOW, null, null));
+        assertWhateverTheRecord(PaperOwnerState.WITHDRAWN, proof(DONE, NOW, null, null));
+        assertWhateverTheRecord(PaperOwnerState.WITHDRAWN, proof(DONE, NOW, NOW, NOW));
+        assertWhateverTheRecord(PaperOwnerState.NONE, proof(REQUIRED, null, NOW, null));
+        assertWhateverTheRecord(PaperOwnerState.NONE, proof(DONE, null, NOW, null));
+        assertWhateverTheRecord(PaperOwnerState.NONE, proof(DONE, null, NOW, NOW));
+
+        OwnerProof accepted = proof(DONE, null, null, null);
+        for (int facts = 0; facts < 8; facts++) {
+            assertState(PaperOwnerState.STOPPED, accepted, true, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0);
+        }
+        for (int facts = 0; facts < 4; facts++) {
+            assertState(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, (facts & 1) != 0, (facts & 2) != 0);
+        }
+        assertState(PaperOwnerState.PROPERTY_PAUSED, accepted, false, false, false, false);
+        assertState(PaperOwnerState.CHECKED, accepted, false, false, true, false);
+        assertState(PaperOwnerState.CHECKED, accepted, false, false, false, true);
+        assertState(PaperOwnerState.CHECKED, accepted, false, false, true, true);
+    }
+}

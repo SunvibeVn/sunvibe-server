@@ -90,4 +90,13 @@ public class LandlordPartyEntity {
     public String toString() {
         return "LandlordPartyEntity[" + id + "]";
     }
+
+    /** Lombok fills in this builder; its own text replaces the generated one. */
+    public static class LandlordPartyEntityBuilder {
+
+        @Override
+        public String toString() {
+            return "LandlordPartyEntityBuilder[hidden]";
+        }
+    }
 }

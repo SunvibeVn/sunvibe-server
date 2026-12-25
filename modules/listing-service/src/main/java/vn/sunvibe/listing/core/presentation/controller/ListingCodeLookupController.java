@@ -50,7 +50,8 @@ public class ListingCodeLookupController {
             @ApiResponse(responseCode = "200", description = "The lookup ran: FOUND with the listing, NO_MATCH, or"
                     + " OWNER_REQUEST_CODE"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: code is missing, blank or longer than"
-                    + " 300 characters; one entry naming code, never the value",
+                    + " 300 characters; one entry naming code, never the value"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

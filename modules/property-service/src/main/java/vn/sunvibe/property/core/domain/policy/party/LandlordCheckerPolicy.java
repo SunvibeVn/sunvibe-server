@@ -1,0 +1,42 @@
+package vn.sunvibe.property.core.domain.policy.party;
+
+import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
+
+import java.util.Set;
+
+/**
+ * Who may not check evidence on paper (property-create paper-owner spec 5.2; property-create BR-26): whoever had a part in the
+ * lead, in the evidence, or in the contact that the check would call. The role is asked elsewhere.
+ */
+public final class LandlordCheckerPolicy {
+
+    private LandlordCheckerPolicy() {
+    }
+
+    /**
+     * What one evidence and its landlord record tell of those who worked on them.
+     *
+     * @param work                          what the lead's work leaves behind, as for an account's confirmation
+     * @param visitorsOrNull                who made or recorded each survey an intake of the lead stood on; null when one of
+     *                                      them has no answer, and then nobody checks
+     * @param recordersSinceLastAcceptance  who recorded this evidence, and any other of its intake since the last acceptance that
+     *                                      counts: sending a colleague's values again frees nobody
+     * @param createdByUserId               who made the record; excluded always
+     * @param verified                      somebody checked the contact in use
+     * @param nameByUserId                  who typed its name; excluded until it is verified
+     * @param phoneByUserId                 who typed its phone, the same
+     */
+    public record EvidenceFacts(OwnerCheckerPolicy.Work work, Set<String> visitorsOrNull,
+                                Set<String> recordersSinceLastAcceptance, String createdByUserId, boolean verified,
+                                String nameByUserId, String phoneByUserId) {
+    }
+
+    public static boolean excluded(String userId, EvidenceFacts facts) {
+        boolean typedUnverified = !facts.verified()
+                && (userId.equals(facts.nameByUserId()) || userId.equals(facts.phoneByUserId()));
+        return OwnerCheckerPolicy.hasWorked(userId, facts.work())
+                || facts.visitorsOrNull() == null || facts.visitorsOrNull().contains(userId)
+                || facts.recordersSinceLastAcceptance().contains(userId)
+                || userId.equals(facts.createdByUserId()) || typedUnverified;
+    }
+}

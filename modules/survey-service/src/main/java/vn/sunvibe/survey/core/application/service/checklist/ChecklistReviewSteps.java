@@ -6,6 +6,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionNotAllowedException;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistReviewReader;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistViewAssembler;
+import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivity;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityType;
@@ -55,13 +56,15 @@ public class ChecklistReviewSteps {
     private final SurveyAccessLogDomainRepository accessLogs;
     private final SurveyLeadPort leads;
     private final ChecklistViewAssembler views;
+    private final SurveyLockWaitPort lockWaits;
     private final IdGenerator<Long> snowflakes;
 
     public ChecklistReviewSteps(SurveyChecklistGroupDomainRepository groups, SurveyMediaDomainRepository media,
                                 SurveyMediaSetDomainRepository mediaSets,
                                 SurveyMediaSelectionDomainRepository selections,
                                 SurveyAccessLogDomainRepository accessLogs, SurveyLeadPort leads,
-                                ChecklistViewAssembler views, @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
+                                ChecklistViewAssembler views, SurveyLockWaitPort lockWaits,
+                                @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.groups = groups;
         this.media = media;
         this.mediaSets = mediaSets;
@@ -69,6 +72,7 @@ public class ChecklistReviewSteps {
         this.accessLogs = accessLogs;
         this.leads = leads;
         this.views = views;
+        this.lockWaits = lockWaits;
         this.snowflakes = snowflakes;
     }
 
@@ -88,7 +92,8 @@ public class ChecklistReviewSteps {
 
     /**
      * survey-checklist submission spec 5.4: the set rows of the revision and of its carried photos' origins in id order, then the selected photos
-     * in id order. Ids come from scalar reads, so no photo is loaded before its lock.
+     * in id order. Ids come from scalar reads, so no photo is loaded before its lock. One statement locks the photos and
+     * waits for each of them, so it begins with the time the command has left (SV-461).
      */
     List<SurveyMedia> lockSelectedPhotos(String checklistId) {
         List<MediaSelection> carried = selections.findByChecklistId(checklistId).stream()
@@ -100,6 +105,7 @@ public class ChecklistReviewSteps {
         List<SurveyMediaId> ids = new ArrayList<>(media.findSelectedPlacements(checklistId).stream()
                 .map(PlacedMedia::id).toList());
         carried.forEach(selection -> ids.add(selection.mediaId()));
+        lockWaits.boundWait();
         return media.lockForUpdate(ids);
     }
 

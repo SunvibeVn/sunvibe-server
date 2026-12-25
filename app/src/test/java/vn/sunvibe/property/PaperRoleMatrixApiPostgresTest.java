@@ -1,0 +1,183 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.http.HttpRequest;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/** Who records and who reads a landlord on paper (property-create paper-owner spec 5.1), a user of each role. Needs Docker. */
+class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
+
+	private static final String NAME = "Nguyễn Thị Vai Trò";
+	private static final List<String> OUTSIDE = List.of("TENANT", "CUSTOMER", "OWNER", "LISTING_REVIEWER");
+
+	@Override
+	String phonePrefix() {
+		return "0843";
+	}
+
+	private int evidences(String leadId) {
+		return count("select count(*) from inventory_owner_proofs where lead_id = ?", leadId);
+	}
+
+	@Test
+	void evidence_byRole() throws Exception {
+		Passed passed = selectedHouse("Role Evidence");
+		String lead = passed.leadId();
+		String phone = recordPhone();
+		Map<String, Object> body = evidence(NAME, phone, versionOf(sale, lead));
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, record(survey.user("Role " + role, role), lead, body).status(), role);
+		}
+		for (TestUser caller : List.of(leader, manager, admin)) {
+			assertRefused(403, "INTAKE_NOT_ASSIGNEE", record(caller, lead, body));
+		}
+		assertRefused(404, "NOT_FOUND", record(otherSale, lead, body));
+		assertEquals(401, api.put(null, base(lead) + "/landlord-evidence", body).status());
+		assertEquals(0, attempts(lead), "nobody but the assignee uses up an attempt");
+		assertEquals(0, evidences(lead));
+		assertEquals(List.of(), recordsWith(phone));
+
+		SurveyApiTestSupport.ok(record(sale, lead, body));
+	}
+
+	/** A role that is refused learns nothing about the body, and the body is not read. */
+	@Test
+	void evidence_roleBeforeBody() throws Exception {
+		Passed passed = selectedHouse("Role Before Body");
+		String path = base(passed.leadId()) + "/landlord-evidence";
+
+		for (String role : OUTSIDE) {
+			TestUser caller = survey.user("Body " + role, role);
+			Result answer = notJson(caller, path);
+			assertEquals(403, answer.status(), role + ": " + answer.rawBody());
+			assertFalse(answer.rawBody().contains("MALFORMED_REQUEST"), answer.rawBody());
+		}
+		assertRefused(400, "MALFORMED_REQUEST", notJson(sale, path));
+	}
+
+	private Result notJson(TestUser caller, String path) throws Exception {
+		return notJson(caller, path, "PUT");
+	}
+
+	private Result notJson(TestUser caller, String path, String method) throws Exception {
+		return api.send(api.request(caller, path).header("Content-Type", "application/json")
+				.method(method, HttpRequest.BodyPublishers.ofString("{no json")).build());
+	}
+
+	/** SALES_MANAGER and ADMIN check, SUPER_ADMIN by the hierarchy; the assignee, a leader and everybody outside do not. */
+	@Test
+	void check_byRole() throws Exception {
+		String lead = selectedHouse("Role Check").leadId();
+		recorded(lead, NAME, recordPhone());
+		String proof = (String) evidenceInForce(lead).get("id");
+
+		for (Map.Entry<String, CheckCall> path : checkPaths().entrySet()) {
+			for (String role : OUTSIDE) {
+				assertEquals(403, path.getValue().send(survey.user("Check " + role, role), lead, proof).status(), path.getKey() + " " + role);
+			}
+			for (TestUser caller : List.of(sale, otherSale, leader)) {
+				Result answer = path.getValue().send(caller, lead, proof);
+				assertEquals(403, answer.status(), path.getKey());
+				assertFalse(answer.rawBody().contains("OWNER_CHECK_NOT_ALLOWED"), "the role ends it: " + answer.rawBody());
+			}
+			assertEquals(401, path.getValue().send(null, lead, proof).status(), path.getKey());
+			assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"));
+			for (TestUser caller : List.of(manager, admin, staff("Check Super", "SUPER_ADMIN"))) {
+				Result answer = path.getValue().send(caller, lead, proof);
+				assertTrue(answer.status() == 200 || answer.status() == 409, path.getKey() + " " + answer.rawBody());
+			}
+		}
+	}
+
+	@Test
+	void check_roleBeforeBody() throws Exception {
+		String lead = selectedHouse("Role Check Body").leadId();
+
+		for (String path : checkPaths().keySet()) {
+			if (path.equals("paper-check-context")) {
+				continue;
+			}
+			for (TestUser caller : List.of(sale, leader, survey.user("Check Body Outside", "TENANT"))) {
+				Result answer = notJson(caller, base(lead) + "/" + path, "POST");
+				assertEquals(403, answer.status(), path + " " + answer.rawBody());
+				assertFalse(answer.rawBody().contains("MALFORMED_REQUEST"), answer.rawBody());
+			}
+			assertRefused(400, "MALFORMED_REQUEST", notJson(manager, base(lead) + "/" + path, "POST"));
+		}
+	}
+
+	@Test
+	void evidence_afterReassignment_404() throws Exception {
+		Passed passed = selectedHouse("Role Evidence Reassigned");
+		String lead = passed.leadId();
+		Map<String, Object> body = evidence(NAME, recordPhone(), versionOf(sale, lead));
+
+		fixture.checklists().reassign(leader, lead, otherSale);
+
+		assertRefused(404, "NOT_FOUND", record(sale, lead, body));
+		assertEquals(0, attempts(lead));
+		SurveyApiTestSupport.ok(record(otherSale, lead, body));
+	}
+
+	@Test
+	void landlord_byRole() throws Exception {
+		Passed passed = selectedHouse("Role Read");
+		String lead = passed.leadId();
+		recorded(lead, NAME, recordPhone());
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, landlord(survey.user("Read " + role, role), lead).status(), role);
+		}
+		assertRefused(404, "NOT_FOUND", landlord(otherSale, lead));
+		assertEquals(401, api.get(null, base(lead) + "/landlord").status());
+		assertEquals(0, accessRows(lead, "LANDLORD_READ"));
+
+		for (TestUser caller : List.of(sale, leader, manager, admin)) {
+			assertEquals(NAME, landlordOk(caller, lead).path("fullName").asString());
+		}
+		assertEquals(4, accessRows(lead, "LANDLORD_READ"));
+	}
+
+	/** The record of accepted evidence: for a leader, a manager and an ADMIN who do not work the lead. */
+	@Test
+	void landlord_managed_byRole() throws Exception {
+		String lead = selectedHouse("Role Managed").leadId();
+		String proof = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now());
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, landlord(survey.user("Managed " + role, role), lead, proof).status(), role);
+		}
+		assertRefused(404, "NOT_FOUND", landlord(otherSale, lead, proof));
+		assertEquals(401, landlord(null, lead, proof).status());
+		assertTrue(landlordOk(sale, lead).path("managed").isNull());
+		for (TestUser caller : List.of(leader, manager, admin, staff("Managed Super", "SUPER_ADMIN"))) {
+			assertEquals(proof, landlordOk(caller, lead).path("managed").path("proofId").asString());
+		}
+	}
+
+	@Test
+	void landlord_afterReassignment_404() throws Exception {
+		Passed passed = selectedHouse("Role Read Reassigned");
+		String lead = passed.leadId();
+		recorded(lead, NAME, recordPhone());
+
+		fixture.checklists().reassign(leader, lead, otherSale);
+
+		assertRefused(404, "NOT_FOUND", landlord(sale, lead));
+		assertEquals(NAME, landlordOk(otherSale, lead).path("fullName").asString(), "the next assignee goes on with the evidence");
+		assertEquals(1, accessRows(lead, "LANDLORD_READ"));
+	}
+}
