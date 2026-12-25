@@ -1702,10 +1702,10 @@ value or hash in the logs of the API and of PostgreSQL. One line per step; every
 
 ## 16. A 503 of a command that is no fault (SV-461, SV-472)
 
-A command of a survey, of an owner lead, of a territory, of a listing or of the inventory intake (the owner's confirmations
-included), the public owner form, or the direct create of a property, that waits longer than `app.command.lock-wait` for one
-lock, or takes longer than `app.command.bound` in all, stores nothing and answers 503 with `Retry-After: 2`:
-`CHANGE_IN_PROGRESS`, or `MEDIA_SERVER_BUSY` for a survey photo upload. A checklist
+A command of a survey, of an owner lead, of a territory, of a listing, of a brokerage agreement or of the inventory intake
+(the owner's confirmations included), the public owner form, or the direct create of a property, that waits longer than
+`app.command.lock-wait` for one lock, or takes longer than `app.command.bound` in all, stores nothing and answers 503 with
+`Retry-After: 2`: `CHANGE_IN_PROGRESS`, or `MEDIA_SERVER_BUSY` for a survey photo upload. A checklist
 save answers 429 instead. The log has a WARN line for each, without a stack trace,
 beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
