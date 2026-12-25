@@ -31,9 +31,7 @@ public interface LockWaitPort {
      *
      * @throws IllegalStateException without an active transaction
      */
-    default void waitToTheBound() {
-        boundWait();
-    }
+    void waitToTheBound();
 
     /** Whether the transaction failed because a lock was not free in time; a deadlock is not that. */
     boolean isWaitEnded(RuntimeException failure);

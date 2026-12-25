@@ -153,7 +153,7 @@ class ListingCommandLockWaitApiPostgresTest extends ListingArchiveApiTestBase {
 			Timed done = ListingLockWaits.timed(takedown);
 
 			assertEquals(200, done.answer().status(), done.answer().rawBody());
-			assertTrue(done.millis() >= 1_000, "ended after " + done.millis() + " ms");
+			assertTrue(done.millis() >= 4_000, "ended after " + done.millis() + " ms");
 		}
 		assertEquals("URGENTLY_UNPUBLISHED", state(listingId));
 		assertEquals(404, publicRead(publicCodeOf(listingId)).status());
@@ -175,7 +175,6 @@ class ListingCommandLockWaitApiPostgresTest extends ListingArchiveApiTestBase {
 			Future<Timed> putLive = executor.submit(() -> ListingLockWaits.timed(() -> putLive(sale, listingId, "2",
 					version)));
 			awaitWaiters(1);
-			// The put live's three seconds end that much before those of the unpublish
 			Thread.sleep(1_000);
 			Timed done = ListingLockWaits.timed(takedown);
 			letGo.cancel(false);
