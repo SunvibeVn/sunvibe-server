@@ -39,14 +39,14 @@ class PaperCompletionConcurrencyPostgresTest extends LandlordApiTestBase {
 		Passed passed = house(unique(text));
 		acceptedEvidence(passed, NAME, phone);
 		readyToComplete(passed);
-		return ready(passed.leadId());
+		return readyOn(passed.leadId());
 	}
 
 	private Ready ready(String text) throws Exception {
 		return ready(text, recordPhone());
 	}
 
-	private Ready ready(String leadId) throws Exception {
+	private Ready readyOn(String leadId) throws Exception {
 		Long version = versionOf(sale, leadId);
 		String hash = previewOk(leadId).path("previewHash").asString();
 		return new Ready(leadId, partyOf(leadId), () -> complete(sale, leadId, version, hash));
@@ -178,7 +178,7 @@ class PaperCompletionConcurrencyPostgresTest extends LandlordApiTestBase {
 		Ready first = ready("Race One Landlord", phone);
 		String elsewhere = ready("Race One Landlord", phone).leadId();
 		jdbc.update("update inventory_intakes set ward_code = ? where lead_id = ?", SurveyApiTestSupport.OTHER_WARD, elsewhere);
-		Ready second = ready(elsewhere);
+		Ready second = readyOn(elsewhere);
 		assertEquals(first.recordId(), second.recordId());
 
 		try (Hold completing = new Hold("select id from landlord_parties where id = ? for share", first.recordId())) {
@@ -209,7 +209,7 @@ class PaperCompletionConcurrencyPostgresTest extends LandlordApiTestBase {
 		Passed second = house(streetOf(home));
 		acceptedEvidence(second, NAME, phone);
 		readyToLink(second, home);
-		Ready link = ready(second.leadId());
+		Ready link = readyOn(second.leadId());
 		String proofOfTheHome = proofInForce(first.leadId());
 
 		assertClosedDuring(link, () -> paperOwners().withdraw(proofOfTheHome, Instant.now()));
