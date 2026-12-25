@@ -123,11 +123,13 @@ class AgreementCommandServiceTest {
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
     private FixedAgreementSwitches switches = new FixedAgreementSwitches();
 
+    private final NoLockWaits lockWaits = new NoLockWaits();
+
     private AgreementCommandService service() {
         return new AgreementCommandService(leads, bases, accounts, agreements, trail, ids::next, switches,
                 passwords, new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 new InMemoryAgreementSuspensionRepository(),
-                NoLockWaits.transaction(), new NoLockWaits());
+                NoLockWaits.transaction(), lockWaits);
     }
 
     @Test
@@ -1202,6 +1204,7 @@ class AgreementCommandServiceTest {
         int stored = service().storeDueLapses();
 
         assertEquals(1, stored);
+        assertEquals(0, lockWaits.bounded, "a job has no limit of a command");
         BrokerageAgreement agreement = agreements.findById(AGREEMENT).orElseThrow();
         assertEquals(AgreementStatus.DRAFTING, agreement.getStatus());
         assertEquals(1L, agreement.getRowVersionOrNull());
@@ -1380,6 +1383,7 @@ class AgreementCommandServiceTest {
         int stored = service().storeDueStarts();
 
         assertEquals(1, stored);
+        assertEquals(0, lockWaits.bounded, "a job has no limit of a command");
         BrokerageAgreement agreement = agreements.findById(AGREEMENT).orElseThrow();
         assertEquals(AgreementStatus.ACTIVE, agreement.getStatus());
         assertEquals(1L, agreement.getRowVersionOrNull());

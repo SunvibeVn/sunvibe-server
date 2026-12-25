@@ -26,7 +26,10 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * How long a command of a brokerage agreement waits for a lock that another transaction holds (SV-472), with three seconds
@@ -116,22 +119,29 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 		assertEquals(sent.done, again.status(), again.rawBody());
 	}
 
-	/** No wait reaches its own limit, so the bound ends the command: three locks let go one after the other. */
+	/**
+	 * No wait reaches its own limit, so the bound ends the command: the leads of a batch let go one after the other, the
+	 * agreement never. At the end two seconds are left, a second less than a wait may last.
+	 */
 	@Test
-	void submission_locksHeldInTurn_endsWithinItsBound_andStoresNothing(CapturedOutput output) throws Exception {
-		Chain chain = drafted(today(), today().plusMonths(6));
-		String agreement = chain.agreementId();
-		long version = rowVersion(agreement);
+	void paperRecords_rowsHeldInTurn_endWithinTheirBound_andStoreNothing(CapturedOutput output) throws Exception {
+		TestUser owner = owner();
+		owners.add(owner.userId());
+		List<Chain> chains = List.of(sentTo(owner), sentTo(owner));
+		List<String> leads = chains.stream().map(Chain::leadId).sorted().toList();
+		String firstAgreement = chains.stream().map(Chain::agreementId).sorted().toList().getFirst();
+		Callable<Result> call = paperRecord(chains);
 		String before = storedRows();
 		int logged = output.getAll().length();
 
-		// The lead, then the agreement, then the history table at its insert
-		try (Hold lead = new Hold(LEAD, chain.leadId()); Hold row = holdAgreementRow(agreement); Hold history = holdHistory()) {
+		// In the order the command locks them
+		try (Hold first = new Hold(LEAD, leads.get(0)); Hold second = new Hold(LEAD, leads.get(1));
+				Hold row = holdAgreementRow(firstAgreement)) {
 			long start = System.nanoTime();
-			releaseAfter(lead, 2_500);
-			releaseAfter(row, 5_000);
-			ScheduledFuture<?> letGo = releaseAfter(history, LET_GO_MILLIS);
-			Result refused = submission(agreement, version);
+			releaseAfter(first, 2_500);
+			releaseAfter(second, 5_000);
+			ScheduledFuture<?> letGo = releaseAfter(row, LET_GO_MILLIS);
+			Result refused = call.call();
 			long millis = millisSince(start);
 			letGo.cancel(false);
 
@@ -140,10 +150,11 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 			assertTrue(millis >= 5_500 && millis < 8_500, "ended after " + millis + " ms");
 			assertEquals(before, storedRows());
 		}
-		assertTrue(output.getAll().substring(logged).contains("A draft submission was refused: it did not end in time"),
+		assertTrue(output.getAll().substring(logged).contains("A paper record was refused: it did not end in time"),
 				"the bound ended it, not the wait for the last lock");
 
-		assertEquals(204, submission(agreement, version).status());
+		Result again = call.call();
+		assertEquals(204, again.status(), again.rawBody());
 	}
 
 	// ==================== the requests ====================
@@ -258,7 +269,26 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 		return () -> suspendAgreement(admin, chain.agreementId(), "COMPLAINT", "Tenant reported a different price.");
 	}
 
+	/** {@link #sent} for an owner who has another house. */
+	private Chain sentTo(TestUser owner) throws Exception {
+		Passed passed = house(unique("Lock Wait Street"));
+		checked(passed, owner);
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+		String propertyId = completed(passed.leadId()).path("propertyId").asString();
+		String unit = blockOk(sale, passed.leadId()).path("readiness").path("units").path(0).path("unitId").asString();
+		units.add(unit);
+		Chain chain = new Chain(passed.leadId(), owner, propertyId, unit, create(sale, passed.leadId(), unit));
+		saveComplete(chain.agreementId(), today(), today().plusMonths(6));
+		send(chain.agreementId());
+		return chain;
+	}
+
 	private Callable<Result> paperRecord(Chain chain) {
+		return paperRecord(List.of(chain));
+	}
+
+	private Callable<Result> paperRecord(List<Chain> chains) {
 		Map<String, Object> document = new LinkedHashMap<>();
 		document.put("type", "CONTRACT");
 		document.put("number", "HDMG-2026/472");
@@ -269,8 +299,8 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("statementVersion", RecordingStatement.VERSION);
 		body.put("document", document);
-		body.put("versions", List.of(Map.of("agreementId", chain.agreementId(), "versionNo", 1, "expectedDataVersion",
-				rowVersion(chain.agreementId()))));
+		body.put("versions", chains.stream().map(chain -> Map.of("agreementId", chain.agreementId(), "versionNo", 1,
+				"expectedDataVersion", rowVersion(chain.agreementId()))).toList());
 		return () -> api.post(sale, AGREEMENTS + "/paper-records", body);
 	}
 

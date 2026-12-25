@@ -98,12 +98,14 @@ class AgreementExpiryStoreServiceTest {
     private final InMemoryAgreementSuspensionRepository suspensions = new InMemoryAgreementSuspensionRepository();
     private final AtomicInteger sequence = new AtomicInteger();
 
+    private final NoLockWaits lockWaits = new NoLockWaits();
+
     private AgreementCommandService service() {
         return new AgreementCommandService(leads, bases, accounts, agreements, trail,
                 () -> String.format("01JNEW%020d", sequence.incrementAndGet()), new FixedAgreementSwitches(),
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 suspensions,
-                NoLockWaits.transaction(), new NoLockWaits());
+                NoLockWaits.transaction(), lockWaits);
     }
 
     // ==================== the store (EX-2) ====================
@@ -116,6 +118,7 @@ class AgreementExpiryStoreServiceTest {
         int count = service().storeDueExpiriesAt(AFTER_END);
 
         assertEquals(1, count);
+        assertEquals(0, lockWaits.bounded, "a job has no limit of a command");
         BrokerageAgreement after = read(AGREEMENT);
         assertEquals(AgreementStatus.EXPIRED, after.getStatus());
         assertEquals(ENDS_AT, after.getEndedAtOrNull());

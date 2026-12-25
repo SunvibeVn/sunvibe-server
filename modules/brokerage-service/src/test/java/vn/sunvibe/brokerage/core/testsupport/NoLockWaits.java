@@ -12,6 +12,9 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 /** Commands over in-memory repositories: nothing holds a lock, and no failure is a wait that ended. */
 public class NoLockWaits implements LockWaitPort {
 
+    /** How often a limit was set for a later wait. */
+    public int bounded;
+
     /** Command transactions without a resource. */
     public static CommandTransaction transaction() {
         return new CommandTransaction(new NoLockWaits(), new AbstractPlatformTransactionManager() {
@@ -49,7 +52,7 @@ public class NoLockWaits implements LockWaitPort {
 
     @Override
     public void boundWait() {
-        // nothing waits
+        bounded++;
     }
 
     @Override
