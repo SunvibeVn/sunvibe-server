@@ -14,5 +14,7 @@ public enum PaperOwnerState {
     RECHECK_REQUIRED,
     /** Accepted, but it no longer stands: record again. */
     PROPERTY_PAUSED,
-    CHECKED
+    CHECKED,
+    /** An answer of a manager in a duplicate case ended the evidence (property-create paper-owner spec 4.10). */
+    CASE_ANSWERED
 }

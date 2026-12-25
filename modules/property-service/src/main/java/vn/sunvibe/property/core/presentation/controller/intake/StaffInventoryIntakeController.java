@@ -53,6 +53,9 @@ public class StaffInventoryIntakeController {
 
     public static final String PATH = "/api/v1/staff/owner-leads/{leadId}/inventory-intake";
     private static final String MANAGERS = "hasAnyRole('SALE_LEADER','SALES_MANAGER','ADMIN')";
+    /** What OWNER_PROOF_REQUIRED covers on the paper path (property-create paper-owner spec 4.4). */
+    private static final String PAPER_PROOF = "; OWNER_PROOF_REQUIRED also when the evidence on paper is not accepted or no"
+            + " longer stands, or when its landlord cannot be worked with now";
 
     private final IntakeReadUseCase reads;
     private final IntakeSelectionUseCase selections;
@@ -138,7 +141,8 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "OWNER_PROOF_REQUIRED, INTAKE_STATE or INTAKE_GATE_FAILED",
+            @ApiResponse(responseCode = "409",
+                    description = "OWNER_PROOF_REQUIRED, INTAKE_STATE or INTAKE_GATE_FAILED" + PAPER_PROOF,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public InventorySearchUseCase.SearchPage search(@PathVariable("leadId") String leadId,
@@ -162,7 +166,8 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PROOF_REQUIRED, CANONICAL_UNRECONCILED, "
-                    + "INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION",
+                    + "INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+                    + PAPER_PROOF,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView target(@PathVariable("leadId") String leadId, @Valid @RequestBody IntakeRequests.Target request) {
@@ -186,7 +191,8 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409",
-                    description = "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION",
+                    description = "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
+                            + PAPER_PROOF,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView availability(@PathVariable("leadId") String leadId,
@@ -208,7 +214,8 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409",
-                    description = "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or INTAKE_SOURCE_INVALID",
+                    description = "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or INTAKE_SOURCE_INVALID"
+                            + PAPER_PROOF,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakePreviewView preview(@PathVariable("leadId") String leadId) {
@@ -219,7 +226,8 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Write the result, all or nothing; a repeat with the same hash answers the stored result")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The result"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or LINK_MAPPING_INVALID",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also"
+                    + " LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing is written",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -230,7 +238,7 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "409", description = "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, "
                     + "AVAILABILITY_NOT_CONFIRMED, INTAKE_PREVIEW_STALE, INTAKE_DUPLICATE_CHECK, INTAKE_ALREADY_COMPLETED, "
                     + "INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, CANONICAL_UNRECONCILED, INTAKE_SOURCE_INVALID or "
-                    + "CONCURRENT_MODIFICATION",
+                    + "CONCURRENT_MODIFICATION" + PAPER_PROOF,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeCompletionUseCase.CompletionResult complete(@PathVariable("leadId") String leadId,
@@ -249,7 +257,7 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, "
-                    + "INTAKE_DISPUTED or CONCURRENT_MODIFICATION",
+                    + "INTAKE_DISPUTED or CONCURRENT_MODIFICATION" + PAPER_PROOF,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView restore(@PathVariable("leadId") String leadId, @RequestBody IntakeRequests.Restoration request) {

@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -115,6 +116,34 @@ class IntakeContractTest {
 			assertEquals(names(PaperDocumentType.values()), values(fields.path("documentType")), name);
 		}
 		assertEquals(names(PaperDocumentType.values()), values(schema("LandlordEvidenceRequest").path("documentType")));
+	}
+
+	/** A preview names an account or a landlord, never both, so a client has to read either as missing. */
+	@Test
+	void previewOwner_nullable() throws IOException {
+		JsonNode preview = schema("IntakePreviewView");
+
+		for (String owner : List.of("owner", "landlord")) {
+			assertTrue(preview.path(owner).path("anyOf").toString().contains("{\"type\":\"null\"}"), owner + " " + preview.path(owner));
+		}
+		assertEquals(List.of("NONE", "REFUSED", "CHECK_REQUIRED", "WITHDRAWN", "STOPPED", "RECHECK_REQUIRED", "PROPERTY_PAUSED",
+				"CHECKED", "CASE_ANSWERED"), values(schema("IntakePaperOwner").path("state")));
+	}
+
+	/** Each step after the check says what closes it on paper; the landlord's phone is an answer of the completion alone. */
+	@Test
+	void completion_paperErrors_listed() throws IOException {
+		String intake = LANDLORD.substring(0, LANDLORD.lastIndexOf("/"));
+		Map<String, String> steps = Map.of("/inventory-search", "get", "/target", "put", "/availability", "put", "/preview", "get",
+				"/completion", "post", "/restoration", "post");
+		for (Map.Entry<String, String> step : steps.entrySet()) {
+			JsonNode responses = contract().path("paths").path(intake + step.getKey()).path(step.getValue()).path("responses");
+			assertCodes(responses, "409", "OWNER_PROOF_REQUIRED", "evidence on paper");
+			assertEquals(step.getKey().equals("/completion"),
+					responses.path("400").path("description").asString().contains("LANDLORD_CONTACT_NOT_ACCEPTED"), step.getKey());
+		}
+		JsonNode completion = contract().path("paths").path(intake + "/completion").path("post").path("responses");
+		assertCodes(completion, "409", "INTAKE_PREVIEW_STALE", "INTAKE_ALREADY_COMPLETED", "CONCURRENT_MODIFICATION");
 	}
 
 	/** "Not asked" can be said with a refusal only: an acceptance needs the answer, so it is no value of the enum. */

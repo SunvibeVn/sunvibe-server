@@ -343,7 +343,15 @@ to turn it on; a later release writes one, with its list of conditions. Until th
   client older than its own release, runs on this database again. Roll forward.
 
 **After every deploy.** Each line `STOP unless 0` of the same script says 0. Another number goes to the hub with the
-line's name; nothing is repaired by hand.
+line's name; nothing is repaired by hand. Two of these lines are about whose home it is:
+
+- `properties_without_a_known_owner`: a home names no account, and not exactly one landlord record is its `OWNER` today.
+  The API then knows no owner for it and refuses the steps that need one.
+- `completed_with_another_owner`: a result names the evidence of one landlord record, and its home belongs to another
+  owner today.
+
+Nobody writes an owner, an `OWNER` row or a `proof_id` by hand to bring them to 0: the row that is wrong is the evidence
+of what went wrong.
 
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
 cancellations and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
