@@ -176,7 +176,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
     /** The refusal goes out even when its row cannot be stored: one line then says so, without an id. */
     private void logRefusedPhone(String leadId, IntakeActor actor, OwnerProof evidence) {
         try {
-            transaction.executeWithoutResult(status -> attempts.logRefusedAcceptance(actor.userId(), leadId, evidence,
+            transaction.executeWithoutResult(status -> attempts.logRefusedPhone(actor.userId(), leadId, evidence,
                     IntakeCommandSupport.now()));
         } catch (RuntimeException e) {
             log.warn("The access log row {} was not stored: {}", LandlordAttemptChecks.PHONE_REFUSED,

@@ -10133,7 +10133,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing is written"
+            "description" : "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written"
           },
           "401" : {
             "content" : {

@@ -227,7 +227,7 @@ public class StaffInventoryIntakeController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The result"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also"
-                    + " LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing is written",
+                    + " LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
