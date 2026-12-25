@@ -14,6 +14,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import javax.sql.DataSource;
 
@@ -59,7 +61,8 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
  * and seven for the whole here: over HTTP, the row held on another connection. The group saves of a checklist have
  * {@link SurveyChecklistSaveLockWaitApiPostgresTest}. Needs Docker.
  */
-@TestPropertySource(properties = { "app.survey.command.lock-wait=3s", "app.survey.command.bound=7s" })
+@TestPropertySource(properties = { "app.survey.command.lock-wait=3s", "app.survey.command.bound=7s",
+		"app.survey.command.in-progress=3" })
 @ExtendWith(OutputCaptureExtension.class)
 class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 
@@ -191,6 +194,79 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 		assertOneWarning(output.getAll().substring(logged), pressed.logged, command);
 		Result again = command.send();
 		assertEquals(pressed.done, again.status(), again.rawBody());
+	}
+
+	// ==================== several at the same time ====================
+
+	/** SV-473: every command a person presses counts, so none of them can take a connection for each request sent. */
+	@ParameterizedTest
+	@EnumSource
+	void pressed_fourthInProgressOfOnePerson_isRefusedAtOnce(Pressed pressed) throws Exception {
+		Command command = command(pressed);
+		List<CompletableFuture<Result>> sent;
+
+		try (HeldLock held = hold(LEAD, command.leadId())) {
+			long start = System.nanoTime();
+			sent = IntStream.range(0, 4).mapToObj(n -> sent(command.call())).toList();
+			Result first = (Result) CompletableFuture.anyOf(sent.toArray(CompletableFuture[]::new))
+					.get(20, TimeUnit.SECONDS);
+			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+			assertTooManyAtOnce(first);
+			assertTrue(millis < 2_500, "refused after " + millis + " ms, so it waited for the row");
+		}
+		int refused = 0;
+		for (CompletableFuture<Result> one : sent) {
+			refused += one.get(20, TimeUnit.SECONDS).status() == 429 ? 1 : 0;
+		}
+		assertEquals(1, refused);
+	}
+
+	/** One limit for all of them together; what another person does and what the same person reads have no part in it. */
+	@Test
+	void pressed_differentCommandsOfOnePerson_shareTheLimit_andNobodyElseNoticesIt() throws Exception {
+		List<Command> waiting = List.of(command(Pressed.BOOKING), command(Pressed.VISIT), command(Pressed.PHOTO_REMOVAL));
+		Command fourth = command(Pressed.START);
+		Visit ofOther = checklists.visited(leader, other);
+		List<CompletableFuture<Result>> sent = new ArrayList<>();
+
+		try (HeldLock first = hold(LEAD, waiting.get(0).leadId());
+				HeldLock second = hold(LEAD, waiting.get(1).leadId());
+				HeldLock third = hold(LEAD, waiting.get(2).leadId())) {
+			waiting.forEach(command -> sent.add(sent(command.call())));
+			third.awaitBlocked(3);
+
+			assertTooManyAtOnce(fourth.send());
+			assertEquals(201, checklists.start(other, ofOther.appointmentId(), null).status());
+			assertEquals(200, checklists.api().get(sale, SurveyApiTestSupport.APPOINTMENTS + "/" + fourth.subjectId())
+					.status());
+		}
+		for (CompletableFuture<Result> one : sent) {
+			one.get(20, TimeUnit.SECONDS);
+		}
+		assertEquals(201, fourth.send().status(), "the three have ended, whatever their answers");
+	}
+
+	/** Thirty requests of one person at a held lead, more than there are connections: the others still get theirs. */
+	@Test
+	void pressed_manyAtOnceOfOnePerson_leaveTheConnectionsToTheOthers() throws Exception {
+		Command command = command(Pressed.CONFIRMATION);
+		List<CompletableFuture<Result>> sent;
+
+		try (HeldLock held = hold(LEAD, command.leadId())) {
+			sent = IntStream.range(0, 30).mapToObj(n -> sent(command.call())).toList();
+			held.awaitBlocked(3);
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(500));
+			long start = System.nanoTime();
+			assertEquals(200, checklists.api().get(leader, SurveyApiTestSupport.APPOINTMENTS + "/" + command.subjectId())
+					.status());
+			long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+			assertTrue(millis < 1_000, "the read of another person took " + millis + " ms");
+		}
+		for (CompletableFuture<Result> one : sent) {
+			one.get(60, TimeUnit.SECONDS);
+		}
 	}
 
 	/** No wait reaches its own limit, and one statement waits for each of the photos. */
@@ -618,7 +694,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 			} catch (Exception e) {
 				throw new IllegalStateException(e);
 			}
-		});
+		}, task -> Thread.ofVirtual().start(task));
 	}
 
 	private static void await(String otherwise, Callable<Boolean> condition) throws Exception {
@@ -665,6 +741,12 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 		assertEquals("2", refused.header("Retry-After"));
 		assertEquals("Somebody is changing this right now. Nothing was stored. Try again.",
 				refused.body().path("message").asString());
+	}
+
+	private static void assertTooManyAtOnce(Result refused) {
+		assertError(refused, 429, "RATE_LIMITED", null);
+		assertEquals(0, refused.body().path("errors").size());
+		assertEquals("2", refused.header("Retry-After"));
 	}
 
 	/** One line for operations, which tells this 503 from a fault; no value of the request. */
