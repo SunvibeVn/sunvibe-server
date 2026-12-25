@@ -140,7 +140,8 @@ public class ListingPhotoController {
     @ApiResponses({
             @ApiResponse(responseCode = "204", description = "The photo is no longer in the revision"),
             @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED: field breaksRules (neither true nor"
-                    + " false); answered before the role",
+                    + " false); answered before the role"
+                    + "; MALFORMED_REQUEST: the query cannot be read",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
