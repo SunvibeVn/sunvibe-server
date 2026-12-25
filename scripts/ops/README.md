@@ -1668,4 +1668,5 @@ A person has at most `app.survey.command.in-progress` of the survey commands in 
 one answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
 together with `app.survey.checklist.saves-in-progress` it stays at half of it. Photo records
 and the starts of photo uploads have a limit of their own, `app.survey.media.starts-in-progress`, and answer 503
-`MEDIA_SERVER_BUSY`. Neither limit writes a line to the log.
+`MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Neither limit
+writes a line to the log.

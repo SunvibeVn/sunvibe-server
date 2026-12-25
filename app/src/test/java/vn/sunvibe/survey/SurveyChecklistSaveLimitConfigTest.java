@@ -11,6 +11,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.io.ClassPathResource;
 
+import vn.sunvibe.survey.core.infrastructure.config.MediaProperties;
+
 /**
  * SV-444, SV-452: sixty group saves a minute for each user, four in progress, and three seconds for a held row; SV-473:
  * six pressed commands in progress. Only the tests have more.
@@ -32,6 +34,19 @@ class SurveyChecklistSaveLimitConfigTest {
 		assertEquals("10s", String.valueOf(read("application.yml", BOUND)));
 		assertEquals("6", String.valueOf(read("application.yml", COMMANDS)));
 		assertEquals("3", String.valueOf(read("application.yml", PHOTO_STARTS)));
+	}
+
+	/** Saves, commands, photo starts and upload bodies of one user, each of which may hold a connection (SV-473). */
+	@Test
+	void application_allLimitsOfOneUser_leaveConnectionsToTheOthers() throws IOException {
+		int ofOneUser = new MediaProperties().getBodies().getPerUser();
+		for (String limit : new String[] { IN_PROGRESS, COMMANDS, PHOTO_STARTS }) {
+			ofOneUser += (Integer) read("application.yml", limit);
+		}
+
+		assertEquals(16, ofOneUser);
+		assertEquals(20, read("application.yml", "spring.datasource.hikari.maximum-pool-size"));
+		assertNull(read("application.yml", "app.survey.media.bodies.per-user"));
 	}
 
 	@ParameterizedTest
