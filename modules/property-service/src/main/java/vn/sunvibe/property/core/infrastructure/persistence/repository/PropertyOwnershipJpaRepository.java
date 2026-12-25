@@ -1,8 +1,13 @@
 package vn.sunvibe.property.core.infrastructure.persistence.repository;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.PropertyOwnershipEntity;
+
+import java.time.LocalDate;
 
 /**
  * Spring Data JPA Repository Interface - used by PropertyOwnershipRepositoryAdapter
@@ -10,4 +15,13 @@ import vn.sunvibe.property.core.infrastructure.persistence.entity.PropertyOwners
  */
 @Repository
 public interface PropertyOwnershipJpaRepository extends JpaRepository<PropertyOwnershipEntity, String> {
+
+    /** One statement, so the count of the rows it verified is the count of the rows that were there. */
+    @Modifying(flushAutomatically = true)
+    @Query("update PropertyOwnershipEntity o set o.verificationState ="
+            + " vn.sunvibe.property.core.domain.model.ownership.OwnershipVerificationState.VERIFIED"
+            + " where o.propertyId = :propertyId and o.partyId = :partyId"
+            + " and o.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"
+            + " and o.validFrom <= :today and (o.validTo is null or o.validTo >= :today)")
+    int verifyOwner(@Param("propertyId") String propertyId, @Param("partyId") String partyId, @Param("today") LocalDate today);
 }

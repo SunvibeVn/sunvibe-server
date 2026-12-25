@@ -42,6 +42,15 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
      */
     private static final String OWNER_COLUMNS = "user_id, party_id, case when party_id is null then null else id end as record_row";
     private static final String OWNER_ORDER = "user_id, party_id, record_row";
+    /**
+     * The homes of a landlord record, from its own ownership rows: the home names no user, and its OWNER rows of today are
+     * this one alone (property-create paper-owner spec 4.3). Five values: the record, then the day four times.
+     */
+    private static final String OF_RECORD = " join property_ownerships o on o.property_id = p.id where o.party_id = ?"
+            + " and o.relation_type = 'OWNER' and o.valid_from <= ? and (o.valid_to is null or o.valid_to >= ?)"
+            + " and p.owner_id is null and not exists (select 1 from property_ownerships other where other.property_id = p.id"
+            + " and other.id <> o.id and other.relation_type = 'OWNER' and other.valid_from <= ?"
+            + " and (other.valid_to is null or other.valid_to >= ?))";
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private static final RowMapper<PropertyFacts> PROPERTY = (row, number) -> new PropertyFacts(row.getString("id"),
@@ -85,30 +94,45 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
     }
 
     @Override
-    public Optional<PropertyFacts> ownedByCode(String ownerId, String propertyCode) {
-        return jdbc.query(PROPERTY_COLUMNS + " where p.owner_id = ? and p.property_code = ?", PROPERTY, ownerId, propertyCode)
-                .stream().findFirst();
+    public Optional<PropertyFacts> ownedByCode(OwnerRef owner, String propertyCode) {
+        List<Object> arguments = new ArrayList<>();
+        String owned = ownedBy(owner, arguments);
+        arguments.add(propertyCode);
+        return jdbc.query(PROPERTY_COLUMNS + owned + " and p.property_code = ?", PROPERTY, arguments.toArray()).stream().findFirst();
     }
 
     @Override
-    public List<PropertyFacts> ownedPage(String ownerId, String wardCodeOrNull, String qOrNull, int offset, int limit) {
+    public List<PropertyFacts> ownedPage(OwnerRef owner, String wardCodeOrNull, String qOrNull, int offset, int limit) {
         List<Object> arguments = new ArrayList<>();
-        String filter = ownedFilter(ownerId, wardCodeOrNull, qOrNull, arguments);
+        String filter = ownedFilter(owner, wardCodeOrNull, qOrNull, arguments);
         arguments.add(limit);
         arguments.add(offset);
         return jdbc.query(PROPERTY_COLUMNS + filter + " order by p.id limit ? offset ?", PROPERTY, arguments.toArray());
     }
 
     @Override
-    public long ownedCount(String ownerId, String wardCodeOrNull, String qOrNull) {
+    public long ownedCount(OwnerRef owner, String wardCodeOrNull, String qOrNull) {
         List<Object> arguments = new ArrayList<>();
-        String filter = ownedFilter(ownerId, wardCodeOrNull, qOrNull, arguments);
+        String filter = ownedFilter(owner, wardCodeOrNull, qOrNull, arguments);
         return jdbc.queryForObject("select count(*) from properties p" + filter, Long.class, arguments.toArray());
     }
 
-    private static String ownedFilter(String ownerId, String wardCodeOrNull, String qOrNull, List<Object> arguments) {
-        StringBuilder filter = new StringBuilder(" where p.owner_id = ?");
-        arguments.add(ownerId);
+    /** The join and the start of the condition that leave the homes of this owner; its values go to the arguments. */
+    private static String ownedBy(OwnerRef owner, List<Object> arguments) {
+        arguments.add(owner.id());
+        if (!owner.isParty()) {
+            return " where p.owner_id = ?";
+        }
+        arguments.addAll(Collections.nCopies(4, Date.valueOf(today())));
+        return OF_RECORD;
+    }
+
+    private static LocalDate today() {
+        return LocalDate.ofInstant(AppClock.currentUTC(), VIETNAM);
+    }
+
+    private static String ownedFilter(OwnerRef owner, String wardCodeOrNull, String qOrNull, List<Object> arguments) {
+        StringBuilder filter = new StringBuilder(ownedBy(owner, arguments));
         if (wardCodeOrNull != null) {
             // property-create intake spec 4.7: a legacy row has no ward code, so q alone can find it
             filter.append(qOrNull == null ? " and p.ward_code = ?" : " and (p.ward_code = ? or p.ward_code is null)");
@@ -135,11 +159,18 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
     }
 
     @Override
-    public boolean ownsNow(String propertyId, String userId) {
-        LocalDate today = LocalDate.ofInstant(AppClock.currentUTC(), VIETNAM);
+    public boolean ownsNow(String propertyId, OwnerRef owner) {
+        if (owner.isParty()) {
+            List<Object> arguments = new ArrayList<>();
+            String owned = ownedBy(owner, arguments);
+            arguments.add(propertyId);
+            return jdbc.queryForObject("select count(*) from properties p" + owned + " and p.id = ?", Integer.class,
+                    arguments.toArray()) > 0;
+        }
+        LocalDate today = today();
         return jdbc.queryForObject("select count(*) from property_ownerships where property_id = ? and user_id = ?"
                         + " and relation_type = 'OWNER' and valid_from <= ? and (valid_to is null or valid_to >= ?)",
-                Integer.class, propertyId, userId, Date.valueOf(today), Date.valueOf(today)) > 0;
+                Integer.class, propertyId, owner.id(), Date.valueOf(today), Date.valueOf(today)) > 0;
     }
 
     @Override

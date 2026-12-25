@@ -3,11 +3,13 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -26,6 +28,7 @@ import vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType;
 import vn.sunvibe.property.core.domain.model.ownership.OwnershipVerificationState;
 import vn.sunvibe.property.core.domain.model.ownership.PropertyOwnership;
 import vn.sunvibe.property.core.domain.model.ownership.PropertyOwnershipId;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.unit.Unit;
 import vn.sunvibe.property.core.domain.model.unit.UnitAvailabilityState;
 import vn.sunvibe.property.core.domain.model.unit.UnitId;
@@ -234,6 +237,97 @@ class UnitAndOwnershipPersistencePostgresTest {
 		assertEquals(LocalDate.of(2026, 1, 5), loaded.getValidFrom());
 		assertEquals(LocalDate.of(2026, 12, 31), loaded.getValidTo());
 		assertEquals(CREATED_AT, loaded.getCreatedAt());
+	}
+
+	/** property-create paper-owner spec 4.3: the row names the record, and no user. */
+	@Test
+	void roundTrip_ownershipOfLandlord_keepsTheRecord() {
+		Property property = saveProperty("WT-PER-008");
+		LandlordPartyId party = record("+84990008008");
+		PropertyOwnership saved = PropertyOwnership.createVerifiedOwner(property.getId(), party, LocalDate.of(2026, 12, 24));
+
+		ownershipRepository.save(saved);
+
+		Map<String, Object> row = jdbc.queryForMap("SELECT * FROM property_ownerships WHERE id = ?", saved.getId().getValue());
+		assertEquals(party.getValue(), row.get("party_id"));
+		assertNull(row.get("user_id"));
+		assertEquals("OWNER", row.get("relation_type"));
+		assertEquals("VERIFIED", row.get("verification_state"));
+		PropertyOwnership loaded = ownershipMapper.toDomain(
+				ownershipJpaRepository.findById(saved.getId().getValue()).orElseThrow());
+		assertEquals(party, loaded.getPartyIdOrNull());
+		assertNull(loaded.getUserId());
+		assertEquals(LocalDate.of(2026, 12, 24), loaded.getValidFrom());
+	}
+
+	/** Another home, a row that ended, one that starts later, another relation, another record and a user stay as they are. */
+	@Test
+	void verifyOwner_onlyThatRow() {
+		LocalDate today = LocalDate.of(2026, 12, 24);
+		Property home = saveProperty("WT-PER-009");
+		Property secondHome = saveProperty("WT-PER-010");
+		LandlordPartyId party = record("+84990009009");
+		LandlordPartyId other = record("+84990009010");
+		PropertyOwnershipId owner = row(home, party, OwnershipRelationType.OWNER, today, null);
+		List<PropertyOwnershipId> others = List.of(row(secondHome, party, OwnershipRelationType.OWNER, today, null),
+				row(home, party, OwnershipRelationType.OWNER, today.minusDays(9), today.minusDays(1)),
+				row(home, party, OwnershipRelationType.OWNER, today.plusDays(1), null),
+				row(home, party, OwnershipRelationType.CO_OWNER, today, null),
+				row(home, other, OwnershipRelationType.OWNER, today, null));
+		PropertyOwnership user = PropertyOwnership.createUnverifiedOwner(home.getId(), OWNER_ID, today);
+		ownershipRepository.save(user);
+
+		verifyOwner(home, party, today);
+
+		assertEquals("VERIFIED", stateOf(owner));
+		for (PropertyOwnershipId id : others) {
+			assertEquals("UNVERIFIED", stateOf(id));
+		}
+		assertEquals("UNVERIFIED", stateOf(user.getId()));
+		verifyOwner(home, party, today);
+		assertEquals("VERIFIED", stateOf(owner), "once more changes nothing");
+	}
+
+	@Test
+	void verifyOwner_noRowOrTwo_throwsAndStoresNothing() {
+		LocalDate today = LocalDate.of(2026, 12, 24);
+		Property home = saveProperty("WT-PER-011");
+		LandlordPartyId party = record("+84990011011");
+		assertThrows(IllegalStateException.class, () -> verifyOwner(home, party, today), "no row");
+
+		PropertyOwnershipId first = row(home, party, OwnershipRelationType.OWNER, today, today);
+		PropertyOwnershipId second = row(home, party, OwnershipRelationType.OWNER, today, null);
+		assertThrows(IllegalStateException.class, () -> verifyOwner(home, party, today), "two rows");
+
+		assertEquals(List.of("UNVERIFIED", "UNVERIFIED"), List.of(stateOf(first), stateOf(second)));
+	}
+
+	private void verifyOwner(Property home, LandlordPartyId party, LocalDate today) {
+		new TransactionTemplate(transactionManager)
+				.executeWithoutResult(status -> ownershipRepository.verifyOwner(home.getId(), party, today));
+	}
+
+	private String stateOf(PropertyOwnershipId id) {
+		return jdbc.queryForObject("SELECT verification_state FROM property_ownerships WHERE id = ?", String.class, id.getValue());
+	}
+
+	/** An unverified row of this record on this home. */
+	private PropertyOwnershipId row(Property home, LandlordPartyId party, OwnershipRelationType relation, LocalDate from,
+			LocalDate toOrNull) {
+		PropertyOwnershipId id = PropertyOwnershipId.generate();
+		ownershipRepository.save(PropertyOwnership.load(id, home.getId(), null, party, relation,
+				OwnershipVerificationState.UNVERIFIED, from, toOrNull, CREATED_AT));
+		return id;
+	}
+
+	/** A landlord record in use, with this phone. */
+	private LandlordPartyId record(String phone) {
+		String id = PropertyOwnershipId.generate().getValue();
+		Timestamp now = Timestamp.from(CREATED_AT);
+		jdbc.update("insert into landlord_parties (id, full_name, phone, state, checked_at, created_by_user_id, name_by_user_id,"
+				+ " phone_by_user_id, created_at, updated_at) values (?, 'Record Holder', ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)", id, phone,
+				now, OWNER_ID, OWNER_ID, OWNER_ID, now, now);
+		return LandlordPartyId.of(id);
 	}
 
 	/** A TIMESTAMPTZ column comes back from the JDBC driver as a Timestamp or an OffsetDateTime. */

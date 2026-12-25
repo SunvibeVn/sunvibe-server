@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.infrastructure.persistence.mapper.manual;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.domain.model.ownership.PropertyOwnership;
 import vn.sunvibe.property.core.domain.model.ownership.PropertyOwnershipId;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.PropertyOwnershipEntity;
 
@@ -24,6 +25,7 @@ public class PropertyOwnershipEntityMapper {
                 PropertyOwnershipId.of(entity.getId()),
                 PropertyId.of(entity.getPropertyId()),
                 entity.getUserId(),
+                entity.getPartyId() == null ? null : LandlordPartyId.of(entity.getPartyId()),
                 entity.getRelationType(),
                 entity.getVerificationState(),
                 entity.getValidFrom(),
@@ -42,6 +44,7 @@ public class PropertyOwnershipEntityMapper {
                 .id(domain.getId().getValue())
                 .propertyId(domain.getPropertyId().getValue())
                 .userId(domain.getUserId())
+                .partyId(domain.getPartyIdOrNull() == null ? null : domain.getPartyIdOrNull().getValue())
                 .relationType(domain.getRelationType())
                 .verificationState(domain.getVerificationState())
                 .validFrom(domain.getValidFrom())

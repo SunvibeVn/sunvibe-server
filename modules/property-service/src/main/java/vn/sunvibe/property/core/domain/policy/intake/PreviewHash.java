@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.domain.policy.intake;
 
 import vn.sunvibe.property.core.domain.model.intake.ScopeHash;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -22,10 +23,20 @@ public final class PreviewHash {
      * @param mappings     space id to unit id, on a link
      * @param versions     property and unit versions the preview read
      * @param availability one stable line per availability item
+     * @param checkedAtOrNull when the contact of the landlord behind evidence on paper was verified, so that a recheck makes an
+     *                        old preview stale (property-create paper-owner spec 4.11); null for an account
      */
     public record Inputs(String sourceSha, List<String> selection, String targetMode, String propertyIdOrNull,
                          String canonicalSpaceIdOrNull, Map<String, String> mappings, Map<String, Long> versions,
-                         List<String> availability, String assignee, String proofId) {
+                         List<String> availability, String assignee, String proofId, Instant checkedAtOrNull) {
+
+        /** The inputs of an account's preview. */
+        public Inputs(String sourceSha, List<String> selection, String targetMode, String propertyIdOrNull,
+                      String canonicalSpaceIdOrNull, Map<String, String> mappings, Map<String, Long> versions,
+                      List<String> availability, String assignee, String proofId) {
+            this(sourceSha, selection, targetMode, propertyIdOrNull, canonicalSpaceIdOrNull, mappings, versions, availability,
+                    assignee, proofId, null);
+        }
 
         @Override
         public String toString() {
@@ -34,11 +45,12 @@ public final class PreviewHash {
     }
 
     public static String of(Inputs inputs) {
-        return ScopeHash.sha256(String.join(SEPARATOR, inputs.sourceSha(), sorted(inputs.selection()),
+        String text = String.join(SEPARATOR, inputs.sourceSha(), sorted(inputs.selection()),
                 String.valueOf(inputs.targetMode()), String.valueOf(inputs.propertyIdOrNull()),
                 String.valueOf(inputs.canonicalSpaceIdOrNull()), new TreeMap<>(inputs.mappings()).toString(),
                 new TreeMap<>(inputs.versions()).toString(), sorted(inputs.availability()), inputs.assignee(),
-                inputs.proofId()));
+                inputs.proofId());
+        return ScopeHash.sha256(inputs.checkedAtOrNull() == null ? text : text + SEPARATOR + inputs.checkedAtOrNull());
     }
 
     private static String sorted(List<String> values) {

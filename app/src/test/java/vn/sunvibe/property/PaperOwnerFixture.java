@@ -114,6 +114,20 @@ final class PaperOwnerFixture {
 				Timestamp.from(at), Timestamp.from(at), proofId);
 	}
 
+	/** A manager ruled just now that the intake, in the scope of its evidence in force, is this home. Answers the id of the case. */
+	String caseDecided(String intakeId, String propertyId) {
+		String id = ids.generateId();
+		Timestamp now = Timestamp.from(Instant.now());
+		int written = jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_property_id, pair_key, scope_hash,"
+						+ " signal, status, outcome, decided_at, created_at) select ?, intake_id, ?, ?, scope_hash, 'ADDRESS', 'DECIDED',"
+						+ " 'SAME_ASSET', ?, ? from inventory_owner_proofs where intake_id = ? and withdrawn_at is null and voided_at is null",
+				id, propertyId, "P:" + propertyId, now, now, intakeId);
+		if (written != 1) {
+			throw new IllegalStateException("The intake has no evidence in force.");
+		}
+		return id;
+	}
+
 	/** The landlord stops everything. */
 	void stopAll(String partyId) {
 		jdbc.update("update landlord_parties set state = 'STOPPED', stops = stops + 1 where id = ?", partyId);

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.domain.model.intake.ScopeHash;
 import vn.sunvibe.property.core.domain.policy.intake.PreviewHash.Inputs;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -96,6 +97,28 @@ class IntakeCodesAndHashTest {
         for (UnaryOperator<Inputs> change : changes) {
             assertTrue(hashes.add(PreviewHash.of(change.apply(BASE))), "an input left the hash as it was");
         }
+    }
+
+    /** A preview that is open while the code changes stays good: the text behind the hash of an account's preview is this one. */
+    @Test
+    void previewHash_accountInputs_sameText() {
+        assertEquals("5d113b470209873926d9f721305ffd2e595e49c563c2c26f7ae88b13e5d6bac0", PreviewHash.of(BASE));
+    }
+
+    /** Evidence on paper adds when its landlord's contact was verified; an account has none, and its text stays as it is. */
+    @Test
+    void previewHash_checkedAt_changesTheHash() {
+        String verified = PreviewHash.of(checkedAt(Instant.parse("2026-12-24T01:02:03Z")));
+
+        assertEquals("2997b258d8b40e8c9cb82c5230953bfc282b86ec03f02720cd30abe06d7f653e", verified);
+        assertNotEquals(verified, PreviewHash.of(checkedAt(Instant.parse("2026-12-24T01:02:04Z"))));
+        assertEquals(PreviewHash.of(BASE), PreviewHash.of(checkedAt(null)));
+    }
+
+    private static Inputs checkedAt(Instant checkedAtOrNull) {
+        return new Inputs(BASE.sourceSha(), BASE.selection(), BASE.targetMode(), BASE.propertyIdOrNull(),
+                BASE.canonicalSpaceIdOrNull(), BASE.mappings(), BASE.versions(), BASE.availability(), BASE.assignee(),
+                BASE.proofId(), checkedAtOrNull);
     }
 
     @Test

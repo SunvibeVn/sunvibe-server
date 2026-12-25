@@ -50,8 +50,8 @@ public class LandlordAttemptChecks {
         }
     }
 
-    /** An acceptance met a landlord's phone that is a staff phone by now: one row per user, lead and hour. */
-    void logRefusedAcceptance(String userId, String leadId, OwnerProof evidence, Instant now) {
+    /** An acceptance or a completion met a landlord's phone that is a staff phone by now: one row per user, lead and hour. */
+    void logRefusedPhone(String userId, String leadId, OwnerProof evidence, Instant now) {
         locks.lockAttemptsOf(userId);
         if (!trail.acceptedPhoneRefusedSince(userId, leadId, now.minus(ONE_ROW_FOR))) {
             trail.recordLandlordAccess(userId, leadId, evidence.getIntakeId(), evidence.owner().id(), PHONE_REFUSED, now);

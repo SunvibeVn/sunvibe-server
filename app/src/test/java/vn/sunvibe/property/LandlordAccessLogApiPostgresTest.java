@@ -76,6 +76,30 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(0, rows(lead, "LANDLORD_READ").size());
 	}
 
+	/** The preview shows a landlord's name, so its row names the record; an account's preview names none. */
+	@Test
+	void preview_paper_oneRowWithTheRecord() throws Exception {
+		Passed paper = house(unique("Log Preview"));
+		String lead = paper.leadId();
+		acceptedEvidence(paper, NAME, recordPhone());
+		readyToComplete(paper);
+		assertEquals(0, rows(lead, "PREVIEW").size());
+
+		previewOk(lead);
+
+		assertOneRow(sale, lead, partyOf(lead), "PREVIEW");
+
+		Passed account = selectedHouse("Log Preview Account");
+		onAccountPath(() -> {
+			checked(account, owner());
+			readyToComplete(account);
+			return previewOk(account.leadId());
+		});
+		List<Map<String, Object>> rows = rows(account.leadId(), "PREVIEW");
+		assertEquals(1, rows.size());
+		assertNull(rows.getFirst().get("party_id"));
+	}
+
 	/** A manager reads the record of accepted evidence, which is not that of what waits by now. */
 	@Test
 	void managerRead_oneRowWithTheRecord() throws Exception {

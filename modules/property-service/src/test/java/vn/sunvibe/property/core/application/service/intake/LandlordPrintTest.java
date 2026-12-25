@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
+import vn.sunvibe.property.core.application.usecase.intake.IntakePreviewView;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
@@ -105,14 +106,24 @@ class LandlordPrintTest {
         records.addAll(List.of(PaperCheckContext.class, PaperCheckContext.Signals.class, PaperCheckContext.Refusal.class));
 
         for (Class<?> type : records) {
-            String printed = filled(type).toString();
-            String rest = printed;
-            for (String name : MAY_BE_PRINTED) {
-                rest = rest.replace(MARK + name, "");
-            }
-            for (String value : List.of(MARK, MARKED_DATE.toString(), MARKED_TIME.toString())) {
-                assertFalse(rest.contains(value), printed);
-            }
+            assertPrintsNothingPrivate(type);
         }
+    }
+
+    private static void assertPrintsNothingPrivate(Class<?> type) throws Exception {
+        String printed = filled(type).toString();
+        String rest = printed;
+        for (String name : MAY_BE_PRINTED) {
+            rest = rest.replace(MARK + name, "");
+        }
+        for (String value : List.of(MARK, MARKED_DATE.toString(), MARKED_TIME.toString())) {
+            assertFalse(rest.contains(value), printed);
+        }
+    }
+
+    @Test
+    void preview_print_hidesTheLandlord() throws Exception {
+        assertPrintsNothingPrivate(IntakePreviewView.class);
+        assertPrintsNothingPrivate(IntakePreviewView.Landlord.class);
     }
 }

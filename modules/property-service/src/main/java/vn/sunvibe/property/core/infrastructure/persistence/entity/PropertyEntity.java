@@ -95,8 +95,8 @@ public class PropertyEntity {
     @Column(name = "status", length = 50)
     private String status;  // AVAILABLE, RENTED, MAINTENANCE, INACTIVE
 
-    @Column(name = "owner_id", nullable = false, length = 36)
-    private String ownerId;
+    @Column(name = "owner_id", length = 36)
+    private String ownerId;  // null = a landlord record owns it (only on a row with an intake)
 
     // ==================== Intake Columns (empty on a legacy row) ====================
     @Column(name = "asset_type", length = 20)

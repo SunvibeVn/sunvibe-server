@@ -6,8 +6,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
@@ -25,6 +28,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.property.core.domain.exception.IntakeConflictException;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
 import vn.sunvibe.property.core.domain.model.intake.AvailabilityChoice;
@@ -51,6 +55,8 @@ import vn.sunvibe.property.core.domain.repository.IntakeSuspensionDomainReposito
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.IntakeUnitMappingDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 
@@ -92,6 +98,9 @@ class InventoryIntakeRepositoryPostgresTest {
 
 	@Autowired
 	private IntakeTrailDomainRepository trail;
+
+	@Autowired
+	private InventoryReadRepository inventory;
 
 	@Autowired
 	private JdbcTemplate jdbc;
@@ -260,6 +269,128 @@ class InventoryIntakeRepositoryPostgresTest {
 		assertFalse(tx(() -> cases.insertIfAbsent(second)));
 
 		assertEquals(first.getId(), tx(() -> cases.findLiveByPairKey(key)).orElseThrow().getId());
+	}
+
+	// ==================== the homes of an owner (property-create paper-owner spec 4.3) ====================
+
+	private static final String WARD = "20242";
+
+	private static LocalDate today() {
+		return LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+	}
+
+	/** A landlord record with the given id. */
+	private OwnerRef record(String recordId) {
+		Timestamp now = Timestamp.from(NOW);
+		jdbc.update("insert into landlord_parties (id, full_name, phone, state, checked_at, created_by_user_id, name_by_user_id,"
+				+ " phone_by_user_id, created_at, updated_at) values (?, 'Record Holder', ?, 'ACTIVE', ?, ?, ?, ?, ?, ?)", recordId,
+				String.format("+8498%07d", SEQUENCE.incrementAndGet()), now, id(), id(), id(), now, now);
+		return OwnerRef.party(recordId);
+	}
+
+	/** A home an intake created: of this user, or of nobody that the property itself names. */
+	private String home(String userOwnerIdOrNull, String wardCode, String street) {
+		String propertyId = id();
+		LocalDateTime now = LocalDateTime.of(2026, 12, 24, 9, 0);
+		jdbc.update("insert into properties (id, property_code, title, street, ward, city, owner_id, created_at, updated_at,"
+						+ " created_by, updated_by, asset_type, rental_layout, ward_code, address_norm, intake_id) values (?, ?, 'Whole house',"
+						+ " ?, 'Hải Châu', 'Đà Nẵng', ?, ?, ?, 'seed', 'seed', 'HOUSE', 'WHOLE', ?, ?, ?)", propertyId,
+				"SV-HOU-" + String.format("%06d", 700_000 + SEQUENCE.incrementAndGet()), street, userOwnerIdOrNull, now, now, wardCode,
+				street, id());
+		return propertyId;
+	}
+
+	private void holds(String propertyId, OwnerRef holder, String relation, LocalDate from, LocalDate toOrNull) {
+		jdbc.update("insert into property_ownerships (id, property_id, user_id, party_id, relation_type, verification_state,"
+						+ " valid_from, valid_to, created_at) values (?, ?, ?, ?, ?, 'VERIFIED', ?, ?, ?)", id(), propertyId,
+				holder.isParty() ? null : holder.id(), holder.isParty() ? holder.id() : null, relation, from, toOrNull,
+				Timestamp.from(NOW));
+	}
+
+	/** A home of this owner as its creation leaves it. */
+	private String homeOf(OwnerRef owner, String wardCode, String street) {
+		String propertyId = home(owner.isParty() ? null : owner.id(), wardCode, street);
+		holds(propertyId, owner, "OWNER", today(), null);
+		return propertyId;
+	}
+
+	private List<String> page(OwnerRef owner, String wardCodeOrNull, String qOrNull, int offset, int limit) {
+		return inventory.ownedPage(owner, wardCodeOrNull, qOrNull, offset, limit).stream().map(PropertyFacts::id).toList();
+	}
+
+	private String codeOf(String propertyId) {
+		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
+	}
+
+	/** Only a home whose single owner of today is the record: anything else is not known to be the record's. */
+	@Test
+	void owned_byRecord_onlyItsHomes() {
+		OwnerRef party = record(id());
+		OwnerRef other = record(id());
+		String mine = homeOf(party, WARD, "1 bach dang");
+		String formerOwner = homeOf(party, WARD, "1 bach dang");
+		holds(formerOwner, other, "OWNER", today().minusDays(9), today().minusDays(1));
+		holds(formerOwner, other, "AUTHORIZED_REPRESENTATIVE", today(), null);
+		String withUserOwner = home(id(), WARD, "1 bach dang");
+		holds(withUserOwner, party, "OWNER", today(), null);
+		String twoOwners = homeOf(party, WARD, "1 bach dang");
+		holds(twoOwners, other, "OWNER", today(), null);
+		String twiceTheRecord = homeOf(party, WARD, "1 bach dang");
+		holds(twiceTheRecord, party, "OWNER", today(), null);
+		String besideAUser = homeOf(party, WARD, "1 bach dang");
+		holds(besideAUser, OwnerRef.user(id()), "OWNER", today(), null);
+		String ended = home(null, WARD, "1 bach dang");
+		holds(ended, party, "OWNER", today().minusDays(9), today().minusDays(1));
+		String startsLater = home(null, WARD, "1 bach dang");
+		holds(startsLater, party, "OWNER", today().plusDays(1), null);
+		String representative = home(null, WARD, "1 bach dang");
+		holds(representative, party, "AUTHORIZED_REPRESENTATIVE", today(), null);
+		String ofTheOther = homeOf(other, WARD, "1 bach dang");
+
+		assertEquals(List.of(mine, formerOwner), page(party, null, null, 0, 20));
+		assertEquals(2, inventory.ownedCount(party, null, null));
+		for (String own : List.of(mine, formerOwner)) {
+			assertTrue(inventory.ownsNow(own, party));
+			assertEquals(own, inventory.ownedByCode(party, codeOf(own)).orElseThrow().id());
+		}
+		for (String foreign : List.of(withUserOwner, twoOwners, twiceTheRecord, besideAUser, ended, startsLater, representative,
+				ofTheOther)) {
+			assertFalse(inventory.ownsNow(foreign, party), foreign);
+			assertEquals(Optional.empty(), inventory.ownedByCode(party, codeOf(foreign)), foreign);
+		}
+		assertEquals(List.of(ofTheOther), page(other, null, null, 0, 20));
+	}
+
+	@Test
+	void owned_byRecord_filtersAndPages() {
+		OwnerRef party = record(id());
+		List<String> inWard = List.of(homeOf(party, WARD, "2 le loi"), homeOf(party, WARD, "4 le loi"), homeOf(party, WARD, "6 pasteur"));
+		String elsewhere = homeOf(party, "20243", "8 le loi");
+
+		assertEquals(inWard.subList(0, 2), page(party, WARD, null, 0, 2));
+		assertEquals(inWard.subList(2, 3), page(party, WARD, null, 2, 2));
+		assertEquals(3, inventory.ownedCount(party, WARD, null));
+		assertEquals(inWard.subList(0, 2), page(party, WARD, "Lê Lợi", 0, 20));
+		assertEquals(2, inventory.ownedCount(party, WARD, "Lê Lợi"));
+		assertEquals(List.of(inWard.get(0), inWard.get(1), elsewhere), page(party, null, "le loi", 0, 20));
+		assertEquals(List.of(), page(party, null, "%", 0, 20));
+	}
+
+	/** Ids of accounts and of records come from one generator, but nothing keeps them apart: the type does. */
+	@Test
+	void ownsNow_recordAndUserNeverMatch() {
+		String text = id();
+		OwnerRef party = record(text);
+		OwnerRef user = OwnerRef.user(text);
+		String ofParty = homeOf(party, WARD, "3 tran phu");
+		String ofUser = homeOf(user, WARD, "3 tran phu");
+
+		assertEquals(List.of(true, false), List.of(inventory.ownsNow(ofParty, party), inventory.ownsNow(ofParty, user)));
+		assertEquals(List.of(true, false), List.of(inventory.ownsNow(ofUser, user), inventory.ownsNow(ofUser, party)));
+		assertEquals(List.of(ofParty), page(party, null, null, 0, 20));
+		assertEquals(List.of(ofUser), page(user, null, null, 0, 20));
+		assertEquals(Optional.empty(), inventory.ownedByCode(user, codeOf(ofParty)));
+		assertEquals(Optional.empty(), inventory.ownedByCode(party, codeOf(ofUser)));
 	}
 
 	private InventoryIntake inserted(String lead, int no) {

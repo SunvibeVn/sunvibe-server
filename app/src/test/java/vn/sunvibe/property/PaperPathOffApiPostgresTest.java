@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -307,5 +308,32 @@ class PaperPathOffApiPostgresTest extends IntakeApiTestBase {
 				flow.leadId()));
 		assertEquals(2, count("select count(*) from inventory_owner_proofs where lead_id = ? and user_id = ?",
 				flow.leadId(), flow.owner().userId()));
+	}
+
+	/** A home that is created names its account, and a home that is linked stays as it was; no ownership row names a landlord record. */
+	@Test
+	void completion_account_writesNoLandlordRow() throws Exception {
+		Flow created = accountFlow();
+		assertOwnedByAccount((String) intakeRow(created.leadId()).get("result_property_id"), created.owner());
+
+		Passed passed = house(unique("Account Link"));
+		TestUser owner = owner();
+		checked(passed, owner);
+		String address = (String) intakeRow(passed.leadId()).get("address_norm");
+		String linked = property(owner.userId(), WARD, "Hải Châu", address, "HOUSE", address);
+		ownership(linked, owner.userId());
+		SurveyApiTestSupport.ok(linkTarget(passed.leadId(), linked, passed.spaceIds(), List.of(unit(linked, "U1", "AVAILABLE"))));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+		completed(passed.leadId());
+		assertEquals(linked, intakeRow(passed.leadId()).get("result_property_id"));
+		assertOwnedByAccount(linked, owner);
+	}
+
+	private void assertOwnedByAccount(String propertyId, TestUser owner) {
+		assertEquals(owner.userId(), jdbc.queryForObject("select owner_id from properties where id = ?", String.class, propertyId));
+		Map<String, Object> row = jdbc.queryForMap("select * from property_ownerships where property_id = ?", propertyId);
+		assertEquals(owner.userId(), row.get("user_id"));
+		assertNull(row.get("party_id"));
+		assertEquals(List.of("OWNER", "UNVERIFIED"), List.of(row.get("relation_type"), row.get("verification_state")));
 	}
 }

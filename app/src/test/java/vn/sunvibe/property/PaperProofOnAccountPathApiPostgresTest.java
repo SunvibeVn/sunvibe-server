@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * The commands of an account's confirmation on a row that stands on evidence on paper (property-create paper-owner spec 4.8,
@@ -165,25 +166,19 @@ class PaperProofOnAccountPathApiPostgresTest extends IntakeApiTestBase {
 		assertEquals("COMPLETED", assertOwnerFieldsNone(result.leadId()).path("status").asString());
 	}
 
-	/** Search, target and restoration still ask for the checked proof of an account. */
+	/** Evidence that was accepted before the paper switch went off goes on: search, target and availability ask for no switch. */
 	@Test
-	void gate_acceptedPaper_staysClosed() throws Exception {
+	void gate_acceptedPaper_opens() throws Exception {
 		PaperOwnerFixture paper = paperOwners();
-		String party = paper.record(recordPhone());
-		Instant called = Instant.now().minusSeconds(3600);
 		Passed open = selectedHouse("Gate Open");
-		paper.accepted(intakeId(open.leadId()), party, called);
-		assertRefused(409, "OWNER_PROOF_REQUIRED", search(sale, open.leadId(), "q=abc"));
-		assertRefused(409, "OWNER_PROOF_REQUIRED", createTarget(open.leadId(), null));
+		String accepted = paper.accepted(intakeId(open.leadId()), paper.record(recordPhone()), Instant.now().minusSeconds(3600));
 
-		Passed result = house(unique("Gate Result"));
-		createdHouse(result, owner());
-		paper.withdraw(paper.paperResult(result.leadId(), party, called), called.plusSeconds(600));
-		String again = paper.accepted(intakeId(result.leadId()), party, called.plusSeconds(1200));
-		Result restored = api.post(sale, base(result.leadId()) + "/restoration",
-				Map.of("expectedVersion", versionOf(sale, result.leadId())));
-		assertRefused(409, "OWNER_PROOF_REQUIRED", restored);
-		assertEquals("DONE", proof(again).get("owner_check"));
+		SurveyApiTestSupport.ok(search(sale, open.leadId(), "q=abc"));
+		SurveyApiTestSupport.ok(createTarget(open.leadId(), null));
+		available(open.leadId(), open.spaceIds(), "VACANT");
+
+		assertEquals("DONE", proof(accepted).get("owner_check"));
+		assertEquals("OWNER_CONFIRMED", intakeRow(open.leadId()).get("status"));
 	}
 
 	@Test

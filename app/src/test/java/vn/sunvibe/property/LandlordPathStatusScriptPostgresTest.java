@@ -29,7 +29,8 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 
 	private static final Path SCRIPT = Path.of("..", "scripts", "ops", "landlord-path-status.sql");
 	private static final List<String> CHECKS = List.of("landlord_records", "paper_proofs", "properties_without_user_owner",
-			"withdrawal_notices_unsent", "completed_on_paper_not_accepted", "evidence_in_force_on_discarded_record",
+			"withdrawal_notices_unsent", "completed_on_paper_not_accepted", "properties_without_a_known_owner",
+			"completed_with_another_owner", "evidence_in_force_on_discarded_record",
 			"evidence_with_more_stops_than_its_record", "deleted_staff_accounts_with_a_role", "landlord_phone_held_and_pending");
 	/** The migrated database every test database is copied from; it holds no row of a test. */
 	private static final String MIGRATED = "sunvibe_template";
@@ -108,6 +109,7 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 		assertMoves(List.of("paper_proofs"), () -> proof[0] = paper.waiting(intakeId(open.leadId()), record[0]));
 		assertMoves(List.of("paper_proofs", "properties_without_user_owner"),
 				() -> proof[1] = paper.paperResult(result.leadId(), record[0], Instant.now().minusSeconds(3600)));
+		countsOwnersOfHomes((String) intakeRow(result.leadId()).get("result_property_id"), record[0]);
 		assertMoves(List.of("completed_on_paper_not_accepted"), () -> paper.cancel(proof[1], Instant.now()));
 		assertMoves(List.of("evidence_with_more_stops_than_its_record"),
 				() -> jdbc.update("update inventory_owner_proofs set party_stops = 1 where id = ?", proof[0]));
@@ -131,6 +133,32 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 			notice(NOTICE + 1, "OWNER_WITHDRAWN");
 		});
 		jdbc.update("delete from auth_email_notifications where id in (?, ?)", NOTICE, NOTICE + 1);
+	}
+
+	/** The owner of a home without an account is its one landlord record whose OWNER row is valid today. */
+	private void countsOwnersOfHomes(String home, String record) throws Exception {
+		String another = paperOwners().record(recordPhone());
+		String set = "update property_ownerships set ";
+		String ofHome = " where property_id = '" + home + "'";
+		assertMoves(List.of("completed_with_another_owner"), () -> jdbc.update(set + "party_id = ?" + ofHome, another));
+		jdbc.update(set + "party_id = ?" + ofHome, record);
+
+		List<String> both = List.of("properties_without_a_known_owner", "completed_with_another_owner");
+		assertMoves(both, () -> jdbc.update(set + "relation_type = 'AUTHORIZED_REPRESENTATIVE'" + ofHome));
+		jdbc.update(set + "relation_type = 'OWNER'" + ofHome);
+		assertMoves(both, () -> jdbc.update(set + "valid_from = ?" + ofHome, today().plusDays(1)));
+		// From here the row ends today, and it still names the owner
+		jdbc.update(set + "valid_from = ?, valid_to = ?" + ofHome, today(), today());
+		Map<String, Integer> counted = counts(database.name());
+		// A second row takes the owner away, also when it names the same record
+		for (String holder : List.of(another, record)) {
+			String second = ids.generateId();
+			assertMoves(both, () -> jdbc.update("insert into property_ownerships (id, property_id, party_id, relation_type,"
+					+ " verification_state, valid_from, created_at) values (?, ?, ?, 'OWNER', 'VERIFIED', ?, ?)", second, home,
+					holder, today(), Timestamp.from(Instant.now())));
+			jdbc.update("delete from property_ownerships where id = ?", second);
+			assertEquals(counted, counts(database.name()));
+		}
 	}
 
 	private void notice(long id, String kind) {
