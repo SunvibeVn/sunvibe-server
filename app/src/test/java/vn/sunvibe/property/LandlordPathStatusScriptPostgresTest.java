@@ -150,11 +150,15 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 		// From here the row ends today, and it still names the owner
 		jdbc.update(set + "valid_from = ?, valid_to = ?" + ofHome, today(), today());
 		Map<String, Integer> counted = counts(database.name());
-		assertMoves(both, () -> jdbc.update("insert into property_ownerships (id, property_id, party_id, relation_type,"
-				+ " verification_state, valid_from, created_at) values (?, ?, ?, 'OWNER', 'VERIFIED', ?, ?)", ids.generateId(), home,
-				another, today(), Timestamp.from(Instant.now())));
-		jdbc.update("delete from property_ownerships where property_id = ? and party_id = ?", home, another);
-		assertEquals(counted, counts(database.name()));
+		// A second row takes the owner away, also when it names the same record
+		for (String holder : List.of(another, record)) {
+			String second = ids.generateId();
+			assertMoves(both, () -> jdbc.update("insert into property_ownerships (id, property_id, party_id, relation_type,"
+					+ " verification_state, valid_from, created_at) values (?, ?, ?, 'OWNER', 'VERIFIED', ?, ?)", second, home,
+					holder, today(), Timestamp.from(Instant.now())));
+			jdbc.update("delete from property_ownerships where id = ?", second);
+			assertEquals(counted, counts(database.name()));
+		}
 	}
 
 	private void notice(long id, String kind) {

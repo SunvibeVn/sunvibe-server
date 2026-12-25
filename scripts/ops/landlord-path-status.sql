@@ -13,14 +13,15 @@ SET LOCAL statement_timeout = '60s';
 -- A parallel plan prints the lines in another order on a large table
 SET LOCAL max_parallel_workers_per_gather = 0;
 
--- The landlord record that owns a home today (the API's day is Vietnam's): the one holder of its valid OWNER rows
+-- The landlord record that owns a home today (the API's day is Vietnam's): exactly one OWNER row is valid, and it names the
+-- record. Two rows of the same record are no owner either, as for the API
 WITH landlords AS (
     SELECT o.property_id, min(o.party_id) AS party_id
     FROM property_ownerships o
     WHERE o.relation_type = 'OWNER' AND o.valid_from <= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date
       AND (o.valid_to IS NULL OR o.valid_to >= (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date)
     GROUP BY o.property_id
-    HAVING count(DISTINCT coalesce(o.party_id, o.user_id)) = 1 AND min(o.party_id) IS NOT NULL)
+    HAVING count(*) = 1 AND min(o.party_id) IS NOT NULL)
 -- The four rollback lines: an older server does not know these rows
 SELECT 'landlord_records', count(*)::text, 'before a rollback: 0, else roll forward' FROM landlord_parties
 UNION ALL SELECT 'paper_proofs', count(*)::text, 'before a rollback: 0, else roll forward'
