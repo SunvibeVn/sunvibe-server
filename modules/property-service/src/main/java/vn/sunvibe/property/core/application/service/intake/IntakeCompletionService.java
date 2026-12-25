@@ -285,6 +285,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
      */
     private Written linked(InventoryIntake row, IntakeTarget target, IntakeSource source, OwnerRef owner, LocalDate today) {
         if (owner.isParty()) {
+            lockWaits.boundWait();
             ownerships.verifyOwner(PropertyId.of(target.propertyIdOrNull()), LandlordPartyId.of(owner.id()), today);
         }
         Map<String, IntakeSource.Space> spaces = spaces(source);

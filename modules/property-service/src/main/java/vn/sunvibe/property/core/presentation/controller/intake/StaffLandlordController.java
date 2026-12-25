@@ -84,7 +84,7 @@ public class StaffLandlordController {
                     + " caller",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
-                    + "needs; nothing was stored, send the same request again",
+                    + "needs; no evidence was stored, but the attempt may count for the limit; send the same request again",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })

@@ -148,6 +148,7 @@ public class LandlordRecordSteps {
     /** An insert that finds the phone taken ends the attempt; the next one finds its holder and locks it in order. */
     private LandlordParty create(String fullName, String phone, String userId, String leadId, Instant now) {
         LandlordParty created = LandlordParty.create(LandlordPartyId.of(ulidGenerator.generateId()), fullName, phone, userId, now);
+        lockWaits.boundWait();
         if (!parties.insertIfAbsent(created)) {
             throw new LandlordRecordMovedException();
         }

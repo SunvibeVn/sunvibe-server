@@ -153,6 +153,7 @@ public class IntakeCommandSupport {
      * @return the current row as stored now; null with none
      */
     public InventoryIntake settle(IntakeState state, Instant now) {
+        lockWaits.boundWait();
         for (InventoryIntake dead : evaluator.deadOpenRows(state)) {
             voidWork(dead.getId(), now);
             closeUndecidedCases(dead.getId());
@@ -207,6 +208,7 @@ public class IntakeCommandSupport {
 
     /** Voids every open request and the proof in force of a row; the snapshots go with them (property-create intake spec 4.6 step 1). */
     public void voidWork(String intakeId, Instant now) {
+        lockWaits.boundWait();
         for (OwnerRequest request : requests.findByIntakeId(intakeId)) {
             if (!request.isClosed()) {
                 request.voidNow(now);

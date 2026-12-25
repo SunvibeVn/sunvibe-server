@@ -64,11 +64,12 @@ public class PropertyCreateService implements PropertyCreateUseCase {
         if (command == null || !command.isValid()) {
             throw new PropertyServiceException("Command is null or missing required fields");
         }
-        return commands.run("property creation", () -> create(command));
+        // Taken before the transaction begins, as its own is, so that both read the same end of its time
+        long begun = System.nanoTime();
+        return commands.run("property creation", () -> create(command, begun));
     }
 
-    private PropertyId create(PropertyCreateCommand command) {
-        long begun = System.nanoTime();
+    private PropertyId create(PropertyCreateCommand command, long begun) {
         try {
             String ownerId = checkedOwner(command.ownerId());
 
@@ -119,6 +120,7 @@ public class PropertyCreateService implements PropertyCreateUseCase {
             // Same transaction: if the grant fails, the property, its unit and its ownership are not stored either
             // (auth-roles BR-8). The owner is checked again there; one who became ineligible meanwhile rolls
             // everything back with 422
+            lockWaits.boundWait();
             if (!userDirectoryPort.ensureOwnerRole(ownerId, command.actorUserId())) {
                 throw new PropertyOwnerNotFoundException();
             }

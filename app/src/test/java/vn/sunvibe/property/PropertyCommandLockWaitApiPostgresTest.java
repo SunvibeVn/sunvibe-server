@@ -154,17 +154,16 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 		try (Hold leadRow = new Hold(LEAD, lead); Hold intakeRow = new Hold(INTAKE, intakeId(lead));
 				Hold proofRow = new Hold(PROOF, proofInForce(lead)); Hold recordRow = new Hold(RECORD, partyOf(lead))) {
 			long start = System.nanoTime();
-			releaseAfter(leadRow, 2_000);
-			releaseAfter(intakeRow, 4_000);
-			releaseAfter(proofRow, 6_000);
+			releaseAfter(leadRow, 1_700);
+			releaseAfter(intakeRow, 3_400);
+			releaseAfter(proofRow, 5_100);
 			ScheduledFuture<?> letGo = releaseAfter(recordRow, LET_GO_MILLIS);
 			Result refused = refusePaper(manager, lead, body);
 			long millis = millisSince(start);
 			letGo.cancel(false);
 
 			assertChangeInProgress(refused, millis);
-			// Half a second under the earliest end, which is the bound without its rounded last second; under three seconds
-			// after the evidence was let go, which is where the limit of the last wait would end it
+			// Half a second under the earliest end, which is the bound without its rounded last second
 			assertTrue(millis >= 5_500 && millis < 8_500, "ended after " + millis + " ms");
 			assertEquals(before, storedRows());
 		}

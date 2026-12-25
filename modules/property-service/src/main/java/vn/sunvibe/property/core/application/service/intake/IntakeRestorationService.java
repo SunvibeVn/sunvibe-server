@@ -20,6 +20,7 @@ import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepositor
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
 import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 
@@ -33,6 +34,7 @@ import java.time.Instant;
 public class IntakeRestorationService implements IntakeRestorationUseCase {
 
     private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
@@ -72,6 +74,7 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
         row.restore(state.proofOrNull().getId(), now);
         intakes.update(row);
         if (PaperProofChecks.onPaper(state)) {
+            lockWaits.boundWait();
             ownerships.verifyOwner(PropertyId.of(row.getResultPropertyId()),
                     LandlordPartyId.of(state.proofOrNull().owner().id()), IntakeCommandSupport.today(now));
         }

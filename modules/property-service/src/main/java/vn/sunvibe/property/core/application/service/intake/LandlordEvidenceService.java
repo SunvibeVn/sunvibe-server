@@ -39,6 +39,7 @@ import java.util.Set;
  * Use Case Implementation - evidence on paper as the assignee records it (property-create paper-owner spec 4.4, 4.5, 6). No
  * surrounding transaction on purpose: the attempt is committed before anything about the number is asked; the command follows
  * in a second one; and a refusal about the number leaves its log row in a third, after the command has rolled back.
+ * Each of them has the limits of a command for itself, so a recording that has to begin again may take longer than one command.
  */
 @Slf4j
 @Service
@@ -104,7 +105,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
                 return commands.run("landlord record", () -> recordLocked(leadId, actor, typed));
-            } catch (RefusedRecording e) {
+            } catch (RecordingRefusedException e) {
                 return e.outcome;
             } catch (LandlordRecordMovedException | LandlordPhoneTakenException e) {
                 // Its transaction is rolled back
@@ -124,7 +125,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         support.requireVersion(state, typed.expectedVersion());
         // A phone the port leaves out counts as a staff phone (BR-24)
         if (!Boolean.FALSE.equals(staffContacts.standings(Set.of(typed.phone())).get(typed.phone()))) {
-            throw new RefusedRecording(Outcome.refused(
+            throw new RecordingRefusedException(Outcome.refused(
                     new IntakeRefusedException(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, List.of(PHONE_FIELD)), state, null));
         }
         if (!locks.tryNumber(typed.phone())) {
@@ -137,7 +138,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
             party = records.findOrCreate(state.currentOrNull().getId(), leadId, typed.fullName(), typed.phone(), actor.userId(),
                     ofResult, before, now);
         } catch (IntakeRefusedException e) {
-            throw new RefusedRecording(Outcome.refused(e, state, ofResult));
+            throw new RecordingRefusedException(Outcome.refused(e, state, ofResult));
         }
         store(state, typed, party, actor, now);
         records.discardUnused(before, leadId, actor.userId(), now);
@@ -189,11 +190,11 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
     }
 
     /** Carries a refusal that leaves a log row out of its transaction, which it rolls back; it reaches nobody else. */
-    private static final class RefusedRecording extends RuntimeException {
+    private static final class RecordingRefusedException extends RuntimeException {
 
         private final transient Outcome outcome;
 
-        private RefusedRecording(Outcome outcome) {
+        private RecordingRefusedException(Outcome outcome) {
             super(null, null, false, false);
             this.outcome = outcome;
         }

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -28,10 +29,12 @@ import vn.sunvibe.property.core.presentation.dto.response.PropertyCreateResponse
 import vn.sunvibe.property.core.testsupport.InMemoryPropertyDomainRepository;
 import vn.sunvibe.property.core.testsupport.NoLockWaits;
 import vn.sunvibe.shared.security.AuthenticatedUser;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -39,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -129,6 +133,29 @@ class PropertyCreateLogTest {
         assertNotNull(errors().get(0).getThrowableProxy());
     }
 
+    /** A wait that ended, or the time of the command, is no unexpected error: the command transaction answers it (SV-472). */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void service_outOfTime_passesTheFailureOn_andLogsNoError(boolean wait) {
+        RuntimeException failure = new IllegalStateException(TITLE);
+        PropertyCreateService service = failingWith(failure, new NoLockWaits() {
+            @Override
+            public boolean isWaitEnded(RuntimeException asked) {
+                return wait && asked == failure;
+            }
+
+            @Override
+            public boolean isBoundReached(RuntimeException asked, Duration ran) {
+                return !wait && asked == failure;
+            }
+        });
+
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> service.execute(validCommand())));
+
+        assertEquals(0, errors().size());
+        assertNothingTyped();
+    }
+
     /** Spring logs the thrown error when the rollback fails too, so its message says nothing the client sent. */
     @Test
     void service_takenCode_theErrorDoesNotQuoteTheCode() {
@@ -177,7 +204,11 @@ class PropertyCreateLogTest {
     }
 
     private static PropertyCreateService failingWith(RuntimeException failure) {
-        return new PropertyCreateService(NoLockWaits.transaction(), new NoLockWaits(),
+        return failingWith(failure, new NoLockWaits());
+    }
+
+    private static PropertyCreateService failingWith(RuntimeException failure, LockWaitPort lockWaits) {
+        return new PropertyCreateService(NoLockWaits.transaction(), lockWaits,
                 new InMemoryPropertyDomainRepository() {
             @Override
             public void save(Property property) {
