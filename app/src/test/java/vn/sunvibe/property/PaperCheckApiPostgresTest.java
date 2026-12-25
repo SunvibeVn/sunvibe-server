@@ -676,16 +676,15 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertNotEquals(named, proofInForce(passed.leadId()));
 	}
 
-	/** Search, target and availability ask for an account's checked proof still. */
+	/** The assignee goes on as on an account's checked confirmation. */
 	@Test
-	void accept_laterStepsStayClosed() throws Exception {
+	void accept_opensEveryGate() throws Exception {
 		Passed passed = waiting("Accept Later Steps");
+		assertStepsRefused("OWNER_PROOF_REQUIRED", passed);
+
 		accepted(manager, passed.leadId());
 
-		assertRefused(409, "OWNER_PROOF_REQUIRED", search(sale, passed.leadId(), "q=abc"));
-		assertRefused(409, "OWNER_PROOF_REQUIRED", createTarget(passed.leadId(), null));
-		assertRefused(409, "OWNER_PROOF_REQUIRED", availability(passed.leadId(),
-				List.of(availabilityItem(passed.spaceIds().getFirst(), "VACANT", today(), "Said so on the phone"))));
+		assertStepsOpen(sale, passed);
 	}
 
 	/** Two Sales, one number, two names: the paper that is checked first names the record. */

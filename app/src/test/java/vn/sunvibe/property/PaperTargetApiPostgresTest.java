@@ -1,0 +1,231 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import tools.jackson.databind.JsonNode;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/**
+ * Search, target, availability and preview on accepted evidence on paper (property-create paper-owner spec 4.4, 4.10, 4.11),
+ * with the switch on. Needs Docker.
+ */
+class PaperTargetApiPostgresTest extends LandlordApiTestBase {
+
+	private static final String NAME = "Nguyễn Thị Đích";
+	private static final String CLOSED = "OWNER_PROOF_REQUIRED";
+
+	@Override
+	String phonePrefix() {
+		return "0890";
+	}
+
+	/** A house whose evidence of this landlord a manager accepted. */
+	private Passed acceptedHouse(String text, String phone) throws Exception {
+		Passed passed = selectedHouse(text);
+		recorded(passed.leadId(), NAME, phone);
+		accepted(manager, passed.leadId());
+		return passed;
+	}
+
+	private Passed acceptedHouse(String text) throws Exception {
+		return acceptedHouse(text, recordPhone());
+	}
+
+	/** A home of this record, completed on another lead a day ago. */
+	private String homeOf(String recordId, String text) throws Exception {
+		Passed passed = house(unique(text));
+		onAccountPath(() -> createdHouse(passed, owner()));
+		paperOwners().paperResult(passed.leadId(), recordId, Instant.now().minusSeconds(86_400));
+		return (String) intakeRow(passed.leadId()).get("result_property_id");
+	}
+
+	private String codeOf(String propertyId) {
+		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
+	}
+
+	private String unitOf(String propertyId) {
+		return jdbc.queryForObject("select id from units where property_id = ?", String.class, propertyId);
+	}
+
+	private Result link(Passed passed, String propertyId, String unitId) throws Exception {
+		return linkTarget(passed.leadId(), propertyId, passed.spaceIds(), List.of(unitId));
+	}
+
+	// ==================== the gate (spec 4.4) ====================
+
+	@Test
+	void gate_paper_eachReason() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Passed waiting = selectedHouse("Gate Waiting");
+		recorded(waiting.leadId(), NAME, recordPhone());
+		assertStepsRefused(CLOSED, waiting);
+		paperRefused(manager, waiting.leadId(), "OTHER");
+		assertStepsRefused(CLOSED, waiting);
+
+		Passed cancelled = acceptedHouse("Gate Cancelled");
+		paperCancelled(manager, cancelled.leadId());
+		assertStepsRefused(CLOSED, cancelled);
+
+		Passed ended = acceptedHouse("Gate Voided");
+		voided(proofInForce(ended.leadId()));
+		assertStepsRefused(CLOSED, ended);
+
+		Passed stopped = acceptedHouse("Gate Stopped");
+		String stoppedRecord = partyOf(stopped.leadId());
+		paper.stopAll(stoppedRecord);
+		assertStepsRefused(CLOSED, stopped);
+		paper.active(stoppedRecord);
+		assertStepsRefused(CLOSED, stopped);
+
+		Passed recheck = acceptedHouse("Gate Recheck");
+		paper.recheck(partyOf(recheck.leadId()), Instant.now());
+		assertStepsRefused(CLOSED, recheck);
+		paper.recheck(partyOf(recheck.leadId()), null);
+		assertStepsOpen(sale, recheck);
+	}
+
+	/** A staff phone closes every step but the completion, and so does a phone nobody knows. */
+	@Test
+	void gate_staffPhone_closed() throws Exception {
+		String phone = recordPhone();
+		Passed passed = acceptedHouse("Gate Staff Phone", phone);
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+		assertStepsRefused(CLOSED, passed);
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+		assertStepsOpen(sale, passed);
+
+		becomesStaffPhone(phone);
+
+		assertStepsRefused(CLOSED, passed);
+	}
+
+	@Test
+	void gate_portThrows_storesNothing() throws Exception {
+		Passed passed = acceptedHouse("Gate Port Fails");
+		List<Object> before = storedOf(passed.leadId());
+		Long version = versionOf(sale, passed.leadId());
+		ports.staffContact(LandlordTestPorts.Mode.FAILS);
+
+		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+			assertEquals(500, step.getValue().send(sale, passed, version).status(), step.getKey());
+		}
+
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+		assertEquals(before, storedOf(passed.leadId()));
+	}
+
+	// ==================== who (spec 5.1) ====================
+
+	@Test
+	void paperSteps_byRole() throws Exception {
+		Passed passed = acceptedHouse("Steps By Role");
+
+		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+			Long version = versionOf(sale, passed.leadId());
+			for (String role : List.of("TENANT", "CUSTOMER", "OWNER", "LISTING_REVIEWER")) {
+				assertEquals(403, step.getValue().send(survey.user("Step " + role, role), passed, version).status(),
+						step.getKey() + " " + role);
+			}
+			for (TestUser caller : List.of(leader, manager, admin)) {
+				assertRefused(403, "INTAKE_NOT_ASSIGNEE", step.getValue().send(caller, passed, version));
+			}
+			assertRefused(404, "NOT_FOUND", step.getValue().send(otherSale, passed, version));
+			assertEquals(401, step.getValue().send(null, passed, version).status(), step.getKey());
+			SurveyApiTestSupport.ok(step.getValue().send(sale, passed, version));
+		}
+	}
+
+	@Test
+	void paperSteps_afterReassignment_newAssigneeGoesOn() throws Exception {
+		Passed passed = acceptedHouse("Steps Reassigned");
+
+		fixture.checklists().reassign(leader, passed.leadId(), otherSale);
+
+		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+			assertRefused(404, "NOT_FOUND", step.getValue().send(sale, passed, versionOf(otherSale, passed.leadId())));
+		}
+		assertStepsOpen(otherSale, passed);
+	}
+
+	// ==================== search and link (spec 4.10) ====================
+
+	/** One person with an account and a record: the home of the account is no home of the record, whatever the name and phone. */
+	@Test
+	void search_neverShowsUserOwned() throws Exception {
+		String phone = recordPhone();
+		TestUser account = owner();
+		jdbc.update("update users set phone_key = ?, full_name = ? where id = ?", phone, NAME, account.userId());
+		Passed passed = acceptedHouse("Search Paper", phone);
+		String recordHome = homeOf(partyOf(passed.leadId()), "Search Home Of The Record");
+		String street = unique("Search Home Of The Account");
+		String accountHome = property(account.userId(), WARD, "Hải Châu", street, "HOUSE", AddressNormalizer.normalize(street));
+		ownership(accountHome, account.userId());
+		String unit = unit(accountHome, "U1", "AVAILABLE");
+
+		JsonNode ofWard = search(sale, passed.leadId(), "wardCode=" + WARD).body();
+
+		assertEquals(1, ofWard.path("totalElements").asInt(), ofWard.toString());
+		assertEquals(recordHome, ofWard.path("items").path(0).path("propertyId").asString());
+		assertEquals(unitOf(recordHome), ofWard.path("items").path(0).path("units").path(0).path("unitId").asString());
+		assertFalse(ofWard.toString().contains(accountHome));
+		assertEquals(0, search(sale, passed.leadId(), "propertyCode=" + codeOf(accountHome)).body().path("totalElements").asInt());
+		assertEquals(1, search(sale, passed.leadId(), "propertyCode=" + codeOf(recordHome)).body().path("totalElements").asInt());
+		assertRefused(400, "LINK_MAPPING_INVALID", link(passed, accountHome, unit));
+	}
+
+	@Test
+	void link_sameRecordOnly() throws Exception {
+		Passed passed = acceptedHouse("Link Paper");
+		String own = homeOf(partyOf(passed.leadId()), "Link Own Home");
+		String foreign = homeOf(paperOwners().record(recordPhone()), "Link Foreign Home");
+
+		Result unknown = link(passed, UNKNOWN_ID, unitOf(foreign));
+		Result other = link(passed, foreign, unitOf(foreign));
+
+		assertRefused(400, "LINK_MAPPING_INVALID", unknown);
+		assertRefused(400, "LINK_MAPPING_INVALID", other);
+		assertEquals(unknown.body().path("message"), other.body().path("message"));
+		Result linked = link(passed, own, unitOf(own));
+		assertEquals(200, linked.status(), linked.rawBody());
+		assertEquals(codeOf(own), linked.body().path("target").path("propertyCode").asString());
+	}
+
+	// ==================== target and availability ====================
+
+	@Test
+	void target_create_ok() throws Exception {
+		Passed passed = acceptedHouse("Target Create");
+		String proof = proofInForce(passed.leadId());
+
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+
+		JsonNode block = blockOk(sale, passed.leadId());
+		assertEquals("CREATE", block.path("target").path("mode").asString());
+		assertEquals("OWNER_CONFIRMED", block.path("status").asString());
+		assertEquals("CHECKED", block.path("paperOwner").path("state").asString());
+		assertEquals(proof, proofInForce(passed.leadId()));
+	}
+
+	@Test
+	void availability_ok() throws Exception {
+		Passed passed = acceptedHouse("Availability Paper");
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+
+		available(passed.leadId(), passed.spaceIds(), "OCCUPIED");
+
+		JsonNode item = blockOk(sale, passed.leadId()).path("availability").path(0);
+		assertEquals(passed.spaceIds().getFirst(), item.path("spaceId").asString());
+		assertEquals("OCCUPIED", item.path("state").asString());
+	}
+}

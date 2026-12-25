@@ -86,6 +86,14 @@ class IntakeOwners {
         return LandlordStandingPolicy.of(facts, phone == null ? null : staff.standings(Set.of(phone)).get(phone));
     }
 
+    /**
+     * The standing of a landlord record as if its phone were known to be no staff phone. Only a completion asks this: it asks
+     * the phone by itself, after the versions (property-create paper-owner spec 4.4, 4.11).
+     */
+    OwnerStanding standingBesideThePhone(OwnerRef party) {
+        return LandlordStandingPolicy.of(recordOf(party), false);
+    }
+
     private LandlordStandingFacts recordOf(OwnerRef owner) {
         return parties.findStandings(List.of(LandlordPartyId.of(owner.id()))).stream().findFirst().orElse(null);
     }

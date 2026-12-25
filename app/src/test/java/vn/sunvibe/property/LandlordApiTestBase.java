@@ -287,6 +287,46 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return paths;
 	}
 
+	// ==================== the steps after an acceptance ====================
+
+	/** A step of the assignee that asks for a checked proof, sent with this version of the intake. */
+	interface StepCall {
+		Result send(TestUser caller, Passed passed, Long expectedVersion) throws Exception;
+	}
+
+	/** The steps between an acceptance and a preview, in their order, for a home that is created. */
+	Map<String, StepCall> laterSteps() {
+		Map<String, StepCall> steps = new LinkedHashMap<>();
+		steps.put("inventory-search", (caller, passed, version) -> search(caller, passed.leadId(), "q=abc"));
+		steps.put("target", (caller, passed, version) -> api.put(caller, base(passed.leadId()) + "/target",
+				with(with(Map.of("mode", "CREATE"), "canonicalSpaceId", null), "expectedVersion", version)));
+		steps.put("availability", (caller, passed, version) -> api.put(caller, base(passed.leadId()) + "/availability",
+				with(Map.of("items", passed.spaceIds().stream()
+						.map(id -> availabilityItem(id, "VACANT", today(), "Landlord said so on the phone")).toList()),
+						"expectedVersion", version)));
+		return steps;
+	}
+
+	/** Each of these steps answers 409 with the code and stores nothing. */
+	void assertStepsRefused(String code, Passed passed) throws Exception {
+		List<Map<String, Object>> before = jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id",
+				passed.leadId());
+		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+			Result answer = step.getValue().send(sale, passed, versionOf(sale, passed.leadId()));
+			assertEquals(409, answer.status(), step.getKey() + " " + answer.rawBody());
+			assertEquals(code, answer.body().path("code").asString(), step.getKey());
+		}
+		assertEquals(before, jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id", passed.leadId()));
+	}
+
+	/** This caller goes through each of these steps. */
+	void assertStepsOpen(TestUser caller, Passed passed) throws Exception {
+		for (Map.Entry<String, StepCall> step : laterSteps().entrySet()) {
+			Result answer = step.getValue().send(caller, passed, versionOf(caller, passed.leadId()));
+			assertEquals(200, answer.status(), step.getKey() + " " + answer.rawBody());
+		}
+	}
+
 	/** Makes the user one who ran an assignee command on the lead's current intake. */
 	void workedOn(String leadId, TestUser user) {
 		jdbc.update("insert into inventory_intake_events (intake_id, actor_user_id, action, occurred_at) values (?, ?, 'SELECTION', ?)",
