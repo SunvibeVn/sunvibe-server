@@ -1,13 +1,13 @@
 package vn.sunvibe.survey.core.application.service.checklist;
 
 import org.springframework.stereotype.Service;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.survey.core.application.command.checklist.DecideChecklistCommand;
 import vn.sunvibe.survey.core.application.command.checklist.StartRevisionCommand;
 import vn.sunvibe.survey.core.application.command.checklist.SubmitChecklistCommand;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistDecideResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistRevisionResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistSubmitResult;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyChecklistReviewCommandUseCase;
 
@@ -24,10 +24,10 @@ public class SurveyChecklistReviewCommandService implements SurveyChecklistRevie
     private final ChecklistSubmitter submitter;
     private final ChecklistRevisionStarter revisionStarter;
     private final ChecklistDecider decider;
-    private final SurveyCommandTransaction transaction;
+    private final CommandTransaction transaction;
 
     public SurveyChecklistReviewCommandService(ChecklistSubmitter submitter, ChecklistRevisionStarter revisionStarter,
-                                               ChecklistDecider decider, SurveyCommandTransaction transaction) {
+                                               ChecklistDecider decider, CommandTransaction transaction) {
         this.submitter = submitter;
         this.revisionStarter = revisionStarter;
         this.decider = decider;

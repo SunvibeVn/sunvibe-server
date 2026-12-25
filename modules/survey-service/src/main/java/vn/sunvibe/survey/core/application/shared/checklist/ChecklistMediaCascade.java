@@ -11,7 +11,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Component;
 
-import vn.sunvibe.survey.core.application.shared.common.SurveyLockWaitPort;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 import vn.sunvibe.survey.core.domain.model.checklist.IdentificationContent;
 import vn.sunvibe.survey.core.domain.model.checklist.ObservedSpace;
 import vn.sunvibe.survey.core.domain.model.checklist.RentalScope;
@@ -43,11 +43,11 @@ public class ChecklistMediaCascade {
     private final SurveyMediaDomainRepository media;
     private final SurveyMediaJobDomainRepository jobs;
     private final SurveyMediaSelectionDomainRepository selections;
-    private final SurveyLockWaitPort lockWaits;
+    private final LockWaitPort lockWaits;
 
     public ChecklistMediaCascade(SurveyMediaSetDomainRepository sets, SurveyMediaDomainRepository media,
                                  SurveyMediaJobDomainRepository jobs,
-                                 SurveyMediaSelectionDomainRepository selections, SurveyLockWaitPort lockWaits) {
+                                 SurveyMediaSelectionDomainRepository selections, LockWaitPort lockWaits) {
         this.sets = sets;
         this.media = media;
         this.jobs = jobs;

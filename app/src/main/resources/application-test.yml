@@ -19,6 +19,10 @@ app:
     worker:
       # The API test contexts start no outbox job; the outbox tests drive the worker's runs directly
       enabled: false
+  command:
+    # Some tests hold a row until several commands wait for it; the tests of the limits set their own
+    lock-wait: 30s
+    bound: 60s
   auth:
     # Test-only key (public, committed; base64 of a plain phrase); never use for real data.
     otp-hash-key: ${AUTH_OTP_HASH_KEY:ZGV2LW9ubHktZmFrZS1hdXRoLW90cC1oYXNoLWtleS1kby1ub3QtdXNlLWFueXdoZXJl}
@@ -50,10 +54,6 @@ app:
     owner-online-answers:
       enabled: true
   survey:
-    command:
-      # Some tests hold a row until several commands wait for it; the tests of the limits set their own
-      lock-wait: 30s
-      bound: 60s
     checklist:
       # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
       saves-per-minute: 100000

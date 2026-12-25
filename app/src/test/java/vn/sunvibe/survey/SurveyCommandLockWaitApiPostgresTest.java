@@ -59,7 +59,7 @@ import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
  * and seven for the whole here: over HTTP, the row held on another connection. The group saves of a checklist have
  * {@link SurveyChecklistSaveLockWaitApiPostgresTest}. Needs Docker.
  */
-@TestPropertySource(properties = { "app.survey.command.lock-wait=3s", "app.survey.command.bound=7s" })
+@TestPropertySource(properties = { "app.command.lock-wait=3s", "app.command.bound=7s" })
 @ExtendWith(OutputCaptureExtension.class)
 class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 

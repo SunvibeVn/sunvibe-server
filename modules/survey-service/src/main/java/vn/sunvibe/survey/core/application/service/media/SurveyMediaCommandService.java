@@ -10,10 +10,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.survey.core.application.command.media.CreateMediaCommand;
 import vn.sunvibe.survey.core.application.command.media.DeselectMediaCommand;
 import vn.sunvibe.survey.core.application.command.media.RemoveMediaCommand;
-import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentIdentityException;
 import vn.sunvibe.survey.core.application.exception.media.MediaIntakePausedException;
 import vn.sunvibe.survey.core.application.exception.media.MediaNotFoundException;
@@ -23,7 +24,6 @@ import vn.sunvibe.survey.core.application.query.media.MediaCreateResult;
 import vn.sunvibe.survey.core.application.query.media.MediaStateResult;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs;
 import vn.sunvibe.survey.core.application.shared.checklist.ChecklistInputs.ReasonBasis;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.shared.media.IntakeGate;
 import vn.sunvibe.survey.core.application.shared.media.MediaContentHeaders.ContentHeaders;
@@ -41,7 +41,7 @@ import vn.sunvibe.survey.core.domain.policy.media.IdentityVerdict;
 /**
  * Survey photo commands (survey-media spec 4.4, 5.4). Each command runs in one READ COMMITTED transaction with the
  * locks of survey-media spec 5.4 in their global order; the transactions are those of
- * {@link SurveyCommandTransaction}, with its limits, because a refusal has work to do after
+ * {@link CommandTransaction}, with its limits, because a refusal has work to do after
  * its rollback: a stale sweep is recorded as a pause (A-18), and a unique violation at insert is answered from a fresh
  * transaction (the replay, or the matching photo of the A-16 backstop), never a 500. This class owns every
  * transaction scope; the work inside them is in {@link MediaUploadSteps}, {@link MediaRemovalSteps} and
@@ -56,11 +56,11 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     private final MediaRemovalSteps removals;
     private final MediaHoldSteps holds;
     private final IntakeGate intakeGate;
-    private final SurveyCommandTransaction transaction;
+    private final CommandTransaction transaction;
     private final TransactionTemplate answerTransaction;
 
     public SurveyMediaCommandService(MediaUploadSteps uploads, MediaRemovalSteps removals, MediaHoldSteps holds,
-                                     IntakeGate intakeGate, SurveyCommandTransaction transaction,
+                                     IntakeGate intakeGate, CommandTransaction transaction,
                                      PlatformTransactionManager transactionManager) {
         this.uploads = uploads;
         this.removals = removals;
@@ -158,7 +158,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
                 uploads.releaseInTransaction(target, token);
                 return null;
             });
-        } catch (SurveyChangeInProgressException e) {
+        } catch (ChangeInProgressException e) {
             // In the log already; the sweep releases the claim
         } catch (RuntimeException e) {
             log.error("Could not release the upload claim of survey photo {}", target.mediaId(), e);
@@ -275,7 +275,7 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     private <T> T inUpload(String command, Supplier<T> work) {
         try {
             return transaction.run(command, work);
-        } catch (SurveyChangeInProgressException e) {
+        } catch (ChangeInProgressException e) {
             throw new MediaServerBusyException(e.getRetryAfterSeconds(), e);
         }
     }

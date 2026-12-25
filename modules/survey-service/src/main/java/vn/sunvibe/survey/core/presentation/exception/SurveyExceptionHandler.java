@@ -25,6 +25,7 @@ import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistDecisionNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotFoundException;
@@ -35,7 +36,6 @@ import vn.sunvibe.survey.core.application.exception.checklist.ChecklistReviewNot
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistSubmissionNotAvailableException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistTakeoverRequiredException;
 import vn.sunvibe.survey.core.application.exception.common.InvalidSurveyStateException;
-import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.media.MediaBodyIncompleteException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentIdentityException;
 import vn.sunvibe.survey.core.application.exception.media.MediaContentTooLargeException;
@@ -369,8 +369,8 @@ public class SurveyExceptionHandler {
 
     // ==================== 503 ====================
 
-    @ExceptionHandler(SurveyChangeInProgressException.class)
-    public ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(SurveyChangeInProgressException e) {
+    @ExceptionHandler(ChangeInProgressException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(ChangeInProgressException e) {
         return CommonExceptionHandler.handleChangeInProgress(e);
     }
 
