@@ -10333,6 +10333,16 @@
             },
             "description" : "NONE with no values on a lead without evidence"
           },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST: the query cannot be read"
+          },
           "401" : {
             "content" : {
               "*/*" : {

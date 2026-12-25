@@ -46,6 +46,8 @@ public class StaffLandlordController {
     @Operation(summary = "The landlord of a lead's evidence on paper, as recorded on this lead; writes an access log row")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "NONE with no values on a lead without evidence"),
+            @ApiResponse(responseCode = "400", description = "MALFORMED_REQUEST: the query cannot be read",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Caller is not staff",
