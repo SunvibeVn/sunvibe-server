@@ -163,8 +163,9 @@ class ListingPutLiveStatementsPostgresTest extends ListingPublicationApiTestBase
 		// lock, E05's evaluation under its share lock and its terms, property's availability, the freshness summary, the
 		// guarded write with the revision rows and the history row, and the event row; listing-publish E06-S7 (S-9, A-2,
 		// measured on the first green run, 2026-11-28): 93, the publication row's delete, its insert and its two fee rows
-		// added to the guarded write; SV-472: 96, the statement that sets the limits and the two reads of this test
-		assertEquals(96L, statements);
+		// added to the guarded write; SV-472: 97, the statement that sets the limits, the two reads of this
+		// test, and the event row, which was written at the commit of an outer transaction, after the count
+		assertEquals(97L, statements);
 		assertEquals("PUBLISHED", state(listingId));
 	}
 
