@@ -243,7 +243,8 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		done(complete(sale, lead, versionOf(sale, lead), hash));
 		refused("another preview afterwards", 409, complete(sale, lead, versionOf(sale, lead), "0".repeat(64)));
 
-		paperOwners().withdraw(proofInForce(lead), Instant.now().minusSeconds(3600));
+		// Ended, not withdrawn: a checker accepts nothing behind a withdrawal
+		voided(proofInForce(lead));
 		refused("a restoration without evidence", 409, restoration(lead));
 		SurveyApiTestSupport.ok(sent(lead, phone));
 		refused("a restoration on evidence that waits", 409, restoration(lead));

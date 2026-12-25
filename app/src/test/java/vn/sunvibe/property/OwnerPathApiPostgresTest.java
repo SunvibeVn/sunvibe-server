@@ -167,7 +167,8 @@ class OwnerPathApiPostgresTest extends LandlordApiTestBase {
 		selected(lead, again.spaceIds());
 		assertEquals("DRAFT", intakeRow(lead).get("status"));
 		assertNothingStored(409, "OWNER_PATH_CLOSED", lead, () -> requestOwner(sale, lead, address(owner), versionOf(sale, lead)));
-		assertEquals(0, count("select count(*) from inventory_owner_requests where lead_id = ?", lead));
+		assertEquals(0, count("select count(*) from inventory_owner_requests r"
+				+ " join inventory_intakes i on i.id = r.intake_id where i.lead_id = ?", lead));
 	}
 
 	@Test
