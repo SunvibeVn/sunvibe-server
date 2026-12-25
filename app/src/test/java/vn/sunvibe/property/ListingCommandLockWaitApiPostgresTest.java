@@ -57,7 +57,6 @@ class ListingCommandLockWaitApiPostgresTest extends ListingArchiveApiTestBase {
 		PAUSE("listing pause", 200),
 		RESUMPTION("listing resumption", 200),
 		RESUMPTION_BEHIND_THE_AGREEMENT("listing resumption", 200),
-		TAKEDOWN("listing takedown", 200),
 		REINSTATEMENT("listing reinstatement", 200),
 		REINSTATEMENT_TO_PAUSED("listing reinstatement", 200),
 		ARCHIVE("listing archive", 200);
@@ -122,14 +121,35 @@ class ListingCommandLockWaitApiPostgresTest extends ListingArchiveApiTestBase {
 		}
 	}
 
-	/** An urgent unpublish waits its three seconds, and is done when the other transaction ends within them. */
+	/** Held for the whole time of a command, it answers clearly, and the next press does it. */
+	@Test
+	void takedown_listingHeldLongerThanItsBound_isToldSo_andIsDoneLater(CapturedOutput output) throws Exception {
+		String listingId = live();
+		Callable<Result> takedown = takedown(listingId);
+		String before = waits.storedRows();
+		int logged = output.getAll().length();
+
+		try (Hold held = new Hold(LISTING, listingId)) {
+			Timed refused = waits.whileHeld(held, takedown);
+
+			ListingLockWaits.assertChangeInProgress(refused);
+			assertTrue(refused.millis() >= 5_500 && refused.millis() < 7_800, "ended after " + refused.millis() + " ms");
+			assertEquals(before, waits.storedRows());
+		}
+
+		assertTrue(output.getAll().substring(logged).contains(
+				"A listing takedown was refused: it did not end in time"));
+		assertEquals(200, takedown.call().status());
+	}
+
+	/** An urgent unpublish waits longer than the other commands, and is done when the other transactions end. */
 	@Test
 	void takedown_listingLetGoWithinTheWait_isDone() throws Exception {
 		String listingId = live();
 		Callable<Result> takedown = takedown(listingId);
 
 		try (Hold held = new Hold(LISTING, listingId)) {
-			waits.releaseAfter(held, 1_500);
+			waits.releaseAfter(held, 4_500);
 			Timed done = ListingLockWaits.timed(takedown);
 
 			assertEquals(200, done.answer().status(), done.answer().rawBody());
@@ -255,10 +275,6 @@ class ListingCommandLockWaitApiPostgresTest extends ListingArchiveApiTestBase {
 				Map<String, Object> body = resumptionBody(versionOf(drafting.listingId()));
 				Callable<Result> call = () -> resume(sale, drafting.listingId(), body);
 				yield sent == Sent.RESUMPTION ? ofListing(drafting.listingId(), call) : behindAgreement(drafting, call);
-			}
-			case TAKEDOWN -> {
-				String listingId = live();
-				yield ofListing(listingId, takedown(listingId));
 			}
 			case REINSTATEMENT, REINSTATEMENT_TO_PAUSED -> {
 				String listingId = takenDownFrom(sent == Sent.REINSTATEMENT ? "PUBLISHED" : "PAUSED").listingId();

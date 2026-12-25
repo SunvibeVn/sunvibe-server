@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the assigned Sale's put live (listing-publish US-5 AC-1, AC-3, AC-4, E-8; E06-S6 spec
- * E06S6-D5, D8). One read-write transaction with one {@code now}. The checks, in this order, the first failing one
+ * E06S6-D5, D8). One {@link CommandTransaction} with one {@code now}. The checks, in this order, the first failing one
  * answering (the body and the role were checked at the edge): the listing and its agreement's standing naming the caller
  * as the assignee; not archived, stored or effective; the data version against the row; the revision, in the working set
  * of the target, the Approved and the Live revisions, whose version is compared again; the target Approved; the listing

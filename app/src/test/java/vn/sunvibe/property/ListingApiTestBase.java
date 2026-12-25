@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterEach;
@@ -114,10 +115,11 @@ abstract class ListingApiTestBase extends AgreementStopApiTestBase {
 		return count("select count(*) from outbox_events");
 	}
 
-	/** Runs the command on this thread, the two actions inside each of its transactions: first and last. */
+	/** Runs the command on this thread, the two actions inside its one transaction: first and last. */
 	void withinTransactionOf(Runnable command, Runnable first, Runnable last) {
 		ConfigurableTransactionManager manager = (ConfigurableTransactionManager) transactionManager;
 		Thread thread = Thread.currentThread();
+		AtomicInteger commits = new AtomicInteger();
 		TransactionExecutionListener listener = new TransactionExecutionListener() {
 			@Override
 			public void afterBegin(TransactionExecution transaction, Throwable beginFailure) {
@@ -129,6 +131,7 @@ abstract class ListingApiTestBase extends AgreementStopApiTestBase {
 			@Override
 			public void beforeCommit(TransactionExecution transaction) {
 				if (Thread.currentThread() == thread) {
+					commits.incrementAndGet();
 					last.run();
 				}
 			}
@@ -136,6 +139,7 @@ abstract class ListingApiTestBase extends AgreementStopApiTestBase {
 		changeListeners(manager, listeners -> listeners.add(listener));
 		try {
 			command.run();
+			assertEquals(1, commits.get(), "one transaction");
 		} finally {
 			changeListeners(manager, listeners -> listeners.remove(listener));
 		}

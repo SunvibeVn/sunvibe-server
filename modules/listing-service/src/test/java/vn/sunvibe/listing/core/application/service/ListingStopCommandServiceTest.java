@@ -104,7 +104,7 @@ class ListingStopCommandServiceTest {
     private ListingStopCommandService service() {
         return new ListingStopCommandService(listings, rights, new DisplayConditionsAssembler(rights, units, listings),
                 events, () -> "01ID" + String.format("%022d", nextId.incrementAndGet()),
-                NoLockWaits.transaction());
+                NoLockWaits.transaction(), new NoLockWaits());
     }
 
     @Test

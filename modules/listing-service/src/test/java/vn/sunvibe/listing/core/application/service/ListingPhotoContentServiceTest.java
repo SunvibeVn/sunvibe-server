@@ -350,6 +350,20 @@ class ListingPhotoContentServiceTest {
         assertDoesNotThrow(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
     }
 
+    /** The same when the receipt was stored and only its answer was lost: the photo keeps its source. */
+    @Test
+    void upload_receiptStoredAndSettleHeldUp_photoStaysReceivedWithItsObject() {
+        commands.commitUnclear(true);
+        commands.settleHeldUp = true;
+
+        assertCommitFailureReaches(() -> service.upload(CONTENT, valid(), SALE_VIEWER));
+
+        ListingPhoto photo = photos.stored(photoId(1)).orElseThrow();
+        assertEquals(PhotoStatus.RECEIVED, photo.status());
+        assertEquals(List.of(photo.quarantineKeyOrNull()), List.copyOf(store.objects().keySet()));
+        assertEquals(List.of(), deletes());
+    }
+
     @Test
     void upload_eachFailure_firstFailureReachesTheCaller() {
         PhotoStoreUnavailableException lost = new PhotoStoreUnavailableException(null);

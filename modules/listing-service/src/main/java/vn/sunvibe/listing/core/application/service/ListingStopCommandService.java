@@ -39,6 +39,7 @@ import vn.sunvibe.shared.outbox.EventOutboxPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
 import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -49,7 +50,7 @@ import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the stop commands (listing-publish US-8 AC-1 to AC-5, BR-12; E06-S8 spec E06S8-D2, D5, D6,
- * D8, D9, D12). One read-write transaction each (READ COMMITTED) with one {@code now}. The steps, in this order, the
+ * D8, D9, D12). One {@link CommandTransaction} each (READ COMMITTED) with one {@code now}. The steps, in this order, the
  * first failing one answering (the body and the role were checked at the edge): (3) the id's form; (4) the open stop
  * records, read first so that a row and a working set on the caller's version prove they belong to it; (5) the row and
  * E05's standing of its agreement, the caller in the command's scope (a standing E05 no longer returns reads as ended
@@ -73,16 +74,19 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
     private final EventOutboxPort events;
     private final IdGenerator<String> ids;
     private final CommandTransaction transaction;
+    private final LockWaitPort lockWaits;
 
     public ListingStopCommandService(ListingDomainRepository listings, AdvertisingRightPort rights,
                                      DisplayConditionsAssembler assembler, EventOutboxPort events,
-                                     IdGenerator<String> ids, CommandTransaction transaction) {
+                                     IdGenerator<String> ids, CommandTransaction transaction,
+                                     LockWaitPort lockWaits) {
         this.listings = listings;
         this.rights = rights;
         this.assembler = assembler;
         this.events = events;
         this.ids = ids;
         this.transaction = transaction;
+        this.lockWaits = lockWaits;
     }
 
     @Override
@@ -120,7 +124,9 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
         return transaction.run("listing takedown", () -> takeDownInTransaction(command, viewer));
     }
 
+    /** Urgent, and it needs the listing's row alone: it waits behind others for as long as a command may last (SV-472). */
     private ListingStateChangeResult takeDownInTransaction(ListingTakedownCommand command, ListingViewer viewer) {
+        lockWaits.waitToTheBound();
         Instant now = now();
         TakedownReasonGroup group = TakedownReasonGroup.valueOf(command.reasonGroup());
         StopNote note = StopNote.of(command.note());

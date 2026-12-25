@@ -62,9 +62,13 @@ class ListingOpenApiTest {
 	/** SV-472: a command that another change holds up says when to send it again; a read has no such answer. */
 	@Test
 	void openApi_everyCommandOfAListing_documentsTheChangeInProgress() {
+		List<String> commands = new ArrayList<>();
 		List<String> documented = new ArrayList<>();
 		contract.path("paths").properties().stream().filter(path -> path.getKey().startsWith(COLLECTION))
 				.forEach(path -> path.getValue().properties().forEach(operation -> {
+					if (!"get".equals(operation.getKey())) {
+						commands.add(operation.getValue().path("operationId").asString());
+					}
 					JsonNode busy = operation.getValue().path("responses").path("503");
 					if (busy.path("description").asString("").contains("CHANGE_IN_PROGRESS")) {
 						assertFalse(busy.path("headers").path("Retry-After").isMissingNode(), path.getKey());
@@ -79,6 +83,7 @@ class ListingOpenApiTest {
 				"resumeListing", "saveListingRevisionContent", "startListingRevision", "submitListingRevision",
 				"takeDownListing", "uploadListingPhotoContent", "withdrawListingRevision"),
 				documented.stream().sorted().toList());
+		assertEquals(commands.stream().sorted().toList(), documented.stream().sorted().toList());
 	}
 
 	@Test

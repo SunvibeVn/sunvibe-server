@@ -49,6 +49,7 @@ class ListingPhotoLockWaitApiPostgresTest extends ListingPhotoApiTestBase {
 		ARRANGEMENT("listing photo arrangement", 204),
 		UPLOAD("listing photo upload start", 202),
 		UPLOAD_BEHIND_THE_AGREEMENT("listing photo upload start", 202),
+		UPLOAD_BEHIND_THE_UPLOADER("listing photo upload start", 202),
 		UPLOAD_BEHIND_THE_CONTENT("listing photo receipt", 202);
 
 		private final String logged;
@@ -125,6 +126,56 @@ class ListingPhotoLockWaitApiPostgresTest extends ListingPhotoApiTestBase {
 		assertEquals(201, createPhoto(sale, draft.listingId(), "1", body).status());
 	}
 
+	/** The same for the start of an upload, whose last lock is the uploader's too. */
+	@Test
+	void uploadStart_locksHeldInTurn_endsWithinItsBound(CapturedOutput output) throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = recorded(draft.listingId());
+		int logged = output.getAll().length();
+
+		try (Hold listing = new Hold(LISTING, draft.listingId());
+				Hold agreement = new Hold(AGREEMENT, draft.chain().agreementId());
+				Hold uploader = new Hold(OWN_LOCK, UPLOADER_NAMESPACE, sale.userId())) {
+			waits.releaseAfter(listing, 2_500);
+			waits.releaseAfter(agreement, 5_000);
+			Timed refused = waits.whileHeld(uploader, () -> upload(draft.listingId(), photoId));
+
+			assertEndedByTheBound(refused, output.getAll().substring(logged), "listing photo upload start");
+		}
+		assertEquals(202, upload(draft.listingId(), photoId).status());
+	}
+
+	/** And for the receipt, whose last lock is that of the file's content. */
+	@Test
+	void receipt_locksHeldInTurn_endsWithinItsBound(CapturedOutput output) throws Exception {
+		ListingRevisionApiTestBase.Drafting draft = photoDraft();
+		String photoId = recorded(draft.listingId());
+		PutGate gate = photoStore.holdNextPut();
+		Future<Result> upload = executor.submit(() -> upload(draft.listingId(), photoId));
+		gate.awaitHeld();
+		int logged = output.getAll().length();
+
+		try (Hold listing = new Hold(LISTING, draft.listingId());
+				Hold agreement = new Hold(AGREEMENT, draft.chain().agreementId());
+				Hold content = new Hold(OWN_LOCK, CONTENT_NAMESPACE, sha256(PHOTO))) {
+			waits.releaseAfter(listing, 2_500);
+			waits.releaseAfter(agreement, 5_000);
+			Timed refused = waits.whileHeld(content, () -> {
+				gate.release();
+				return upload.get(60, TimeUnit.SECONDS);
+			});
+
+			assertEndedByTheBound(refused, output.getAll().substring(logged), "listing photo receipt");
+		}
+		assertEquals(202, upload(draft.listingId(), photoId).status());
+	}
+
+	private static void assertEndedByTheBound(Timed refused, String output, String logged) {
+		ListingLockWaits.assertChangeInProgress(refused);
+		assertTrue(refused.millis() >= 5_500 && refused.millis() < 7_800, "ended after " + refused.millis() + " ms");
+		assertTrue(output.contains("A " + logged + " was refused: it did not end in time"), "not the bound ended it");
+	}
+
 	/**
 	 * The bytes are stored when the receipt finds the listing held, and so does the look at what the receipt left: the photo
 	 * is given back all the same, so the request can be sent again; the object stays for the sweep (E06-S12 spec 5.5).
@@ -179,11 +230,12 @@ class ListingPhotoLockWaitApiPostgresTest extends ListingPhotoApiTestBase {
 				Map<String, Object> body = arrangementBody(photoIds.reversed(), null);
 				yield new Command(() -> arrangePhotos(sale, listingId, "1", body), listing(listingId), List.of(listingId));
 			}
-			case UPLOAD, UPLOAD_BEHIND_THE_AGREEMENT, UPLOAD_BEHIND_THE_CONTENT -> {
+			case UPLOAD, UPLOAD_BEHIND_THE_AGREEMENT, UPLOAD_BEHIND_THE_UPLOADER, UPLOAD_BEHIND_THE_CONTENT -> {
 				String photoId = recorded(listingId);
 				yield new Command(() -> upload(listingId, photoId), switch (sent) {
 					case UPLOAD -> listing(listingId);
 					case UPLOAD_BEHIND_THE_AGREEMENT -> () -> new Hold(AGREEMENT, agreementId);
+					case UPLOAD_BEHIND_THE_UPLOADER -> () -> new Hold(OWN_LOCK, UPLOADER_NAMESPACE, sale.userId());
 					default -> () -> new Hold(OWN_LOCK, CONTENT_NAMESPACE, sha256(PHOTO));
 				}, List.of(listingId, agreementId, photoId, sha256(PHOTO)));
 			}

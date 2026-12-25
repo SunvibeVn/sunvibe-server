@@ -16,6 +16,7 @@ import vn.sunvibe.listing.core.domain.exception.ListingChangedException;
 import vn.sunvibe.listing.core.domain.exception.PhotoDetailsException;
 import vn.sunvibe.listing.core.domain.exception.PhotoUploadKeyTakenException;
 import vn.sunvibe.listing.core.domain.exception.RevisionStateException;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 
 import java.time.Instant;
 
@@ -81,7 +82,9 @@ public interface ListingPhotoCommandUseCase {
     /**
      * After a commit that did not answer: whether the photo holds this object, so that the object must stay. When it does
      * not, or the listing or the photo is gone, the object may go; a claim this upload still has is given back. It asks
-     * what the row holds and not who may, so it is nobody's command and refuses nothing (E06-S12 spec 5.5).
+     * what the row holds and not who may, so it is nobody's command (E06-S12 spec 5.5).
+     *
+     * @throws ChangeInProgressException when a lock was not free in time: nothing is known then, and the object stays
      */
     boolean settleContentClaim(String listingId, String photoId, String token, String quarantineKey);
 

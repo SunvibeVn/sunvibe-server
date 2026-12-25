@@ -137,8 +137,8 @@ public class ListingPhotoContentService implements ListingPhotoContentUseCase {
         try {
             kept = commands.settleContentClaim(listingId, claim.photoId(), claim.token(), key);
         } catch (ChangeInProgressException e) {
-            // the listing is still held: the claim ends without its row, so that the same request may be sent again
-            log.warn("The upload of listing photo {} could not be settled, its listing is held", claim.photoId());
+            // a lock is still held: the claim ends without its row, so that the same request may be sent again
+            log.warn("The upload of listing photo {} could not be settled in time", claim.photoId());
             release(claim);
             return;
         } catch (RuntimeException e) {

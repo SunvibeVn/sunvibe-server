@@ -25,6 +25,16 @@ public interface LockWaitPort {
      */
     void boundWait();
 
+    /**
+     * For a command that must not give way to others and takes a single lock: from here on a wait for a lock lasts until
+     * the time of the transaction is over, and no longer. It goes before that lock.
+     *
+     * @throws IllegalStateException without an active transaction
+     */
+    default void waitToTheBound() {
+        boundWait();
+    }
+
     /** Whether the transaction failed because a lock was not free in time; a deadlock is not that. */
     boolean isWaitEnded(RuntimeException failure);
 
