@@ -24,6 +24,7 @@ import vn.sunvibe.survey.core.application.query.common.LeadState;
 import vn.sunvibe.survey.core.application.query.appointment.OverlapView;
 import vn.sunvibe.survey.core.application.query.appointment.SurveyCommandResult;
 import vn.sunvibe.survey.core.application.shared.appointment.SurveyBlockAssembler;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
 import vn.sunvibe.survey.core.application.shared.common.SurveyRecordReader.CycleRecord;
 import vn.sunvibe.survey.core.application.shared.common.SurveyRecordReader;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
@@ -67,6 +68,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * Use Case Implementation - SurveyAppointmentCommandService
@@ -95,6 +97,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
     private final SurveyorDirectoryPort directory;
     private final SurveyBlockAssembler assembler;
     private final SurveyRecordReader records;
+    private final SurveyCommandLimiter limiter;
     private final CommandTransaction transaction;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
@@ -103,7 +106,8 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
                                            SurveyResumptionDomainRepository resumptions,
                                            SurveyAccessLogDomainRepository accessLogs, SurveyLeadPort leads,
                                            SurveyorDirectoryPort directory, SurveyBlockAssembler assembler,
-                                           SurveyRecordReader records, CommandTransaction transaction,
+                                           SurveyRecordReader records, SurveyCommandLimiter limiter,
+                                           CommandTransaction transaction,
                                            @Qualifier("Ulid") IdGenerator<String> ulids,
                                            @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.appointments = appointments;
@@ -113,6 +117,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
         this.directory = directory;
         this.assembler = assembler;
         this.records = records;
+        this.limiter = limiter;
         this.transaction = transaction;
         this.ulids = ulids;
         this.snowflakes = snowflakes;
@@ -125,7 +130,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
      */
     @Override
     public SurveyCommandResult book(SurveyViewer viewer, BookAppointmentCommand command) {
-        return transaction.run("survey booking", () -> bookInTransaction(viewer, command));
+        return pressed(viewer, "survey booking", () -> bookInTransaction(viewer, command));
     }
 
     private SurveyCommandResult bookInTransaction(SurveyViewer viewer, BookAppointmentCommand command) {
@@ -175,7 +180,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
     /** survey-schedule US-2 AC-1: a full new set of values with a reason; a change of time lists overlaps again. */
     @Override
     public SurveyCommandResult change(SurveyViewer viewer, ChangeAppointmentCommand command) {
-        return transaction.run("survey change", () -> changeInTransaction(viewer, command));
+        return pressed(viewer, "survey change", () -> changeInTransaction(viewer, command));
     }
 
     private SurveyCommandResult changeInTransaction(SurveyViewer viewer, ChangeAppointmentCommand command) {
@@ -202,7 +207,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
      */
     @Override
     public SurveyCommandResult setConfirmation(SurveyViewer viewer, ConfirmationCommand command) {
-        return transaction.run("survey confirmation", () -> setConfirmationInTransaction(viewer, command));
+        return pressed(viewer, "survey confirmation", () -> setConfirmationInTransaction(viewer, command));
     }
 
     private SurveyCommandResult setConfirmationInTransaction(SurveyViewer viewer, ConfirmationCommand command) {
@@ -232,7 +237,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
      */
     @Override
     public SurveyCommandResult cancel(SurveyViewer viewer, CancelAppointmentCommand command) {
-        return transaction.run("survey cancellation", () -> cancelInTransaction(viewer, command));
+        return pressed(viewer, "survey cancellation", () -> cancelInTransaction(viewer, command));
     }
 
     private SurveyCommandResult cancelInTransaction(SurveyViewer viewer, CancelAppointmentCommand command) {
@@ -256,7 +261,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
      */
     @Override
     public SurveyCommandResult recordVisit(SurveyViewer viewer, RecordVisitCommand command) {
-        return transaction.run("survey visit record", () -> recordVisitInTransaction(viewer, command));
+        return pressed(viewer, "survey visit record", () -> recordVisitInTransaction(viewer, command));
     }
 
     private SurveyCommandResult recordVisitInTransaction(SurveyViewer viewer, RecordVisitCommand command) {
@@ -300,7 +305,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
      */
     @Override
     public SurveyCommandResult resume(SurveyViewer viewer, ResumeSurveyCommand command) {
-        return transaction.run("survey resumption", () -> resumeInTransaction(viewer, command));
+        return pressed(viewer, "survey resumption", () -> resumeInTransaction(viewer, command));
     }
 
     private SurveyCommandResult resumeInTransaction(SurveyViewer viewer, ResumeSurveyCommand command) {
@@ -422,6 +427,11 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
         }
         return SurveyBlockAssembler.overlapViews(overlapping,
                 leads.cards(viewer, overlapping.stream().map(SurveyAppointment::getLeadId).distinct().toList()));
+    }
+
+    /** A command within the limit of its user, in a transaction with bounds. */
+    private SurveyCommandResult pressed(SurveyViewer viewer, String name, Supplier<SurveyCommandResult> command) {
+        return limiter.run(viewer.userId(), () -> transaction.run(name, command));
     }
 
     /**

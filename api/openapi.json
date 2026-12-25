@@ -12177,6 +12177,25 @@
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -12393,6 +12412,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -12892,6 +12930,25 @@
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -13021,6 +13078,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the surveyor can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -13152,6 +13228,25 @@
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -13282,6 +13377,25 @@
             },
             "description" : "SURVEYOR_INELIGIBLE: the surveyor can no longer take leads"
           },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -13411,6 +13525,25 @@
               }
             },
             "description" : "PERFORMER_MISMATCH (field performedByUserId): that person did not hold the appointment then; SURVEYOR_INELIGIBLE (field performedByUserId): an own record by someone who can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -13929,6 +14062,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -14593,7 +14745,7 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED (field budget): only a repeat, which changes nothing and counts in the hourly list budget",
+            "description" : "RATE_LIMITED: without an entry, too many commands of this caller at the same time (nothing was stored, send the same request again); field budget, only a repeat, which changes nothing and counts in the hourly list budget",
             "headers" : {
               "Retry-After" : {
                 "description" : "Seconds to wait",
@@ -14854,6 +15006,25 @@
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
           },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -14983,6 +15154,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -15244,6 +15434,25 @@
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
           },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -15373,6 +15582,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take leads"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -16025,6 +16253,25 @@
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
           },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -16134,6 +16381,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 16 KiB"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -16264,6 +16530,25 @@
               }
             },
             "description" : "SURVEYOR_INELIGIBLE: the assignee can no longer take the lead"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many commands of this caller at the same time; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {

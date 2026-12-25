@@ -54,6 +54,9 @@ app:
     owner-online-answers:
       enabled: true
   survey:
+    command:
+      # The API tests send many commands at once; SurveyCommandLockWaitApiPostgresTest sets a limit of its own
+      in-progress: 100000
     checklist:
       # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
       saves-per-minute: 100000

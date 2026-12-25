@@ -124,6 +124,11 @@ public class SurveyChecklistReviewController {
                     + "media.serving, and for PASSED hazards, evidence.rejected, evidence.unavailable, appointment, "
                     + "evidence.coverage)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
@@ -166,6 +171,11 @@ public class SurveyChecklistReviewController {
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION (field expectedVersion); "
                     + "SURVEY_NOT_ALLOWED (field checklist): the revision is not the current PASSED of the lead's "
                     + "cycle; INVALID_STATE_TRANSITION (field status): the lead is neither QUALIFIED nor ON_HOLD",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many commands of this caller "
+                    + "at the same time; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",

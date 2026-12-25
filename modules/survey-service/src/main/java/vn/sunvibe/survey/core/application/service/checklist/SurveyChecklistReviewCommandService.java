@@ -8,6 +8,7 @@ import vn.sunvibe.survey.core.application.command.checklist.SubmitChecklistComma
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistDecideResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistRevisionResult;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistSubmitResult;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
 import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 import vn.sunvibe.survey.core.application.usecase.checklist.SurveyChecklistReviewCommandUseCase;
 
@@ -24,20 +25,24 @@ public class SurveyChecklistReviewCommandService implements SurveyChecklistRevie
     private final ChecklistSubmitter submitter;
     private final ChecklistRevisionStarter revisionStarter;
     private final ChecklistDecider decider;
+    private final SurveyCommandLimiter limiter;
     private final CommandTransaction transaction;
 
     public SurveyChecklistReviewCommandService(ChecklistSubmitter submitter, ChecklistRevisionStarter revisionStarter,
-                                               ChecklistDecider decider, CommandTransaction transaction) {
+                                               ChecklistDecider decider, SurveyCommandLimiter limiter,
+                                               CommandTransaction transaction) {
         this.submitter = submitter;
         this.revisionStarter = revisionStarter;
         this.decider = decider;
+        this.limiter = limiter;
         this.transaction = transaction;
     }
 
     /** Submits a revision in one transaction; {@link ChecklistSubmitter#submit} holds the check order. */
     @Override
     public ChecklistSubmitResult submit(SurveyViewer viewer, SubmitChecklistCommand command) {
-        return transaction.run("checklist submission", () -> submitter.submit(viewer, command));
+        return limiter.run(viewer.userId(),
+                () -> transaction.run("checklist submission", () -> submitter.submit(viewer, command)));
     }
 
     /**
@@ -46,12 +51,13 @@ public class SurveyChecklistReviewCommandService implements SurveyChecklistRevie
      */
     @Override
     public ChecklistDecideResult decide(SurveyViewer viewer, DecideChecklistCommand command) {
-        return decider.decide(viewer, command);
+        return limiter.run(viewer.userId(), () -> decider.decide(viewer, command));
     }
 
     /** Starts the next revision in one transaction; {@link ChecklistRevisionStarter#startRevision} holds the order. */
     @Override
     public ChecklistRevisionResult startRevision(SurveyViewer viewer, StartRevisionCommand command) {
-        return transaction.run("checklist revision", () -> revisionStarter.startRevision(viewer, command));
+        return limiter.run(viewer.userId(),
+                () -> transaction.run("checklist revision", () -> revisionStarter.startRevision(viewer, command)));
     }
 }

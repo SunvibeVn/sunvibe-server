@@ -108,11 +108,14 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
             write(target, claim, spooled);
         }
         try {
-            return commands.commitContent(viewer, viewerCanHold, target, claim, headers.length());
-        } catch (RuntimeException refused) {
-            deleteQuietly(target, claim.receiveKey());
+            // Without a certain refusal the file stays: a stored photo needs it, and the orphan sweep deletes one that no
+            // photo names (survey-media spec A-17)
+            return commands.commitContent(viewer, viewerCanHold, target, claim, headers.length(),
+                    () -> deleteQuietly(target, claim.receiveKey()));
+        } catch (RuntimeException failed) {
+            // Changes nothing on a photo that is stored: it no longer has this token
             commands.releaseContentClaim(target, claim.token());
-            throw refused;
+            throw failed;
         }
     }
 
