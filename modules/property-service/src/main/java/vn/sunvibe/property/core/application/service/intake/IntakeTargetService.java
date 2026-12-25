@@ -2,7 +2,6 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
@@ -17,6 +16,7 @@ import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.model.intake.SpaceUnitMapping;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.util.List;
@@ -32,6 +32,7 @@ public class IntakeTargetService implements IntakeTargetUseCase {
     private static final String MODE_FIELD = "mode";
     private static final String CANONICAL_FIELD = "canonicalSpaceId";
 
+    private final CommandTransaction commands;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
@@ -40,8 +41,11 @@ public class IntakeTargetService implements IntakeTargetUseCase {
     private final InventoryIntakeDomainRepository intakes;
 
     @Override
-    @Transactional
     public IntakeBlockView target(String leadId, IntakeActor actor, TargetCommand command, Long expectedVersion) {
+        return commands.run("target choice", () -> targetLocked(leadId, actor, command, expectedVersion));
+    }
+
+    private IntakeBlockView targetLocked(String leadId, IntakeActor actor, TargetCommand command, Long expectedVersion) {
         TargetMode mode = mode(command);
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);

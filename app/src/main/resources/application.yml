@@ -118,7 +118,7 @@ app:
   command:
     # How long each wait of a command for a lock may last (SV-452, SV-461, SV-472), 100 ms to 30 s; then nothing is
     # stored, and the answer is 503 (429 for a checklist save). The commands of the leads, the territories, the public
-    # form, the surveys and the brokerage agreements have it
+    # form, the surveys, the inventory intake, the direct create of a property and the brokerage agreements have it
     lock-wait: 3s
     # How long the transaction may last, in whole seconds, not shorter than lock-wait and at most 60 s; then the same
     # answer. Rounding may end it up to a second earlier. The web app waits 15 s for an answer

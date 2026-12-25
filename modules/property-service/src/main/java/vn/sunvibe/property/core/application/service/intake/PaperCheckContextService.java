@@ -23,6 +23,7 @@ import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.util.List;
@@ -41,6 +42,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     private static final String READ = "PAPER_CHECK_READ";
 
     private final TransactionTemplate transaction;
+    private final CommandTransaction commands;
     private final IntakeLeadPort leads;
     private final IntakeEvaluator evaluator;
     private final OwnerPathChecks ownerPaths;
@@ -132,8 +134,10 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
             return;
         }
         try {
-            transaction.executeWithoutResult(
-                    status -> attempts.logDenial(actor.userId(), leadId, evidenceOrNull, IntakeCommandSupport.now()));
+            commands.run(LandlordAttemptChecks.LOG_ROW, () -> {
+                attempts.logDenial(actor.userId(), leadId, evidenceOrNull, IntakeCommandSupport.now());
+                return null;
+            });
         } catch (RuntimeException e) {
             log.warn("The access log row {} was not stored: {}", LandlordAttemptChecks.CHECK_DENIED, e.getClass().getSimpleName());
         }

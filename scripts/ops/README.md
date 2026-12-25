@@ -1661,18 +1661,17 @@ value or hash in the logs of the API and of PostgreSQL. One line per step; every
 
 ## 16. A 503 of a command that is no fault (SV-461, SV-472)
 
-A command of a survey, of an owner lead or of a territory, or the public owner form, that waits longer than
-`app.command.lock-wait` for one lock, or takes longer than `app.command.bound` in all, stores nothing
-and answers 503 with `Retry-After: 2`: `CHANGE_IN_PROGRESS`, or `MEDIA_SERVER_BUSY` for a photo upload. A checklist
+A command of a survey, of an owner lead, of a territory or of the inventory intake (the owner's confirmations included),
+the public owner form, the direct create of a property or a brokerage agreement, that waits longer than `app.command.lock-wait` for one lock, or
+takes longer than `app.command.bound` in all, stores nothing and answers 503 with `Retry-After: 2`: `CHANGE_IN_PROGRESS`, or `MEDIA_SERVER_BUSY` for a photo upload. A checklist
 save answers 429 instead. The log has a WARN line for each, without a stack trace,
 beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
 `A photo claim release was refused` after a photo upload means that the photo takes its file again only after the next sweep
-that finds it older than 15 minutes.
+that finds it older than 15 minutes. `A landlord log row was refused` follows a refusal that went out as usual; only its row
+in `inventory_access_logs` is missing.
 A single line means that two people changed the same lead at once. Many lines, or lines for many minutes, mean that a
 transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_start`, `state`, `wait_event_type`).
-
-The commands of a brokerage agreement have the same limits, the same answer and the same line in the log.
 
 A person has at most `app.survey.command.in-progress` of the survey commands in progress at the same time (SV-473); the next
 one answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:

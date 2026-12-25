@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.presentation.controller.intake;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -89,7 +90,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Choose the parts an intake takes; a change voids the request, proof, target and availability")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or INTAKE_SELECTION_INVALID",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST or INTAKE_SELECTION_INVALID",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -99,6 +100,10 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409",
                     description = "INTAKE_GATE_FAILED, INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView select(@PathVariable("leadId") String leadId, @Valid @RequestBody SelectionRequest request) {
@@ -109,7 +114,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Ask an account to confirm; the answer is the same whether the address matched or not")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The request and its code, which shows only here"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on ownerEmail",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on ownerEmail, or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -121,6 +126,10 @@ public class StaffInventoryIntakeController {
                     description = "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "OWNER_REQUEST_LIMIT, or too many requests from this address",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerRequestUseCase.IssuedRequest requestOwner(@PathVariable("leadId") String leadId,
@@ -157,7 +166,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Choose a new property, or a link to one the confirmed owner holds")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or LINK_MAPPING_INVALID",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST or LINK_MAPPING_INVALID",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -168,6 +177,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "409", description = "OWNER_PROOF_REQUIRED, CANONICAL_UNRECONCILED, "
                     + "INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
                     + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView target(@PathVariable("leadId") String leadId, @Valid @RequestBody IntakeRequests.Target request) {
@@ -182,7 +195,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "What the owner said about each selected space, on the day of the contact")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -193,6 +206,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "409",
                     description = "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
                             + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView availability(@PathVariable("leadId") String leadId,
@@ -226,8 +243,8 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Write the result, all or nothing; a repeat with the same hash answers the stored result")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The result"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or LINK_MAPPING_INVALID; on paper also"
-                    + " LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST or LINK_MAPPING_INVALID; on"
+                    + " paper also LANDLORD_CONTACT_NOT_ACCEPTED: the landlord's phone is not accepted, and nothing of the result is written",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -239,6 +256,10 @@ public class StaffInventoryIntakeController {
                     + "AVAILABILITY_NOT_CONFIRMED, INTAKE_PREVIEW_STALE, INTAKE_DUPLICATE_CHECK, INTAKE_ALREADY_COMPLETED, "
                     + "INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, CANONICAL_UNRECONCILED, INTAKE_SOURCE_INVALID or "
                     + "CONCURRENT_MODIFICATION" + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeCompletionUseCase.CompletionResult complete(@PathVariable("leadId") String leadId,
@@ -250,6 +271,8 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Let a new checked proof of the owner take over a result")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
+            @ApiResponse(responseCode = "400", description = "MALFORMED_REQUEST",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "INTAKE_NOT_ASSIGNEE",
@@ -258,6 +281,10 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, "
                     + "INTAKE_DISPUTED or CONCURRENT_MODIFICATION" + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView restore(@PathVariable("leadId") String leadId, @RequestBody IntakeRequests.Restoration request) {
@@ -287,7 +314,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Open a phrase for 10 minutes; a new start replaces it")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The phrase, which shows only here"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -296,6 +323,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerCheckUseCase.StartedCheck startOwnerCheck(@PathVariable("leadId") String leadId,
@@ -308,7 +339,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Refuse the proof after reaching a stranger; an open row goes back to DRAFT")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -317,6 +348,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView refuseOwner(@PathVariable("leadId") String leadId,
@@ -329,7 +364,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Restrict the whole lead, or one unit of a result of the lead")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -338,6 +373,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead or the unit does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView suspend(@PathVariable("leadId") String leadId,
@@ -350,7 +389,7 @@ public class StaffInventoryIntakeController {
     @Operation(summary = "Release a suspension of this lead")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The block"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -359,6 +398,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead or the suspension does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView release(@PathVariable("leadId") String leadId, @PathVariable("id") String id,

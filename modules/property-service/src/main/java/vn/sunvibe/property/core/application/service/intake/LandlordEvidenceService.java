@@ -3,8 +3,6 @@ package vn.sunvibe.property.core.application.service.intake;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.TransactionStatus;
-import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
@@ -30,6 +28,7 @@ import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -40,6 +39,7 @@ import java.util.Set;
  * Use Case Implementation - evidence on paper as the assignee records it (property-create paper-owner spec 4.4, 4.5, 6). No
  * surrounding transaction on purpose: the attempt is committed before anything about the number is asked; the command follows
  * in a second one; and a refusal about the number leaves its log row in a third, after the command has rolled back.
+ * Each of them has the limits of a command for itself, so a recording that has to begin again may take longer than one command.
  */
 @Slf4j
 @Service
@@ -52,7 +52,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
     private static final LocalDate EARLIEST_DOCUMENT = LocalDate.of(1900, 1, 1);
     private static final int ATTEMPTS = 2;
 
-    private final TransactionTemplate transaction;
+    private final CommandTransaction commands;
     private final IntakeCommandSupport support;
     private final OwnerPathChecks ownerPaths;
     private final LandlordAttemptChecks attempts;
@@ -70,7 +70,10 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
     @Override
     public IntakeBlockView record(String leadId, IntakeActor actor, LandlordEvidenceCommand command) {
         Typed typed = typed(command);
-        transaction.executeWithoutResult(status -> countAttempt(leadId, actor));
+        commands.run("landlord attempt", () -> {
+            countAttempt(leadId, actor);
+            return null;
+        });
         Outcome outcome = recordedOrRefused(leadId, actor, typed);
         if (outcome.refusalOrNull() == null) {
             return outcome.blockOrNull();
@@ -101,7 +104,9 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
     private Outcome recordedOrRefused(String leadId, IntakeActor actor, Typed typed) {
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
             try {
-                return transaction.execute(status -> recordLocked(leadId, actor, typed, status));
+                return commands.run("landlord record", () -> recordLocked(leadId, actor, typed));
+            } catch (RecordingRefusedException e) {
+                return e.outcome;
             } catch (LandlordRecordMovedException | LandlordPhoneTakenException e) {
                 // Its transaction is rolled back
             }
@@ -109,7 +114,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
     }
 
-    private Outcome recordLocked(String leadId, IntakeActor actor, Typed typed, TransactionStatus status) {
+    private Outcome recordLocked(String leadId, IntakeActor actor, Typed typed) {
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         support.requireAssignee(lead, actor);
@@ -120,9 +125,8 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         support.requireVersion(state, typed.expectedVersion());
         // A phone the port leaves out counts as a staff phone (BR-24)
         if (!Boolean.FALSE.equals(staffContacts.standings(Set.of(typed.phone())).get(typed.phone()))) {
-            status.setRollbackOnly();
-            return Outcome.refused(new IntakeRefusedException(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, List.of(PHONE_FIELD)),
-                    state, null);
+            throw new RecordingRefusedException(Outcome.refused(
+                    new IntakeRefusedException(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, List.of(PHONE_FIELD)), state, null));
         }
         if (!locks.tryNumber(typed.phone())) {
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
@@ -134,8 +138,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
             party = records.findOrCreate(state.currentOrNull().getId(), leadId, typed.fullName(), typed.phone(), actor.userId(),
                     ofResult, before, now);
         } catch (IntakeRefusedException e) {
-            status.setRollbackOnly();
-            return Outcome.refused(e, state, ofResult);
+            throw new RecordingRefusedException(Outcome.refused(e, state, ofResult));
         }
         store(state, typed, party, actor, now);
         records.discardUnused(before, leadId, actor.userId(), now);
@@ -176,10 +179,24 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         String action = outcome.refusalOrNull().error() == IntakeError.LANDLORD_NOT_OF_RESULT ? "LANDLORD_NOT_OF_RESULT"
                 : "LANDLORD_PHONE_REFUSED";
         try {
-            transaction.executeWithoutResult(status -> trail.recordLandlordAccess(actor.userId(), leadId, outcome.intakeIdOrNull(),
-                    outcome.partyIdOrNull(), action, IntakeCommandSupport.now()));
+            commands.run(LandlordAttemptChecks.LOG_ROW, () -> {
+                trail.recordLandlordAccess(actor.userId(), leadId, outcome.intakeIdOrNull(), outcome.partyIdOrNull(), action,
+                        IntakeCommandSupport.now());
+                return null;
+            });
         } catch (RuntimeException e) {
             log.warn("The access log row {} was not stored: {}", action, e.getClass().getSimpleName());
+        }
+    }
+
+    /** Carries a refusal that leaves a log row out of its transaction, which it rolls back; it reaches nobody else. */
+    private static final class RecordingRefusedException extends RuntimeException {
+
+        private final transient Outcome outcome;
+
+        private RecordingRefusedException(Outcome outcome) {
+            super(null, null, false, false);
+            this.outcome = outcome;
         }
     }
 

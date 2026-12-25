@@ -322,7 +322,7 @@ class SurveyOpenApiTest {
 
 	/**
 	 * A pressed command that another change holds up says when to send it again (SV-461), and so do those of the leads
-	 * (SV-472); so does a survey command too many at the same time (SV-473); a save answers 429.
+	 * and of the inventory intake (SV-472); so does a survey command too many at the same time (SV-473); a save answers 429.
 	 */
 	@Test
 	void openApi_pressedCommands_documentTheChangeInProgress() {
@@ -379,7 +379,28 @@ class SurveyOpenApiTest {
 				"post survey-checklists/{checklistId}/media/{mediaId}/deselection",
 				"post survey-media/{mediaId}/removal",
 				"post survey-media/{mediaId}/hold",
-				"post survey-media/{mediaId}/hold-release")), documented);
+				"post survey-media/{mediaId}/hold-release",
+				"put owner-leads/{leadId}/inventory-intake/selection",
+				"post owner-leads/{leadId}/inventory-intake/owner-confirmation",
+				"put owner-leads/{leadId}/inventory-intake/target",
+				"put owner-leads/{leadId}/inventory-intake/availability",
+				"post owner-leads/{leadId}/inventory-intake/completion",
+				"post owner-leads/{leadId}/inventory-intake/restoration",
+				"post owner-leads/{leadId}/inventory-intake/owner-check/start",
+				"post owner-leads/{leadId}/inventory-intake/owner-check/refusal",
+				"post owner-leads/{leadId}/inventory-intake/suspensions",
+				"post owner-leads/{leadId}/inventory-intake/suspensions/{id}/release",
+				"put owner-leads/{leadId}/inventory-intake/landlord-evidence",
+				"post owner-leads/{leadId}/inventory-intake/paper-check",
+				"post owner-leads/{leadId}/inventory-intake/paper-check/refusal",
+				"post owner-leads/{leadId}/inventory-intake/paper-check/cancellation",
+				"post inventory-cases/{caseId}/decision",
+				"post me/property-confirmations/{id}/details",
+				"post me/property-confirmations/{id}/confirm",
+				"post me/property-confirmations/{id}/decline",
+				"post me/property-confirmations/{id}/check",
+				"post me/property-confirmations/{id}/withdrawal",
+				"post properties")), documented);
 	}
 
 	@Test

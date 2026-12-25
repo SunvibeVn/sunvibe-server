@@ -2,7 +2,6 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
@@ -19,6 +18,7 @@ import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.util.HashSet;
@@ -41,6 +41,7 @@ public class IntakeSelectionService implements IntakeSelectionUseCase {
 
     private static final int MAX_PARTS = 50;
 
+    private final CommandTransaction commands;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
@@ -50,8 +51,11 @@ public class IntakeSelectionService implements IntakeSelectionUseCase {
     private final IdGenerator<String> ulidGenerator;
 
     @Override
-    @Transactional
     public IntakeBlockView select(String leadId, IntakeActor actor, List<String> spaceIds, Long expectedVersion) {
+        return commands.run("space selection", () -> selectLocked(leadId, actor, spaceIds, expectedVersion));
+    }
+
+    private IntakeBlockView selectLocked(String leadId, IntakeActor actor, List<String> spaceIds, Long expectedVersion) {
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         support.requireAssignee(lead, actor);
