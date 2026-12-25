@@ -27,6 +27,7 @@ import vn.sunvibe.property.core.domain.repository.UnitDomainRepository;
 import vn.sunvibe.property.core.testsupport.InMemoryPropertyDomainRepository;
 import vn.sunvibe.property.core.testsupport.InMemoryPropertyOwnershipDomainRepository;
 import vn.sunvibe.property.core.testsupport.InMemoryUnitDomainRepository;
+import vn.sunvibe.property.core.testsupport.NoLockWaits;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -56,7 +57,7 @@ class PropertyCreateServiceOwnerTest {
             new InMemoryPropertyOwnershipDomainRepository();
     private final RecordingUserDirectory users = new RecordingUserDirectory(Set.of(OWNER_ID), true);
     private final PropertyCreateService service = new PropertyCreateService(
-            properties, new EmptyRuleCategories(), new EmptyAmenityTypes(), users, units, ownerships);
+            NoLockWaits.transaction(), new NoLockWaits(), properties, new EmptyRuleCategories(), new EmptyAmenityTypes(), users, units, ownerships);
 
     /** auth-roles BR-6, BR-8 */
     @Test
@@ -73,7 +74,8 @@ class PropertyCreateServiceOwnerTest {
      */
     @Test
     void execute_ownerIneligibleAtGrantTime_throwsOwnerNotFound() {
-        PropertyCreateService racing = new PropertyCreateService(properties, new EmptyRuleCategories(),
+        PropertyCreateService racing = new PropertyCreateService(NoLockWaits.transaction(),
+                new NoLockWaits(), properties, new EmptyRuleCategories(),
                 new EmptyAmenityTypes(), new RecordingUserDirectory(Set.of(OWNER_ID), false), units, ownerships);
 
         assertThrows(PropertyOwnerNotFoundException.class, () -> racing.execute(command(OWNER_ID)));
@@ -189,7 +191,8 @@ class PropertyCreateServiceOwnerTest {
         UnitDomainRepository failingUnits = unit -> {
             throw new RuntimeException("unit table unavailable");
         };
-        PropertyCreateService failing = new PropertyCreateService(properties, new EmptyRuleCategories(),
+        PropertyCreateService failing = new PropertyCreateService(NoLockWaits.transaction(),
+                new NoLockWaits(), properties, new EmptyRuleCategories(),
                 new EmptyAmenityTypes(), users, failingUnits, ownerships);
 
         assertThrows(PropertyServiceException.class, () -> failing.execute(command(OWNER_ID)));
@@ -204,7 +207,8 @@ class PropertyCreateServiceOwnerTest {
         UnitDomainRepository failingUnits = unit -> {
             throw cause;
         };
-        PropertyCreateService failing = new PropertyCreateService(properties, new EmptyRuleCategories(),
+        PropertyCreateService failing = new PropertyCreateService(NoLockWaits.transaction(),
+                new NoLockWaits(), properties, new EmptyRuleCategories(),
                 new EmptyAmenityTypes(), users, failingUnits, ownerships);
 
         PropertyServiceException error = assertThrows(PropertyServiceException.class,

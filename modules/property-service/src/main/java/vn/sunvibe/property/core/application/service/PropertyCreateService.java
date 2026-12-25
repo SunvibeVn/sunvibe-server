@@ -4,7 +4,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import vn.sunvibe.property.core.application.command.PropertyCreateCommand;
 import vn.sunvibe.property.core.domain.exception.PropertyAlreadyExistsException;
@@ -36,19 +35,23 @@ import vn.sunvibe.property.core.domain.repository.PropertyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
 import vn.sunvibe.property.core.domain.repository.RuleCategoryDomainRepository;
 import vn.sunvibe.property.core.domain.repository.UnitDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @Service
-@Transactional
 @Slf4j
 @RequiredArgsConstructor
 public class PropertyCreateService implements PropertyCreateUseCase {
 
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
     private final PropertyDomainRepository propertyDomainRepository;
     private final RuleCategoryDomainRepository ruleCategoryDomainRepository;
     private final AmenityTypeDomainRepository amenityTypeDomainRepository;
@@ -61,7 +64,11 @@ public class PropertyCreateService implements PropertyCreateUseCase {
         if (command == null || !command.isValid()) {
             throw new PropertyServiceException("Command is null or missing required fields");
         }
+        return commands.run("property creation", () -> create(command));
+    }
 
+    private PropertyId create(PropertyCreateCommand command) {
+        long begun = System.nanoTime();
         try {
             String ownerId = checkedOwner(command.ownerId());
 
@@ -124,6 +131,10 @@ public class PropertyCreateService implements PropertyCreateUseCase {
             log.warn("Validation error: {}", e.getClass().getSimpleName());
             throw e;
         } catch (Exception e) {
+            if (e instanceof RuntimeException failure && outOfTime(failure, begun)) {
+                // Not an unexpected error: the transaction answers it, and logs it without the request
+                throw failure;
+            }
             // The use case boundary: anything unexpected becomes one error. One that may quote the request goes no
             // further: when the rollback fails too, Spring logs the thrown error with all its causes
             if (ApiErrorSupport.anyInChain(e, PropertyCreateService::quotesRequestData)) {
@@ -135,6 +146,11 @@ public class PropertyCreateService implements PropertyCreateUseCase {
                     CorrelationId.current(), e);
             throw new PropertyServiceException("Failed to create property", e);
         }
+    }
+
+    private boolean outOfTime(RuntimeException failure, long begun) {
+        return lockWaits.isWaitEnded(failure)
+                || lockWaits.isBoundReached(failure, Duration.ofNanos(System.nanoTime() - begun));
     }
 
     /**

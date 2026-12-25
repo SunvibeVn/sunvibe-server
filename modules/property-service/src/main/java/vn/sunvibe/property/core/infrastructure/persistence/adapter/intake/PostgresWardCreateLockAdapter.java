@@ -5,6 +5,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.property.core.application.shared.lock.WardCreateLockPort;
+import vn.sunvibe.property.core.infrastructure.persistence.support.ShortRowWait;
+
+import java.util.function.Supplier;
 
 /**
  * PostgreSQL implementation of {@link WardCreateLockPort}: a transaction-level advisory lock on (namespace, hash of the ward), so
@@ -18,9 +21,9 @@ public class PostgresWardCreateLockAdapter implements WardCreateLockPort {
     /** Keeps these locks apart from every other advisory lock of the database. */
     private static final int NAMESPACE = 2021;
     private static final String TRY_LOCK_SQL = "select pg_try_advisory_xact_lock(?, hashtext(?))";
-    private static final String BOUND_WAIT_SQL = "set local lock_timeout = '3s'";
 
     private final JdbcTemplate jdbcTemplate;
+    private final ShortRowWait rowWait;
 
     @Override
     public boolean tryLock(String wardCode) {
@@ -29,9 +32,9 @@ public class PostgresWardCreateLockAdapter implements WardCreateLockPort {
     }
 
     @Override
-    public void boundOwnerRowWait() {
+    public <T> T withinOwnerRowWait(Supplier<T> lock) {
         requireTransaction();
-        jdbcTemplate.execute(BOUND_WAIT_SQL);
+        return rowWait.within(lock);
     }
 
     private static void requireTransaction() {

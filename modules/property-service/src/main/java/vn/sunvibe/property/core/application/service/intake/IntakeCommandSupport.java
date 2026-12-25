@@ -25,6 +25,7 @@ import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepositor
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -45,6 +46,7 @@ public class IntakeCommandSupport {
 
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 
+    private final LockWaitPort lockWaits;
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
@@ -101,6 +103,7 @@ public class IntakeCommandSupport {
     public IntakeState lockedState(IntakeLead lead, Instant now) {
         for (InventoryIntake row : intakes.findByLeadId(lead.leadId())) {
             if (row.getStatus().isOpen() || row.getStatus() == IntakeStatus.COMPLETED) {
+                lockWaits.boundWait();
                 intakes.lockById(row.getId());
             }
         }

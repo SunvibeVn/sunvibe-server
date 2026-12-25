@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.presentation.controller.intake;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -75,6 +76,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "404", description = "No such request for this account",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerConfirmationDetails details(@PathVariable("id") String id,
@@ -101,6 +106,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "423", description = "ACCOUNT_LOCKED",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void confirm(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Confirm request) {
@@ -123,6 +132,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void decline(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Code request) {
@@ -145,6 +158,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void check(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Phrase request) {
@@ -169,6 +186,10 @@ public class MePropertyConfirmationController {
             @ApiResponse(responseCode = "423", description = "ACCOUNT_LOCKED",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "Too many requests",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public void withdraw(@PathVariable("id") String id, @Valid @RequestBody OwnerConfirmationRequests.Withdrawal request) {

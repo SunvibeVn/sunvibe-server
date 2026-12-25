@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.presentation.controller.intake;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -99,6 +100,10 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409",
                     description = "INTAKE_GATE_FAILED, INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView select(@PathVariable("leadId") String leadId, @Valid @RequestBody SelectionRequest request) {
@@ -121,6 +126,10 @@ public class StaffInventoryIntakeController {
                     description = "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "OWNER_REQUEST_LIMIT, or too many requests from this address",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerRequestUseCase.IssuedRequest requestOwner(@PathVariable("leadId") String leadId,
@@ -168,6 +177,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "409", description = "OWNER_PROOF_REQUIRED, CANONICAL_UNRECONCILED, "
                     + "INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
                     + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView target(@PathVariable("leadId") String leadId, @Valid @RequestBody IntakeRequests.Target request) {
@@ -193,6 +206,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "409",
                     description = "OWNER_PROOF_REQUIRED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION"
                             + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView availability(@PathVariable("leadId") String leadId,
@@ -239,6 +256,10 @@ public class StaffInventoryIntakeController {
                     + "AVAILABILITY_NOT_CONFIRMED, INTAKE_PREVIEW_STALE, INTAKE_DUPLICATE_CHECK, INTAKE_ALREADY_COMPLETED, "
                     + "INTAKE_CREATE_NOT_ALLOWED, INTAKE_DISPUTED, CANONICAL_UNRECONCILED, INTAKE_SOURCE_INVALID or "
                     + "CONCURRENT_MODIFICATION" + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeCompletionUseCase.CompletionResult complete(@PathVariable("leadId") String leadId,
@@ -258,6 +279,10 @@ public class StaffInventoryIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INTAKE_STATE, INTAKE_GATE_FAILED, OWNER_PROOF_REQUIRED, "
                     + "INTAKE_DISPUTED or CONCURRENT_MODIFICATION" + PAPER_PROOF,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView restore(@PathVariable("leadId") String leadId, @RequestBody IntakeRequests.Restoration request) {
@@ -296,6 +321,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public OwnerCheckUseCase.StartedCheck startOwnerCheck(@PathVariable("leadId") String leadId,
@@ -317,6 +346,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView refuseOwner(@PathVariable("leadId") String leadId,
@@ -338,6 +371,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead or the unit does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView suspend(@PathVariable("leadId") String leadId,
@@ -359,6 +396,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "404", description = "The lead or the suspension does not exist or is not visible",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "INTAKE_STATE or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public IntakeBlockView release(@PathVariable("leadId") String leadId, @PathVariable("id") String id,

@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.presentation.exception;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -20,6 +21,7 @@ import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.exception.ApiErrorSupport;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 
 import java.util.List;
 import java.util.regex.Pattern;
@@ -55,6 +57,13 @@ public class IntakeExceptionHandler {
     @ExceptionHandler({IntakeConflictException.class, ConcurrencyFailureException.class})
     public ResponseEntity<ErrorResponse<ValidationError>> handleConflict(Exception e) {
         return body(IntakeError.CONCURRENT_MODIFICATION);
+    }
+
+    @ExceptionHandler(ChangeInProgressException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(ChangeInProgressException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(ErrorCode.CHANGE_IN_PROGRESS, e.getMessage(), List.of()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

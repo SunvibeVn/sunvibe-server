@@ -26,6 +26,7 @@ import vn.sunvibe.property.core.presentation.converter.PropertyCreateResponseCon
 import vn.sunvibe.property.core.presentation.dto.request.PropertyCreateRequest;
 import vn.sunvibe.property.core.presentation.dto.response.PropertyCreateResponse;
 import vn.sunvibe.property.core.testsupport.InMemoryPropertyDomainRepository;
+import vn.sunvibe.property.core.testsupport.NoLockWaits;
 import vn.sunvibe.shared.security.AuthenticatedUser;
 
 import java.lang.reflect.Proxy;
@@ -87,7 +88,8 @@ class PropertyCreateLogTest {
     void service_refusedCode_logsNoTextOfTheClient() {
         PropertyCreateCommand command = new PropertyCreateRequestConverter().toCommand(request(),
                 "01CALLER000000000000000000");
-        PropertyCreateService service = new PropertyCreateService(null, null, null, anyOwner(), null, null);
+        PropertyCreateService service = new PropertyCreateService(NoLockWaits.transaction(), new NoLockWaits(),
+                null, null, null, anyOwner(), null, null);
 
         assertThrows(PropertyValidationException.class, () -> service.execute(command));
 
@@ -130,7 +132,8 @@ class PropertyCreateLogTest {
     /** Spring logs the thrown error when the rollback fails too, so its message says nothing the client sent. */
     @Test
     void service_takenCode_theErrorDoesNotQuoteTheCode() {
-        PropertyCreateService service = new PropertyCreateService(new InMemoryPropertyDomainRepository() {
+        PropertyCreateService service = new PropertyCreateService(NoLockWaits.transaction(), new NoLockWaits(),
+                new InMemoryPropertyDomainRepository() {
             @Override
             public boolean existsByCode(PropertyCode code) {
                 return true;
@@ -174,7 +177,8 @@ class PropertyCreateLogTest {
     }
 
     private static PropertyCreateService failingWith(RuntimeException failure) {
-        return new PropertyCreateService(new InMemoryPropertyDomainRepository() {
+        return new PropertyCreateService(NoLockWaits.transaction(), new NoLockWaits(),
+                new InMemoryPropertyDomainRepository() {
             @Override
             public void save(Property property) {
                 throw failure;

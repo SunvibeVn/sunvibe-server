@@ -29,6 +29,8 @@ import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepositor
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -58,7 +60,10 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     private final IntakeCommandSupport support;
     private final OwnerSnapshotCodec snapshots;
     private final IdGenerator<String> ulidGenerator;
+    /** Of the two reads; what changes something runs in a transaction of {@link #commands}. */
     private final TransactionTemplate transaction;
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
 
     @Override
     public List<OwnerConfirmationItem> list(String userId) {
@@ -106,7 +111,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         }
         requireCode(bound, code);
         requirePassword(userId, password);
-        transaction.executeWithoutResult(status -> confirmLocked(userId, bound));
+        run("confirmation", () -> confirmLocked(userId, bound));
     }
 
     private void confirmLocked(String userId, OwnerRequest bound) {
@@ -139,7 +144,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     public void decline(String userId, String requestId, String code) {
         OwnerRequest bound = bound(userId, requestId);
         requireCode(bound, code);
-        transaction.executeWithoutResult(status -> {
+        run("declined confirmation", () -> {
             Instant now = IntakeCommandSupport.now();
             OwnerRequest request = lock(bound).request();
             if (!request.isOpen(now)) {
@@ -159,7 +164,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
             throw notFound();
         }
         requirePassword(userId, password);
-        transaction.executeWithoutResult(status -> withdrawLocked(userId, bound));
+        run("withdrawn confirmation", () -> withdrawLocked(userId, bound));
     }
 
     private void withdrawLocked(String userId, OwnerRequest bound) {
@@ -168,7 +173,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         OwnerRequest request = locked.request();
         InventoryIntake row = locked.row();
         OwnerProof proof = liveProof(evaluator.read(locked.lead(), now), request)
-                .flatMap(found -> proofs.lockById(found.getId())).orElseThrow(OwnerConfirmationService::notFound);
+                .flatMap(found -> lockProof(found.getId())).orElseThrow(OwnerConfirmationService::notFound);
 
         proof.withdraw(now);
         proofs.save(proof);
@@ -200,16 +205,16 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         OwnerProof scalar = proofs.findByRequestId(requestId).filter(OwnerProof::inForce)
                 .filter(proof -> proof.phraseOpen(IntakeCommandSupport.now())).orElseThrow(OwnerConfirmationService::invalid);
         if (!IntakeCodes.matches(scalar.getId(), phrase, scalar.getPhraseHash())) {
-            transaction.executeWithoutResult(status -> proofs.countWrongPhrase(scalar.getId(), OwnerProof.MAX_WRONG_PHRASES));
+            run("wrong phrase", () -> proofs.countWrongPhrase(scalar.getId(), OwnerProof.MAX_WRONG_PHRASES));
             throw invalid();
         }
-        transaction.executeWithoutResult(status -> phraseLocked(bound, scalar));
+        run("phrase entry", () -> phraseLocked(bound, scalar));
     }
 
     private void phraseLocked(OwnerRequest bound, OwnerProof scalar) {
         Instant now = IntakeCommandSupport.now();
         Locked locked = lock(bound);
-        OwnerProof proof = proofs.lockById(scalar.getId()).orElseThrow(OwnerConfirmationService::invalid);
+        OwnerProof proof = lockProof(scalar.getId()).orElseThrow(OwnerConfirmationService::invalid);
         boolean samePhrase = proof.phraseOpen(now) && scalar.getPhraseHash().equals(proof.getPhraseHash());
         if (!samePhrase || liveProof(evaluator.read(locked.lead(), now), locked.request()).isEmpty()) {
             throw invalid();
@@ -237,7 +242,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
             throw invalid();
         }
         if (!IntakeCodes.matches(request.getId(), code, request.getCodeHash())) {
-            transaction.executeWithoutResult(status -> requests.countWrongCode(request.getId(), OwnerRequest.MAX_WRONG_CODES, now));
+            run("wrong code", () -> requests.countWrongCode(request.getId(), OwnerRequest.MAX_WRONG_CODES, now));
             throw invalid();
         }
     }
@@ -289,9 +294,23 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     /** property-create intake spec 5.3: lead, intake, request, each read again after its lock. */
     private Locked lock(OwnerRequest bound) {
         IntakeLead lead = leads.lockForShare(leadIdOf(bound)).orElseThrow(OwnerConfirmationService::notFound);
+        lockWaits.boundWait();
         InventoryIntake row = intakes.lockById(bound.getIntakeId()).orElseThrow(OwnerConfirmationService::notFound);
+        lockWaits.boundWait();
         OwnerRequest request = requests.lockById(bound.getId()).orElseThrow(OwnerConfirmationService::notFound);
         return new Locked(lead, row, request);
+    }
+
+    private Optional<OwnerProof> lockProof(String proofId) {
+        lockWaits.boundWait();
+        return proofs.lockById(proofId);
+    }
+
+    private void run(String command, Runnable work) {
+        commands.run(command, () -> {
+            work.run();
+            return null;
+        });
     }
 
     private static IntakeRefusedException invalid() {

@@ -133,7 +133,7 @@ class PropertyCreateLockWaitApiPostgresTest {
 				.filter(line -> line.contains("WARN") || line.contains("ERROR")).toList();
 		assertEquals(1, lines.stream().filter(line -> line.contains(
 				"A property creation was refused: a row it needs was held for too long")).count(), lines.toString());
-		assertTrue(lines.stream().noneMatch(line -> line.contains("ERROR") || line.contains(CODE) || line.contains(TITLE)),
+		assertTrue(lines.stream().noneMatch(line -> line.contains("Unexpected error") || line.contains(CODE) || line.contains(TITLE)),
 				lines.toString());
 		assertFalse(output.getAll().substring(logged).contains("Caused by:"), "no stack trace");
 

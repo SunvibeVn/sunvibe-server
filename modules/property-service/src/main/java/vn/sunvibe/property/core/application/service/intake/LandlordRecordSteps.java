@@ -16,6 +16,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.Collection;
@@ -42,6 +43,7 @@ public class LandlordRecordSteps {
     private final LandlordPartyDomainRepository parties;
     private final OwnerProofDomainRepository proofs;
     private final LandlordLockPort locks;
+    private final LockWaitPort lockWaits;
     private final IdGenerator<String> ulidGenerator;
     private final IdGenerator<Long> snowflakeGenerator;
 
@@ -170,12 +172,9 @@ public class LandlordRecordSteps {
             ordered.add(oneMoreOrNull.getValue());
         }
         Map<String, LandlordParty> locked = new LinkedHashMap<>();
-        if (ordered.isEmpty()) {
-            return locked;
-        }
-        locks.boundRecordWait();
         for (String id : ordered) {
-            parties.lockById(LandlordPartyId.of(id)).ifPresent(party -> locked.put(id, party));
+            lockWaits.boundWait();
+            locks.withinRecordWait(() -> parties.lockById(LandlordPartyId.of(id))).ifPresent(party -> locked.put(id, party));
         }
         return locked;
     }
