@@ -98,6 +98,12 @@ class IntakeCodesAndHashTest {
         }
     }
 
+    /** A preview that is open while the code changes stays good: the text behind the hash of an account's preview is this one. */
+    @Test
+    void previewHash_accountInputs_sameText() {
+        assertEquals("5d113b470209873926d9f721305ffd2e595e49c563c2c26f7ae88b13e5d6bac0", PreviewHash.of(BASE));
+    }
+
     @Test
     void previewHash_sameInputs_sameHash() {
         assertEquals(PreviewHash.of(BASE), PreviewHash.of(new Inputs("sha", List.of("s2", "s1"), "LINK", "p1", "c1",

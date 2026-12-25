@@ -206,6 +206,40 @@ class IntakeTargetApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(0, search(sale, ready.leadId(), "wardCode=" + WARD).body().path("totalElements").asInt());
 	}
 
+	/** The home names one account and its ownership row another: only the account on the home finds it. */
+	@Test
+	void search_account_twoPagesAndCount() throws Exception {
+		Ready ready = readyHouse();
+		List<String> mine = new ArrayList<>();
+		for (int i = 0; i < 21; i++) {
+			mine.add(ownedProperty(ready, "HOUSE"));
+		}
+		Collections.sort(mine);
+		String other = property(owner().userId(), WARD, WARD_NAME, ready.address(), "HOUSE", "x");
+		ownership(other, ready.owner().userId());
+
+		JsonNode first = search(sale, ready.leadId(), "wardCode=" + WARD).body();
+		JsonNode second = search(sale, ready.leadId(), "wardCode=" + WARD + "&page=1").body();
+
+		assertEquals(mine.subList(0, 20), propertyIds(first));
+		assertEquals(mine.subList(20, 21), propertyIds(second));
+		assertEquals(List.of(21, 21), List.of(first.path("totalElements").asInt(), second.path("totalElements").asInt()));
+		JsonNode byCode = search(sale, ready.leadId(), "propertyCode=" + codeOf(mine.getLast())).body();
+		assertEquals(List.of(mine.getLast()), propertyIds(byCode));
+		assertEquals(1, byCode.path("totalElements").asInt());
+		assertEquals(0, search(sale, ready.leadId(), "propertyCode=" + codeOf(other)).body().path("totalElements").asInt());
+	}
+
+	private static List<String> propertyIds(JsonNode page) {
+		List<String> ids = new ArrayList<>();
+		page.path("items").forEach(item -> ids.add(item.path("propertyId").asString()));
+		return ids;
+	}
+
+	private String codeOf(String propertyId) {
+		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
+	}
+
 	@Test
 	void search_noCriterion_400() throws Exception {
 		Ready ready = readyHouse();
