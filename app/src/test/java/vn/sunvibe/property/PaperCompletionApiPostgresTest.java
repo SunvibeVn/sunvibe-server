@@ -113,10 +113,6 @@ class PaperCompletionApiPostgresTest extends LandlordApiTestBase {
 		return row;
 	}
 
-	private String unitOf(String propertyId) {
-		return jdbc.queryForObject("select id from units where property_id = ?", String.class, propertyId);
-	}
-
 	// ==================== create ====================
 
 	@Test
@@ -205,8 +201,7 @@ class PaperCompletionApiPostgresTest extends LandlordApiTestBase {
 		String home = completionOk(first).path("propertyId").asString();
 		Passed second = house(address);
 		acceptedEvidence(second, NAME, phone);
-		SurveyApiTestSupport.ok(linkTarget(second.leadId(), home, second.spaceIds(), List.of(unitOf(home))));
-		available(second.leadId(), second.spaceIds(), "VACANT");
+		readyToLink(second, home);
 		return new Linked(attempt(second), home, first.leadId());
 	}
 

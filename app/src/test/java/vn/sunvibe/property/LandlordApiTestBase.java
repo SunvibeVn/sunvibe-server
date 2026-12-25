@@ -302,6 +302,27 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		available(passed.leadId(), passed.spaceIds(), "VACANT");
 	}
 
+	/** The same for the one unit of a home that exists. */
+	void readyToLink(Passed passed, String propertyId) throws Exception {
+		SurveyApiTestSupport.ok(linkTarget(passed.leadId(), propertyId, passed.spaceIds(), List.of(unitOf(propertyId))));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+	}
+
+	String unitOf(String propertyId) {
+		return jdbc.queryForObject("select id from units where property_id = ?", String.class, propertyId);
+	}
+
+	String streetOf(String propertyId) {
+		return jdbc.queryForObject("select street from properties where id = ?", String.class, propertyId);
+	}
+
+	/** The result of a create on this landlord's evidence. */
+	JsonNode completedOnPaper(Passed passed, String fullName, String phone) throws Exception {
+		acceptedEvidence(passed, fullName, phone);
+		readyToComplete(passed);
+		return completed(passed.leadId());
+	}
+
 	/** A step of the assignee that asks for a checked proof, sent with this version of the intake. */
 	interface StepCall {
 		Result send(TestUser caller, Passed passed, Long expectedVersion) throws Exception;

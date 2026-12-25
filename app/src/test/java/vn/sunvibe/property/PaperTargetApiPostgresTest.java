@@ -57,10 +57,6 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
 	}
 
-	private String unitOf(String propertyId) {
-		return jdbc.queryForObject("select id from units where property_id = ?", String.class, propertyId);
-	}
-
 	private Result link(Passed passed, String propertyId, String unitId) throws Exception {
 		return linkTarget(passed.leadId(), propertyId, passed.spaceIds(), List.of(unitId));
 	}

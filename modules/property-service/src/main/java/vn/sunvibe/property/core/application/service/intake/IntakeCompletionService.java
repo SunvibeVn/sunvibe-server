@@ -230,8 +230,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         Location location = Location.of(source.addressText(), source.wardName(), null, source.provinceName(), null,
                 row.getSource().latitude(), row.getSource().longitude());
         IntakeProperty values = new IntakeProperty(code, type.getLabel() + ", " + source.wardName(), location, type,
-                row.getRentalScope(), row.getId(), source.wardCode(), row.getSource().addressNorm(), owner.isParty() ? null : owner.id(),
-                actor.userId());
+                row.getRentalScope(), row.getId(), source.wardCode(), row.getSource().addressNorm(),
+                owner.isParty() ? null : owner.id(), actor.userId());
         Property property = owner.isParty() ? Property.createFromIntakeOfLandlord(values) : Property.createFromIntake(values);
         properties.save(property);
 
@@ -257,7 +257,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
             ownerships.save(PropertyOwnership.createVerifiedOwner(property.getId(), LandlordPartyId.of(owner.id()), today));
             return;
         }
-        ownerships.save(PropertyOwnership.createUnverifiedOwner(property.getId(), owner.id(), property.getCreatedAt().toLocalDate()));
+        ownerships.save(PropertyOwnership.createUnverifiedOwner(property.getId(), owner.id(),
+                property.getCreatedAt().toLocalDate()));
         wardLock.boundOwnerRowWait();
         if (!users.ensureOwnerRole(owner.id(), actor.userId())) {
             throw new IntakeRefusedException(IntakeError.OWNER_PROOF_REQUIRED);
@@ -275,8 +276,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
     }
 
     /**
-     * property-create intake spec 4.9: a link writes mappings and the result only (US-6 AC-2); for a landlord record it also
-     * marks the record's OWNER row of the home as verified (property-create paper-owner spec 4.11).
+     * property-create intake spec 4.9: a link writes mappings and the result only (US-6 AC-2); for a landlord record it
+     * also marks the record's OWNER row of the home as verified (property-create paper-owner spec 4.11).
      */
     private Written linked(InventoryIntake row, IntakeTarget target, IntakeSource source, OwnerRef owner, LocalDate today) {
         if (owner.isParty()) {
