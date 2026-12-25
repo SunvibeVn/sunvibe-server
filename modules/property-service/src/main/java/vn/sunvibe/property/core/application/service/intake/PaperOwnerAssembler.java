@@ -15,7 +15,9 @@ import vn.sunvibe.property.core.domain.policy.party.PaperOwnerStatePolicy.StateF
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 
 /** Where the evidence on paper of a lead's current row stands, as its assignee reads it (property-create paper-owner spec 5.3). */
 @Component
@@ -40,6 +42,12 @@ class PaperOwnerAssembler {
     /** The latest evidence of the lead's current row, in any state; null without a current row or without any. */
     OwnerProof latest(IntakeState state) {
         return state.currentOrNull() == null ? null : proofs.latestPaperOnRow(state.currentOrNull().getId()).orElse(null);
+    }
+
+    /** The acceptance of these proofs that was made last and was not cancelled, whether or not it is still in force. */
+    static Optional<OwnerProof> latestAcceptance(List<OwnerProof> ofLead) {
+        return ofLead.stream().filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
+                .max(Comparator.comparing(OwnerProof::getOwnerCheckAt).thenComparing(OwnerProof::getId));
     }
 
     /** The record is read only for accepted evidence in force: nothing about it shows before. */

@@ -28,6 +28,15 @@ public interface IntakeTrailDomainRepository {
     /** How often this user tried to record evidence or to change a contact after this time, on any lead. */
     int attemptsOfUser(String userId, Instant since);
 
+    /** Whether this user was denied a landlord's check on this lead after this time. */
+    boolean deniedSince(String userId, String leadId, Instant since);
+
+    /** Whether an acceptance by this user on this lead met a staff phone after this time; a refused recording is none. */
+    boolean acceptedPhoneRefusedSince(String userId, String leadId, Instant since);
+
+    /** How often a phone that somebody gave on this lead was refused as a staff phone. */
+    int staffPhoneRefusalsOnLead(String leadId);
+
     /** Everyone who ran an assignee command on any intake of the lead. */
     Set<String> actorsOfLead(String leadId);
 }

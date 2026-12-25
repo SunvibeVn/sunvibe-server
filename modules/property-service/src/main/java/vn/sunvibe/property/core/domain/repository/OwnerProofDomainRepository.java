@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.domain.repository;
 
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -38,6 +39,27 @@ public interface OwnerProofDomainRepository {
 
     /** The lead's evidence on paper that was recorded last, on any of its intakes and in any state. */
     Optional<OwnerProof> latestPaperOnLead(String leadId);
+
+    /** When this landlord record was first checked by nobody of these users; a check that was cancelled is none. */
+    Optional<Instant> firstCheckNotBy(String partyId, Set<String> userIds);
+
+    /** The proof when it is one of this lead. */
+    Optional<OwnerProof> findOnLead(String leadId, String proofId);
+
+    /**
+     * Whether evidence for this landlord record on any lead, or any proof of this lead, was ever withdrawn or corrected
+     * (property-create paper-owner spec 4.7). Evidence that was only replaced or cancelled stopped nothing.
+     */
+    boolean everStopped(String partyId, String leadId);
+
+    /** All evidence that names this landlord record, on any lead and in any state. */
+    List<OwnerProof> findByPartyId(String partyId);
+
+    /** How much of the evidence this user recorded was refused, for whatever landlord. */
+    long refusedOfRecorder(String userId);
+
+    /** How many intakes other than this one have evidence with this reference of a paper file. */
+    long otherIntakesWithFileReference(String fileReference, String intakeId);
 
     Optional<OwnerProof> findByRequestId(String requestId);
 

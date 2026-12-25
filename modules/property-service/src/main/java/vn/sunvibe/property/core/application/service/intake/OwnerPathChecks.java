@@ -46,6 +46,13 @@ class OwnerPathChecks {
         }
     }
 
+    /** For a checker on a lead without evidence: evidence that exists is checked whatever the path is by now. */
+    void requirePaper(IntakeState state) {
+        if (of(state).orElse(null) != OwnerPath.PAPER) {
+            throw new IntakeRefusedException(IntakeError.OWNER_PATH_CLOSED);
+        }
+    }
+
     void requireTakesEvidence(IntakeState state) {
         if (!OwnerPathPolicy.takesEvidence(facts(state))) {
             throw new IntakeRefusedException(IntakeError.OWNER_PATH_CLOSED);
