@@ -1665,4 +1665,4 @@ transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_sta
 
 A person has at most `app.survey.command.in-progress` of these commands in progress at the same time (SV-473); the next one
 answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
-together with `app.survey.checklist.saves-in-progress` it stays at half of it.
+together with `app.survey.checklist.saves-in-progress` it stays at half of it. Photo uploads are not counted.

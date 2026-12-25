@@ -177,8 +177,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
      * the PROCESS job, the History entry CHECKLIST_MEDIA_ADDED with the category and a set version bump.
      *
      * @param nothingStored runs before the failure is thrown when the database has certainly not stored the photo. After
-     *                      the last step a failure may be the commit's own answer that got lost, which proves nothing
-     *                      (SV-474)
+     *                      the last step a failure may be the commit's own answer that got lost, which proves nothing;
+     *                      other failures of the last writes are treated the same (SV-474)
      */
     public MediaContentResult commitContent(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
                                             ContentClaim claim, long sizeBytes, Runnable nothingStored) {
@@ -190,12 +190,12 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
                 return result;
             });
         } catch (RuntimeException e) {
-            if (e instanceof MediaIntakePausedException paused) {
-                intakeGate.recordRefusal(paused);
-            }
             // A wait or a transaction that reached its limit says so only when the commit had not begun
             if (!stepsDone.get() || e instanceof MediaServerBusyException) {
                 nothingStored.run();
+            }
+            if (e instanceof MediaIntakePausedException paused) {
+                intakeGate.recordRefusal(paused);
             }
             throw e;
         }

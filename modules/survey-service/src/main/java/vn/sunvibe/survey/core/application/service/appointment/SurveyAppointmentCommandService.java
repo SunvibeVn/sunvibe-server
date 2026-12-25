@@ -429,14 +429,15 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
                 leads.cards(viewer, overlapping.stream().map(SurveyAppointment::getLeadId).distinct().toList()));
     }
 
-    /**
-     * The command answer (survey-schedule spec 7.2, A-23); a null move is a no-op: the lead is as read. One access-log
-     * row (survey-schedule spec A-13).
-     */
+    /** A command within the limit of its user, in a transaction with bounds. */
     private SurveyCommandResult pressed(SurveyViewer viewer, String name, Supplier<SurveyCommandResult> command) {
         return limiter.run(viewer.userId(), () -> transaction.run(name, command));
     }
 
+    /**
+     * The command answer (survey-schedule spec 7.2, A-23); a null move is a no-op: the lead is as read. One access-log
+     * row (survey-schedule spec A-13).
+     */
     private SurveyCommandResult answer(SurveyViewer viewer, LeadFacts lead, LeadMoveResult movedOrNull,
                                        List<OverlapView> overlaps, Instant now) {
         LeadFacts after = movedOrNull == null ? lead
