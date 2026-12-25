@@ -323,6 +323,12 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return completed(passed.leadId());
 	}
 
+	/** A manager takes the survey back, and a new one passes at another address, so the next selection makes a row of its own. */
+	Passed newSurvey(Passed before, String text) throws Exception {
+		fixture.requalify(leader, before.checklistId(), "OTHER");
+		return fixture.revisit(leader, sale, before.leadId(), "WHOLE", "HOUSE", unique(text), "A1");
+	}
+
 	/** A step of the assignee that asks for a checked proof, sent with this version of the intake. */
 	interface StepCall {
 		Result send(TestUser caller, Passed passed, Long expectedVersion) throws Exception;

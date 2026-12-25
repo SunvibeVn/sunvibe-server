@@ -163,7 +163,7 @@ class OwnerPathApiPostgresTest extends LandlordApiTestBase {
 
 		assertNothingStored(409, "OWNER_PATH_CLOSED", lead, () -> requestOwner(sale, lead, address(owner), versionOf(sale, lead)));
 
-		Passed again = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", unique("Path Paper Surveyed"), "A1");
+		Passed again = surveyedAgain(passed);
 		selected(lead, again.spaceIds());
 		assertEquals("DRAFT", intakeRow(lead).get("status"));
 		assertNothingStored(409, "OWNER_PATH_CLOSED", lead, () -> requestOwner(sale, lead, address(owner), versionOf(sale, lead)));

@@ -317,7 +317,7 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 		String record = partyOf(lead);
 		JsonNode read = checkContextOk(manager, lead);
 		Map<String, Object> result = intakeRow(lead);
-		Passed again = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", unique("New Selection Surveyed"), "A1");
+		Passed again = newSurvey(passed, "New Selection Surveyed");
 
 		selected(lead, again.spaceIds());
 
@@ -361,7 +361,7 @@ class PaperTargetApiPostgresTest extends LandlordApiTestBase {
 		String lead = passed.leadId();
 		Map<String, Object> result = intakeRow(lead);
 		Map<String, Object> evidence = evidenceInForce(lead);
-		Passed again = fixture.revisit(leader, sale, lead, "WHOLE", "HOUSE", unique("New Selection Beside"), "A1");
+		Passed again = newSurvey(passed, "New Selection Beside");
 
 		selected(lead, again.spaceIds());
 

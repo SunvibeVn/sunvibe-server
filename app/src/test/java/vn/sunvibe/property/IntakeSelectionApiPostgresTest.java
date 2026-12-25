@@ -324,6 +324,7 @@ class IntakeSelectionApiPostgresTest extends IntakeApiTestBase {
 		confirmed(owner, issued(passed.leadId(), address(owner)));
 		Map<String, Object> result = intakeRow(passed.leadId());
 		String confirmation = proofIdOf(passed.leadId());
+		fixture.requalify(leader, passed.checklistId(), "OTHER");
 		Passed again = fixture.revisit(leader, sale, passed.leadId(), "WHOLE", "HOUSE", unique("Result Surveyed Again"), "A1");
 
 		selected(again.leadId(), again.spaceIds());
