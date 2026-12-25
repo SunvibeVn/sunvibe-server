@@ -93,10 +93,15 @@ public class MediaOrphanGuard {
         List<ListedObject> held = new ArrayList<>();
         List<ListedObject> leftOvers = new ArrayList<>();
         List<ListedObject> waiting = new ArrayList<>();
+        int released = 0;
         Map<String, SurveyMedia> photos = photosOf(unreferenced);
         for (ListedObject object : unreferenced) {
             switch (evidence(object.key(), photos.get(photoIdOf(object.key())), now)) {
-                case HELD -> held.add(object);
+                case HELD -> {
+                    // in the order of the keys, as listed
+                    (force ? leftOvers : held).add(object);
+                    released += force ? 1 : 0;
+                }
                 case LEFT_OVER -> leftOvers.add(object);
                 case WAITS -> waiting.add(object);
                 case REFERENCED -> {
@@ -104,11 +109,7 @@ public class MediaOrphanGuard {
                 }
             }
         }
-        if (force) {
-            leftOvers.addAll(held);
-            return new Judged(List.of(), leftOvers, waiting, held.size());
-        }
-        return new Judged(held, leftOvers, waiting, 0);
+        return new Judged(held, leftOvers, waiting, released);
     }
 
     private Map<String, SurveyMedia> photosOf(List<ListedObject> objects) {

@@ -140,13 +140,13 @@ public class MediaFullListingJob {
             if (judgement == Judgement.DELETE && !orphans.isEmpty()) {
                 // the rows are read again right before the delete: judging takes minutes, and a restore under a running
                 // API can change what this page's orphans are, or leave a later page without rows
-                MediaOrphanGuard.Judged fresh = orphanGuard.judge(page, now);
-                orphans = fresh.orphans();
-                judgement = orphanGuard.stops(fresh.held().size(), 0) ? Judgement.STOP : Judgement.DELETE;
+                judged = orphanGuard.judge(page, now);
+                orphans = judged.orphans();
+                judgement = orphanGuard.stops(judged.held().size(), 0) ? Judgement.STOP : Judgement.DELETE;
             }
             addOverdue(overdue, orphans, now);
             addOverdue(overdue, judged.waiting(), now);
-            int waitingOverdue = (int) judged.waiting().stream().filter(object -> isOverdue(object, now)).count();
+            int waitingOverdue = countOverdue(judged.waiting(), now);
             if (waitingOverdue > 0) {
                 log.warn("Survey media full listing run {}: {} object(s) of photos whose check did not succeed go 12 hours"
                         + " after it ended", run.id(), waitingOverdue);
@@ -230,6 +230,10 @@ public class MediaFullListingJob {
                 overdue.add(MediaOrphanGuard.photoIdOf(orphan.key()));
             }
         }
+    }
+
+    private static int countOverdue(List<ListedObject> orphans, Instant now) {
+        return (int) orphans.stream().filter(orphan -> isOverdue(orphan, now)).count();
     }
 
     private static boolean isOverdue(ListedObject orphan, Instant now) {

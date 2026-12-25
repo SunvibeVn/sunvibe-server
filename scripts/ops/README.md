@@ -647,6 +647,7 @@ SELECT max(started_at) + interval '24 hours' AS next_run_due FROM survey_media_l
 SELECT intake_paused_since, pause_reason, failure_seq, last_sweep_ok_at FROM survey_media_health WHERE id = 1;
 ```
 
+The count also holds objects that wait out their 12 hours, where nothing failed: section 6.1.
 Fix what made the deletes fail first (R2 status, the token still Object Read & Write on the media bucket, no bucket
 lock). Several ABANDONED runs in a row mean the listing cannot finish within 24 hours: that is the 4.12 upgrade
 trigger far exceeded, or a page that fails every time (see the run's "stopped a run" error log), and it goes to the
@@ -681,15 +682,15 @@ incident's `media_count` is that of the last loop that wrote it. Reads and remov
 3. **Wrong database, wrong bucket or wrong backup:** correct the connection or the store settings, or restore the right
    backup (section 4), and start again. One of the next two sweeps clears the pause; if a full listing had stopped too, the first
    sweep after the next listing does, about 25 hours at most after that one started.
-4. **A file somebody put there by hand:** its name is no photo id. The part after `media/` is not 26
-   characters of 0-9 and A-Z without I, L, O and U that begin with 0 to 7. Move it to another private bucket, never to a
+4. **A file somebody put there by hand:** its name is no photo id. The part between `media/` and the next `/`
+   is not 26 characters of 0-9 and A-Z without I, L, O and U that begin with 0 to 7. Move it to another private bucket, never to a
    personal machine; the next sweep and the next full listing clear the pause.
 5. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): keep
    the result of the query, set `APP_SURVEY_MEDIA_DELETE_ORPHANS_FORCE=true` on every instance (one without it would stop
    again) and start. The start logs that the stop is off, and each pass that would have stopped logs its
-   counts. The sweep deletes those back to 48 hours before the pause at once, except
-   those in their 12 hours; the full listing deletes the rest in its next run, at most about
-   25 hours after the last one started, and intake opens after that. Then remove the property and restart (it must not
+   counts. The sweep deletes those back to 48 hours before the pause at once, except those in their 12 hours; the full
+   listing deletes the rest in its next run, at most about 25 hours after the last one started, and intake opens after
+   that, or one run later when it found files still in their 12 hours. Then remove the property and restart (it must not
    stay on). The delete cannot be undone.
 
 Take the decision to the owner the same day. The kept objects may include photos whose holder removed them after the
