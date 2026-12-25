@@ -64,7 +64,7 @@ public class PropertyCreateService implements PropertyCreateUseCase {
         if (command == null || !command.isValid()) {
             throw new PropertyServiceException("Command is null or missing required fields");
         }
-        // Taken before the transaction begins, as its own is, so that both read the same end of its time
+        // Before the transaction begins, so that it is never later than the start CommandTransaction counts from
         long begun = System.nanoTime();
         return commands.run("property creation", () -> create(command, begun));
     }
