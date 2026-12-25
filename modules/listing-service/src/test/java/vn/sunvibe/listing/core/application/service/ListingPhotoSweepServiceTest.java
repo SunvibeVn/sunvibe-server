@@ -22,6 +22,7 @@ import vn.sunvibe.listing.core.domain.model.photo.PhotoJobErrorCode;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
+import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository.StoredVariant;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoJobRepository.Job;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
@@ -255,7 +256,7 @@ class ListingPhotoSweepServiceTest {
         world.service.sweep();
         assertEquals(List.of("store.list QUARANTINE " + PhotoObjectKeys.source(id(10_000), id(1)) + " 1000",
                         "store.list MEDIA " + PhotoObjectKeys.variant(id(10_000), 1, VariantKind.FULL) + " 1000"),
-                world.listsAndClear().subList(0, 2), "then the safety stop reads its window before the copy goes (SV-396)");
+                world.listsAndClear());
         assertFalse(world.store.keys(Bucket.QUARANTINE).contains(lastSource));
         assertFalse(world.store.keys(Bucket.MEDIA).contains(lastCopy));
 
@@ -422,7 +423,7 @@ class ListingPhotoSweepServiceTest {
     void sweep_overdueCopy_pausedThenOpenAfterFortyEightHours() {
         World world = new World(true);
         String stuck = PhotoObjectKeys.variant(PhotoObjectKeys.firstIdOf(NOW), 1, VariantKind.FULL);
-        world.store.stored(Bucket.MEDIA, stuck, new byte[] {1}, NOW);
+        world.copy(stuck, NOW);
         world.store.onCall = failingAt("store.delete MEDIA");
         Instant aDayOld = NOW.plus(Duration.ofHours(24));
 
@@ -452,6 +453,9 @@ class ListingPhotoSweepServiceTest {
             String earlier = PhotoObjectKeys.firstIdOf(NOW.minus(Duration.ofHours(30)));
             String stuck = bucket == Bucket.QUARANTINE ? PhotoObjectKeys.source(earlier, id(91))
                     : PhotoObjectKeys.variant(earlier, 1, VariantKind.FULL);
+            if (bucket == Bucket.MEDIA) {
+                world.failed(earlier);
+            }
             world.store.stored(bucket, stuck, new byte[] {1}, NOW.minus(Duration.ofHours(30)));
             for (int number = 1; number <= 10_000; number++) {
                 world.store.stored(bucket, bucket == Bucket.QUARANTINE ? PhotoObjectKeys.source(id(number), id(1))
@@ -604,6 +608,7 @@ class ListingPhotoSweepServiceTest {
         /** The probes' clients, repositories and transactions are none of the fields above. */
         private final ProbedIntake probed;
         private Instant now = NOW;
+        private int failed;
         private final ListingPhotoSweepService service;
 
         private World(boolean processingOn) {
@@ -619,7 +624,8 @@ class ListingPhotoSweepServiceTest {
                     null, 3310, Duration.ofSeconds(30), ProcessorKind.NONE, null, 7300, null, Duration.ofSeconds(5),
                     Duration.ofMinutes(2), Duration.ofMinutes(5));
             service = new ListingPhotoSweepService(photos, jobs, clients, settings, probed.probes,
-                    new TransactionTemplate(transactions), new ListingPhotoOrphanGuard(photos, clients, false), () -> now);
+                    new TransactionTemplate(transactions),
+                    new ListingPhotoOrphanGuard(photos, "", NOW), () -> now);
         }
 
         private PhotoIntakeHealth health() {
@@ -656,8 +662,24 @@ class ListingPhotoSweepServiceTest {
             store.stored(Bucket.QUARANTINE, key, new byte[] {1}, OLD_SOURCE);
         }
 
+        /** A copy that a photo left over: without a photo of its own yet, one whose checking failed (SV-396). */
         private void oldCopy(String key) {
-            store.stored(Bucket.MEDIA, key, new byte[] {1}, OLD_COPY);
+            copy(key, OLD_COPY);
+        }
+
+        private void copy(String key, Instant writtenAt) {
+            PhotoObjectKeys.variantOf(key).map(StoredVariant::photoId)
+                    .filter(photoId -> photos.stored(photoId).isEmpty()).ifPresent(this::failed);
+            store.stored(Bucket.MEDIA, key, new byte[] {1}, writtenAt);
+        }
+
+        private void failed(String photoId) {
+            Instant createdAt = NOW.minus(Duration.ofHours(2));
+            ListingPhoto photo = ListingPhoto.load(photoId, PhotoFixtures.LISTING, PhotoFixtures.SALE,
+                    PhotoFixtures.uploadKey(++failed), PhotoFixtures.SALE, PhotoFixtures.CAPTURED_ON, SpaceLabel.BEDROOM,
+                    null, true, true, true, PhotoFixtures.SIZE, PhotoFixtures.SHA256, PhotoStatus.FAILED, createdAt,
+                    createdAt.plus(ListingPhoto.UPLOAD_WINDOW), null, null, createdAt, key(photoId), null, createdAt);
+            photos.put(photo, PhotoFixtures.member(photo));
         }
 
         /** The pages asked for since the last look. */

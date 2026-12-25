@@ -377,6 +377,16 @@ public class InMemoryListingPhotoRepository implements ListingPhotoDomainReposit
     }
 
     @Override
+    public Set<String> findSettledPhotoIds(Collection<String> photoIds) {
+        contentCalls.add("findSettledPhotoIds");
+        return photoIds.stream()
+                .filter(photoId -> stored(photoId).map(ListingPhoto::status)
+                        .filter(status -> status == PhotoStatus.REJECTED || status == PhotoStatus.FAILED
+                                || status == PhotoStatus.READY && !variantsOf(photoId).isEmpty()).isPresent())
+                .collect(Collectors.toSet());
+    }
+
+    @Override
     public Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds) {
         contentCalls.add("findVariantKeysOf");
         return photoIds.stream()

@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -50,6 +51,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhoto;
 import vn.sunvibe.listing.core.domain.model.photo.ListingPhotoVariant;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoPauseReason;
+import vn.sunvibe.listing.core.domain.model.photo.PhotoRejectionReason;
 import vn.sunvibe.listing.core.domain.model.photo.SpaceLabel;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoJobDomainRepository;
@@ -171,28 +173,46 @@ class ListingPhotoSweepPostgresTest {
 		assertEquals(stays, keys(Bucket.QUARANTINE));
 	}
 
+	/** SV-396: a copy that no row names goes only when the photo's own row proves it a left-over. */
 	@Test
-	void stepThree_eachNaming_staysOrGoes() {
-		String ready = insert(received(now.minus(Duration.ofMinutes(2)))).id();
-		transactions.executeWithoutResult(status -> assertTrue(
-				photos.finishReady(ready, now, copies(2, VariantKind.FULL, VariantKind.THUMBNAIL))));
+	void stepThree_eachStateOfThePhoto_onlyProvenLeftOversGo() {
+		String ready = ready(2, VariantKind.FULL, VariantKind.THUMBNAIL);
+		String withoutCopies = ready(1, VariantKind.values());
+		assertEquals(3, jdbc.update("DELETE FROM listing_photo_variants WHERE photo_id = ?", withoutCopies));
+		String waiting = insert(received(now.minus(Duration.ofMinutes(2)))).id();
+		String awaiting = insert(awaiting(now)).id();
+		String failed = insert(received(now.minus(Duration.ofMinutes(2)))).id();
+		String rejected = insert(received(now.minus(Duration.ofMinutes(2)))).id();
+		transactions.executeWithoutResult(status -> {
+			assertTrue(photos.finishFailed(failed, now));
+			assertTrue(photos.finishRejected(rejected, PhotoRejectionReason.UNREADABLE, now));
+		});
 		Set<String> stays = Set.of(PhotoObjectKeys.variant(ready, 2, VariantKind.FULL),
-				PhotoObjectKeys.variant(ready, 2, VariantKind.THUMBNAIL));
+				PhotoObjectKeys.variant(ready, 2, VariantKind.THUMBNAIL),
+				PhotoObjectKeys.variant(withoutCopies, 1, VariantKind.FULL),
+				PhotoObjectKeys.variant(waiting, 1, VariantKind.FULL),
+				PhotoObjectKeys.variant(awaiting, 1, VariantKind.FULL),
+				PhotoObjectKeys.variant(ids.generateId(), 1, VariantKind.FULL));
 		List<String> goes = List.of(PhotoObjectKeys.variant(ready, 1, VariantKind.FULL),
 				PhotoObjectKeys.variant(ready, 2, VariantKind.PREVIEW),
-				PhotoObjectKeys.variant(ids.generateId(), 2, VariantKind.FULL));
+				PhotoObjectKeys.variant(failed, 1, VariantKind.FULL),
+				PhotoObjectKeys.variant(rejected, 1, VariantKind.FULL));
 		Stream.concat(stays.stream(), goes.stream())
 				.forEach(key -> stored(Bucket.MEDIA, key, now.minus(Duration.ofMinutes(60))));
 
 		sweep();
 
 		assertEquals(stays, keys(Bucket.MEDIA));
+		assertEquals(PhotoPauseReason.DELETION_OVERDUE, health.read().pauseReasonOrNull());
 	}
 
 	/** SV-396: a full store behind a database without its rows, as after a start on an empty or wrong one. */
 	@Test
 	void stepThree_noRowInTheDatabase_everyCopyStays_intakePaused() {
-		Set<String> copies = storedCopies(7, false);
+		Set<String> copies = new HashSet<>();
+		for (int number = 0; number < 7; number++) {
+			copies.addAll(storedCopies(ids.generateId()));
+		}
 
 		sweep();
 
@@ -200,31 +220,19 @@ class ListingPhotoSweepPostgresTest {
 		assertEquals(PhotoPauseReason.DELETION_OVERDUE, health.read().pauseReasonOrNull());
 	}
 
-	@Test
-	void stepThree_fewLeftOversAmongNamedCopies_onlyTheyGo() {
-		Set<String> named = storedCopies(7, true);
-		storedCopies(2, false);
-
-		sweep();
-
-		assertEquals(named, keys(Bucket.MEDIA));
-	}
-
 	/** An answer that does not come is not the answer "no row": the copies stay, and a later sweep decides. */
 	@Test
 	void stepThree_databaseGivesNoAnswer_everyCopyStays() {
-		Set<String> named = storedCopies(7, true);
+		Set<String> named = storedCopies(ready(1, VariantKind.values()));
+		String failed = insert(received(now.minus(Duration.ofMinutes(2)))).id();
+		transactions.executeWithoutResult(status -> assertTrue(photos.finishFailed(failed, now)));
 		Set<String> all = new HashSet<>(named);
-		all.addAll(storedCopies(1, false));
-		for (int failing = 1; failing <= 3; failing++) {
-			int[] left = {failing};
-			sweep(answering(() -> {
-				if (--left[0] == 0) {
-					throw new QueryTimeoutException("no answer");
-				}
-			}));
-			assertEquals(0, left[0], "read " + failing + " was asked");
-			assertEquals(all, keys(Bucket.MEDIA), "read " + failing + " gave no answer");
+		all.addAll(storedCopies(failed));
+		for (String unanswered : List.of("findSettledPhotoIds", "findVariantKeysOf")) {
+			AtomicInteger asked = new AtomicInteger();
+			sweep(notAnswering(unanswered, asked));
+			assertEquals(1, asked.get(), unanswered);
+			assertEquals(all, keys(Bucket.MEDIA), unanswered);
 		}
 
 		sweep();
@@ -232,12 +240,13 @@ class ListingPhotoSweepPostgresTest {
 		assertEquals(named, keys(Bucket.MEDIA));
 	}
 
-	/** The real repository, with something to do before each read of the copies' rows. */
-	private ListingPhotoDomainRepository answering(Runnable beforeRead) {
+	/** The real repository, but for one read that gives no answer. */
+	private ListingPhotoDomainRepository notAnswering(String read, AtomicInteger asked) {
 		return (ListingPhotoDomainRepository) Proxy.newProxyInstance(getClass().getClassLoader(),
 				new Class<?>[] {ListingPhotoDomainRepository.class}, (proxy, method, arguments) -> {
-					if (method.getName().equals("findVariantKeysOf")) {
-						beforeRead.run();
+					if (method.getName().equals(read)) {
+						asked.incrementAndGet();
+						throw new QueryTimeoutException("no answer");
 					}
 					try {
 						return method.invoke(photos, arguments);
@@ -247,22 +256,20 @@ class ListingPhotoSweepPostgresTest {
 				});
 	}
 
-	/** The three copies of so many photos, 60 minutes old, with or without their rows. */
-	private Set<String> storedCopies(int count, boolean withRows) {
+	/** A photo whose check ended well, with these copies recorded. */
+	private String ready(int attempt, VariantKind... kinds) {
+		String photoId = insert(received(now.minus(Duration.ofMinutes(2)))).id();
+		transactions.executeWithoutResult(status -> assertTrue(photos.finishReady(photoId, now, copies(attempt, kinds))));
+		return photoId;
+	}
+
+	/** The three copies of the photo's first attempt, 60 minutes old. */
+	private Set<String> storedCopies(String photoId) {
 		Set<String> stored = new HashSet<>();
-		for (int number = 0; number < count; number++) {
-			String photoId = ids.generateId();
-			if (withRows) {
-				photoId = insert(received(now.minus(Duration.ofMinutes(2)))).id();
-				String ready = photoId;
-				transactions.executeWithoutResult(status -> assertTrue(
-						photos.finishReady(ready, now, copies(1, VariantKind.values()))));
-			}
-			for (VariantKind kind : VariantKind.values()) {
-				String key = PhotoObjectKeys.variant(photoId, 1, kind);
-				stored(Bucket.MEDIA, key, now.minus(Duration.ofMinutes(60)));
-				stored.add(key);
-			}
+		for (VariantKind kind : VariantKind.values()) {
+			String key = PhotoObjectKeys.variant(photoId, 1, kind);
+			stored(Bucket.MEDIA, key, now.minus(Duration.ofMinutes(60)));
+			stored.add(key);
 		}
 		return stored;
 	}
@@ -277,7 +284,7 @@ class ListingPhotoSweepPostgresTest {
 				Duration.ofMinutes(5));
 		ListingPhotoClients clients = new ListingPhotoClients(store, null, null);
 		new ListingPhotoSweepService(photos, jobs, clients, settings, probesOver(clients), transactions,
-				new ListingPhotoOrphanGuard(photos, clients, false), () -> now).sweep();
+				new ListingPhotoOrphanGuard(photos, ""), () -> now).sweep();
 	}
 
 	/** Over the real health row, which {@link ListingPhotoHealthPostgresTest} sets for itself in this shared context. */

@@ -32,8 +32,6 @@ public final class PhotoProcessingPolicy {
             Duration.ofMinutes(2), Duration.ofMinutes(5), Duration.ofMinutes(10));
     private static final int SCAN_CONDITIONS_TO_REJECT = 3;
     private static final int PROCESSOR_LIMITS_TO_REJECT = 2;
-    /** SV-396, as survey has it (SV-213): fewer copies than these say nothing about the database. */
-    private static final int COPIES_TO_JUDGE = 20;
 
     private PhotoProcessingPolicy() {
     }
@@ -65,15 +63,5 @@ public final class PhotoProcessingPolicy {
     /** Whether one more limit of the processor rejects the photo, after so many limits of its earlier runs. */
     public static boolean processorLimitFinal(int earlierHits) {
         return earlierHits + 1 >= PROCESSOR_LIMITS_TO_REJECT;
-    }
-
-    /** Whether so few stored copies are no evidence about the database. */
-    public static boolean tooFewToJudge(int copies) {
-        return copies < COPIES_TO_JUDGE;
-    }
-
-    /** Whether so many copies have no row that the database is in doubt and none may be deleted: more than half. */
-    public static boolean tooManyUnnamed(int unnamed, int copies) {
-        return !tooFewToJudge(copies) && unnamed * 2L > copies;
     }
 }

@@ -2,34 +2,26 @@ package vn.sunvibe.listing.core.application.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
-import vn.sunvibe.listing.core.application.shared.ListingPhotoClients;
-import vn.sunvibe.listing.core.application.shared.PhotoObjectKeys;
-import vn.sunvibe.listing.core.domain.policy.photo.PhotoProcessingPolicy;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository;
 import vn.sunvibe.listing.core.domain.repository.ListingPhotoDomainRepository.StoredVariant;
-import vn.sunvibe.media.store.MediaObjectStore.Bucket;
-import vn.sunvibe.media.store.MediaObjectStore.ListedObject;
-import vn.sunvibe.media.store.MediaObjectStore.ObjectPage;
+import vn.sunvibe.shared.time.AppClock;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
- * The safety stop of the sweep's media step (SV-396), with the rules survey's stop has (SV-213). Behind an empty or
- * wrongly restored database every good copy looks like one that nothing names, and the store keeps no versions (ADR-011
- * decision 1), so such a delete is final. In a sound database a copy without a row is a rare left-over, never most of
- * what is stored: when more than half of the newest copies have none, the sweep deletes no copy.
- *
- * <p>The share is taken of the photos of the last 48 hours together and of each listed page: ids sort by their time, so a
- * database restored to an earlier hour shows on the last pages first. Two quiet days hold too few copies to judge by, so
- * the look goes further back until there are enough; below that sample there is no evidence, and the left-overs go. Half
- * or less is not recognised as a wrong database.
+ * The safety stop of the sweep's media step (SV-396). Behind an empty or wrongly restored database a good copy looks like
+ * one that nothing names, and the store keeps no versions (ADR-011 decision 1), so such a delete is final. "No row" is
+ * therefore not enough: a copy is a left-over only when the row of its photo says so, because the photo's checking has
+ * ended and other copies, or none, are recorded as its own. No application path deletes a photo's row or takes a photo out
+ * of such a state, so an older backup of the database says it too. Every other copy that nothing names is held.
  *
  * <p>Sources are not judged. ADR-011 decision 5 wants each gone within the hour, and one of 55 minutes is used by nobody
  * any more, whatever the database says.
@@ -39,109 +31,53 @@ public class ListingPhotoOrphanGuard {
 
     private static final Logger log = LoggerFactory.getLogger(ListingPhotoOrphanGuard.class);
 
-    static final int KEYS_PER_PAGE = 1_000;
-    /** How far back the sweep's media step looks, so that its cost does not grow with the bucket. */
-    static final Duration MEDIA_WINDOW = Duration.ofHours(48);
-    /** Doublings of a window that holds too few copies: back over more than ten years. */
-    private static final int WIDENINGS = 11;
+    static final String OFF_UNTIL = "app.listing.media.delete-orphans-until";
+    /** The setting is for one look at one incident; left behind, it must not wait for the next one. */
+    private static final Duration LONGEST_OFF = Duration.ofHours(24);
 
     private final ListingPhotoDomainRepository photos;
-    private final ListingPhotoClients clients;
-    private final boolean force;
+    private final Instant offUntilOrNull;
 
-    public ListingPhotoOrphanGuard(ListingPhotoDomainRepository photos, ListingPhotoClients clients,
-                                   @Value("${app.listing.media.delete-orphans-force:false}") boolean force) {
+    /** @param offUntil the time (ISO 8601, with its zone) until which the stop is off; blank for none */
+    @Autowired
+    public ListingPhotoOrphanGuard(ListingPhotoDomainRepository photos,
+                                   @Value("${" + OFF_UNTIL + ":}") String offUntil) {
+        this(photos, offUntil, AppClock.currentUTC());
+    }
+
+    ListingPhotoOrphanGuard(ListingPhotoDomainRepository photos, String offUntil, Instant startedAt) {
         this.photos = photos;
-        this.clients = clients;
-        this.force = force;
-        if (force) {
-            log.warn("app.listing.media.delete-orphans-force is on: the safety stop of the listing photos' sweep is off");
+        this.offUntilOrNull = offUntil.isBlank() ? null : Instant.parse(offUntil.strip());
+        if (offUntilOrNull != null && offUntilOrNull.isAfter(startedAt.plus(LONGEST_OFF))) {
+            throw new IllegalStateException(OFF_UNTIL + " may be at most " + LONGEST_OFF.toHours() + " hours ahead");
+        }
+        if (offUntilOrNull != null && offUntilOrNull.isAfter(startedAt)) {
+            log.warn("{}: the safety stop of the listing photos' sweep is off until {}", OFF_UNTIL, offUntilOrNull);
         }
     }
 
-    /**
-     * Whether no copy may be deleted now. It reads the store and the rows itself, up to the newest photo, however few
-     * pages the sweep takes at a time; an answer that does not come is the caller's failure, never a "no". The log holds
-     * counts only.
-     */
-    boolean stops(Instant now) {
-        Share share = new Share();
-        Duration back = MEDIA_WINDOW;
-        String start = PhotoObjectKeys.firstIdOf(now.minus(back));
-        read(share, start, null, now);
-        for (int widened = 0; widened < WIDENINGS && PhotoProcessingPolicy.tooFewToJudge(share.copies); widened++) {
-            String end = start;
-            back = back.multipliedBy(2);
-            start = PhotoObjectKeys.firstIdOf(now.minus(back));
-            read(share, start, end, now);
-        }
-        if (!share.abnormal()) {
-            return false;
-        }
-        if (force) {
-            log.warn("The safety stop of the listing photos' sweep is off (app.listing.media.delete-orphans-force): {} of"
-                    + " {} copies have no row and may be deleted", share.unnamed, share.copies);
-            return false;
-        }
-        log.error("The sweep of the listing photos deletes no copy: {} of {} have no row (an empty or wrongly restored"
-                + " database?)", share.unnamed, share.copies);
-        return true;
+    /** Copies that no row names: those that may go, and those that nobody can tell from good ones. */
+    record Unnamed(Set<StoredVariant> leftOvers, Set<StoredVariant> held) {
     }
 
-    /** The copies of a page that are old enough to be judged, by their key. */
-    static Map<String, StoredVariant> oldCopies(List<ListedObject> objects, Instant now) {
-        Instant bound = now.minus(PhotoProcessingPolicy.ORPHAN_VARIANT_AGE);
-        Map<String, StoredVariant> old = new LinkedHashMap<>();
-        for (ListedObject object : objects) {
-            if (object.lastModified() != null && !object.lastModified().isAfter(bound)) {
-                PhotoObjectKeys.variantOf(object.key()).ifPresent(copy -> old.put(object.key(), copy));
+    /** An answer that the database does not give is the caller's failure, never a "no". */
+    Unnamed unnamed(Collection<StoredVariant> copies, Instant now) {
+        List<String> photoIds = copies.stream().map(StoredVariant::photoId).distinct().toList();
+        // In this order: a photo that ends between the two reads is not settled yet, and one that had ended is known whole
+        Set<String> settled = photos.findSettledPhotoIds(photoIds);
+        Set<StoredVariant> recorded = photos.findVariantKeysOf(photoIds);
+        Unnamed unnamed = new Unnamed(new HashSet<>(), new HashSet<>());
+        for (StoredVariant copy : copies) {
+            if (!recorded.contains(copy)) {
+                (settled.contains(copy.photoId()) ? unnamed.leftOvers() : unnamed.held()).add(copy);
             }
         }
-        return old;
-    }
-
-    /** Those of the copies that no row names now. */
-    Map<String, StoredVariant> unnamed(Map<String, StoredVariant> copies) {
-        Set<StoredVariant> recorded = photos.findVariantKeysOf(
-                copies.values().stream().map(StoredVariant::photoId).distinct().toList());
-        Map<String, StoredVariant> unnamed = new LinkedHashMap<>(copies);
-        unnamed.values().removeAll(recorded);
+        if (offUntilOrNull != null && now.isBefore(offUntilOrNull) && !unnamed.held().isEmpty()) {
+            log.warn("The safety stop of the listing photos' sweep is off: {} copies whose photo the database does not know"
+                    + " as checked may be deleted", unnamed.held().size());
+            unnamed.leftOvers().addAll(unnamed.held());
+            unnamed.held().clear();
+        }
         return unnamed;
-    }
-
-    /** Adds the pages after the one key and before the other; to the end of the bucket without a second one. */
-    private void read(Share share, String after, String beforeOrNull, Instant now) {
-        String next = after;
-        while (next != null) {
-            ObjectPage page = clients.store().list(Bucket.MEDIA, "", next, KEYS_PER_PAGE);
-            List<ListedObject> within = beforeOrNull == null ? page.objects()
-                    : page.objects().stream().filter(object -> object.key().compareTo(beforeOrNull) <= 0).toList();
-            Map<String, StoredVariant> copies = oldCopies(within, now);
-            share.add(copies.size(), unnamed(copies).size());
-            next = within.size() < page.objects().size() ? null : lastKeyOrNull(page);
-        }
-    }
-
-    /** Where the next page starts; null when this one was the last. */
-    static String lastKeyOrNull(ObjectPage listed) {
-        return listed.truncated() && !listed.objects().isEmpty() ? listed.objects().getLast().key() : null;
-    }
-
-    /** The copies of the pages added so far, and how many of them no row names. */
-    private static final class Share {
-
-        private int copies;
-        private int unnamed;
-        private boolean abnormalPage;
-
-        private void add(int copies, int unnamed) {
-            this.copies += copies;
-            this.unnamed += unnamed;
-            abnormalPage |= PhotoProcessingPolicy.tooManyUnnamed(unnamed, copies);
-        }
-
-        private boolean abnormal() {
-            return abnormalPage || PhotoProcessingPolicy.tooManyUnnamed(unnamed, copies);
-        }
     }
 }

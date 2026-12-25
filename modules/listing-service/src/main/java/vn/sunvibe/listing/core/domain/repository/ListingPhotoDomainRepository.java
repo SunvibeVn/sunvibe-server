@@ -156,6 +156,12 @@ public interface ListingPhotoDomainRepository {
      */
     Set<String> findWaitingSourceKeys(Collection<String> keys, Instant now);
 
+    /**
+     * Those of the photos whose checking has ended and that say which copies are theirs: a READY one with recorded copies,
+     * or a REJECTED or FAILED one, which has none. No photo leaves such a state again.
+     */
+    Set<String> findSettledPhotoIds(Collection<String> photoIds);
+
     /** The processed copies recorded for these photos. */
     Set<StoredVariant> findVariantKeysOf(Collection<String> photoIds);
 

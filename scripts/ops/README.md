@@ -423,8 +423,8 @@ builds a plain index on that table, and new photo copies wait meanwhile; above t
 - Two private buckets of the listing's own, with a quarantine that expires after one day, and an access key that reaches
   only them. The API does not start when a bucket or the key is the survey's.
 - Every instance runs a release with the safety stop of E1 (SV-396): its `application.yml` holds
-  `app.listing.media.delete-orphans-force`. An older instance beside it deletes what the stop keeps.
-- `APP_LISTING_MEDIA_DELETEORPHANSFORCE` is set nowhere (E1).
+  `app.listing.media.delete-orphans-until`. An older instance beside it deletes what the stop keeps.
+- `APP_LISTING_MEDIA_DELETEORPHANSUNTIL` is set nowhere (E1).
 - The listing's key is refused on the survey's buckets and the survey's key on the listing's; a request without a key is
   refused on all of them. The start compares names only.
 - The store refuses to overwrite: a second write of one key with `If-None-Match: *` answers 412. For R2 the workflow of
@@ -468,35 +468,37 @@ the first early, and `finished_photos` with `received_not_finished` the second; 
 
 ### E1. The safety stop of the listing photos' clean-up (SV-396)
 
-The store keeps no versions, so a photo deleted by mistake is gone. Before the sweep deletes a copy in the media bucket
-that no row names, it looks at the copies over 60 minutes old. It deletes none of them when more than half of at least 20
-have no row (a photo has three), on one listed page or together: those of the photos of the last 48 hours, or further back
-until 20 are found. That is the sign of an empty or wrongly restored database, or of an API started with the store
-settings of another environment. When the store or the database gives no answer, nothing is deleted either and the next
-sweep asks again. The stop does not see everything: under 20 copies, or at half or less without a row, the copies go.
-Sources in the quarantine bucket go at 55 minutes in any case; none that old is used any more.
+The store keeps no versions, so a photo deleted by mistake is gone. The sweep deletes a copy in the media bucket that no
+row names only when `listing_photos` proves it a left-over: the photo was rejected or failed, or it is ready with other
+copies recorded. No photo leaves these states and no part of the app deletes its row, so an older backup says it too.
+Every other copy over 60 minutes old that no row names is kept, one or a thousand, for as long as it takes. It means an
+empty or wrongly restored database, or an API started with the store settings of another environment. When the store or the
+database gives no answer, nothing is deleted either and the next sweep asks again. Sources in the quarantine bucket go at 55
+minutes in any case; none that old is used any more.
 
-What you see: the ERROR line `The sweep of the listing photos deletes no copy: N of M have no row`, every 5 minutes, and
-the intake paused with `DELETION_OVERDUE`. Reading and removing go on. The sweep looks 48 hours back, so the pause ends by
-itself when the newest of these photos is older than that; the copies stay in the bucket, and the question with them.
+One thing the stop does not see: a photo that was still being checked at the hour of the backup fails after the restore,
+because its source is gone, and its copies go with it. Staff see it as failed and add it again.
 
-1. **Before any row is restored or copied back, stop every API instance.** While rows come back, the share falls under
-   half, and the next sweep deletes the copies whose rows are still missing. Until then the stop holds by itself. Delete
-   nothing in the bucket, by hand neither.
+What you see: the ERROR line `The sweep of the listing photos keeps N copies whose photo the database does not know as
+checked`, at most every 5 minutes, and the intake paused with `DELETION_OVERDUE`. Reading and removing go on. The pause
+lasts until a sweep finds no such copy, however long that takes: the sweep looks back to 48 hours before it began.
+
+1. **Before any row is restored or copied back, stop every API instance.** Delete nothing in the bucket, by hand neither.
 2. Compare: is this the right database for these buckets, and is it the backup you meant? List the keys of the media
    bucket outside `health/`, and find those that this answer does not hold:
    `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT concat_ws('/', photo_id, attempt, variant) AS key FROM
    listing_photo_variants ORDER BY key;"`
 3. **Wrong database, wrong bucket or wrong backup:** correct the connection or the store settings, or restore the right
    backup, compare again, and start. The next clean sweep ends the pause.
-4. **Left-overs in a sound database:** runs that broke off again and again on a quiet site. This is the case only when the
-   database was **not** restored since these copies were written, and `listing_photos` still holds the photo of every key
-   (the first part of the key is its id). Mend the cause of the failures, then go on as in 5; no photo is lost.
-5. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go), or
-   case 4: keep the result of the query, set `APP_LISTING_MEDIA_DELETEORPHANSFORCE=true` on every instance (one without it
-   would stop again) and start. The start logs that the stop is off, and each sweep that would have stopped logs its
-   counts. It deletes the copies of the last 48 hours; for older ones see section 7, "A copy of a listing photo that could
-   not be deleted". Then remove the setting and restart: it must not stay on. The delete cannot be undone.
+4. **The rows are lost for good** (no better backup exists, and the owner has confirmed that these photos may go): keep the
+   result of step 2, set `APP_LISTING_MEDIA_DELETEORPHANSUNTIL` on every instance to a time two hours ahead, with its zone,
+   for example `2027-01-20T16:00:00+07:00`, and start. More than 24 hours ahead refuses the start. The start logs that the
+   stop is off, and each sweep that uses this logs its count. It deletes the copies back to 48 hours before the pause
+   began; for older ones see section 7, "A copy of a listing photo that could not be deleted". Then remove the setting. The
+   delete cannot be undone.
+
+On a developer's machine a seed that deletes listings leaves the copies of their photos: empty the folder of the local store
+too.
 
 ## 1. Containment order for an incident
 
@@ -945,9 +947,9 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
     opened that way takes photos that nobody can check, store or delete.
 - **A copy of a listing photo that could not be deleted** (the same sections): what to do after an ERROR line with
   `DELETION_OVERDUE` that counts a copy. The pause for a copy ends by itself once the photo's id is older than 48 hours,
-  whether the copy is gone or not, because the sweep looks no further back. A source needs none of this: it keeps the
-  pause until it is gone. **Not when the log holds `The sweep of the listing photos deletes no copy`:** then the database
-  is in doubt and these copies may be good photos. Delete nothing by hand and go to section E1.
+  whether the copy is gone or not. A source needs none of this: it keeps the pause until it is gone. **Not while the sweeps
+  log `The sweep of the listing photos keeps ... copies`:** then the database is in doubt and these copies may be good
+  photos. Delete nothing by hand and go to section E1, unless its step 4 sent you here.
   1. Take the newest of these ERROR lines, and compare its count of copies with the deleted copies that the INFO lines of
      the later sweeps report (`The sweep of the listing photos ended ...`). A new ERROR line comes when a count grows,
      but not when one copy goes and another comes in the same sweep: the number only says that there is something to look

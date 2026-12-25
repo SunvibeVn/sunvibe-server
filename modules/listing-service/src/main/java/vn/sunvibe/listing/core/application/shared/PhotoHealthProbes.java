@@ -85,21 +85,30 @@ public final class PhotoHealthProbes {
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
+    /** A count of failures that no row holds: a sweep that closes with it ends no pause. */
+    public static final long UNREADABLE = -1L;
+
     /** What the probes of a sweep said, and the first of them that is a reason to pause. */
     public record ProbeRun(boolean allPassed, PhotoPauseReason pausedByOrNull) {
     }
 
     /**
-     * What a sweep tells when it closes: the failures counted when it began ({@link #failuresSoFar}), whether every step
+     * What a sweep tells when it closes: the failures counted when it began ({@link #beginSweep}), whether every step
      * came to its end, its probes, and how many objects of the quarantine and of the media bucket should be gone by now.
      */
     public record SweepOutcome(long failureSeqAtStart, boolean finished, ProbeRun probes, int sourcesOverdue,
                                int copiesOverdue) {
     }
 
-    /** The failures counted so far; -1, which no row holds, when it cannot be read, so that nothing opens on it. */
-    public long failuresSoFar() {
-        return inTransaction(() -> health.read().failureSeq()).orElse(-1L);
+    /** What a sweep finds when it begins: the failures counted so far, and since when the intake is paused. */
+    public record SweepStart(long failureSeq, Instant pausedSinceOrNull) {
+    }
+
+    /** With {@link #UNREADABLE} failures when it cannot be read, so that nothing opens on it. */
+    public SweepStart beginSweep() {
+        return inTransaction(health::read)
+                .map(row -> new SweepStart(row.failureSeq(), row.intakePausedSinceOrNull()))
+                .orElse(new SweepStart(UNREADABLE, null));
     }
 
     /** The probes of a sweep, one after another. A pause is written at once; its ERROR line is {@link #finishSweep}'s. */
