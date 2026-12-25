@@ -3276,6 +3276,25 @@
               }
             },
             "description" : "INTERNAL_ERROR: nothing was stored"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again with the same key",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "summary" : "Send the owner intake form (anonymous, rate-limited): creates an owner lead",
@@ -9394,6 +9413,25 @@
               }
             },
             "description" : "INTERNAL_ERROR: no lead changed"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -9652,6 +9690,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again with the same key",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -9763,6 +9820,25 @@
               }
             },
             "description" : "INELIGIBLE_ASSIGNEE (field assigneeUserId): unknown user, cannot sign in, or neither SALE nor SALE_LEADER"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -9924,6 +10000,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -11890,6 +11985,25 @@
               }
             },
             "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12478,6 +12592,25 @@
               }
             },
             "description" : "NOT_FOUND: the ward is not in the catalog"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -12579,6 +12712,25 @@
               }
             },
             "description" : "INELIGIBLE_ASSIGNEE (field userId): unknown user, cannot sign in, or neither SALE nor SALE_LEADER"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {

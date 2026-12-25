@@ -321,8 +321,8 @@ class SurveyOpenApiTest {
 	}
 
 	/**
-	 * A pressed command that another change holds up says when to send it again (SV-461), and so does one too many at the
-	 * same time (SV-473); a save answers 429.
+	 * A pressed command that another change holds up says when to send it again (SV-461), and so do those of the leads
+	 * (SV-472); so does a survey command too many at the same time (SV-473); a save answers 429.
 	 */
 	@Test
 	void openApi_pressedCommands_documentTheChangeInProgress() {
@@ -331,16 +331,25 @@ class SurveyOpenApiTest {
 			JsonNode busy = operation.getValue().path("responses").path("503");
 			if (busy.path("description").asString("").contains("CHANGE_IN_PROGRESS")) {
 				assertFalse(busy.path("headers").path("Retry-After").isMissingNode(), path.getKey());
-				JsonNode tooMany = operation.getValue().path("responses").path("429");
-				assertTrue(!path.getKey().contains("survey")
-						|| tooMany.path("description").asString("").contains("commands of this caller at the same time"),
-						path.getKey());
-				assertTrue(tooMany.isMissingNode() || !tooMany.path("headers").path("Retry-After").isMissingNode(), path.getKey());
-				documented.add(operation.getKey() + " " + path.getKey().replace("/api/v1/staff/", ""));
+				if (path.getKey().contains("survey")) {
+					JsonNode tooMany = operation.getValue().path("responses").path("429");
+					assertTrue(tooMany.path("description").asString("")
+							.contains("commands of this caller at the same time"), path.getKey());
+					assertFalse(tooMany.path("headers").path("Retry-After").isMissingNode(), path.getKey());
+				}
+				documented.add(operation.getKey() + " " + path.getKey().replace("/api/v1/", "").replace("staff/", ""));
 			}
 		}));
 
 		assertEquals(new TreeSet<>(Set.of(
+				"post public/owner-intake-requests",
+				"put sale-territories/{wardCode}",
+				"delete sale-territories/{wardCode}",
+				"post owner-leads/{leadId}/assign",
+				"post owner-leads/assignments",
+				"post owner-leads/{leadId}/status-changes",
+				"post owner-leads/{leadId}/intent-changes",
+				"post owner-leads/{leadId}/activities",
 				"post owner-leads/{leadId}/survey-appointments",
 				"post owner-leads/{leadId}/survey-resumptions",
 				"post survey-appointments/{appointmentId}/changes",

@@ -5,12 +5,13 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.survey.core.application.command.checklist.SaveChecklistGroupCommand;
 import vn.sunvibe.survey.core.application.command.checklist.StartChecklistCommand;
 import vn.sunvibe.survey.core.application.command.checklist.TakeOverChecklistCommand;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistNotAllowedException;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
-import vn.sunvibe.survey.core.application.exception.common.SurveyChangeInProgressException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyConcurrentModificationException;
 import vn.sunvibe.survey.core.application.exception.common.SurveyorIneligibleException;
 import vn.sunvibe.survey.core.application.query.checklist.ChecklistStartResult;
@@ -27,7 +28,6 @@ import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.CommandContext;
 import vn.sunvibe.survey.core.application.shared.common.ChecklistContextLoader.StartContext;
 import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityResult;
 import vn.sunvibe.survey.core.application.shared.external.lead.ChecklistActivityType;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
@@ -68,7 +68,7 @@ import java.util.Optional;
 
 /**
  * Use Case Implementation - checklist commands (survey-checklist spec 4.5, 4.8, 5.5). Each command is one transaction,
- * which {@link SurveyCommandTransaction} begins and limits: the body is checked first, before it begins, then the lead
+ * which {@link CommandTransaction} begins and limits: the body is checked first, before it begins, then the lead
  * id by a scalar query and the lead row under a share lock, the caller and the states in the order of survey-checklist
  * spec 5.5, then the survey rows, the access log and, last, the lead History entry, which is an activity row only: the
  * lead's version and status never change. The answer is assembled after the writes. A save runs through {@link ChecklistGroupWriter}, and its checks
@@ -89,7 +89,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     private final ChecklistReviewSteps steps;
     private final ChecklistSaveLimiter saveLimiter;
     private final SurveyCommandLimiter limiter;
-    private final SurveyCommandTransaction transaction;
+    private final CommandTransaction transaction;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
 
@@ -101,7 +101,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
                                          ChecklistViewAssembler views, ChecklistMediaCascade mediaCascade,
                                          ChecklistGroupWriter writer, ChecklistReviewSteps steps,
                                          ChecklistSaveLimiter saveLimiter, SurveyCommandLimiter limiter,
-                                         SurveyCommandTransaction transaction,
+                                         CommandTransaction transaction,
                                          @Qualifier("Ulid") IdGenerator<String> ulids,
                                          @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.checklists = checklists;
@@ -265,7 +265,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         try (ChecklistSaveLimiter.Lease inProgress = saveLimiter.take(viewer.userId())) {
             CheckedBody checked = ChecklistGroupWriter.checkBody(command, now());
             return transaction.run("checklist save", () -> saveInTransaction(viewer, command, checked, now()));
-        } catch (SurveyChangeInProgressException e) {
+        } catch (ChangeInProgressException e) {
             // The page saves by itself and reads the time of a 429
             throw ChecklistRateLimitedException.rowHeld(e);
         }

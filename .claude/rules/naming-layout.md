@@ -55,6 +55,7 @@ not list stay as they are: `infrastructure/{config,security,email,sms,audit,medi
 | `vn.sunvibe.integration` | adapters of ports between modules (ADR-009) | `<Provider><Topic>Adapter` |
 | `vn.sunvibe.outbox` (`app`) | the outbox of ADR-014, one flat package: the adapter of `EventOutboxPort`, the entity of `outbox_events` and its SQL, the subscription list, the consumer interface, the retry policy and error codes, the worker, its three scheduled triggers, the holder of its scheduler and per-consumer threads, its configuration | `EventOutboxAdapter`, `OutboxEventEntity`, `OutboxSql`, `OutboxSubscriptions`, `OutboxConsumer`, `OutboxRetryPolicy`, `OutboxErrorCode`, `OutboxWorker`, `OutboxDeliveryJob`, `OutboxCleanupJob`, `OutboxStatusJob`, `OutboxScheduling`, `OutboxConfig` |
 | `vn.sunvibe.shared.outbox` (`shared-service`) | the outbox contract: the port, the envelope, each event type's factory; no repository (ADR-004) | `EventOutboxPort`, `OutboxEvent`, `<Topic>Event` (`UnitAdvertisingChangedEvent`) |
+| `vn.sunvibe.shared.transaction` (`shared-service`) | the transaction of a command with a limit for its lock waits (SV-472): the runner, its port and the PostgreSQL adapter, and the exception each module's handler answers with 503; every module may use it | `CommandTransaction`, `LockWaitPort`, `PostgresLockWaitAdapter`, `ChangeInProgressException` |
 
 In `vn.sunvibe.outbox` a `*Job` calls one run of `OutboxWorker`, which stands where a module's use case stands; the
 words `Adapter`, `Policy`, `Job` and `Port` keep their meaning.

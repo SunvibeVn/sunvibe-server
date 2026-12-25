@@ -215,6 +215,11 @@ public class OwnerLeadController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "422", description = "INELIGIBLE_ASSIGNEE (field assigneeUserId): unknown "
                     + "user, cannot sign in, or neither SALE nor SALE_LEADER",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     // acquisition-owner-lead-queue BR-1: only leaders, sales managers and ADMIN hand out leads
@@ -256,6 +261,11 @@ public class OwnerLeadController {
                     + "lead is already theirs. No lead changed",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: no lead changed",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     // acquisition-owner-lead-bulk-assign BR-1: the roles that assign one lead, checked on every call
@@ -295,6 +305,11 @@ public class OwnerLeadController {
                     + "listed for a lead that other leads name as their original and is still refused: closing such "
                     + "a lead as DUPLICATE answers this code without DUPLICATE in allowedValues) or "
                     + "CONCURRENT_MODIFICATION (field expectedVersion)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<OwnerLeadSummaryResponse> changeStatus(@PathVariable("leadId") String leadId,
@@ -331,6 +346,11 @@ public class OwnerLeadController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION (field expectedVersion) or "
                     + "INVALID_STATE_TRANSITION (field status, allowedValues the statuses that allow the change)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<OwnerLeadSummaryResponse> changeIntent(@PathVariable("leadId") String leadId,
@@ -412,6 +432,11 @@ public class OwnerLeadController {
                     + "running: send it again with the same key, a new key could save the note twice; or "
                     + "IDEMPOTENCY_KEY_REUSED (no field): the caller used the key within "
                     + "24 hours for another lead, note, nextActionAt or completedNextActionAt",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored, send the same request again with the same key",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<LeadNoteResponse> addNote(@PathVariable("leadId") String leadId,

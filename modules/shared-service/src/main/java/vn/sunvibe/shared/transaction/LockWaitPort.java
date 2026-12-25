@@ -1,9 +1,9 @@
-package vn.sunvibe.survey.core.application.shared.common;
+package vn.sunvibe.shared.transaction;
 
 import java.time.Duration;
 
-/** How long a survey command may take, and how long each of its waits for a lock (SV-452, SV-461). */
-public interface SurveyLockWaitPort {
+/** How long a command may take, and how long each of its waits for a lock (SV-452, SV-461). */
+public interface LockWaitPort {
 
     /** The timeout of a command's transaction in seconds, for the transaction manager: several waits do not add up beyond it. */
     int boundSeconds();

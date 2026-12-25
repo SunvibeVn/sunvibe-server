@@ -1651,18 +1651,18 @@ the image: `scripts/ops/test-env/rehearse-key-rotation.sh --image <api image>`. 
 away and puts it back, checks sign-in and the refusal of a number in use after every step, and finds no key, number, stored
 value or hash in the logs of the API and of PostgreSQL. One line per step; everything it made is removed at the end.
 
-## 16. A 503 of a survey command that is no fault (SV-461)
+## 16. A 503 of a command that is no fault (SV-461, SV-472)
 
-A survey command that waits longer than `app.survey.command.lock-wait` for one row, or takes longer than
-`app.survey.command.bound` in all, stores nothing and answers 503 with `Retry-After: 2`: `CHANGE_IN_PROGRESS`, or
-`MEDIA_SERVER_BUSY` for a photo upload. A checklist save answers 429 instead. The log has a WARN line for each, without a
-stack trace, beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
+A command of a survey, of an owner lead or of a territory, or the public owner form, that waits longer than
+`app.command.lock-wait` for one lock, or takes longer than `app.command.bound` in all, stores nothing
+and answers 503 with `Retry-After: 2`: `CHANGE_IN_PROGRESS`, or `MEDIA_SERVER_BUSY` for a photo upload. A checklist
+save answers 429 instead. The log has a WARN line for each, without a stack trace, beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
 `A photo claim release was refused` after a photo upload means that the photo takes its file again only after the next sweep
 that finds it older than 15 minutes.
 A single line means that two people changed the same lead at once. Many lines, or lines for many minutes, mean that a
 transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_start`, `state`, `wait_event_type`).
 
-A person has at most `app.survey.command.in-progress` of these commands in progress at the same time (SV-473); the next one
-answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
+A person has at most `app.survey.command.in-progress` of the survey commands in progress at the same time (SV-473); the next
+one answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
 together with `app.survey.checklist.saves-in-progress` it stays at half of it. Photo uploads are not counted.

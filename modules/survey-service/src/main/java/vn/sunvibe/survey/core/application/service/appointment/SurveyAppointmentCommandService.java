@@ -6,6 +6,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.survey.core.application.command.appointment.BookAppointmentCommand;
 import vn.sunvibe.survey.core.application.command.appointment.CancelAppointmentCommand;
 import vn.sunvibe.survey.core.application.command.appointment.ChangeAppointmentCommand;
@@ -24,7 +25,6 @@ import vn.sunvibe.survey.core.application.query.appointment.OverlapView;
 import vn.sunvibe.survey.core.application.query.appointment.SurveyCommandResult;
 import vn.sunvibe.survey.core.application.shared.appointment.SurveyBlockAssembler;
 import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
-import vn.sunvibe.survey.core.application.shared.common.SurveyCommandTransaction;
 import vn.sunvibe.survey.core.application.shared.common.SurveyRecordReader.CycleRecord;
 import vn.sunvibe.survey.core.application.shared.common.SurveyRecordReader;
 import vn.sunvibe.survey.core.application.shared.external.lead.LeadFacts;
@@ -74,7 +74,7 @@ import java.util.function.Supplier;
  * Use Case Implementation - SurveyAppointmentCommandService
  * <p>
  * The survey commands of staff (survey-schedule spec 4.6). Each runs in one transaction, which
- * {@link SurveyCommandTransaction} begins and limits, and checks, in the order of survey-schedule spec 5.5: the request
+ * {@link CommandTransaction} begins and limits, and checks, in the order of survey-schedule spec 5.5: the request
  * values (400, done by the command and the meeting-place check), that the caller sees the lead (404, also for an
  * appointment of a lead they cannot see), the versions (409), the state (409), the values that need stored data (400),
  * the performer and the surveyor's eligibility (422), the no-op (survey-schedule spec A-6). Then
@@ -98,7 +98,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
     private final SurveyBlockAssembler assembler;
     private final SurveyRecordReader records;
     private final SurveyCommandLimiter limiter;
-    private final SurveyCommandTransaction transaction;
+    private final CommandTransaction transaction;
     private final IdGenerator<String> ulids;
     private final IdGenerator<Long> snowflakes;
 
@@ -107,7 +107,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
                                            SurveyAccessLogDomainRepository accessLogs, SurveyLeadPort leads,
                                            SurveyorDirectoryPort directory, SurveyBlockAssembler assembler,
                                            SurveyRecordReader records, SurveyCommandLimiter limiter,
-                                           SurveyCommandTransaction transaction,
+                                           CommandTransaction transaction,
                                            @Qualifier("Ulid") IdGenerator<String> ulids,
                                            @Qualifier("Snowflake") IdGenerator<Long> snowflakes) {
         this.appointments = appointments;
