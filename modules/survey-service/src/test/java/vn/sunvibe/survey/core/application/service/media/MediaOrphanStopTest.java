@@ -99,6 +99,25 @@ class MediaOrphanStopTest {
         sources.forEach(key -> assertFalse(store.holds(Bucket.QUARANTINE, key), key));
     }
 
+    /** Nobody repairs anything: what was kept at first is kept as long as the database does not know it. */
+    @Test
+    void sweep_stopReached_timePasses_keepsTheSameObjects() {
+        List<String> lost = new ArrayList<>(photos(5, Duration.ofMinutes(47 * 60 + 30), false));
+        lost.addAll(photos(5, Duration.ofHours(20), false));
+        photos(8, Duration.ofHours(5), true);
+        MediaSweeper sweeper = sweeper();
+        sweeper.sweep();
+        assertAllStored(lost);
+        assertEquals(PauseReason.DELETION_OVERDUE, health.row.pauseReason());
+
+        for (int hour = 1; hour <= 72; hour++) {
+            now.set(NOW.plus(Duration.ofHours(hour)));
+            sweeper.sweep();
+            assertAllStored(lost);
+            assertNotNull(health.row.intakePausedSince(), "after " + hour + " hours");
+        }
+    }
+
     /** Two quiet days give the sweep too few objects to judge by: it looks further back until it can. */
     @Test
     void sweep_emptyDatabase_quietWindow_deletesNothing() {
@@ -288,6 +307,22 @@ class MediaOrphanStopTest {
 
         assertAllGone(orphans);
         assertEquals(0, runs.run.undeletedCount());
+    }
+
+    @Test
+    void listing_stopReached_nextDays_keepTheSameObjects() {
+        photos(40, Duration.ofDays(20), true);
+        List<String> lost = new ArrayList<>(photos(5, Duration.ofMinutes(47 * 60 + 30), false));
+        lost.addAll(photos(5, Duration.ofHours(20), false));
+        photos(8, Duration.ofHours(5), true);
+        MediaFullListingJob listing = listing();
+
+        for (int day = 0; day <= 3; day++) {
+            now.set(NOW.plus(Duration.ofHours(25L * day)));
+            listing.runOnce();
+            assertAllStored(lost);
+            assertTrue(runs.blocksResume(), "day " + day);
+        }
     }
 
     /** Old rows are lost and the recent ones are sound: the sweep's window alone would not show it. */
