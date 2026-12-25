@@ -3,15 +3,19 @@ package vn.sunvibe.property.core.infrastructure.persistence.adapter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.property.core.domain.model.ownership.PropertyOwnership;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
 import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.PropertyOwnershipEntityMapper;
 import vn.sunvibe.property.core.infrastructure.persistence.repository.PropertyOwnershipJpaRepository;
+
+import java.time.LocalDate;
 
 /**
  * Repository Implementation - PropertyOwnershipRepositoryAdapter
  * <p>
  * Implements the domain PropertyOwnershipDomainRepository: maps the PropertyOwnership domain model to
- * PropertyOwnershipEntity and saves it. Only save is needed so far.
+ * PropertyOwnershipEntity and saves it, and verifies the row of a landlord record.
  */
 @Service
 @RequiredArgsConstructor
@@ -27,5 +31,13 @@ public class PropertyOwnershipRepositoryAdapter implements PropertyOwnershipDoma
         }
         var entity = mapper.toEntity(ownership);
         jpaRepository.save(entity);
+    }
+
+    @Override
+    public void verifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today) {
+        int rows = jpaRepository.verifyOwner(propertyId.getValue(), party.getValue(), today);
+        if (rows != 1) {
+            throw new IllegalStateException("A home of a landlord record must have one OWNER row of that record, not " + rows + ".");
+        }
     }
 }
