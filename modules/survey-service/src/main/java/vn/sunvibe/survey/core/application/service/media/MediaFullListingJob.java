@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,7 +34,7 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaListingRunDomai
  * of at most 1,000 keys from the run's stored key, listed and deleted outside any transaction, each page's progress
  * written by a fenced update, so a killed run resumes and a fenced-out runner stops. It deletes orphans as the sweep
  * does (no stored variant row, over 60 minutes), after {@link MediaOrphanGuard} judged the whole of {@code media/}, and
- * each page again: with an abnormal share the run deletes no more and counts them all as not deleted. An orphan over 24
+ * each page again: once an object must be held the run deletes no more and counts them all as not deleted. An orphan over 24
  * hours, and every orphan the stop keeps, opens or counts in ORPHAN_OVERDUE and pauses intake once its page's progress
  * is written; the orphans it could not delete stay counted in the run, which blocks a resume (A-18), and a failed
  * listing or delete asks for a store probe. A run open over 24 hours is abandoned with an ids-only error log. Its
@@ -140,7 +141,7 @@ public class MediaFullListingJob {
                 // API can change what this page's orphans are, or leave a later page without rows
                 MediaOrphanGuard.Judged fresh = orphanGuard.judge(page, now);
                 orphans = fresh.orphans();
-                judgement = orphanGuard.stops(fresh) ? Judgement.STOP : Judgement.DELETE;
+                judgement = orphanGuard.stops(fresh.held().size()) ? Judgement.STOP : Judgement.DELETE;
             }
             addOverdue(overdue, orphans, now);
             int undeleted;
@@ -171,25 +172,19 @@ public class MediaFullListingJob {
     }
 
     /**
-     * A read-only pass over the whole of {@code media/}, whatever key the run resumes from, then over the last 48 hours
-     * as the sweep reads them, so this loop never deletes what the sweep keeps. Each page of the first, and the end of
-     * the second, renews the lease and moves no key.
+     * A read-only pass over the whole of {@code media/}, whatever key the run resumes from. Each page renews the lease
+     * and moves no key.
      */
     private Judgement judgeBucket(ListingRun run, String token, String after, Instant now) {
-        MediaOrphanGuard.Share bucket = orphanGuard.share();
-        boolean held = orphanGuard.eachPage(null, now, page -> {
-            bucket.add(page);
+        AtomicLong held = new AtomicLong();
+        boolean leased = orphanGuard.eachPage(null, now, page -> {
+            held.addAndGet(page.held().size());
             return runs.progress(run.id(), token, after, 0, 0, clock.now().plus(LEASE));
         });
-        if (!held) {
+        if (!leased) {
             return Judgement.LEASE_LOST;
         }
-        boolean stop = orphanGuard.stops(bucket) || orphanGuard.stopsRecent(orphanGuard.recent(now), now);
-        // the recent pages were read without a renewal: a runner that lost its lease meanwhile deletes nothing
-        if (!runs.progress(run.id(), token, after, 0, 0, clock.now().plus(LEASE))) {
-            return Judgement.LEASE_LOST;
-        }
-        return stop ? Judgement.STOP : Judgement.DELETE;
+        return orphanGuard.stops(held.get()) ? Judgement.STOP : Judgement.DELETE;
     }
 
     /** Deletes the orphans of a page; returns how many stayed. */

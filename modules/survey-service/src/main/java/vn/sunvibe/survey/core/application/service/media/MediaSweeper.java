@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 
 import org.slf4j.Logger;
@@ -43,8 +44,8 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainReposi
  * The sweep (survey-media spec 4.4 step 4, A-17, A-18): every 5 minutes and once at start-up, whatever processing
  * says. It reads {@code failure_seq} first; ends stale uploads and processing under the set and photo locks, one photo
  * or checklist per transaction, with store deletes outside the locks (mark, delete, confirm); deletes expired records,
- * left-over sources and orphans, those under {@code media/} only while {@link MediaOrphanGuard} finds their share
- * normal; records overdue deletions as incidents and pauses; records PROCESSING_OFF and stale heartbeats while work is
+ * left-over sources and orphans, those under {@code media/} only while {@link MediaOrphanGuard} holds none of
+ * them; records overdue deletions as incidents and pauses; records PROCESSING_OFF and stale heartbeats while work is
  * due; runs the probes; purges old budget rows and expired body slots; and, after a complete sweep in which nothing
  * failed or was overdue, resumes intake with the sequence it read first and, unless that was refused, closes the open
  * incidents. Times come from the application clock.
@@ -344,14 +345,14 @@ public class MediaSweeper {
 
     /**
      * {@code media/} objects over 60 minutes that no stored variant row references, among the keys of the last 48 hours.
-     * They are found first and deleted after: an abnormal share deletes none and records them all (SV-213).
+     * They are found first and deleted after: while one must be held, none goes and all are recorded (SV-213).
      */
     private boolean deleteMediaOrphans(Overdue overdue) {
         Instant now = clock.now();
         List<String> keys = new ArrayList<>();
-        MediaOrphanGuard.Share window = orphanGuard.share();
+        AtomicLong held = new AtomicLong();
         orphanGuard.eachPage(MediaOrphanGuard.recentStart(now), now, page -> {
-            window.add(page);
+            held.addAndGet(page.held().size());
             for (ListedObject orphan : page.orphans()) {
                 if (!orphan.lastModified().isAfter(now.minus(ORPHAN_OVERDUE))) {
                     overdue.orphans.add(MediaOrphanGuard.photoIdOf(orphan.key()));
@@ -360,10 +361,7 @@ public class MediaSweeper {
             }
             return true;
         });
-        if (keys.isEmpty()) {
-            return true;
-        }
-        if (orphanGuard.stopsRecent(window, now)) {
+        if (orphanGuard.stops(held.get())) {
             keys.forEach(key -> overdue.orphans.add(MediaOrphanGuard.photoIdOf(key)));
             return true;
         }
