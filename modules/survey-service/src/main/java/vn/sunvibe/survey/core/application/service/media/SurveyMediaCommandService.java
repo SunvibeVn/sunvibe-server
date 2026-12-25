@@ -3,6 +3,7 @@ package vn.sunvibe.survey.core.application.service.media;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 import org.slf4j.Logger;
@@ -170,14 +171,28 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
      * creator, the claim token, the placement in the current G1 and the content identity of A-16, in the lock order
      * of 5.4 (lead and checklist shared, G1 shared, set, photo, job, activity); then PROCESSING with the source key,
      * the PROCESS job, the History entry CHECKLIST_MEDIA_ADDED with the category and a set version bump.
+     *
+     * @param nothingStored runs before the failure is thrown when the database has certainly not stored the photo. After
+     *                      the last step a failure may be the commit's own answer that got lost, which proves nothing
+     *                      (SV-474)
      */
     public MediaContentResult commitContent(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
-                                            ContentClaim claim, long sizeBytes) {
+                                            ContentClaim claim, long sizeBytes, Runnable nothingStored) {
+        AtomicBoolean stepsDone = new AtomicBoolean();
         try {
-            return inUpload("photo upload",
-                    () -> uploads.commitInTransaction(viewer, viewerCanHold, target, claim, sizeBytes));
-        } catch (MediaIntakePausedException e) {
-            intakeGate.recordRefusal(e);
+            return inUpload("photo upload", () -> {
+                MediaContentResult result = uploads.commitInTransaction(viewer, viewerCanHold, target, claim, sizeBytes);
+                stepsDone.set(true);
+                return result;
+            });
+        } catch (RuntimeException e) {
+            if (e instanceof MediaIntakePausedException paused) {
+                intakeGate.recordRefusal(paused);
+            }
+            // A wait or a transaction that reached its limit says so only when the commit had not begun
+            if (!stepsDone.get() || e instanceof MediaServerBusyException) {
+                nothingStored.run();
+            }
             throw e;
         }
     }
