@@ -1,6 +1,5 @@
 package vn.sunvibe.survey;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -77,12 +76,10 @@ class SurveyOpenInViewTest {
 		assertEquals(Set.of(), keepIt);
 	}
 
-	/** The paths of the lead that belong to other modules, beside the four of the survey, keep it. */
+	/** The path of the lead that belongs to property-service, beside the four of the survey, keeps it. */
 	@Test
-	void handlerChain_otherPathsOfTheLead_keepOpenInView() throws Exception {
-		for (String path : List.of("", "/activities", "/inventory-intake")) {
-			assertEquals(1, openInViewInterceptors(chain("GET", "/api/v1/staff/owner-leads/" + ID + path)), path);
-		}
+	void handlerChain_inventoryIntakeOfTheLead_keepsOpenInView() throws Exception {
+		assertEquals(1, openInViewInterceptors(chain("GET", "/api/v1/staff/owner-leads/" + ID + "/inventory-intake")));
 	}
 
 	private HandlerExecutionChain chain(String method, String path) throws Exception {

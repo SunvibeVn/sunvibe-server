@@ -10,12 +10,12 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import vn.sunvibe.shared.web.MediaContentPaths;
 
 /**
- * Open-in-view for every endpoint except those of survey-service and the endpoints E05 to E07 add (ADR-012 decision 8:
- * each path pattern is listed in this class, with a test, in the change that adds the endpoint). With
- * {@code spring.jpa.open-in-view=false} this interceptor gives every other endpoint today's behaviour, while an excluded
- * endpoint loads everything it returns inside its own transactions: no EntityManager, and so no pooled connection, is
- * bound outside them, neither while a body is read or checked nor while the answer is written. Turning open-in-view off
- * for the whole server is a separate decision.
+ * Open-in-view for every endpoint except those of survey-service and acquisition-service and the endpoints E05 to E07
+ * add (ADR-012 decision 8: each path pattern is listed in this class, with a test, in the change that adds the
+ * endpoint). With {@code spring.jpa.open-in-view=false} this interceptor gives every other endpoint today's behaviour,
+ * while an excluded endpoint loads everything it returns inside its own transactions: no EntityManager, and so no pooled
+ * connection, is bound outside them, neither while a body is read or checked nor while the answer is written. Turning
+ * open-in-view off for the whole server is a separate decision.
  */
 @Configuration(proxyBeanMethods = false)
 public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
@@ -114,9 +114,39 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 
 	/**
 	 * The survey block of a lead, its bookings, overlaps and resumptions (SV-173): the paths of a lead that begin with
-	 * {@code survey}. The other paths of the lead belong to other modules and keep open-in-view.
+	 * {@code survey}.
 	 */
 	static final String LEAD_SURVEY_PATTERN = "/api/v1/staff/owner-leads/*/survey*";
+
+	/** The public owner form (SV-173). */
+	static final String OWNER_INTAKE_PATTERN = "/api/v1/public/owner-intake-requests";
+
+	/** The list of the owner leads (SV-173). */
+	static final String OWNER_LEADS_PATTERN = "/api/v1/staff/owner-leads";
+
+	/** The read of a lead and the bulk assignment, {@code /assignments} (SV-173). */
+	static final String OWNER_LEAD_PATTERN = "/api/v1/staff/owner-leads/*";
+
+	/**
+	 * The assignment of a lead (SV-173). The sub-paths of a lead are listed one by one: its inventory intake belongs to
+	 * property-service and keeps open-in-view.
+	 */
+	static final String OWNER_LEAD_ASSIGN_PATTERN = "/api/v1/staff/owner-leads/*/assign";
+
+	/** The status change of a lead (SV-173). */
+	static final String OWNER_LEAD_STATUS_CHANGES_PATTERN = "/api/v1/staff/owner-leads/*/status-changes";
+
+	/** The requirement change of a lead (SV-173). */
+	static final String OWNER_LEAD_INTENT_CHANGES_PATTERN = "/api/v1/staff/owner-leads/*/intent-changes";
+
+	/** The history of a lead and its notes (SV-173). */
+	static final String OWNER_LEAD_ACTIVITIES_PATTERN = "/api/v1/staff/owner-leads/*/activities";
+
+	/** The staff a lead or a ward may be given to (SV-173). */
+	static final String OWNER_LEAD_ASSIGNEES_PATTERN = "/api/v1/staff/owner-lead-assignees";
+
+	/** The ward territories: their list and the commands of one ward (SV-173). */
+	static final String SALE_TERRITORIES_PATTERN = "/api/v1/staff/sale-territories/**";
 
 	private final EntityManagerFactory entityManagerFactory;
 
@@ -143,6 +173,9 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 						LISTINGS_PATTERN, LISTING_PATTERN,
 						LISTINGS_BY_AGREEMENT_PATTERN, LISTING_SUBRESOURCES_PATTERN, PUBLIC_LISTING_PATTERN,
 						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN, SURVEY_CHECKLISTS_PATTERN,
-						SURVEY_MEDIA_PATTERN, SURVEY_APPOINTMENTS_PATTERN, LEAD_SURVEY_PATTERN);
+						SURVEY_MEDIA_PATTERN, SURVEY_APPOINTMENTS_PATTERN, LEAD_SURVEY_PATTERN,
+						OWNER_INTAKE_PATTERN, OWNER_LEADS_PATTERN, OWNER_LEAD_PATTERN, OWNER_LEAD_ASSIGN_PATTERN,
+						OWNER_LEAD_STATUS_CHANGES_PATTERN, OWNER_LEAD_INTENT_CHANGES_PATTERN,
+						OWNER_LEAD_ACTIVITIES_PATTERN, OWNER_LEAD_ASSIGNEES_PATTERN, SALE_TERRITORIES_PATTERN);
 	}
 }

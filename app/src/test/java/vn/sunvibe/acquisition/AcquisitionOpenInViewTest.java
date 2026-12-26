@@ -1,6 +1,5 @@
 package vn.sunvibe.acquisition;
 
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -26,8 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * No operation of acquisition-service has open-in-view, so a request holds a connection for its transaction only and none
- * while its answer is written (SV-173); asked of the handler mapping of the running context, as {@code
+ * No operation of acquisition-service has open-in-view, so a request holds a connection for its transaction only and
+ * none while its answer is written (SV-173); asked of the handler mapping of the running context, as {@code
  * SurveyOpenInViewTest} does for survey-service. No database is needed.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
