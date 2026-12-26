@@ -55,7 +55,7 @@ class InsertOnlyRepositoriesTest {
         }
     }
 
-    /** Nothing reads these two yet (SV-104, ACQ-16): a screen that does brings its own read, with a limit. */
+    /** These two ports only save (SV-104, ACQ-16): a read added later has a limit. */
     @Test
     void ports_ofTheAccessLogAndTheWardChanges_declareOnlySave() {
         for (Class<?> port : List.of(OwnerLeadAccessLogDomainRepository.class, SaleTerritoryChangeDomainRepository.class)) {

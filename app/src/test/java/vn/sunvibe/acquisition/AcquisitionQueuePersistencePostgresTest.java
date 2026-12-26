@@ -179,6 +179,7 @@ class AcquisitionQueuePersistencePostgresTest {
 		assertEquals(lead.getId(), found.get(0).getLeadId());
 		assertEquals(SALE_A, found.get(0).getUserId());
 		assertEquals(T0, found.get(0).getAccessedAt());
+		assertEquals(lead.getId(), found.get(1).getLeadId());
 		assertEquals(LEADER, found.get(1).getUserId());
 		assertEquals(T1, found.get(1).getAccessedAt());
 		assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM owner_lead_access_logs", Integer.class));
@@ -197,6 +198,7 @@ class AcquisitionQueuePersistencePostgresTest {
 				.toList();
 
 		assertEquals(List.of(8001L, 8002L), found.stream().map(SaleTerritoryChange::getId).toList());
+		assertEquals(List.of(WARD_1, WARD_1), found.stream().map(SaleTerritoryChange::getWardCode).toList());
 		assertNull(found.get(0).getOldUserId());
 		assertEquals(SALE_A, found.get(0).getNewUserId());
 		assertEquals(LEADER, found.get(0).getActorUserId());
