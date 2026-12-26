@@ -170,7 +170,7 @@ class SnowflakeIdGeneratorTest {
                 Map.of("rows_a", idAt(NOW + DAY), "rows_b", idAt(NOW - DAY)), NOW)));
     }
 
-    /** SV-501: the ids after these would soon be negative numbers, before every other one, so the API does not start. */
+    /** SV-501: ids that go on from these could become negative, before every other one, so the API does not start. */
     @ParameterizedTest
     @ValueSource(longs = {0, 1, DAY - 1})
     void start_storedIdInTheLastDayOfBigint_refusedWithTheTable(long beforeTheEnd) {

@@ -91,14 +91,14 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
 
     /**
      * The id to go on after, from the highest one of each table (SV-501). One in the last day of what a {@code BIGINT}
-     * holds stops the start: the ids after it would soon be negative numbers, before every other one. One more than a day
-     * ahead of the clock is taken, and the log says so. Both name the tables and never a value of a row.
+     * holds stops the start: ids that go on from it could become negative numbers, before every other one. One more than a
+     * day ahead of the clock is taken, and the log says so. Both name the tables and never a value of a row.
      */
     static long highestStoredId(Map<String, Long> highestIds, long clock) {
         List<String> atTheEnd = tablesAfter(highestIds, LARGEST_TIME - ONE_DAY_MS);
         if (!atTheEnd.isEmpty()) {
             throw new IllegalStateException("ID_STORED_AT_THE_END the highest id of " + atTheEnd + " is too near the end of"
-                    + " BIGINT: new ids would soon be negative. Correct the row first, see " + RUNBOOK);
+                    + " BIGINT: new ids could become negative. Correct the row first, see " + RUNBOOK);
         }
         List<String> ahead = tablesAfter(highestIds, clock - EPOCH + ONE_DAY_MS);
         if (!ahead.isEmpty()) {
