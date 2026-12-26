@@ -66,6 +66,7 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeBasisPort;
+import vn.sunvibe.brokerage.core.testsupport.InMemoryPhotoConsentWithdrawalRepository;
 import vn.sunvibe.brokerage.core.testsupport.NoDatabaseTransactions;
 import vn.sunvibe.brokerage.core.testsupport.NoLockWaits;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
@@ -129,7 +130,7 @@ class AgreementCommandServiceTest {
         return new AgreementCommandService(leads, bases, accounts, agreements, trail, ids::next, switches,
                 passwords, new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 new InMemoryAgreementSuspensionRepository(),
-                NoLockWaits.transaction(), lockWaits);
+                NoLockWaits.transaction(), lockWaits, new InMemoryPhotoConsentWithdrawalRepository());
     }
 
     @Test
@@ -203,7 +204,7 @@ class AgreementCommandServiceTest {
         AgreementCommandService service = new AgreementCommandService(hidden, bases, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
-                NoLockWaits.transaction(), new NoLockWaits());
+                NoLockWaits.transaction(), new NoLockWaits(), new InMemoryPhotoConsentWithdrawalRepository());
 
         assertThrows(BrokerageNotFoundException.class, () -> service.create(command("U1"), VIEWER));
 
@@ -233,7 +234,7 @@ class AgreementCommandServiceTest {
         AgreementCommandService service = new AgreementCommandService(leads, none, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
-                NoLockWaits.transaction(), new NoLockWaits());
+                NoLockWaits.transaction(), new NoLockWaits(), new InMemoryPhotoConsentWithdrawalRepository());
 
         AgreementRefusedException refused = assertThrows(AgreementRefusedException.class,
                 () -> service.create(command("U1"), VIEWER));
@@ -289,7 +290,7 @@ class AgreementCommandServiceTest {
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, cancelled, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
-                NoLockWaits.transaction(), new NoLockWaits());
+                NoLockWaits.transaction(), new NoLockWaits(), new InMemoryPhotoConsentWithdrawalRepository());
         assertEquals(new AgreementCreateResult("A1"), service.create(command("U1"), VIEWER));
         assertEquals(2, cancelled.all().size());
     }
@@ -445,7 +446,7 @@ class AgreementCommandServiceTest {
                 new AgreementCommandService(leads, none, accounts, agreements, trail, ids::next, switches,
                         passwords, new TransactionTemplate(new NoDatabaseTransactions()),
                         new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
-                        NoLockWaits.transaction(), new NoLockWaits())));
+                        NoLockWaits.transaction(), new NoLockWaits(), new InMemoryPhotoConsentWithdrawalRepository())));
 
         calls.clear();
         bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
@@ -878,7 +879,8 @@ class AgreementCommandServiceTest {
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(transactions),
                 new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
-                new CommandTransaction(new NoLockWaits(), transactions), new NoLockWaits());
+                new CommandTransaction(new NoLockWaits(), transactions), new NoLockWaits(),
+                new InMemoryPhotoConsentWithdrawalRepository());
 
         service.confirmByOwner(confirm(AGREEMENT), OWNER);
 

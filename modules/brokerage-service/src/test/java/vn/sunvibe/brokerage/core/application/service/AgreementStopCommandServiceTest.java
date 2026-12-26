@@ -2,9 +2,12 @@ package vn.sunvibe.brokerage.core.application.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.brokerage.core.application.command.AgreementCancelCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementRecordPhotoConsentWithdrawalCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementSuspendCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementTerminateCommand;
@@ -27,6 +30,9 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.IntroducedBySunvibe;
 import vn.sunvibe.brokerage.core.domain.model.agreement.OwnerAnswer;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawal;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawalType;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SuspensionReasonType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TerminationType;
@@ -40,6 +46,7 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeBasisPort;
+import vn.sunvibe.brokerage.core.testsupport.InMemoryPhotoConsentWithdrawalRepository;
 import vn.sunvibe.brokerage.core.testsupport.NoDatabaseTransactions;
 import vn.sunvibe.brokerage.core.testsupport.NoLockWaits;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
@@ -58,6 +65,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -111,6 +119,7 @@ class AgreementStopCommandServiceTest {
     private final RecordingAgreementTrail trail = new RecordingAgreementTrail();
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
     private final InMemoryAgreementSuspensionRepository suspensions = new InMemoryAgreementSuspensionRepository();
+    private final InMemoryPhotoConsentWithdrawalRepository withdrawals = new InMemoryPhotoConsentWithdrawalRepository();
     private final AtomicInteger sequence = new AtomicInteger();
 
     private AgreementCommandService service() {
@@ -119,7 +128,7 @@ class AgreementStopCommandServiceTest {
                 () -> String.format("01JID%021d", sequence.incrementAndGet()), new FixedAgreementSwitches(),
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 suspensions,
-                NoLockWaits.transaction(), new NoLockWaits());
+                NoLockWaits.transaction(), new NoLockWaits(), withdrawals);
     }
 
     // ==================== suspension (spec 3.1) ====================
@@ -578,7 +587,161 @@ class AgreementStopCommandServiceTest {
         assertFalse(terminate.contains("PHONE_CALL"), terminate);
     }
 
+    // ==================== photo permission withdrawal (E05-S9b spec 3.1, S9b-D5, S9b-D6) ====================
+
+    static Stream<StaffViewer> recorders() {
+        return Stream.of(SALE_VIEWER, MANAGER_VIEWER);
+    }
+
+    /**
+     * PW-14 (brokerage-agreement BR-9, BR-16): the assigned Sale or a manager records: the lead locked, the date of the
+     * item on the agreement, one record, one history row of the latest version, one event; nothing else changes.
+     */
+    @ParameterizedTest
+    @MethodSource("recorders")
+    void photoConsentWithdrawal_assignedSaleOrManager_recordRowEventOutbox(StaffViewer viewer) {
+        AgreementVersion rejected = version(VersionStatus.OWNER_REJECTED, RUNNING, CREATED,
+                OwnerAnswer.rejected(OWNER, null, CREATED.plusSeconds(60)), null);
+        AgreementVersion inEffect = AgreementVersion.load("V2", 2, VersionStatus.EFFECTIVE, RUNNING, LEAD, "I1", SALE,
+                CREATED, CREATED, CONSENT, VersionTerms.NONE,
+                vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageFee.NONE, CREATED,
+                confirmedAnswer(CREATED.plusSeconds(60)), activation());
+        stored.store(BrokerageAgreement.load(AGREEMENT, UNIT, "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER, LEAD,
+                AgreementStatus.ACTIVE, SALE, CREATED, CREATED, ROW_VERSION, List.of(rejected, inEffect)));
+        Instant before = Instant.now().truncatedTo(ChronoUnit.MICROS);
+
+        service().recordPhotoConsentWithdrawal(new AgreementRecordPhotoConsentWithdrawalCommand(AGREEMENT,
+                PhotoConsentWithdrawalType.INTERIOR, TODAY, WithdrawalChannel.PHONE_CALL,
+                "  The owner called the office.  "), viewer);
+
+        assertTrue(calls.contains("forUpdate " + LEAD + " " + viewer.userId()), calls.toString());
+        BrokerageAgreement after = read();
+        assertEquals(ROW_VERSION + 1, after.getRowVersionOrNull());
+        assertEquals(AgreementStatus.ACTIVE, after.getStatus());
+        assertEquals(List.of(rejected, inEffect), after.getVersions());
+        assertNull(after.getEndedAtOrNull());
+        assertNull(after.getTerminationOrNull());
+        assertEquals(new PhotoConsentWithdrawals(TODAY, null), after.getPhotoConsentWithdrawals());
+        Instant recordedAt = after.getUpdatedAt();
+        assertFalse(recordedAt.isBefore(before));
+        assertEquals(List.of(new PhotoConsentWithdrawal(PhotoConsentWithdrawalType.INTERIOR, TODAY,
+                WithdrawalChannel.PHONE_CALL, "The owner called the office.", viewer.userId(), recordedAt)),
+                withdrawals.newestOf(AGREEMENT, 20));
+        assertEquals(1, withdrawals.all().size());
+        assertEquals(List.of(new Event(AGREEMENT, 2, AgreementEventType.PHOTO_CONSENT_WITHDRAWN, viewer.userId(),
+                recordedAt)), trail.events());
+        assertEquals(List.of(UnitAdvertisingChangedEvent.TYPE),
+                outbox.events().stream().map(event -> event.type()).toList());
+        assertEquals(List.of(UNIT), outbox.events().stream().map(event -> event.aggregateId()).toList());
+    }
+
+    /** PW-13 (step 6): the start that came and was not stored is stored first, its row at the start, then the record's. */
+    @Test
+    void photoConsentWithdrawal_startDueNotStored_startedRowThenWithdrawn() {
+        AgreementVersion activated = activated(STARTED_YESTERDAY);
+        stored.store(agreement(AgreementStatus.ACTIVE, activated));
+
+        service().recordPhotoConsentWithdrawal(withdrawalCommand(), SALE_VIEWER);
+
+        assertEquals(List.of(AgreementEventType.VERSION_STARTED, AgreementEventType.PHOTO_CONSENT_WITHDRAWN), types());
+        assertEquals(activated.startsAt(), trail.events().getFirst().at());
+        assertNull(trail.events().getFirst().actorUserIdOrNull());
+        assertEquals(VersionStatus.EFFECTIVE, read().getVersions().getFirst().getStatus());
+        assertEquals(1, withdrawals.all().size());
+    }
+
+    /**
+     * PW-12 (step 4; brokerage-agreement BR-5): an ended agreement refuses the record, also one past its end whose
+     * expiry the job has not stored yet; this command does not store that expiry.
+     */
+    @Test
+    void photoConsentWithdrawal_endedOrPastItsEnd_agreementEnded() {
+        for (BrokerageAgreement ended : List.of(stopped(AgreementStatus.TERMINATED), stopped(AgreementStatus.CANCELLED),
+                stopped(AgreementStatus.EXPIRED), agreement(AgreementStatus.ACTIVE, effective(ENDED)))) {
+            stored.store(ended);
+
+            assertEquals(Reason.AGREEMENT_ENDED, refused(() -> service().recordPhotoConsentWithdrawal(
+                    withdrawalCommand(), SALE_VIEWER)));
+            assertNothingWritten();
+            assertEquals(ended.getStatus(), read().getStatus());
+        }
+    }
+
+    /**
+     * PW-11 (steps 1 to 3; brokerage-agreement BR-16): a body that breaks its rule answers before any read; an unknown
+     * or malformed id, a Sale who is not the assignee and an assignee without a staff role answer as an unknown one.
+     */
+    @Test
+    void photoConsentWithdrawal_refused_writeNothing() {
+        stored.store(agreement(AgreementStatus.ACTIVE, effective(RUNNING)));
+        assertEquals("reportedOn", assertThrows(AgreementContentException.class,
+                () -> service().recordPhotoConsentWithdrawal(new AgreementRecordPhotoConsentWithdrawalCommand(AGREEMENT,
+                        PhotoConsentWithdrawalType.INTERIOR, TODAY.plusDays(1), WithdrawalChannel.PHONE_CALL,
+                        "The owner."), SALE_VIEWER)).field());
+        assertEquals("source", assertThrows(AgreementContentException.class,
+                () -> service().recordPhotoConsentWithdrawal(new AgreementRecordPhotoConsentWithdrawalCommand(AGREEMENT,
+                        PhotoConsentWithdrawalType.INTERIOR, TODAY, WithdrawalChannel.PHONE_CALL, "   "),
+                        SALE_VIEWER)).field());
+        assertEquals(List.of(), calls);
+        assertEquals(List.of(), stored.calls());
+
+        List<Executable> notFound = List.of(
+                () -> service().recordPhotoConsentWithdrawal(withdrawalCommand("01JUNKNOWN0000000000000000"),
+                        MANAGER_VIEWER),
+                () -> service().recordPhotoConsentWithdrawal(withdrawalCommand("not-an-id"), MANAGER_VIEWER),
+                () -> service().recordPhotoConsentWithdrawal(withdrawalCommand(),
+                        new StaffViewer(OTHER_SALE, Set.of("ROLE_SALE"))),
+                () -> service().recordPhotoConsentWithdrawal(withdrawalCommand(), new StaffViewer(SALE, Set.of())));
+        for (Executable call : notFound) {
+            assertThrows(BrokerageNotFoundException.class, call);
+        }
+        assertNothingWritten();
+    }
+
+    /** PW-9 (step 2): the basis lead changed before the lock: Spring's failure, and nothing written. */
+    @Test
+    void photoConsentWithdrawal_basisMoved_concurrentModificationNoEntry() {
+        stored.store(agreement(AgreementStatus.ACTIVE, effective(RUNNING)));
+        agreements.beforeNextLock(() -> stored.store(BrokerageAgreement.load(AGREEMENT, UNIT, "P101", "P1",
+                TransactionType.LONG_TERM_RENT, OWNER, "L9", AgreementStatus.DRAFTING, SALE, CREATED, WALL,
+                ROW_VERSION + 1, List.of(version(VersionStatus.OWNER_REJECTED, AHEAD, WALL.minus(Duration.ofDays(2)),
+                        OwnerAnswer.rejected(OWNER, null, WALL.minus(Duration.ofDays(1))), null),
+                        AgreementVersion.load("V2", 2, VersionStatus.DRAFT, AHEAD, "L9", "I9", SALE, WALL, WALL)))));
+
+        assertThrows(OptimisticLockingFailureException.class,
+                () -> service().recordPhotoConsentWithdrawal(withdrawalCommand(), SALE_VIEWER));
+        assertNothingWritten();
+    }
+
+    /** PW-10 (step 2): the agreement gone before its lock answers as an unknown one. */
+    @Test
+    void photoConsentWithdrawal_vanishedBeforeTheLock_notFound() {
+        stored.store(agreement(AgreementStatus.ACTIVE, effective(RUNNING)));
+        agreements.vanishOnNextLock();
+
+        assertThrows(BrokerageNotFoundException.class,
+                () -> service().recordPhotoConsentWithdrawal(withdrawalCommand(), SALE_VIEWER));
+        assertNothingWritten();
+    }
+
+    /** PW-15 (brokerage-agreement BR-17): the command names the agreement and the items, nothing of the owner's word. */
+    @Test
+    void photoConsentWithdrawalCommand_toString_withoutPrivateValues() {
+        assertEquals("AgreementRecordPhotoConsentWithdrawalCommand[" + AGREEMENT + ", INTERIOR]",
+                new AgreementRecordPhotoConsentWithdrawalCommand(AGREEMENT, PhotoConsentWithdrawalType.INTERIOR,
+                        LocalDate.parse("2026-12-01"), WithdrawalChannel.PHONE_CALL, "Private words").toString());
+    }
+
     // ==================== fixtures ====================
+
+    private static AgreementRecordPhotoConsentWithdrawalCommand withdrawalCommand() {
+        return withdrawalCommand(AGREEMENT);
+    }
+
+    private static AgreementRecordPhotoConsentWithdrawalCommand withdrawalCommand(String agreementId) {
+        return new AgreementRecordPhotoConsentWithdrawalCommand(agreementId, PhotoConsentWithdrawalType.INTERIOR, TODAY,
+                WithdrawalChannel.PHONE_CALL, "The owner, by phone.");
+    }
 
     private BrokerageAgreement read() {
         return stored.all().stream().filter(agreement -> agreement.getId().equals(AGREEMENT)).findFirst().orElseThrow();
@@ -594,6 +757,7 @@ class AgreementStopCommandServiceTest {
         assertEquals(List.of(), outbox.events());
         assertTrue(suspensions.all().stream().noneMatch(record -> record.suspendedBy().equals(MANAGER)
                 && record.suspendedAt().isAfter(WALL)));
+        assertEquals(List.of(), withdrawals.all());
     }
 
     private static Reason refused(Executable call) {
