@@ -54,16 +54,6 @@ public class PropertyRuleApply {
     }
 
     /**
-     * Create a rule apply with an overridden severity.
-     */
-    public static PropertyRuleApply createWithOverride(PropertyId propertyId, RuleCategory ruleCategory,
-                                                       RuleCategory.RuleSeverity overrideSeverity) {
-        PropertyRuleApply apply = new PropertyRuleApply(propertyId, reference(ruleCategory));
-        apply.setSeverity(overrideSeverity);
-        return apply;
-    }
-
-    /**
      * Load from database (reconstruct).
      */
     public static PropertyRuleApply load(String id, PropertyId propertyId, RuleCategoryRef ruleCategory,
@@ -111,36 +101,12 @@ public class PropertyRuleApply {
     }
 
     /**
-     * Override severity for this rule (relative to property). Only a known severity: the row is read back by its name.
-     */
-    public void setSeverity(RuleCategory.RuleSeverity severity) {
-        if (severity != null) {
-            this.severity = severity.name();
-        }
-    }
-
-    /**
      * Add a custom note.
      */
     public void addCustomNote(String note) {
         if (note != null && !note.isBlank()) {
             this.customNote = note;
         }
-    }
-
-    /**
-     * Override mandatory flag
-     */
-    public void setMandatory(Boolean mandatory) {
-        this.isMandatory = mandatory;
-    }
-
-    /**
-     * Clear override - revert to default
-     */
-    public void clearOverride() {
-        this.severity = null;
-        this.isMandatory = null;
     }
 
     // ==================== Getters ====================
