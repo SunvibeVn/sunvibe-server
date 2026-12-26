@@ -160,6 +160,29 @@ public final class CaseOwnerAnswerPolicy {
         return Optional.ofNullable(first);
     }
 
+    /**
+     * Whether "same person" leads from one landlord record to another, directly or through further ones (spec 4.5 step 1 for a
+     * lead with a result): each step is the latest answer of its pair about its two owners, and its proof was not cancelled.
+     * Whether the other side's owner is still known does not matter. Answers can go round in a circle.
+     *
+     * @param ofTheLead the pairs in which any intake of the lead waits
+     */
+    public static boolean leadsTo(OwnerRef from, OwnerRef to, List<CaseFacts> ofTheLead) {
+        List<CaseOwnerAnswer> steps = ofTheLead.stream().flatMap(CaseOwnerAnswerPolicy::uncorrected)
+                .filter(CaseOwnerAnswer::samePersonOfTwoRecords).toList();
+        Set<OwnerRef> reached = new HashSet<>(Set.of(from));
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (CaseOwnerAnswer step : steps) {
+                if (reached.contains(step.waitingOwner())) {
+                    more |= reached.add(step.otherOwner());
+                }
+            }
+        }
+        return !from.equals(to) && reached.contains(to);
+    }
+
     /** Whether this pair ties the intake to its other side: the owners are equal, or its answer is the one that binds. */
     public static boolean ties(CaseFacts facts, List<CaseFacts> ofTheIntake) {
         return tiesByEqualOwners(facts) || bindsHere(facts, binding(ofTheIntake));

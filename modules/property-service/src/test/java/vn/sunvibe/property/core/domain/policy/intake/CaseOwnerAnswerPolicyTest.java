@@ -676,6 +676,50 @@ class CaseOwnerAnswerPolicyTest {
                 "that one was about somebody else before");
     }
 
+    // ==================== back to the record of a result ====================
+
+    private static boolean leads(OwnerRef from, OwnerRef to, CaseFacts... ofTheLead) {
+        return CaseOwnerAnswerPolicy.leadsTo(from, to, List.of(ofTheLead));
+    }
+
+    @Test
+    void leadsTo_followsSamePerson() {
+        List<OwnerProof> proofs = List.of(paper("p1", A, 1, at(11)), paper("p2", R, 12, at(15)));
+        CaseFacts first = home("c1", R, proofs, same(1, "c1", "p1", A, R, 11));
+        CaseFacts second = home("c2", Q, proofs, same(2, "c2", "p2", R, Q, 15));
+
+        assertTrue(leads(A, R, first));
+        assertTrue(leads(A, Q, second, first), "through a further one, in any order of the cases");
+        assertFalse(leads(R, A, first), "never back");
+        assertFalse(leads(B, R, first));
+        assertFalse(leads(A, Q, first));
+        assertFalse(leads(R, R, first), "its own record needs no answer");
+        assertTrue(leads(A, R, openWinner("c1", null, false, proofs, same(1, "c1", "p1", A, R, 11))),
+                "whether the other owner is still known does not matter");
+        assertTrue(leads(A, R, home("c1", Q, proofs, same(1, "c1", "p1", A, R, 11))));
+    }
+
+    @Test
+    void leadsTo_onlyWhatStands() {
+        List<OwnerProof> proofs = List.of(paper("p1", A, 1, at(11)));
+        CaseOwnerAnswer same = same(1, "c1", "p1", A, R, 11);
+
+        assertFalse(leads(A, R, home("c1", R, proofs, same, other(2, "c1", "p1", A, R, 12))));
+        assertTrue(leads(A, R, home("c1", R, proofs, same, other(2, "c1", "p1", A, R, 12), same(3, "c1", "p1", A, R, 13))));
+        assertFalse(leads(A, R, home("c1", R, List.of(cancelled("p1", A, 1)), same)));
+        assertFalse(leads(A, U, home("c1", U, proofs, same(1, "c1", "p1", A, U, 11))), "nothing leads to an account");
+    }
+
+    @Test
+    void leadsTo_circle_ends() {
+        List<OwnerProof> proofs = List.of(paper("p1", A, 1, at(11)), paper("p2", B, 12, at(15)));
+        CaseFacts there = home("c1", B, proofs, same(1, "c1", "p1", A, B, 11));
+        CaseFacts back = home("c2", A, proofs, same(2, "c2", "p2", B, A, 15));
+
+        assertFalse(leads(A, R, there, back));
+        assertFalse(leads(A, A, there, back));
+    }
+
     // ==================== fixture ====================
 
     private static boolean disputed(CaseFacts facts) {

@@ -545,6 +545,18 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		}
 	}
 
+	/** Returns once so many commands wait for a lock that somebody else holds. */
+	void awaitWaiters(int count) throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		while (System.nanoTime() < deadline) {
+			if (count("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()") >= count) {
+				return;
+			}
+			Thread.sleep(10);
+		}
+		throw new AssertionError(count + " commands never waited on a lock");
+	}
+
 	/** The lock a recording takes on the number it was sent (paper-owner spec 6.1). */
 	Hold numberHeld(String phone) throws Exception {
 		return new Hold("select pg_advisory_xact_lock(?, hashtext(?))", 0x4C4C504E, phone);

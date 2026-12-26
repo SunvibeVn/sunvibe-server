@@ -52,17 +52,6 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 		return new Hold("select id from landlord_parties where id = ? for no key update", recordId);
 	}
 
-	private void awaitWaiters(int count) throws InterruptedException {
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-		while (System.nanoTime() < deadline) {
-			if (count("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()") >= count) {
-				return;
-			}
-			Thread.sleep(10);
-		}
-		throw new AssertionError(count + " commands never waited on a lock");
-	}
-
 	private record Answers(Result first, Result second) {
 	}
 

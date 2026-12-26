@@ -63,6 +63,7 @@ public class PaperCheckService implements PaperCheckUseCase {
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks recordChecks;
     private final LandlordRecordSteps recordSteps;
+    private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
@@ -138,7 +139,8 @@ public class PaperCheckService implements PaperCheckUseCase {
             return new Outcome(null, refused(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, PHONE_FIELD), proof);
         }
         // Null after a release: nobody could have called the landlord on it
-        if (party.getPhone() == null || !party.getPhone().equals(proof.evidenceOrNull().typedPhoneOrNull())) {
+        if (party.getPhone() == null || !party.getPhone().equals(proof.evidenceOrNull().typedPhoneOrNull())
+                && !caseAnswers.binds(state, proof)) {
             throw refused(IntakeError.LANDLORD_PHONE_DIFFERS);
         }
         requireEnough(input, recordChecks.leadPhone(leadId, party), now);
@@ -188,7 +190,8 @@ public class PaperCheckService implements PaperCheckUseCase {
             throw refused(IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
         if (command.reason() == PaperRefusalReason.PHONE_OUTDATED
-                && Objects.equals(held.party().getPhone(), proof.evidenceOrNull().typedPhoneOrNull())) {
+                && (Objects.equals(held.party().getPhone(), proof.evidenceOrNull().typedPhoneOrNull())
+                || caseAnswers.binds(opened.state(), proof))) {
             throw refused(IntakeError.PAPER_CHECK_INCOMPLETE, REASON_FIELD);
         }
         proof.refuseEvidence(command.reason(), command.leadSentBy(), actor.userId(), basis, now);

@@ -12,11 +12,14 @@ import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.repository.CaseOwnerAnswerDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.transaction.LockWaitPort;
@@ -26,12 +29,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
  * What a decision and an answer about two owners share (property-create paper-owner spec 4.10): their locks, the stored answer
- * and what it does to the evidence of the waiting intake. Every step runs in its caller's transaction.
+ * and what it does to the evidence of the waiting intake, that of now and the next one. Every step runs in its caller's transaction.
  */
 @Component
 @RequiredArgsConstructor
@@ -41,6 +45,8 @@ class CaseAnswerSteps {
     private final CaseOwnerAnswerDomainRepository answers;
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
+    private final LandlordPartyDomainRepository parties;
+    private final OwnerPathChecks ownerPaths;
     private final IntakeEvaluator evaluator;
     private final IntakeCommandSupport support;
     private final CaseAnswerChecks checks;
@@ -107,6 +113,34 @@ class CaseAnswerSteps {
                 support.letGo(waiting, given.answeredAt());
             }
         });
+    }
+
+    /**
+     * The landlord record that evidence on the current intake belongs to because of "same person", whatever number was typed
+     * (spec 4.5 step 1). A lead with a result has the record of that result, if such answers lead there from whoever has the
+     * typed number; then the intake itself is bound to nothing (BR-27).
+     */
+    Optional<LandlordPartyId> boundRecord(IntakeState state, String typedPhoneOrNull) {
+        if (state.currentOrNull() == null) {
+            return Optional.empty();
+        }
+        if (state.latestCompletedOrNull() == null) {
+            return CaseOwnerAnswerPolicy.binding(evaluator.pairsHolding(state.currentOrNull()))
+                    .map(CaseOwnerAnswer::targetPartyIdOrNull).map(LandlordPartyId::of);
+        }
+        Optional<LandlordPartyId> holder = Optional.ofNullable(typedPhoneOrNull)
+                .flatMap(phone -> parties.findByPhone(phone).or(() -> parties.findByPendingPhone(phone)))
+                .map(LandlordParty::getId);
+        return holder.isEmpty() ? Optional.empty() : ownerPaths.landlordOfResult(state)
+                .filter(result -> CaseOwnerAnswerPolicy.leadsTo(OwnerRef.party(holder.get().getValue()),
+                        OwnerRef.party(result.getValue()), evaluator.pairsWaiting(state.rows())));
+    }
+
+    /** An answer binds this evidence as long as evidence with its number would belong to its record now (spec 4.5). */
+    boolean binds(IntakeState state, OwnerProof evidence) {
+        return state.currentOrNull() != null && evidence.getIntakeId().equals(state.currentOrNull().getId())
+                && boundRecord(state, evidence.evidenceOrNull().typedPhoneOrNull()).map(LandlordPartyId::getValue)
+                .filter(evidence.owner().id()::equals).isPresent();
     }
 
     private InventoryIntake rowOf(String intakeId) {

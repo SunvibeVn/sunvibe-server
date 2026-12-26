@@ -199,6 +199,13 @@ public class IntakeEvaluator {
         return withAnswers(pairs, facts -> true);
     }
 
+    /** The decided pairs in which any of these intakes waits, in whatever selection. They do without an open winner's owner. */
+    public List<CaseFacts> pairsWaiting(List<InventoryIntake> ofTheLead) {
+        Set<String> ids = ofTheLead.stream().map(InventoryIntake::getId).collect(Collectors.toSet());
+        return withAnswers(cases.findForIntakes(ids).stream().filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET)
+                && ids.contains(CasePolicy.waitingIntake(item))).map(this::sides).toList(), facts -> true);
+    }
+
     private CaseFacts openWinnerKnown(CaseFacts facts) {
         DuplicateCase row = facts.row();
         if (!row.decidedAs(CaseOutcome.SAME_ASSET) || !CasePolicy.openWinnerLive(facts)) {

@@ -33,6 +33,7 @@ import vn.sunvibe.shared.transaction.CommandTransaction;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -57,6 +58,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
     private final OwnerPathChecks ownerPaths;
     private final LandlordAttemptChecks attempts;
     private final LandlordRecordSteps records;
+    private final CaseAnswerSteps caseAnswers;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
     private final LeadVisibilityPort leads;
@@ -133,12 +135,18 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         }
         Set<String> before = proofs.recordsInForceOnLead(leadId);
         LandlordPartyId ofResult = ownerPaths.landlordOfResult(state).orElse(null);
+        LandlordPartyId bound = caseAnswers.boundRecord(state, typed.phone()).orElse(null);
         LandlordParty party;
         try {
-            party = records.findOrCreate(state.currentOrNull().getId(), leadId, typed.fullName(), typed.phone(), actor.userId(),
-                    ofResult, before, now);
+            party = bound != null ? records.bound(bound, before)
+                    : records.findOrCreate(state.currentOrNull().getId(), leadId, typed.fullName(), typed.phone(),
+                            actor.userId(), ofResult, before, now);
         } catch (IntakeRefusedException e) {
             throw new RecordingRefusedException(Outcome.refused(e, state, ofResult));
+        }
+        // Until the record is held, the other side's owner can change on a lead of their own
+        if (!Objects.equals(bound, caseAnswers.boundRecord(state, typed.phone()).orElse(null))) {
+            throw new LandlordRecordMovedException();
         }
         store(state, typed, party, actor, now);
         records.discardUnused(before, leadId, actor.userId(), now);
