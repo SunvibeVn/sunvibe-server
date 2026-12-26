@@ -17,7 +17,7 @@ public final class LogLines {
 
 	/**
 	 * The events written at WARN or ERROR, each with the lines that belong to it. The level column decides, not the
-	 * word: a correlation id is random and can hold "WARN" too.
+	 * word: the ids of a request are random and can hold "WARN" too.
 	 */
 	public static List<String> warningsAndErrors(String output) {
 		return Stream.of(NEXT_EVENT.split(output)).filter(event -> WARNING_OR_ERROR.matcher(event).find()).toList();

@@ -2,12 +2,14 @@ package vn.sunvibe.survey;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.AfterAll;
@@ -20,6 +22,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
+import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -28,10 +31,10 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.ChecklistApiTestSupport.Visit;
 
 /**
- * A read of personal data answers only when its access log row is stored (acquisition-owner-lead-queue BR-7,
- * survey-schedule spec A-13, survey-checklist spec A-10, survey-media spec A-6): while the table refuses the row, the
- * answer is the general 500 without any of the data. The same read then answers with the data and one row, which shows
- * that the texts and bytes looked for are the ones it carries. Needs Docker.
+ * What five reads of personal data answer while the access log refuses their row: the general 500, nothing else in the
+ * body, and no row. The same read then answers with the data and one row, which shows that the texts and bytes looked for
+ * are the ones it carries. That each read writes a row: acquisition-owner-lead-queue BR-7, survey-schedule spec A-13,
+ * survey-checklist spec A-10, survey-media spec A-6 (a thumbnail: the first in ten minutes). Needs Docker.
  */
 class AccessLogRefusedApiPostgresTest extends MediaApiTestBase {
 
@@ -78,23 +81,21 @@ class AccessLogRefusedApiPostgresTest extends MediaApiTestBase {
 
 	@AfterAll
 	void tearDown() {
-		store.reset();
 		survey.cleanUp();
 	}
 
 	@Test
-	void leadDetail() throws Exception {
+	void leadDetail_accessLogRefused_answers500WithoutData() throws Exception {
 		String leadId = survey.lead(leader, sale, "CONTACTED");
 		Map<String, Object> lead = jdbc.queryForMap(
 				"select contact_name, address_detail, phone_normalized from owner_leads where id = ?", leadId);
 
 		assertAnswersOnlyWithItsRow(LEAD_LOG, leadId, SurveyApiTestSupport.LEADS + "/" + leadId,
-				text(lead.get("contact_name")), text(lead.get("address_detail")),
-				text(survey.phone(leadId).substring(1)));
+				text(lead.get("contact_name")), text(lead.get("address_detail")), text(lead.get("phone_normalized")));
 	}
 
 	@Test
-	void leadHistory() throws Exception {
+	void leadHistory_accessLogRefused_answers500WithoutData() throws Exception {
 		String leadId = survey.lead(leader, sale, "CONTACTED");
 		String path = SurveyApiTestSupport.LEADS + "/" + leadId + "/activities";
 		Result note = survey.api().post(sale, path, Map.of("note", "The sister of the owner has the keys"));
@@ -105,7 +106,7 @@ class AccessLogRefusedApiPostgresTest extends MediaApiTestBase {
 	}
 
 	@Test
-	void surveyBlock() throws Exception {
+	void surveyBlock_accessLogRefused_answers500WithoutData() throws Exception {
 		Visit visit = checklists.visited(leader, sale);
 
 		assertAnswersOnlyWithItsRow(SURVEY_LOG, visit.leadId(),
@@ -114,7 +115,7 @@ class AccessLogRefusedApiPostgresTest extends MediaApiTestBase {
 	}
 
 	@Test
-	void checklist() throws Exception {
+	void checklist_accessLogRefused_answers500WithoutData() throws Exception {
 		Visit visit = checklists.visited(leader, sale);
 		String checklistId = checklists.started(sale, visit.appointmentId());
 		checklists.saved(sale, checklistId, "identification",
@@ -126,7 +127,7 @@ class AccessLogRefusedApiPostgresTest extends MediaApiTestBase {
 
 	@ParameterizedTest
 	@ValueSource(strings = {"thumbnail", "preview", "full", "full?download=true"})
-	void photoContent(String variant) throws Exception {
+	void photoContent_accessLogRefused_answers500WithoutData(String variant) throws Exception {
 		Visit visit = checklists.visited(leader, sale);
 		String checklistId = checklists.started(sale, visit.appointmentId());
 		String photoId = media.readyWithVariants(store, checklistId, sale.userId(), FULL, PREVIEW, THUMBNAIL);
@@ -151,6 +152,7 @@ class AccessLogRefusedApiPostgresTest extends MediaApiTestBase {
 		assertAll(
 				() -> assertEquals(500, refused.statusCode()),
 				() -> assertEquals(List.of(), foundIn(refused.body(), personal)),
+				() -> assertGeneralError(refused),
 				() -> assertEquals(rows, rows(logTable, leadId)));
 
 		HttpResponse<byte[]> logged = get(path);
@@ -159,9 +161,20 @@ class AccessLogRefusedApiPostgresTest extends MediaApiTestBase {
 		assertEquals(rows + 1, rows(logTable, leadId));
 	}
 
+	/** The whole body is the general error, so no other part of the data is in it either. */
+	private void assertGeneralError(HttpResponse<byte[]> answer) {
+		assertEquals("application/json", answer.headers().firstValue("Content-Type").orElseThrow());
+		assertTrue(answer.headers().firstValue("Content-Disposition").isEmpty(), "no file");
+		JsonNode body = survey.api().json().readTree(answer.body());
+		assertEquals(Set.of("code", "message", "errors", "correlationId"), Set.copyOf(body.propertyNames()));
+		assertEquals("INTERNAL_ERROR", body.path("code").asString());
+		assertEquals("Unexpected server error.", body.path("message").asString());
+		assertEquals(0, body.path("errors").size());
+	}
+
 	/** Reads as the sale while the table refuses every row of the lead. */
 	private HttpResponse<byte[]> whileRefusing(String logTable, String leadId, String path) throws Exception {
-		jdbc.execute("create function refuse_access_log() returns trigger language plpgsql as"
+		jdbc.execute("create or replace function refuse_access_log() returns trigger language plpgsql as"
 				+ " $$ begin raise exception 'Test double: the access log insert failed.'; end $$");
 		try {
 			jdbc.execute("create trigger refuse_access_log before insert on " + logTable + " for each row when"
