@@ -5,12 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -77,6 +77,8 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 		RELEASE("suspension release", 200),
 		CASE_DECISION("case decision", 200),
 		CASE_DECISION_BEHIND_THE_CASE("case decision", 200),
+		CASE_ANSWER("case owner answer", 200),
+		CASE_ANSWER_BEHIND_THE_CASE("case owner answer", 200),
 		LANDLORD_EVIDENCE("landlord record", 200),
 		LANDLORD_ATTEMPT("landlord attempt", 200),
 		PAPER_ACCEPTANCE("paper acceptance", 200),
@@ -221,6 +223,7 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 			case TARGET, AVAILABILITY, COMPLETION, COMPLETION_BEHIND_THE_INTAKE, RESTORATION, SUSPENSION, RELEASE,
 					CASE_DECISION, CASE_DECISION_BEHIND_THE_CASE -> afterTheCheck(sent);
 			case LANDLORD_EVIDENCE, LANDLORD_ATTEMPT, PAPER_ACCEPTANCE, PAPER_REFUSAL, PAPER_CANCELLATION -> onPaper(sent);
+			case CASE_ANSWER, CASE_ANSWER_BEHIND_THE_CASE -> answer(sent);
 		};
 	}
 
@@ -331,6 +334,23 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 		String later = first.leadId().compareTo(second.leadId()) > 0 ? first.leadId() : second.leadId();
 		Command decision = ofLead(later, () -> api.post(manager, CASES + "/" + id + "/decision", body));
 		return sent == Sent.CASE_DECISION ? decision : decision.behind(() -> new Hold(CASE, id));
+	}
+
+	/** Two leads that are one home, and nobody said yet whether their two landlords are one person. */
+	private Command answer(Sent sent) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String waiting = selectedHouse("Wait Answer").leadId();
+		String winner = selectedHouse("Wait Answer Winner").leadId();
+		for (String lead : List.of(waiting, winner)) {
+			paper.accepted(intakeId(lead), paper.record(recordPhone()), Instant.now().minusSeconds(3600));
+		}
+		String id = paper.pairDecided(intakeId(waiting), intakeId(winner));
+		Map<String, Object> body = Map.of("proofId", proofInForce(waiting), "otherProofId", proofInForce(winner), "answer",
+				"OTHER_PERSON", "basis", "Compared both files", "expectedVersion",
+				jdbc.queryForObject("select version from inventory_duplicate_cases where id = ?", Long.class, id));
+		Command answer = ofLead(waiting.compareTo(winner) > 0 ? waiting : winner,
+				() -> api.post(manager, CASES + "/" + id + "/owner-answers", body));
+		return sent == Sent.CASE_ANSWER ? answer : answer.behind(() -> new Hold(CASE, id));
 	}
 
 	private Command onPaper(Sent sent) throws Exception {
