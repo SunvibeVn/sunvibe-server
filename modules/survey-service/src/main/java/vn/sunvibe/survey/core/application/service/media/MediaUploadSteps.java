@@ -209,14 +209,20 @@ public class MediaUploadSteps {
         return new ContentClaim(token, key, now, null);
     }
 
-    /** The claim's release, for {@link SurveyMediaCommandService#releaseContentClaim}. */
-    void releaseInTransaction(ContentTarget target, String token) {
+    /**
+     * The claim's release, for {@link SurveyMediaCommandService#releaseContentClaim}.
+     *
+     * @return whether the photo had this claim
+     */
+    boolean releaseInTransaction(ContentTarget target, String token) {
         MediaSet set = sets.lockForUpdate(target.checklistId())
                 .orElseThrow(() -> new IllegalStateException("A photo's checklist has its media set."));
-        if (media.releaseClaimIfToken(target.mediaId(), token)) {
+        boolean released = media.releaseClaimIfToken(target.mediaId(), token);
+        if (released) {
             set.bump(clock.now());
             sets.update(set);
         }
+        return released;
     }
 
     MediaContentResult commitInTransaction(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
