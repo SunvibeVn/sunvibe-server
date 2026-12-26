@@ -160,12 +160,12 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         // Only a decided case has a side that waits, and with it a question; nothing is stored before it is answered
         Optional<CaseFacts> sameAsset = item.decidedAs(CaseOutcome.SAME_ASSET) ? Optional.of(evaluator.answerFacts(item))
                 : Optional.empty();
-        boolean asks = sameAsset.filter(CaseOwnerAnswerPolicy::asks).isPresent();
-        requireAnswer(item, actor, asks, ruling.answerOrNull());
+        Optional<CaseFacts> question = sameAsset.filter(CaseOwnerAnswerPolicy::asks);
+        requireAnswer(item, actor, question.orElse(null), ruling.answerOrNull());
         cases.update(item);
-        CaseOwnerAnswer given = !asks ? null : answerSteps.store(item,
-                proofs.findInForce(CasePolicy.waitingIntake(item)).orElseThrow(), sameAsset.get().otherOwnerOrNull(),
-                ruling.answerOrNull(), ruling.basis(), actor.userId(), now);
+        CaseOwnerAnswer given = question.map(facts -> answerSteps.store(item,
+                proofs.findInForce(CasePolicy.waitingIntake(item)).orElseThrow(), facts.otherOwnerOrNull(),
+                ruling.answerOrNull(), ruling.basis(), actor.userId(), now)).orElse(null);
         if (sameAsset.map(CasePolicy::presentOwner).filter(OwnerRef::isParty).isPresent()) {
             answerSteps.requireOneHome(item, actor);
         } else {
@@ -183,10 +183,13 @@ public class InventoryCaseService implements InventoryCaseUseCase {
 
     /**
      * property-create paper-owner spec 4.10, 7.4: an answer belongs to a question. Where one stands, only somebody independent
-     * of both sides rules on the case, and that is asked again once the landlord records cannot change any more.
+     * of both sides rules on the case. That, and who the two owners are, is read again once the landlord records cannot change
+     * any more: an answer is about the owners of the question.
+     *
+     * @param questionOrNull the decided case, when it asks about its two owners
      */
-    private void requireAnswer(DuplicateCase item, IntakeActor actor, boolean asks, OwnerAnswer answerOrNull) {
-        if (!asks) {
+    private void requireAnswer(DuplicateCase item, IntakeActor actor, CaseFacts questionOrNull, OwnerAnswer answerOrNull) {
+        if (questionOrNull == null) {
             if (answerOrNull != null) {
                 throw refused(OWNER_ANSWER_FIELD);
             }
@@ -198,6 +201,11 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         }
         answerChecks.lockRecords(item);
         answerChecks.requireIndependent(item, actor);
+        CaseFacts again = evaluator.answerFacts(item);
+        if (!Objects.equals(CasePolicy.presentOwner(again), CasePolicy.presentOwner(questionOrNull))
+                || !Objects.equals(again.otherOwnerOrNull(), questionOrNull.otherOwnerOrNull())) {
+            throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
+        }
     }
 
     private static OwnerAnswer answer(String answerOrNull) {

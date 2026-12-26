@@ -77,8 +77,9 @@ class CaseAnswerChecks {
     }
 
     /**
-     * Keeps every landlord record that {@link #requireIndependent} reads as it is until the end of the transaction, in id
-     * order. A check that ends on another lead can exclude who typed a contact, so whoever may answer is asked again after it.
+     * Keeps the landlord records that {@link #requireIndependent} reads now as they are until the end of the transaction, in id
+     * order. A check that ends on another lead can exclude who typed a contact, so whoever may answer is asked again after it,
+     * also about a record that came to a side in the meantime.
      */
     void lockRecords(DuplicateCase item) {
         for (String record : new TreeSet<>(checkers.recordsForAnswer(item))) {

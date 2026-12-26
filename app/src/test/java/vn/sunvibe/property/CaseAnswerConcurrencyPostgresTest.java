@@ -212,7 +212,9 @@ class CaseAnswerConcurrencyPostgresTest extends CaseAnswerApiTestBase {
 	void decision_vsNewSelection_evidenceStillCounts() throws Exception {
 		onAccountPath(() -> {
 			Passed waiting = fixture.parts(leader, sale, "WHOLE_BUILDING", unique("Race Selection"), "P101", "P102");
-			proved(waiting.leadId(), waiting.spaceIds().subList(0, 1), owner());
+			TestUser owner = owner();
+			Issued issued = proved(waiting.leadId(), waiting.spaceIds().subList(0, 1), owner);
+			assertEquals(204, enter(owner, issued.requestId(), started(manager, waiting.leadId())).status());
 			String proofId = proofIdOf(waiting.leadId());
 			Passed winner = house(unique("Race Selection Winner"));
 			checked(winner, owner());
@@ -313,6 +315,23 @@ class CaseAnswerConcurrencyPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(List.of(OTHER), given(pair.caseId()));
 		assertNull(proofRow(pair.waitingProof()).get("voided_at"));
 		answered(admin, pair.caseId(), pair.waitingProof(), proofInForce(winner), SAME);
+	}
+
+	/** The home has another owner once the decision has waited for the record of the first one: nobody was asked about them. */
+	@Test
+	void decision_vsNewOwnerOfTheHome_409() throws Exception {
+		Asked asked = asked("Race New Owner");
+		String next = paperOwners().record(recordPhone());
+		List<Object> before = storedOfCase(asked.caseId());
+
+		Result late = during(() -> {
+			jdbc.queryForList("select id from landlord_parties where id = ? for no key update", asked.home().record());
+			jdbc.update("update property_ownerships set party_id = ? where property_id = ? and relation_type = 'OWNER'", next,
+					asked.home().propertyId());
+		}, deciding(manager, asked.caseId(), null, SAME));
+
+		assertRefused(409, MOVED_ON, late);
+		assertEquals(before, storedOfCase(asked.caseId()));
 	}
 
 	// ==================== who may answer ====================
