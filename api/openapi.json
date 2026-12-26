@@ -3529,7 +3529,16 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many requests from this client; see Retry-After"
+            "description" : "RATE_LIMITED: too many requests from this client; see Retry-After",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {

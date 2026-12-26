@@ -26,6 +26,11 @@ public class UserLoginAttemptRepositoryAdapter implements UserLoginAttemptReposi
     }
 
     @Override
+    public void lockAccount(UserId userId) {
+        userJpaRepository.lockForSecurity(userId.getValue());
+    }
+
+    @Override
     public int incrementReauthFailures(UserId userId) {
         // UPDATE first: it takes the row lock, so the following read sees this caller's own increment
         userJpaRepository.incrementReauthFailures(userId.getValue());

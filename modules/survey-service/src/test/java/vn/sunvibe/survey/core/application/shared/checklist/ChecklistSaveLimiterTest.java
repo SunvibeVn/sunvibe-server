@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
+import vn.sunvibe.survey.core.testsupport.CapturedLog;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -152,7 +153,7 @@ class ChecklistSaveLimiterTest {
     void take_manyAtOnce_givesExactlyTheLimit() {
         AtomicInteger taken = new AtomicInteger();
 
-        limiter = new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1_000), () -> nanos);
+        limiter = new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 10), () -> nanos);
         IntStream.range(0, 2_000).parallel().forEach(i -> taken.addAndGet(takes(A, 1)));
 
         assertEquals(60, taken.get());
@@ -163,6 +164,31 @@ class ChecklistSaveLimiterTest {
         assertThrows(IllegalArgumentException.class, () -> new ChecklistSaveSettings(0, 1));
         assertThrows(IllegalArgumentException.class, () -> new ChecklistSaveSettings(1, 0));
         assertDoesNotThrow(() -> new ChecklistSaveSettings(1, 1));
+    }
+
+    /** More than half of the connections of an instance would be no limit (SV-488); a minute may have any number. */
+    @Test
+    void settings_moreThanTenInProgress_areRefused() {
+        assertEquals("app.survey.checklist.saves-in-progress is 1 to 10.", assertThrows(IllegalArgumentException.class,
+                () -> new ChecklistSaveSettings(60, 11)).getMessage());
+        assertDoesNotThrow(() -> new ChecklistSaveSettings(100_000, 10));
+    }
+
+    /** SV-488: one line for operations, which tells the two limits apart and does not name the user. */
+    @Test
+    void take_refused_leavesALineInTheLog() {
+        try (CapturedLog log = new CapturedLog(ChecklistSaveLimiter.class)) {
+            List<ChecklistSaveLimiter.Lease> open = open(A, 4);
+            retryAfter(A);
+            open.forEach(ChecklistSaveLimiter.Lease::close);
+            takes(A, 56);
+            retryAfter(A);
+
+            assertEquals(List.of("WARN A checklist save was refused: its user has 4 in progress, the most allowed"
+                            + " (correlationId=null)",
+                    "WARN A checklist save was refused: its user has none left of 60 a minute (correlationId=null)"),
+                    log.lines());
+        }
     }
 
     private ChecklistSaveLimiter limiter(int perMinute) {

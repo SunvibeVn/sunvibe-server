@@ -22,7 +22,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import tools.jackson.databind.JsonNode;
-import vn.sunvibe.VietnamDay;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -102,9 +101,7 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 	}
 
 	@BeforeEach
-	void openUploads() throws InterruptedException {
-		// a completion accepts a confirmed availability on its own day only, so no test runs over midnight in Vietnam
-		VietnamDay.waitForRoom();
+	void openUploads() {
 		MediaIntakeFixture.open(jdbc);
 		switches.submission(true);
 	}
