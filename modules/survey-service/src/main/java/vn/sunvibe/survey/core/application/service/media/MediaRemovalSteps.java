@@ -138,7 +138,7 @@ public class MediaRemovalSteps {
         String origin;
         CommandContext context;
         try {
-            // spec A-19: the event names the revision, as a create does: a photo id here is the caller's, unchecked yet
+            // survey-media spec A-19: the event names the revision, as a create does: a photo id here is the caller's, unchecked yet
             LeadFacts lead = loader.requireMediaAuthority(viewer, checklistId, SecurityResourceType.MEDIA_SET,
                     checklistId, SecurityAction.DESELECT);
             origin = selections.findCarriedFrom(checklistId, id).orElseThrow(MediaNotFoundException::new);

@@ -67,7 +67,7 @@ public class ChecklistMediaCascade {
 
         static final Ended NONE = new Ended(null, List.of(), List.of());
 
-        /** spec A-9, BR-12: the received photos of other uploaders, which need the save's correction. */
+        /** survey-media spec A-9, BR-12: the received photos of other uploaders, which need the save's correction. */
         public List<SurveyMedia> needingCorrection(String callerUserId) {
             List<SurveyMedia> needing = new ArrayList<>(photos);
             carried.forEach(ended -> needing.add(ended.photo()));
@@ -77,7 +77,7 @@ public class ChecklistMediaCascade {
     }
 
     /**
-     * spec A-9: a save that removes a space, or changes the scope from PARTS to another value, ends placements; when
+     * survey-media spec A-9: a save that removes a space, or changes the scope from PARTS to another value, ends placements; when
      * the checklist has a set row, the set and the selected photos on those placements are locked, each
      * statement with the time the save has left (SV-452).
      */
@@ -116,7 +116,7 @@ public class ChecklistMediaCascade {
     }
 
     /**
-     * spec A-9, 4.7, A-23: each photo is removed as a cascade of the save by the caller, a READY one that is not held
+     * survey-media spec A-9, 4.7, A-23: each photo is removed as a cascade of the save by the caller, a READY one that is not held
      * with its deletion request and job; no History row of its own. The set version is bumped once.
      */
     public void remove(Ended ended, String callerUserId, long saveId, Instant now) {
@@ -140,7 +140,7 @@ public class ChecklistMediaCascade {
     }
 
     /**
-     * spec 4.8, A-22: after the takeover's checklist update, the previous holder's AWAITING_CONTENT and RECEIVING
+     * survey-media spec 4.8, A-22: after the takeover's checklist update, the previous holder's AWAITING_CONTENT and RECEIVING
      * photos become UPLOAD_EXPIRED, so an in-flight commit is refused and the new holder can upload the same files.
      */
     public void endOpenUploads(String checklistId, String previousHolderUserId, Instant now) {

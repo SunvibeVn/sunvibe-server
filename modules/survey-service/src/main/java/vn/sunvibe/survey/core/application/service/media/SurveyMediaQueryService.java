@@ -66,7 +66,7 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainReposi
 @Service
 public class SurveyMediaQueryService implements SurveyMediaQueryUseCase {
 
-    /** spec 7.2: the newest not accepted and removed photos shown. */
+    /** survey-media spec 7.2: the newest not accepted and removed photos shown. */
     static final int NEWEST = 100;
     private static final Set<MediaStatus> NOT_ACCEPTED = EnumSet.of(MediaStatus.REJECTED, MediaStatus.FAILED,
             MediaStatus.CANCELLED, MediaStatus.UPLOAD_EXPIRED);

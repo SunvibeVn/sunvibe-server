@@ -29,7 +29,7 @@ public interface SurveyMediaSelectionDomainRepository {
      */
     Optional<String> findCarriedFrom(String checklistId, SurveyMediaId mediaId);
 
-    /** The revisions that select the photo now (not its origin), by id, for the set locks of spec 5.4. */
+    /** The revisions that select the photo now (not its origin), by id, for the set locks of survey-checklist submission spec 5.4. */
     List<String> findSelectingChecklistIds(SurveyMediaId mediaId);
 
     /** Every selection of these revisions, deselected ones included. */

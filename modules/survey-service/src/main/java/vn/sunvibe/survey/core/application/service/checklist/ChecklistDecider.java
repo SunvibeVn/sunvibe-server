@@ -59,7 +59,7 @@ import java.util.stream.Collectors;
 /**
  * Decides a submitted checklist revision for {@link SurveyChecklistReviewCommandService} (survey-checklist submission
  * spec 4.2, 4.5, 5.4, 5.5). The service calls it outside any transaction: the decision, its rows and the lead move run
- * in one transaction of their own, and the answer is read in a read-only one after it ends (spec 9.5).
+ * in one transaction of their own, and the answer is read in a read-only one after it ends (survey-checklist submission spec 9.5).
  */
 @Component
 public class ChecklistDecider {
@@ -112,7 +112,7 @@ public class ChecklistDecider {
      * excluded (403 CHECKLIST_REVIEW_NOT_ALLOWED, event) → marks among the frozen photos (400) → R2..R6 for PASSED (409).
      * The lead row is locked first, so every rule reads what a hold, a reassignment or a second decision left. No text
      * of the review reaches the lead: its History entry has the outcome and kind, a close reason the fixed one (A-11).
-     * The transaction ends before the answer is built, so the lead row is not held for its reads (spec 9.5), and its
+     * The transaction ends before the answer is built, so the lead row is not held for its reads (survey-checklist submission spec 9.5), and its
      * limits end with it: a failure of the answer never says that nothing was stored (SV-461).
      */
     ChecklistDecideResult decide(SurveyViewer viewer, DecideChecklistCommand command) {

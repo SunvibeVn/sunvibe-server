@@ -122,7 +122,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     }
 
     /**
-     * Start check order (spec 5.5): body → appointment and visible lead (404) → assignee (403) → the visit and the lead
+     * Start check order (survey-checklist spec 5.5): body → appointment and visible lead (404) → assignee (403) → the visit and the lead
      * (409 CHECKLIST_NOT_ALLOWED on appointmentId, intent, status) → a draft already (409) → eligible (422) → the
      * intake declaration: required exactly when the caller did not perform the visit, its date from the arrival date
      * to today (400).
@@ -202,10 +202,10 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     }
 
     /**
-     * Takeover check order (spec 5.5): body → checklist and visible lead (404) → assignee (403) → read-only (409) →
+     * Takeover check order (survey-checklist spec 5.5): body → checklist and visible lead (404) → assignee (403) → read-only (409) →
      * eligible (422) → the caller already holds it (409 holder) → checklist version (409 expectedVersion) → basis date
      * from the arrival date to today (400). The checklist row is updated before the takeover row with its checkpoint
-     * of every group as read (spec 4.5).
+     * of every group as read (survey-checklist spec 4.5).
      */
     @Override
     public ChecklistTakeoverResult takeOver(SurveyViewer viewer, TakeOverChecklistCommand command) {
@@ -239,7 +239,7 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
         try {
             checklists.update(checklist);
         } catch (OptimisticLockingFailureException e) {
-            // spec 5.5: a concurrent takeover changed the row first; answered on the version the caller sent
+            // survey-checklist spec 5.5: a concurrent takeover changed the row first; answered on the version the caller sent
             throw new SurveyConcurrentModificationException("expectedVersion");
         }
         // survey-media spec 4.8, A-22: in this transaction, after the checklist update (survey-media spec 5.4)
@@ -272,8 +272,8 @@ public class SurveyChecklistCommandService implements SurveyChecklistCommandUseC
     }
 
     /**
-     * {@link ChecklistGroupWriter#save}, which holds the check order of spec 5.5; then the access-log row of the answer
-     * and, when a group was written, the History entry, the last write (spec A-10).
+     * {@link ChecklistGroupWriter#save}, which holds the check order of survey-checklist spec 5.5; then the access-log row of the answer
+     * and, when a group was written, the History entry, the last write (survey-checklist spec A-10).
      */
     private ChecklistView saveInTransaction(SurveyViewer viewer, SaveChecklistGroupCommand command,
                                             CheckedBody checked, Instant now) {

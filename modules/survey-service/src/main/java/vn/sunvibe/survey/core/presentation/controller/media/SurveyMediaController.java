@@ -49,12 +49,12 @@ import vn.sunvibe.survey.core.presentation.dto.response.media.SurveyMediaStateRe
 public class SurveyMediaController {
 
     public static final String STAFF = "/api/v1/staff";
-    /** The create path, also matched by the JSON body limit (spec A-11). */
+    /** The create path, also matched by the JSON body limit (survey-media spec A-11). */
     public static final String CREATE = "/survey-checklists/{checklistId}/media";
-    /** The hold paths, also matched by the JSON body limit (spec A-11). */
+    /** The hold paths, also matched by the JSON body limit (survey-media spec A-11). */
     public static final String HOLD = "/survey-media/{mediaId}/hold";
     public static final String HOLD_RELEASE = "/survey-media/{mediaId}/hold-release";
-    /** The removal path, also matched by the JSON body limit (spec A-11). */
+    /** The removal path, also matched by the JSON body limit (survey-media spec A-11). */
     public static final String REMOVAL = "/survey-media/{mediaId}/removal";
     /** The deselection path, also matched by the JSON body limit (survey-checklist submission spec 7.1). */
     public static final String DESELECTION = "/survey-checklists/{checklistId}/media/{mediaId}/deselection";
@@ -68,7 +68,7 @@ public class SurveyMediaController {
     /**
      * GET /api/v1/staff/survey-checklists/{checklistId}/media
      * <p>
-     * The checklist's photos for the viewer (spec 7.1, 7.2); 204 while {@code knownVersion} is current (A-30). Every
+     * The checklist's photos for the viewer (survey-media spec 7.1, 7.2); 204 while {@code knownVersion} is current (A-30). Every
      * list read counts in the hourly list budget and is access-logged once per 10 minutes (A-6, A-26).
      */
     @GetMapping(CREATE)
@@ -111,7 +111,7 @@ public class SurveyMediaController {
     /**
      * POST /api/v1/staff/survey-checklists/{checklistId}/media
      * <p>
-     * The checklist holder creates a photo record awaiting its bytes (spec 4.4 step 1); the same upload key and body
+     * The checklist holder creates a photo record awaiting its bytes (survey-media spec 4.4 step 1); the same upload key and body
      * again answers that photo with 200.
      */
     @PostMapping(CREATE)
@@ -171,7 +171,7 @@ public class SurveyMediaController {
     /**
      * POST /api/v1/staff/survey-media/{mediaId}/removal
      * <p>
-     * The checklist holder removes a photo (spec 4.7): a correction is needed for a received photo another person
+     * The checklist holder removes a photo (survey-media spec 4.7): a correction is needed for a received photo another person
      * uploaded; removing again answers the photo as it is.
      */
     @PostMapping(REMOVAL)
@@ -278,7 +278,7 @@ public class SurveyMediaController {
     /**
      * POST /api/v1/staff/survey-media/{mediaId}/hold
      * <p>
-     * An ADMIN holds a photo for a security reason (spec A-23): ADMIN only, checked before any lookup (a role 403
+     * An ADMIN holds a photo for a security reason (survey-media spec A-23): ADMIN only, checked before any lookup (a role 403
      * writes no event); on any checklist state; a photo already held answers unchanged.
      */
     @PostMapping(HOLD)
@@ -326,7 +326,7 @@ public class SurveyMediaController {
     /**
      * POST /api/v1/staff/survey-media/{mediaId}/hold-release
      * <p>
-     * An ADMIN releases a photo's hold (spec A-23); a photo not held answers unchanged.
+     * An ADMIN releases a photo's hold (survey-media spec A-23); a photo not held answers unchanged.
      */
     @PostMapping(HOLD_RELEASE)
     // survey-media spec A-23: ADMIN only (SUPER_ADMIN through the role hierarchy), before any lookup

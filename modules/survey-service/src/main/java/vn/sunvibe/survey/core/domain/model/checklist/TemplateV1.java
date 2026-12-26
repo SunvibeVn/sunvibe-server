@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * The long-term rental checklist template, version 1 (survey-checklist spec 4.6, A-15): its code and version and the
  * empty content of each stored group. Empty means every field UNKNOWN, rental scope and notes null and per-space lists
- * empty; units only separate parts have stay null (spec PD-4).
+ * empty; units only separate parts have stay null (survey-checklist plan PD-4).
  */
 public final class TemplateV1 {
 
@@ -50,7 +50,7 @@ public final class TemplateV1 {
 
     /**
      * The G8 entry of a space nothing was recorded for: in PARTS five null charge overrides (the common charges
-     * apply) and no space fees; otherwise neither (spec PD-4, PD-5).
+     * apply) and no space fees; otherwise neither (survey-checklist plan PD-4, PD-5).
      */
     public static TermsSpace emptyTermsSpace(String spaceId, RentalScope scope) {
         return new TermsSpace(spaceId, SourcedField.unknown(), SourcedField.unknown(), SourcedField.unknown(),

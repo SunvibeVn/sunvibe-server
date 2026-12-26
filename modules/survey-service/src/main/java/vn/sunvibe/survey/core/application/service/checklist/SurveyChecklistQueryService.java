@@ -102,7 +102,7 @@ public class SurveyChecklistQueryService implements SurveyChecklistQueryUseCase 
     }
 
     /**
-     * spec 4.10: a hidden lead writes a CHECKPOINT event whatever the number; an unknown number or an intake
+     * survey-checklist spec 4.10: a hidden lead writes a CHECKPOINT event whatever the number; an unknown number or an intake
      * declaration (no checkpoint) answers not found without one.
      */
     @Override

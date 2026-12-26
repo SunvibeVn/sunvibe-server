@@ -44,7 +44,7 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaJobDomainReposi
 @Service
 public class MediaContentDeletionJob {
 
-    /** spec A-17: the deletion is due 10 minutes after the request, so reads already streaming end. */
+    /** survey-media spec A-17: the deletion is due 10 minutes after the request, so reads already streaming end. */
     public static final Duration DELAY = MediaRemovalPolicy.CONTENT_DELETION_DELAY;
     static final Duration LEASE = Duration.ofMinutes(5);
     static final Duration RETRY_AFTER = Duration.ofMinutes(5);
@@ -151,7 +151,7 @@ public class MediaContentDeletionJob {
                 : photo.getContentDeletedAt() != null ? "ALREADY_DELETED"
                 : photo.getContentDeleteRequestedAt() == null ? "NOT_REQUESTED" : null;
         if (endCode != null) {
-            // spec A-23: a held photo keeps its content; its release asks for the deletion again
+            // survey-media spec A-23: a held photo keeps its content; its release asks for the deletion again
             jobs.finish(job.id(), token, "ALREADY_DELETED".equals(endCode) ? MediaJobState.DONE
                     : MediaJobState.CANCELLED, endCode, now);
             return false;
@@ -187,7 +187,7 @@ public class MediaContentDeletionJob {
         }
     }
 
-    /** The locks of spec 5.4 for a path without a lead lock; null when the photo is gone or the lease was lost. */
+    /** The locks of survey-media spec 5.4 for a path without a lead lock; null when the photo is gone or the lease was lost. */
     private Locked lock(MediaJob job, String token) {
         SurveyMediaId mediaId = job.mediaId();
         String checklistId = media.findChecklistIdById(mediaId).orElse(null);

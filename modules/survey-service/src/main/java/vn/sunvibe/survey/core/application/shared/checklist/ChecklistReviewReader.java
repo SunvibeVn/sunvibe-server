@@ -121,7 +121,7 @@ public class ChecklistReviewReader {
                 notCarried(checklist, earlier, photosOrNull));
     }
 
-    /** spec 4.2, plan PD-6: a reviewer role and an account that can sign in; both first in the command too. */
+    /** survey-checklist submission spec 4.2, plan PD-6: a reviewer role and an account that can sign in; both first in the command too. */
     public boolean canActAsReviewer(SurveyViewer viewer) {
         return !viewer.seesOwnLeadsOnly() && directory.canSignIn(viewer.userId());
     }
@@ -138,7 +138,7 @@ public class ChecklistReviewReader {
                 () -> ReviewerExclusion.excluded(facts.get(), assigneeUserId).contains(viewerUserId));
     }
 
-    /** spec 4.7, from the submission's G1 and the frozen photos as they stand. */
+    /** survey-checklist submission spec 4.7, from the submission's G1 and the frozen photos as they stand. */
     public PassedView passed(SurveyChecklist passed, LeadFacts lead) {
         Usability usability = records.usability(passed, lead.intentCycle(), lead.isClosed());
         ChecklistSubmission submission = submissions.findByChecklistId(passed.getId())
@@ -147,7 +147,7 @@ public class ChecklistReviewReader {
                 submission.spaces());
     }
 
-    /** R2..R6 (spec 4.5) on the frozen G1 and G4 and the frozen photos as they stand; the decision runs the same. */
+    /** R2..R6 (survey-checklist submission spec 4.5) on the frozen G1 and G4 and the frozen photos as they stand; the decision runs the same. */
     public static List<String> passedBlockers(Readiness readiness, Map<ChecklistGroup, GroupState> states,
                                               Collection<SurveyMedia> frozen, Set<String> rejectedMediaIds,
                                               List<SurveyAppointment> ofLead) {

@@ -41,8 +41,8 @@ import java.util.function.Function;
 
 /**
  * The body rules of template v1 (survey-checklist spec 4.6, 5.5 save step 1) and the canonical form a save compares
- * with the stored content (spec PD-5). The one validator of checklist content: the content records accept any value
- * and every broken rule of a body is reported at once with its JSON path (spec PD-2). Rules that need stored data
+ * with the stored content (survey-checklist plan PD-5). The one validator of checklist content: the content records accept any value
+ * and every broken rule of a body is reported at once with its JSON path (survey-checklist plan PD-2). Rules that need stored data
  * (the catalog and pin through the lead port, unknown spaces, receivers, owner's form values, links to earlier
  * hazards, basis and fix-report dates) belong to save steps 1 and 9 of the application.
  */
@@ -76,7 +76,7 @@ public final class TemplateV1Rules {
     }
 
     /**
-     * The canonical form of a normalised body against the G1 content (spec PD-5): per-space entries in G1 space order,
+     * The canonical form of a normalised body against the G1 content (survey-checklist plan PD-5): per-space entries in G1 space order,
      * the scope's empty entry for each G1 space the body left out, then entries of spaces G1 does not know, in body
      * order (never dropped, so save step 9 can refuse them). The empty G8 entry of a PARTS draft has five null
      * charge overrides and no space fees; outside PARTS both are null. G6 items are in code order. Spaces, hazards,

@@ -203,7 +203,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
 
     /**
      * survey-schedule US-1 AC-5: record or remove the owner's confirmation; the same value again is a no-op that moves
-     * nothing and writes no History entry (spec A-6), checked after every other rule.
+     * nothing and writes no History entry (survey-schedule spec A-6), checked after every other rule.
      */
     @Override
     public SurveyCommandResult setConfirmation(SurveyViewer viewer, ConfirmationCommand command) {
@@ -300,7 +300,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
 
     /**
      * survey-schedule BR-11, B-6: a held lead with a current visit goes back with a reason and a basis dated from the
-     * day it went on hold (spec A-25): to QUALIFIED with a usable PASSED of its cycle, to SURVEY_SCHEDULED with a record
+     * day it went on hold (survey-schedule spec A-25): to QUALIFIED with a usable PASSED of its cycle, to SURVEY_SCHEDULED with a record
      * that can still be completed; anything else stays held (survey-checklist submission spec 4.8, plan PD-7).
      */
     @Override
@@ -394,7 +394,7 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
         }
     }
 
-    /** Lock order (spec 5.5): the lead row is written and flushed before any survey row. */
+    /** Lock order (survey-schedule spec 5.5): the lead row is written and flushed before any survey row. */
     private LeadMoveResult move(LeadFacts lead, long expectedLeadVersion, LeadMoveEvent event, LeadMoveTarget target,
                                 SurveyViewer viewer, SurveyAppointment appointment, Instant now) {
         try {

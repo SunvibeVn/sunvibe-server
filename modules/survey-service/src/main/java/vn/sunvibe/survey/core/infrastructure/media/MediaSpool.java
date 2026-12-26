@@ -78,7 +78,7 @@ public class MediaSpool implements MediaBodySpool {
     private static final Duration ABANDONED_AFTER = Duration.ofHours(1);
     /**
      * The age after which the running clean-up takes a body of a stopped instance: receiving takes up to 11 minutes and
-     * the clean-up comes every 5 by default, so such a body is gone within the hour of spec A-17 after receipt.
+     * the clean-up comes every 5 by default, so such a body is gone within the hour of survey-media spec A-17 after receipt.
      */
     private static final Duration STOPPED_BODY_AGE = Duration.ofMinutes(40);
     /**

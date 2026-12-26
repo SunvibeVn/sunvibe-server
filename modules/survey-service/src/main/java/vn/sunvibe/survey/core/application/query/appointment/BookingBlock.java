@@ -10,7 +10,7 @@ public enum BookingBlock {
     CHECKLIST_SUBMITTED,
     /** The cycle has a current PASSED revision, usable or not (survey-checklist submission spec 4.8). */
     CHECKLIST_PASSED,
-    /** The lead's status does not allow the booking kind (spec 4.5). */
+    /** The lead's status does not allow the booking kind (survey-schedule spec 4.5). */
     LEAD_STATUS,
     /** The lead is not a rental lead (survey-schedule C-1, US-5 AC-3). */
     INTENT,

@@ -8,7 +8,7 @@ public enum AccessResourceType {
     CHECKLIST,
     /** A takeover checkpoint; the resource id is {@code <checklistId>:<takeoverNo>}. */
     CHECKPOINT,
-    /** A survey photo list (one row per user and checklist per 10 minutes); the id is the checklist id (spec A-6). */
+    /** A survey photo list (one row per user and checklist per 10 minutes); the id is the checklist id (survey-media spec A-6). */
     MEDIA_LIST,
     /** A PREVIEW read of a photo; the resource id is the media id (survey-media spec A-6). */
     MEDIA_PREVIEW,

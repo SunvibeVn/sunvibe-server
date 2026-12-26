@@ -30,7 +30,7 @@ public final class SubmissionGate {
     private SubmissionGate() {
     }
 
-    /** Every failing gate, one entry each, in the order of spec 4.4; empty when the revision can be submitted. */
+    /** Every failing gate, one entry each, in the order of survey-checklist submission spec 4.4; empty when the revision can be submitted. */
     public static List<GateFailure> check(GateFacts facts) {
         List<GateFailure> failures = new ArrayList<>();
         if (!facts.uploadsOn() || !facts.submissionOn()) {
@@ -64,7 +64,7 @@ public final class SubmissionGate {
 
     /**
      * The read's {@code submissionUnavailableReason}, the first failing gate, null when none fails. Without photos the
-     * evidence reason stands first, as it read before submission existed (spec S-19).
+     * evidence reason stands first, as it read before submission existed (survey-checklist submission spec S-19).
      *
      * @param photosAvailable the revision's photos are available (survey-media spec A-1)
      */

@@ -64,12 +64,12 @@ public interface SurveyLeadPort {
      */
     ChecklistActivityResult recordChecklistActivity(String leadId, ChecklistActivity activity);
 
-    /** Whether the lead exists, whoever may see it; only for the survey-block security event (spec 4.10). */
+    /** Whether the lead exists, whoever may see it; only for the survey-block security event (survey-checklist spec 4.10). */
     boolean leadExists(String leadId);
 
-    /** The owner's own web form values (spec A-18, A-27); empty for a lead from another source. */
+    /** The owner's own web form values (survey-checklist spec A-18, A-27); empty for a lead from another source. */
     Optional<OwnerFormFacts> ownerForm(String leadId);
 
-    /** The current assignee and every user named on the lead's History (spec A-25). */
+    /** The current assignee and every user named on the lead's History (survey-checklist spec A-25). */
     Set<String> leadStaffIds(String leadId);
 }

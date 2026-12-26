@@ -203,7 +203,7 @@ public final class ReadinessCalculator {
         }
     }
 
-    /** spec 4.7: open important hazards, earlier hazards nothing addresses (spec A-20), partly entered spaces. */
+    /** survey-checklist spec 4.7: open important hazards, earlier hazards nothing addresses (survey-checklist spec A-20), partly entered spaces. */
     private static List<PreviewWarning> warnings(PartsContent parts, SafetyContent safety,
                                                    List<EarlierHazard> earlier) {
         List<PreviewWarning> warnings = new ArrayList<>();
@@ -233,7 +233,7 @@ public final class ReadinessCalculator {
         return InputForm.ofStored(groups.get(group), g1);
     }
 
-    /** Collects missing items; a direct check (spec A-28) counts only with no owner source. */
+    /** Collects missing items; a direct check (survey-checklist spec A-28) counts only with no owner source. */
     private static final class Missing {
 
         private final List<MissingItem> items = new ArrayList<>();
