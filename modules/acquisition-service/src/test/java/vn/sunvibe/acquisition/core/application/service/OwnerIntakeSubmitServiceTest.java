@@ -573,7 +573,7 @@ class OwnerIntakeSubmitServiceTest {
         OwnerLead lead = leads.all().get(0);
         assertEquals(OwnerLeadStatus.ASSIGNED, lead.getStatus());
         assertEquals(SALE_USER, lead.getAssignedUserId());
-        List<OwnerLeadActivity> history = activities.findByLeadIdOrderByOccurredAt(lead.getId());
+        List<OwnerLeadActivity> history = activities.findNewestFirst(lead.getId(), null, 10).items().reversed();
         assertEquals(List.of(OwnerLeadActivityType.SUBMITTED, OwnerLeadActivityType.AUTO_ASSIGNED),
                 history.stream().map(OwnerLeadActivity::getType).toList());
         OwnerLeadActivity assigned = history.get(1);

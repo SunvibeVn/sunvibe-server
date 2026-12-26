@@ -153,7 +153,6 @@ class OwnerLeadHistoryApiPostgresTest {
 		} while (cursor != null && sizes.size() < 5);
 
 		assertEquals(List.of(50, 50, 20), sizes);
-		assertEquals(newestFirstOfDetail(lead), read);
 		assertEquals(newestFirstOfTable(lead), read);
 		assertEquals("note 72", read.get(48).path("note").asString());
 		assertEquals("note 69", read.get(51).path("note").asString());
@@ -166,8 +165,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	void history_rowAddedBetweenPages_doesNotShiftTheNextPage() throws Exception {
 		String lead = submit();
 		writeNotes(lead, 58);
-		List<JsonNode> before = newestFirstOfDetail(lead);
-		assertEquals(before, newestFirstOfTable(lead));
+		List<JsonNode> before = newestFirstOfTable(lead);
 		JsonNode first = okHistory(lead, null);
 
 		assertEquals(201, api.post(sale, LEADS + "/" + lead + "/activities", Map.of("note", "Mới")).status());
@@ -274,8 +272,8 @@ class OwnerLeadHistoryApiPostgresTest {
 	// ==================== an ended call-back ====================
 
 	/**
-	 * acquisition-owner-lead-queue-ui DS-7: a note that names the lead's call-back time ends it; the answer of the note,
-	 * the detail and the History page name the ended time. The same note sent again is answered with the first one (DS-9b).
+	 * acquisition-owner-lead-queue-ui DS-7: a note that names the lead's call-back time ends it; the answer of the note
+	 * and the History page name the ended time. The same note sent again is answered with the first one (DS-9b).
 	 */
 	@Test
 	void note_endedTime_clearsTheLeadAndNamesItInTheHistory() throws Exception {
@@ -294,7 +292,6 @@ class OwnerLeadHistoryApiPostgresTest {
 		assertTrue(ended.body().path("lead").path("nextActionAt").isNull());
 		assertEquals(2, ended.body().path("lead").path("version").asInt());
 		assertEquals(entry, okHistory(lead, null).path("items").get(0));
-		assertEquals(entry, newestFirstOfDetail(lead).get(0));
 		assertTrue(api.get(sale, LEADS + "/" + lead).body().path("nextActionAt").isNull());
 		assertEquals("true", replay.header("Idempotent-Replayed"));
 		assertEquals(ended.body(), replay.body());
@@ -320,7 +317,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	// ==================== the key of a note ====================
 
 	/**
-	 * HP-9: the second answer is the first note, equal in every field, also to the row the detail and the History read
+	 * HP-9: the second answer is the first note, equal in every field, also to the row the History reads
 	 * back. The next action has nine digits after the second; the database keeps six.
 	 */
 	@Test
@@ -340,7 +337,6 @@ class OwnerLeadHistoryApiPostgresTest {
 		assertEquals("2027-01-20T03:00:00.123456Z", first.body().path("activity").path("nextActionAt").asString());
 		assertEquals(1, notes(lead));
 		assertEquals(first.body().path("activity"), okHistory(lead, null).path("items").get(0));
-		assertEquals(first.body().path("activity"), newestFirstOfDetail(lead).get(0));
 	}
 
 	/** HP-11: nothing is saved, and the answer names neither the key nor the note. */
@@ -600,14 +596,6 @@ class OwnerLeadHistoryApiPostgresTest {
 
 	private static String instant(Object timestampOrNull) {
 		return timestampOrNull == null ? null : ((Timestamp) timestampOrNull).toInstant().toString();
-	}
-
-	private List<JsonNode> newestFirstOfDetail(String leadId) throws Exception {
-		Result result = api.get(sale, LEADS + "/" + leadId);
-		assertEquals(200, result.status(), result.rawBody());
-		List<JsonNode> rows = new ArrayList<>();
-		result.body().path("activities").forEach(rows::add);
-		return rows.reversed();
 	}
 
 	private static List<JsonNode> items(JsonNode page) {

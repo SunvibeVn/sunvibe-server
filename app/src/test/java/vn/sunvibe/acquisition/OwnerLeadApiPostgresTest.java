@@ -376,7 +376,8 @@ class OwnerLeadApiPostgresTest {
 		assertFalse(fieldNames(detail).contains("lastActivityAt"));
 		assertTrue(fieldNames(detail).containsAll(List.of("phone", "email", "addressDetail", "latitude", "longitude",
 				"askingPrice", "availableFrom", "notes", "preferredCallbackTime", "source", "duplicateOfLeadId",
-				"closeReason", "consent", "duplicateCandidates", "activities")), fieldNames(detail).toString());
+				"closeReason", "consent", "duplicateCandidates")), fieldNames(detail).toString());
+		assertFalse(fieldNames(detail).contains("activities"), "the History has a read of its own (SV-055)");
 		String raw = result.rawBody().toLowerCase(java.util.Locale.ROOT);
 		assertFalse(raw.contains("snapshot") || raw.contains("hash"), result.rawBody());
 
@@ -437,10 +438,24 @@ class OwnerLeadApiPostgresTest {
 				"status", "ASSIGNED", "createdAt", instant("select created_at from owner_leads where id = ?", original))));
 		expected.put("intentChanges", List.of());
 
-		ObjectNode detail = ((ObjectNode) okDetail(sale1, lead)).deepCopy();
-		detail.remove("activities");
+		assertEquals(api.json().readTree(api.json().writeValueAsString(expected)), okDetail(sale1, lead));
+	}
 
-		assertEquals(api.json().readTree(api.json().writeValueAsString(expected)), detail);
+	/** SV-055: the answer does not grow with the History of the lead. */
+	@Test
+	void detail_afterFiveHundredNotes_isTheSameAnswer() throws Exception {
+		String lead = submit(SON_TRA);
+		Result before = api.get(sale1, LEADS + "/" + lead);
+		assertEquals(200, before.status(), before.rawBody());
+		assertEquals(500, jdbc.update("""
+				insert into owner_lead_activities (id, lead_id, type, actor_user_id, note, occurred_at)
+				select 5000000 + n, ?, 'NOTE_ADDED', ?, 'note ' || n, timestamptz '2026-10-30 02:00:00Z' + n * interval '1 second'
+				from generate_series(1, 500) n""", lead, sale1.userId()));
+
+		Result after = api.get(sale1, LEADS + "/" + lead);
+
+		assertEquals(before.rawBody().length(), after.rawBody().length());
+		assertEquals(before.rawBody(), after.rawBody());
 	}
 
 	private String instant(String sql, String leadId) {
@@ -1178,7 +1193,6 @@ class OwnerLeadApiPostgresTest {
 		assertEquals(type, newest.path("type").asString());
 		assertEquals(NEXT_ACTION.toString(), newest.path("nextActionAt").asString());
 		assertTrue(newest.path("completedNextActionAt").isNull(), newest.toString());
-		assertEquals(newest, detail.path("activities").get(detail.path("activities").size() - 1));
 	}
 
 	/**
