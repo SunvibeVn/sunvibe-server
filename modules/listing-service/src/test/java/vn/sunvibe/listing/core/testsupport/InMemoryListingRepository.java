@@ -33,6 +33,7 @@ import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
+import vn.sunvibe.listing.core.domain.repository.SitemapCandidate;
 import vn.sunvibe.listing.core.domain.repository.TakedownEntry;
 
 import java.time.Instant;
@@ -78,6 +79,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final List<ReviewCandidate> reviewCandidates = new ArrayList<>();
     private final Map<String, ListingPublication> publications = new HashMap<>();
     private final Map<String, PublicFingerprint> fingerprints = new HashMap<>();
+    private final Map<String, Instant> publicChangedAts = new HashMap<>();
     private final List<Instant> markedTimes = new ArrayList<>();
     private final List<Map.Entry<String, Instant>> claims = new ArrayList<>();
     private final Map<String, OpenStops> openStops = new HashMap<>();
@@ -893,9 +895,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         for (ListingPublication publication : publications.values()) {
             Optional<Listing> listing = stored(publication.listingId());
             FreshnessSummary summary = summaries.getOrDefault(publication.listingId(), FreshnessSummary.none());
-            if (listing.isEmpty() || listing.get().state() != ListingState.PUBLISHED
-                    || !Boolean.TRUE.equals(summary.latestValidOrNull()) || summary.confirmedOnOrNull() == null
-                    || summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter) || !inPlaceOf(publication, criteria)
+            if (!passesPrefilter(listing, summary, confirmedOnOrAfter) || !inPlaceOf(publication, criteria)
                     || !inRentsOf(publication, criteria)) {
                 continue;
             }
@@ -909,6 +909,39 @@ public class InMemoryListingRepository implements ListingDomainRepository {
                 .sorted(order)
                 .limit(limit)
                 .toList();
+    }
+
+    /** The public list's prefilter on a listing with a publication row: stored Published, validly confirmed since then. */
+    private static boolean passesPrefilter(Optional<Listing> listing, FreshnessSummary summary,
+                                           LocalDate confirmedOnOrAfter) {
+        return listing.isPresent() && listing.get().state() == ListingState.PUBLISHED
+                && Boolean.TRUE.equals(summary.latestValidOrNull()) && summary.confirmedOnOrNull() != null
+                && !summary.confirmedOnOrNull().isBefore(confirmedOnOrAfter);
+    }
+
+    /** The feed's chunk (E07S4-D8), filtered as the public list's and ordered by code, after the code when given. */
+    @Override
+    public List<SitemapCandidate> findSitemapCandidates(LocalDate confirmedOnOrAfter, String afterCodeOrNull,
+                                                        int limit) {
+        calls.add("findSitemapCandidates " + confirmedOnOrAfter + " " + afterCodeOrNull + " " + limit);
+        List<SitemapCandidate> passing = new ArrayList<>();
+        for (ListingPublication publication : publications.values()) {
+            Optional<Listing> listing = stored(publication.listingId());
+            FreshnessSummary summary = summaries.getOrDefault(publication.listingId(), FreshnessSummary.none());
+            if (passesPrefilter(listing, summary, confirmedOnOrAfter)
+                    && (afterCodeOrNull == null || publication.code().compareTo(afterCodeOrNull) > 0)) {
+                passing.add(new SitemapCandidate(toRow(listing.get()), publication.terms(), summary,
+                        publication.code(), publication.propertyTypeOrNull(), publication.bedrooms(),
+                        publication.provinceCodeOrNull(), publication.wardCodeOrNull(), publication.wentLiveAt(),
+                        publicChangedAts.get(publication.listingId())));
+            }
+        }
+        return passing.stream().sorted(Comparator.comparing(SitemapCandidate::code)).limit(limit).toList();
+    }
+
+    /** The stored time of a publication's last public change; a publication put here has none until it is given one. */
+    public void putPublicChangedAt(String listingId, Instant at) {
+        publicChangedAts.put(listingId, at);
     }
 
     /**

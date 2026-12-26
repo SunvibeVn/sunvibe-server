@@ -217,6 +217,14 @@ public interface ListingDomainRepository {
                                                        PublicListCursor afterOrNull, int limit);
 
     /**
+     * One chunk of the sitemap feed's candidates (listing-detail E07-S4 spec E07S4-D8): the listings that pass the
+     * prefilter of {@link #findPublicListCandidates} at that date, by code ascending, after the code when one is given
+     * (it need not exist), at most {@code limit}, with their published fees in fee number order. Two statements, one when
+     * no row came. Its one caller is {@code ListingSitemapQueryService}.
+     */
+    List<SitemapCandidate> findSitemapCandidates(LocalDate confirmedOnOrAfter, String afterCodeOrNull, int limit);
+
+    /**
      * The publication rows of those codes with their fee rows in fee number order, in any order (E07S13-D10); a code no
      * row holds is left out. Two statements, none for no code.
      */

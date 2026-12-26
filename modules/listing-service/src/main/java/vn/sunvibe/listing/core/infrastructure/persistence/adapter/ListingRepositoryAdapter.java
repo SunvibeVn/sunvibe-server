@@ -57,6 +57,7 @@ import vn.sunvibe.listing.core.domain.repository.PublicListCursor;
 import vn.sunvibe.listing.core.domain.repository.PublicationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReconfirmationCandidate;
 import vn.sunvibe.listing.core.domain.repository.ReviewCandidate;
+import vn.sunvibe.listing.core.domain.repository.SitemapCandidate;
 import vn.sunvibe.listing.core.domain.repository.TakedownEntry;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingEntity;
 import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingFreshnessRecordEntity;
@@ -157,15 +158,31 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             + " FROM listing_publication_fees WHERE listing_id IN (:ids) ORDER BY listing_id, fee_no";
     /**
      * listing-search E07-S13 spec E07S13-D8: the public list's candidates, the columns of {@link #CANDIDATES} without the
-     * fingerprint; the SQL prefilter keeps listings with a publication row, stored Published, whose latest record is a
-     * valid confirmation on or after the bound (conditions (a) and (e) of listing-publish BR-11, rechecked in Java).
+     * fingerprint.
      */
-    private static final String PUBLIC_LIST_SELECT = "SELECT l.id, l.code, l.unit_id, l.transaction_type,"
+    private static final String PUBLIC_LIST_COLUMNS = "SELECT l.id, l.code, l.unit_id, l.transaction_type,"
             + " l.agreement_id, l.state, l.created_by, l.created_at, l.row_version, l.freshness_confirmed_on,"
             + " l.freshness_latest_valid, p.monthly_rent, p.deposit_basis, p.deposit_months, p.deposit_amount,"
-            + " p.minimum_term_months, p.payment_period_months, p.went_live_at"
-            + " FROM listing_publications p JOIN listings l ON l.id = p.listing_id"
+            + " p.minimum_term_months, p.payment_period_months, p.went_live_at";
+    /**
+     * E07S13-D8: the SQL prefilter keeps listings with a publication row, stored Published, whose latest record is a
+     * valid confirmation on or after the bound (conditions (a) and (e) of listing-publish BR-11, rechecked in Java).
+     */
+    private static final String PUBLIC_LIST_PREFILTER = " FROM listing_publications p JOIN listings l"
+            + " ON l.id = p.listing_id"
             + " WHERE l.state = 'PUBLISHED' AND l.freshness_latest_valid AND l.freshness_confirmed_on >= :bound";
+    /** E07S13-D8: the public list's candidates before its filters, cursor and order. */
+    private static final String PUBLIC_LIST_SELECT = PUBLIC_LIST_COLUMNS + PUBLIC_LIST_PREFILTER;
+    /**
+     * listing-detail E07-S4 spec E07S4-D8: the sitemap feed's candidates: the list's columns and prefilter, with what an
+     * address is built from and the time of the last public change.
+     */
+    private static final String SITEMAP_SELECT = PUBLIC_LIST_COLUMNS + ", p.property_type, p.bedrooms,"
+            + " p.province_code, p.ward_code, p.public_changed_at" + PUBLIC_LIST_PREFILTER;
+    /** E07S4-D8: only the listings after the code bound; no listing need have it. */
+    private static final String SITEMAP_AFTER = " AND l.code > :after";
+    /** E07S4-D8: by the unique code, then the limit. */
+    private static final String SITEMAP_ORDER = " ORDER BY l.code ASC LIMIT :limit";
     /** listing-search E07-S8 spec 5.3 (E07S8-D9): only the publications of the province bound. */
     private static final String PUBLIC_LIST_PROVINCE = " AND p.province_code = :province";
     /** E07S8-D9: only the publications in one of the wards bound; a publication without a place matches none. */
@@ -1018,6 +1035,31 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     }
 
     /**
+     * listing-detail E07-S4 spec E07S4-D8: the first chunk or the chunk after the code; then, when any row came, the fee
+     * rows of all of them in (listing, fee number) order. Native SQL composed of fixed fragments only, every value bound,
+     * read by the column readers as {@link #findPublicListCandidates} reads its own.
+     */
+    @Override
+    public List<SitemapCandidate> findSitemapCandidates(LocalDate confirmedOnOrAfter, String afterCodeOrNull,
+                                                        int limit) {
+        jakarta.persistence.Query query = afterCodeOrNull == null
+                ? entityManager.createNativeQuery(SITEMAP_SELECT + SITEMAP_ORDER)
+                : entityManager.createNativeQuery(SITEMAP_SELECT + SITEMAP_AFTER + SITEMAP_ORDER)
+                        .setParameter("after", afterCodeOrNull);
+        List<Object[]> rows = resultRows(query.setParameter("bound", confirmedOnOrAfter)
+                .setParameter("limit", limit)
+                .getResultList());
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<String, List<RevisionTerms.Fee>> feesByListing = publishedFeesOf(
+                rows.stream().map(row -> (String) row[0]).toList());
+        return rows.stream()
+                .map(row -> sitemapCandidateOf(row, feesByListing.getOrDefault((String) row[0], List.of())))
+                .toList();
+    }
+
+    /**
      * E07S13-D10: two statements, none for no code: the rows of the codes on uq_listing_publications_code, then, when any
      * came, their fee rows in (listing, fee number) order on the primary key; every entity detached, each publication
      * built as {@link #findPublication} builds it.
@@ -1126,6 +1168,14 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         ListingRow listing = candidateRowOf(row);
         return new PublicListCandidate(listing, publishedTermsOf(row, fees),
                 new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), listing.code().value(), instantOf(row[17]));
+    }
+
+    /** One row of {@link #SITEMAP_SELECT}: the columns of {@link #PUBLIC_LIST_COLUMNS}, then its own five. */
+    private static SitemapCandidate sitemapCandidateOf(Object[] row, List<RevisionTerms.Fee> fees) {
+        ListingRow listing = candidateRowOf(row);
+        return new SitemapCandidate(listing, publishedTermsOf(row, fees),
+                new FreshnessSummary(dateOf(row[9]), (Boolean) row[10]), listing.code().value(), (String) row[18],
+                intOrNull(row[19]), (String) row[20], (String) row[21], instantOf(row[17]), instantOf(row[22]));
     }
 
     /** The listing row from the first nine columns of a candidate. */

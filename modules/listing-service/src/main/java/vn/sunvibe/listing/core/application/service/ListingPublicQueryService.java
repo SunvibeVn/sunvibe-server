@@ -103,7 +103,8 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
         }
         // listing-detail E07-S3 spec E07S3-D8: survey is read once, only for a shown listing; a failure fails the read
         LocalDate surveyVisitedOnOrNull = visitDates.visitedOnOrNull(entry);
-        WardFacts ward = wardOf(publication, new HashMap<>());
+        WardFacts ward = wardOf(publication.provinceCodeOrNull(), publication.wardCodeOrNull(), wards,
+                new HashMap<>());
         String provinceNameOrNull = ward == null ? null : ward.provinceName();
         String wardNameOrNull = ward == null ? null : ward.wardName();
         String wardTypeOrNull = ward == null ? null : ward.wardType();
@@ -199,7 +200,7 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
             if (publication == null) {
                 throw new IllegalStateException("a shown listing's publication could not be read again");
             }
-            WardFacts ward = wardOf(publication, wardsRead);
+            WardFacts ward = wardOf(publication.provinceCodeOrNull(), publication.wardCodeOrNull(), wards, wardsRead);
             String wardNameOrNull = ward == null ? null : ward.wardName();
             String wardTypeOrNull = ward == null ? null : ward.wardType();
             ListingUrlWords words = ListingUrlWords.of(publication.propertyTypeOrNull(), publication.bedrooms(),
@@ -214,23 +215,23 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
     }
 
     /**
-     * The catalog's ward of a shown publication, or null when the publication records no ward (a legacy unit, no read).
+     * The catalog's ward of a shown publication's place codes, or null when it records no ward (a legacy unit, no read).
      * A ward code already read in this answer is not read again (listing-search E07-S13 spec E07S13-D10). A ward the
      * catalog does not hold, or holds in another province, fails closed (listing-detail E07-S1 spec E07S1-D2); the
-     * messages name no code.
+     * messages name no code. The sitemap feed asks it too (E07-S4 spec E07S4-D8).
      */
-    private WardFacts wardOf(ListingPublication publication, Map<String, WardFacts> wardsRead) {
-        String wardCode = publication.wardCodeOrNull();
-        if (wardCode == null) {
+    static WardFacts wardOf(String provinceCodeOrNull, String wardCodeOrNull, WardCatalogPort wards,
+                            Map<String, WardFacts> wardsRead) {
+        if (wardCodeOrNull == null) {
             return null;
         }
-        WardFacts ward = wardsRead.get(wardCode);
+        WardFacts ward = wardsRead.get(wardCodeOrNull);
         if (ward == null) {
-            ward = wards.ward(wardCode)
+            ward = wards.ward(wardCodeOrNull)
                     .orElseThrow(() -> new IllegalStateException("a shown listing's ward is in the catalog"));
-            wardsRead.put(wardCode, ward);
+            wardsRead.put(wardCodeOrNull, ward);
         }
-        if (!publication.provinceCodeOrNull().equals(ward.provinceCode())) {
+        if (!provinceCodeOrNull.equals(ward.provinceCode())) {
             throw new IllegalStateException("a shown listing's ward lies in its province");
         }
         return ward;
