@@ -39,7 +39,10 @@ public interface SurveyChecklistJpaRepository extends JpaRepository<SurveyCheckl
             nativeQuery = true)
     List<String> findSubmittedLeadIds();
 
-    /** Plan PD-4: the two arrays pair up by position, one bind each however many leads the viewer sees. */
+    /**
+     * survey-checklist submission plan PD-4: the two arrays pair up by position, one bind each however many leads the
+     * viewer sees.
+     */
     @Query(value = "select c.* from survey_checklists c"
             + " join unnest(cast(:leadIds as varchar[]), cast(:cycles as integer[])) as live(lead_id, intent_cycle)"
             + " on live.lead_id = c.lead_id and live.intent_cycle = c.intent_cycle"

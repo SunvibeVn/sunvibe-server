@@ -44,7 +44,9 @@ public interface SurveyChecklistDomainRepository {
      */
     Optional<SurveyChecklist> findByIdForUpdate(SurveyChecklistId id);
 
-    /** The lead of a checklist by a scalar query, without loading it (spec 5.5); empty when unknown. */
+    /**
+     * The lead of a checklist by a scalar query, without loading it (survey-checklist spec 5.5); empty when unknown.
+     */
     Optional<String> findLeadIdById(SurveyChecklistId id);
 
     /** Every checklist of the lead, by number. */

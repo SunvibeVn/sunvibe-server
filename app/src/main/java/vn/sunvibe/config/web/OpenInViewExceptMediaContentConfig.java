@@ -10,13 +10,12 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import vn.sunvibe.shared.web.MediaContentPaths;
 
 /**
- * Open-in-view for every endpoint except the two survey photo content streams (survey-media spec A-13), the group saves
- * of a survey checklist and the endpoints E05 to E07 add (ADR-012 decision 8: each path pattern is listed in this
- * class, with a test, in the change that adds the endpoint). With {@code spring.jpa.open-in-view=false} this
- * interceptor gives every other endpoint today's behaviour, while no EntityManager, and so no pooled connection, is
- * bound while a content body or variant streams or the body of a checklist save is checked, and an excluded endpoint
- * loads everything it returns inside its own transaction. Turning open-in-view off for the whole server is a separate
- * decision.
+ * Open-in-view for every endpoint except those of survey-service and the endpoints E05 to E07 add (ADR-012 decision 8:
+ * each path pattern is listed in this class, with a test, in the change that adds the endpoint). With
+ * {@code spring.jpa.open-in-view=false} this interceptor gives every other endpoint today's behaviour, while an excluded
+ * endpoint loads everything it returns inside its own transactions: no EntityManager, and so no pooled connection, is
+ * bound outside them, neither while a body is read or checked nor while the answer is written. Turning open-in-view off
+ * for the whole server is a separate decision.
  */
 @Configuration(proxyBeanMethods = false)
 public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
@@ -104,12 +103,20 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 	/** The anonymous listing report (listing-detail E07-S2 spec E07S2-D13). */
 	static final String PUBLIC_LISTING_REPORTS_PATTERN = "/api/v1/public/listing-reports";
 
+	/** The survey checklists: their saves, commands, reads, review queue and photo list (SV-173). */
+	static final String SURVEY_CHECKLISTS_PATTERN = "/api/v1/staff/survey-checklists/**";
+
+	/** The commands of a survey photo (SV-173); its two content streams are excluded by {@link MediaContentPaths} too. */
+	static final String SURVEY_MEDIA_PATTERN = "/api/v1/staff/survey-media/**";
+
+	/** The survey list and the commands of an appointment (SV-173). */
+	static final String SURVEY_APPOINTMENTS_PATTERN = "/api/v1/staff/survey-appointments/**";
+
 	/**
-	 * The seven group saves of a survey checklist: their body is checked before their transaction begins, which needs no
-	 * connection.
+	 * The survey block of a lead, its bookings, overlaps and resumptions (SV-173): the paths of a lead that begin with
+	 * {@code survey}. The other paths of the lead belong to other modules and keep open-in-view.
 	 */
-	static final String SURVEY_CHECKLIST_GROUP_PATTERN = "/api/v1/staff/survey-checklists/*/"
-			+ "{group:identification|parts|dimensions|condition|safety|amenities|terms}";
+	static final String LEAD_SURVEY_PATTERN = "/api/v1/staff/owner-leads/*/survey*";
 
 	private final EntityManagerFactory entityManagerFactory;
 
@@ -135,6 +142,7 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 						BROKERAGE_AGREEMENT_CANCELLATION_PATTERN, BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN,
 						LISTINGS_PATTERN, LISTING_PATTERN,
 						LISTINGS_BY_AGREEMENT_PATTERN, LISTING_SUBRESOURCES_PATTERN, PUBLIC_LISTING_PATTERN,
-						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN, SURVEY_CHECKLIST_GROUP_PATTERN);
+						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN, SURVEY_CHECKLISTS_PATTERN,
+						SURVEY_MEDIA_PATTERN, SURVEY_APPOINTMENTS_PATTERN, LEAD_SURVEY_PATTERN);
 	}
 }

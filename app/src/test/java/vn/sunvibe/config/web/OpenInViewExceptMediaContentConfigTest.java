@@ -14,9 +14,9 @@ import org.springframework.web.servlet.handler.MappedInterceptor;
 import org.springframework.web.servlet.handler.WebRequestHandlerInterceptorAdapter;
 
 /**
- * Open-in-view stays for every endpoint except the two media content streams (survey-media spec A-13; plan Task A12):
- * no EntityManager, and so no pooled connection, is bound while their bytes move; the server-wide switch is a
- * separate decision.
+ * Open-in-view stays for every endpoint except the listed ones (survey-media spec A-13; ADR-012 decision 8; SV-173): on
+ * those no EntityManager, and so no pooled connection, is bound outside their own transactions; the server-wide switch
+ * is a separate decision.
  */
 class OpenInViewExceptMediaContentConfigTest {
 
@@ -35,15 +35,15 @@ class OpenInViewExceptMediaContentConfigTest {
 	void otherPaths_keepOpenInView() {
 		MappedInterceptor openInView = openInView();
 
-		for (String path : List.of("/api/v1/staff/owner-leads", "/api/v1/staff/survey-checklists/x/media",
-				"/api/v1/staff/survey-media/01JMEDIA0000000000000000AA/removal", "/api/v1/me")) {
+		for (String path : List.of("/api/v1/staff/owner-leads", "/api/v1/staff/owner-leads/x",
+				"/api/v1/staff/owner-leads/x/activities", "/api/v1/me")) {
 			assertTrue(openInView.matches(request("GET", path)), path);
 		}
 	}
 
-	/** The seven group saves of a checklist read their body with no EntityManager bound; the paths beside them keep it. */
+	/** The seven group saves of a checklist read their body with no EntityManager bound; so do the paths beside them. */
 	@Test
-	void checklistGroupSaves_haveNoEntityManagerBound() {
+	void checklistPaths_haveNoEntityManagerBound() {
 		MappedInterceptor openInView = openInView();
 		String checklist = "/api/v1/staff/survey-checklists/01JCHECKLIST00000000000000";
 
@@ -52,7 +52,21 @@ class OpenInViewExceptMediaContentConfigTest {
 		}
 		for (String other : List.of("", "/media", "/submission", "/decision", "/revisions", "/takeovers", "/takeovers/1",
 				"/requalification")) {
-			assertTrue(openInView.matches(request("GET", checklist + other)), other);
+			assertFalse(openInView.matches(request("GET", checklist + other)), other);
+		}
+	}
+
+	/** SV-173: every other path of survey-service, those under a lead included. */
+	@Test
+	void surveyPaths_haveNoEntityManagerBound() {
+		MappedInterceptor openInView = openInView();
+
+		for (String path : List.of("/api/v1/staff/survey-checklists/review-queue", "/api/v1/staff/survey-appointments",
+				"/api/v1/staff/survey-appointments/x/visit", "/api/v1/staff/survey-media/x/removal",
+				"/api/v1/staff/survey-media/x/hold-release", "/api/v1/staff/owner-leads/x/survey",
+				"/api/v1/staff/owner-leads/x/survey-appointments", "/api/v1/staff/owner-leads/x/survey-overlaps",
+				"/api/v1/staff/owner-leads/x/survey-resumptions")) {
+			assertFalse(openInView.matches(request("GET", path)), path);
 		}
 	}
 

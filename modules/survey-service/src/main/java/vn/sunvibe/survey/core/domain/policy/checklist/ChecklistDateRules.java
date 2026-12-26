@@ -12,9 +12,9 @@ import java.util.Optional;
  */
 public final class ChecklistDateRules {
 
-    /** A technical floor for dates staff type (spec A-7). */
+    /** A technical floor for dates staff type (survey-checklist spec A-7). */
     public static final LocalDate FLOOR = LocalDate.of(2000, 1, 1);
-    /** How far ahead an availability or vacancy date may lie (spec A-7). */
+    /** How far ahead an availability or vacancy date may lie (survey-checklist spec A-7). */
     public static final int FUTURE_YEARS = 3;
 
     private ChecklistDateRules() {
@@ -28,7 +28,9 @@ public final class ChecklistDateRules {
         return within(path, date, FLOOR, today, "2000-01-01", "today");
     }
 
-    /** A takeover, intake or correction basis date: from the visit's arrival date to today (spec A-7). */
+    /**
+     * A takeover, intake or correction basis date: from the visit's arrival date to today (survey-checklist spec A-7).
+     */
     public static Optional<Violation> requireBasisDate(String path, LocalDate date, LocalDate arrivalDate,
                                                        LocalDate today) {
         return within(path, date, arrivalDate, today, "the visit's arrival date", "today");
@@ -45,14 +47,17 @@ public final class ChecklistDateRules {
 
     /**
      * The day the owner reported a fix ({@code ownerReportedOn}): from the arrival date of the visit where the hazard
-     * was first recorded (the first hazard of its chain) to today (spec A-7).
+     * was first recorded (the first hazard of its chain) to today (survey-checklist spec A-7).
      */
     public static Optional<Violation> requireReportDate(String path, LocalDate date, LocalDate firstSightingArrival,
                                                         LocalDate today) {
         return within(path, date, firstSightingArrival, today, "the date the hazard was first recorded", "today");
     }
 
-    /** {@code availableFrom} and {@code expectedVacantFrom}: 2000-01-01 to three years after today (spec A-7). */
+    /**
+     * {@code availableFrom} and {@code expectedVacantFrom}: 2000-01-01 to three years after today (survey-checklist
+     * spec A-7).
+     */
     public static Optional<Violation> requireFutureDate(String path, LocalDate date, LocalDate today) {
         return within(path, date, FLOOR, today.plusYears(FUTURE_YEARS), "2000-01-01", "three years from today");
     }

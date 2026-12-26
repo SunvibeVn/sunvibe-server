@@ -180,7 +180,10 @@ public class SurveyIntakeSourceService implements SurveyIntakeSourceUseCase {
         return occupancy != null && occupancy.isValue() ? occupancy.value().toString() : null;
     }
 
-    /** What was seen on this space alone, so a balcony of one room never reads on another (D5-20). */
+    /**
+     * What was seen on this space alone, so a balcony of one room never reads on another (property-create intake spec
+     * D5-20).
+     */
     private static List<String> amenities(String spaceId, AmenitiesSpace space, List<OtherItem> otherItems) {
         List<String> seen = new ArrayList<>();
         if (space != null && space.items() != null) {

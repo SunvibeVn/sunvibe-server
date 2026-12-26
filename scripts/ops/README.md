@@ -710,6 +710,19 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   scan + 1 listing probe, so 5, times the number of API instances (10 for two). A scan waiting for a clamd thread counts
   against the client timeout. Read the deployed values with
   `docker exec <clamd container> clamconf | grep -E 'MaxScanTime|MaxThreads'` and the API's environment.
+- **clamd scans with the newest signatures** (both photo intakes pause with `SCANNER` when the ones clamd has loaded are
+  older than 48 hours). freshclam looks for new ones every 2 hours. clamd finds them on the volume by itself, within 20
+  minutes (`SelfCheck`), except those that arrive while it loads at its start; for these `start-clamd.sh` has clamd
+  load once more. The line `WARNING: Clamd was NOT notified` of freshclam is normal: it has no way to clamd (ADR-011
+  decision 4). Compare what clamd has loaded with what is on the volume; the number after the first `/` and
+  `Version` are the same:
+  `docker exec <clamd container> clamdscan --config-file=/etc/clamav-sunvibe/clamd.conf --version`
+  `docker exec <freshclam container> sh -c 'sigtool --info /var/lib/clamav/daily.c[lv]d' | grep -E 'Version|Build time'`
+  - The volume is newer for more than 20 minutes: clamd missed them, and its log goes on saying `SelfCheck: Database status
+    OK`. Have it load them, without a restart:
+    `docker exec <clamd container> clamdscan --config-file=/etc/clamav-sunvibe/clamd.conf --reload`
+    Its log says `Database correctly reloaded` within a minute, and the next clean sweep opens the intakes.
+  - Both are the same and older than 48 hours: freshclam gets nothing new. Its log says why.
 - **The two image processors apart** (ADR-013 decision 2; `ListingMediaDeploymentFilesTest` checks only the committed
   files): survey's and the listing's container never run a file under the same uid of the host and never share a network.
   While each has a run (upload a survey photo and a listing photo; repeat the command, a run lasts a second or two),
@@ -839,9 +852,25 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   activate it nor end its waiting time, so both wait until the slice is deployed again. The columns stay; they do not
   disturb the older code.
   The older code also has the landlord's online path that E05-S11 closed: it mails the landlord when an agreement is sent
-  or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts, set
-  `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
-  answer to a version already waiting, so activate nothing until the slice is deployed again.
+  or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts:
+  1. Set `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending.
+  2. Close the landlord's path at the proxy, or a landlord can still answer a version that already waits: in the Caddyfile
+     (`docker/test-env/Caddyfile`, section 10), as the first line of the API host's block,
+     `respond /api/v1/me/brokerage-agreements* 404`; then recreate the proxy alone:
+     `sudo docker compose $F up -d --no-deps --force-recreate caddy`. Now, and again once the older API runs,
+     `curl -s -o /dev/null -w '%{http_code}' https://<API host>/api/v1/me/brokerage-agreements` answers 404, not 401.
+     Leave the line there as long as the older API runs: a restarted proxy reads the file again. `build-api-image.sh`
+     refuses a checkout with a changed file, so build the next image from a second, clean clone.
+
+  Nothing stops the mail of an activation, so activate nothing until the slice is deployed again. The 7 days of a version
+  that waits run on meanwhile and staff cannot record its paper; when they are over, the Sale opens a new draft. Once the
+  new API runs, take the line out of the Caddyfile, recreate the proxy the same way and give
+  `BROKERAGE_OWNER_SENDING_ENABLED` its former value: while it is false no draft can be locked for signing. Then count the
+  versions a landlord confirmed on the website all the same:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
+  status = 'OWNER_CONFIRMED' AND paper_outcome IS NULL;"`
+  Such a version has no paper record and cannot be activated: a manager refuses the activation, and the Sale opens a new
+  draft, locks it for signing and records the paper. Left alone it lapses after 14 days.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
   quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:
@@ -1746,7 +1775,7 @@ confirmation or withdrawal of an owner, which checks the password before the com
 limits for itself. The answer does not say whether the password was right, and no wrong one is counted.
 An urgent take-down of a listing waits for the whole of `app.command.bound` and is refused only when others hold that
 listing for longer: send it again, and when it keeps coming back look for the transaction as below.
-A single line means that two people changed the same lead or listing at once. Many lines, or lines for many minutes, mean that a
+A single line means that two people changed the same record at once. Many lines, or lines for many minutes, mean that a
 transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_start`, `state`, `wait_event_type`).
 
 A person has at most `app.survey.command.in-progress` of the survey commands in progress at the same time (SV-473); the next

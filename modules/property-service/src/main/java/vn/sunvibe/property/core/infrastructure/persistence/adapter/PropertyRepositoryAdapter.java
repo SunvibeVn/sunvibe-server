@@ -51,7 +51,7 @@ public class PropertyRepositoryAdapter implements PropertyDomainRepository {
             saved = jpaRepository.saveAndFlush(entity);
         } catch (DataIntegrityViolationException e) {
             if (violates(e, PROPERTY_CODE_CONSTRAINT)) {
-                throw new PropertyAlreadyExistsException("Property code already exists.", e);
+                throw new PropertyAlreadyExistsException("Property code already exists.");
             }
             throw e;
         }

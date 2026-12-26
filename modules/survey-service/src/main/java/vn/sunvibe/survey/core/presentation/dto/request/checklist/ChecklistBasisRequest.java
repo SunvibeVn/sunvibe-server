@@ -10,7 +10,7 @@ import java.time.LocalDate;
  * <p>
  * What a takeover, an intake declaration or a correction relies on (survey-checklist spec 4.5): the Vietnam date of
  * the confirmation, from the visit's arrival date to today, and a short text without phone numbers. Every key must be
- * present (spec PD-2); the values are checked by the use case.
+ * present (survey-checklist plan PD-2); the values are checked by the use case.
  */
 @Schema(description = "The basis of a takeover, intake declaration or correction")
 public record ChecklistBasisRequest(
