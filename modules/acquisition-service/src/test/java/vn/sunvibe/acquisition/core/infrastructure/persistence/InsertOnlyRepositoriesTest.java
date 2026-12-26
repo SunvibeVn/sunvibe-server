@@ -20,6 +20,7 @@ import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,6 +52,15 @@ class InsertOnlyRepositoriesTest {
                 assertTrue(method.getName().startsWith("save") || method.getName().startsWith("find"),
                         port.getSimpleName() + "." + method.getName() + " is neither save nor find");
             }
+        }
+    }
+
+    /** Nothing reads these two yet (SV-104, ACQ-16): a screen that does brings its own read, with a limit. */
+    @Test
+    void ports_ofTheAccessLogAndTheWardChanges_declareOnlySave() {
+        for (Class<?> port : List.of(OwnerLeadAccessLogDomainRepository.class, SaleTerritoryChangeDomainRepository.class)) {
+            assertEquals(List.of("save"), Arrays.stream(port.getDeclaredMethods()).map(Method::getName).toList(),
+                    port.getSimpleName());
         }
     }
 
