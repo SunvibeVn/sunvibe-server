@@ -13,6 +13,7 @@ import vn.sunvibe.listing.core.domain.model.listing.ListingRevision;
 import vn.sunvibe.listing.core.domain.model.listing.PublicFingerprint;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionDecision;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
+import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 
 import java.time.Instant;
@@ -61,6 +62,12 @@ public interface ListingDomainRepository {
 
     /** One revision of the listing in its full form, with its fees; two statements (E06S2-D14). */
     Optional<ListingRevision> findRevision(String listingId, int revisionNo);
+
+    /**
+     * The unit snapshot of the listing's Live revision, in whatever state the listing is now; empty when none is Live or
+     * no listing has the id. One statement (listing-detail E07-S4 spec E07S4-D3).
+     */
+    Optional<UnitSnapshot> findLiveUnitSnapshot(String listingId);
 
     /** The number of the listing's Draft or Pending review revision, if it has one; one statement (E06S2-D20). */
     Optional<Integer> findOpenRevisionNo(String listingId);

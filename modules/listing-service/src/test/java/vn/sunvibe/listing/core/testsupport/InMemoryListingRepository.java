@@ -18,6 +18,7 @@ import vn.sunvibe.listing.core.domain.model.listing.StopChange;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownHandling;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownMark;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
+import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
 import vn.sunvibe.listing.core.domain.repository.ListingDomainRepository;
@@ -188,6 +189,14 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         calls.add("findRevision " + listingId + " " + revisionNo);
         return stored(listingId).flatMap(listing -> listing.revisions().stream()
                 .filter(revision -> revision.revisionNo() == revisionNo).findFirst());
+    }
+
+    @Override
+    public Optional<UnitSnapshot> findLiveUnitSnapshot(String listingId) {
+        calls.add("findLiveUnitSnapshot " + listingId);
+        return stored(listingId).flatMap(listing -> listing.revisions().stream()
+                .filter(revision -> revision.status() == RevisionStatus.LIVE)
+                .map(ListingRevision::unitSnapshotOrNull).findFirst());
     }
 
     @Override

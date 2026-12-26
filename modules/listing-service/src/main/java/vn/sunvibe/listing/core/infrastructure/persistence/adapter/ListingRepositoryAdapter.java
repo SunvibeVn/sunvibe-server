@@ -41,6 +41,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TakedownReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.TakedownRecord;
 import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
+import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoStatus;
 import vn.sunvibe.listing.core.domain.repository.EarlierListing;
@@ -511,6 +512,14 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         entityManager.detach(entity);
         Map<String, List<ListingRevisionFeeEntity>> feesByRevision = feesOf(List.of(entity));
         return Optional.of(mapper.toFullRevision(entity, feesByRevision.getOrDefault(entity.getId(), List.of())));
+    }
+
+    @Override
+    public Optional<UnitSnapshot> findLiveUnitSnapshot(String listingId) {
+        return revisions.findLive(listingId).map(entity -> {
+            entityManager.detach(entity);
+            return mapper.toUnitSnapshot(entity);
+        });
     }
 
     @Override

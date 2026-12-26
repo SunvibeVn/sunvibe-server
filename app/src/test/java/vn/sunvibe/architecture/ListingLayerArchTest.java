@@ -158,6 +158,23 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * listing-detail E07-S4 spec E07S4-D3: what the page signal asks of listing is asked only by the integration package
+	 * (and answered by its service), so no controller tells anybody whether a hidden listing exists.
+	 */
+	@Test
+	void pageSignalUseCase_dependedOnOnlyByIntegrationAndItsService() {
+		String useCase = ROOT + ".application.usecase.ListingPageSignalUseCase";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(useCase)).isTrue();
+
+		noClasses().that().resideOutsideOfPackage("vn.sunvibe.integration..")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingPageSignalService")
+				.and().doNotHaveFullyQualifiedName(useCase)
+				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+				.check(all);
+	}
+
+	/**
 	 * listing-publish E06-S7c spec E06S7c-D12, LJ-21: the listing job's use case is used only by its job and its service,
 	 * so no controller or other module reaches a run, and the job is a scheduled trigger of listing's infrastructure.
 	 */

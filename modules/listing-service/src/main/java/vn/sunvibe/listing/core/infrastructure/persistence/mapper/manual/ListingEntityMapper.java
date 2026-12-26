@@ -255,6 +255,11 @@ public class ListingEntityMapper {
                 entity.getTermsMinimumTermMonths(), entity.getTermsPaymentPeriodMonths(), fees);
     }
 
+    /** The unit and property fields the revision keeps from its submission, or null before one. */
+    public UnitSnapshot toUnitSnapshot(ListingRevisionEntity entity) {
+        return unit(entity);
+    }
+
     private static UnitSnapshot unit(ListingRevisionEntity entity) {
         if (entity.getUnitBedrooms() == null) {
             return null;
