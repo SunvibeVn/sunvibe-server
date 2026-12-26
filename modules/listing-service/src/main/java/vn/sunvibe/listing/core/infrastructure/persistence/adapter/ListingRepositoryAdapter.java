@@ -516,7 +516,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             throw new ListingChangedException();
         }
         writeRevisionChanges(listing);
-        writePublication(listing);
+        writePublication(listing, listing.updatedAt());
         for (RevisionDecision decision : listing.pendingDecisions()) {
             insertDecision(listing.id(), decision);
         }
@@ -681,7 +681,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
             throw new ListingChangedException();
         }
         writeRevisionChanges(listing);
-        writePublication(listing);
+        writePublication(listing, now);
         ListingFreshnessRecordEntity recordRow = mapper.toFreshnessRecordEntity(record);
         ListingHistoryEntity historyRow = ListingEntityMapper.toHistoryEntity(listing.id(), entry);
         List<ListingHistoryEntity> pendingHistory = mapper.toHistoryEntities(listing);
@@ -1174,9 +1174,10 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
      * listing-publish E06-S7 spec E06S7-D3: when a put live succeeded, the listing's publication row is deleted (its fee
      * rows go by the cascade) and the pending one inserted with its fee rows by {@code persist}, its row version one
      * above the deleted row's (0 for none), then flushed and detached; with no pending publication (E06S7-D11) none is
-     * written. Nothing else writes the two tables.
+     * written. A resume and a reinstatement write it the same way. The time given, the command's, is the row's last public
+     * change (listing-detail E07-S4 spec E07S4-D7). Nothing else writes the public data of the two tables.
      */
-    private void writePublication(Listing listing) {
+    private void writePublication(Listing listing, Instant publicChangedAt) {
         if (!listing.publicationWriteDue()) {
             return;
         }
@@ -1187,7 +1188,7 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
         if (pending.isEmpty()) {
             return;
         }
-        ListingPublicationEntity row = mapper.toPublicationEntity(pending.get(), rowVersion);
+        ListingPublicationEntity row = mapper.toPublicationEntity(pending.get(), rowVersion, publicChangedAt);
         List<ListingPublicationFeeEntity> feeRows = mapper.toPublicationFeeEntities(pending.get());
         entityManager.persist(row);
         feeRows.forEach(entityManager::persist);

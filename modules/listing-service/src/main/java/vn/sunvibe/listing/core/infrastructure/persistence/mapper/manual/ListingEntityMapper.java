@@ -33,6 +33,7 @@ import vn.sunvibe.listing.core.infrastructure.persistence.entity.ListingRevision
 import vn.sunvibe.listing.core.infrastructure.persistence.repository.ListingRevisionJpaRepository;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -293,10 +294,12 @@ public class ListingEntityMapper {
     }
 
     /**
-     * The publication row of a put live (listing-publish E06-S7 spec E06S7-D2, D3): every public and internal column,
-     * with the row version given.
+     * The publication row of a put live, a resume or a reinstatement (listing-publish E06-S7 spec E06S7-D2, D3): every
+     * public and internal column, with the row version and the time of the command given (listing-detail E07-S4 spec
+     * E07S4-D7).
      */
-    public ListingPublicationEntity toPublicationEntity(ListingPublication publication, long rowVersion) {
+    public ListingPublicationEntity toPublicationEntity(ListingPublication publication, long rowVersion,
+                                                        Instant publicChangedAt) {
         RevisionTerms terms = publication.terms();
         RevisionFeatures features = publication.features();
         return ListingPublicationEntity.builder()
@@ -333,6 +336,7 @@ public class ListingEntityMapper {
                 .featureNoSharedLandlord(features.noSharedLandlord())
                 .featureFlexibleHours(features.flexibleHours())
                 .wentLiveAt(publication.wentLiveAt())
+                .publicChangedAt(publicChangedAt)
                 .unitId(publication.unitId())
                 .agreementId(publication.agreementId())
                 .termsDigest(publication.termsDigest())

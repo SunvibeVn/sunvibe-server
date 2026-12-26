@@ -178,7 +178,9 @@ public interface ListingDomainRepository {
     /**
      * The publication row of that code with its fee rows in fee number order (listing-publish E06-S7 spec E06S7-D5 step
      * (1)); empty for a code no row holds. Two statements. {@link #update} and {@link #recordFreshnessWithPutLive}
-     * replace a listing's row when a put live succeeds (E06S7-D3); nothing else writes it.
+     * replace a listing's row with each put live, resume and reinstatement (E06S7-D3), its time of the last public change
+     * then the time of that command (listing-detail E07-S4 spec E07S4-D7); nothing else writes its public data. That time
+     * is not part of the answer.
      */
     Optional<ListingPublication> findPublication(String code);
 
