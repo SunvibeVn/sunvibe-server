@@ -362,6 +362,25 @@ class CaseOwnerAnswerApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(OTHER, answersOf(sameHome).getFirst().get("answer"));
 	}
 
+	/**
+	 * Whoever worked the other side of a decided pair may not cancel an acceptance (PL-17, cancel_byWorkerOfOtherSide_403).
+	 * That covers answers too, because none is stored anywhere else.
+	 */
+	@Test
+	void answer_countsOnlyOnADecidedCase() throws Exception {
+		Asked open = asked("Counts Open");
+		String proofId = proofInForce(open.leadId());
+		assertAnswerRefused(409, "INTAKE_STATE", admin, open.caseId(), ownerAnswer(open.caseId(), proofId, null, OTHER));
+		assertDecisionRefused(400, "VALIDATION_FAILED", manager, open.caseId(),
+				decision(open.caseId(), "DIFFERENT_ASSET", null, OTHER), ANSWER_FIELD);
+		SurveyApiTestSupport.ok(decide(manager, open.caseId(), decision(open.caseId(), "DIFFERENT_ASSET", null, null)));
+		assertAnswerRefused(409, "INTAKE_STATE", admin, open.caseId(), ownerAnswer(open.caseId(), proofId, null, OTHER));
+		ruledSame(asked("Counts Decided").caseId(), OTHER);
+
+		assertEquals(List.of("DECIDED SAME_ASSET"), jdbc.queryForList("select distinct c.status || ' ' || coalesce(c.outcome, '-')"
+				+ " from inventory_case_owner_answers a join inventory_duplicate_cases c on c.id = a.case_id", String.class));
+	}
+
 	// ==================== time and account ====================
 
 	private void awaitWaiter() throws InterruptedException {

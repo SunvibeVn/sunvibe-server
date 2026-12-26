@@ -6,6 +6,7 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakePreviewView;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseView;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
+import vn.sunvibe.property.core.presentation.dto.request.intake.CaseDecisionRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
 
 import java.io.IOException;
@@ -126,6 +127,12 @@ class LandlordPrintTest {
     void preview_print_hidesTheLandlord() throws Exception {
         assertPrintsNothingPrivate(IntakePreviewView.class);
         assertPrintsNothingPrivate(IntakePreviewView.Landlord.class);
+    }
+
+    /** The words of a decision that carries an answer are about the landlords. */
+    @Test
+    void caseDecision_print_hidesItsWords() throws Exception {
+        assertPrintsNothingPrivate(CaseDecisionRequest.class, "outcome", "proceedingIntakeId", "ownerAnswer");
     }
 
     @Test
