@@ -45,6 +45,7 @@ import vn.sunvibe.brokerage.core.domain.repository.AgreementDomainRepository;
 import vn.sunvibe.outbox.OutboxConsumer;
 import vn.sunvibe.outbox.OutboxRetryPolicy;
 import vn.sunvibe.outbox.OutboxSubscriptions;
+import vn.sunvibe.shared.outbox.ListingPagesRefreshEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -75,9 +76,12 @@ class AgreementActivationOutboxPostgresTest extends IntakeApiTestBase {
 		@Bean
 		@Primary
 		OutboxSubscriptions testOutboxSubscriptions() {
-			// listing-publish E06-S7 spec S-5: listing's real consumer is a bean of every context, so it is listed too
+			// listing-publish E06-S7 spec S-5: listing's real consumer is a bean of every context, so it is listed too;
+			// listing-detail E07-S4 spec LE-13: so is the consumer of the stored pages, for an event nothing here appends
 			return OutboxSubscriptions.of(Map.of(UnitAdvertisingChangedEvent.TYPE, new OutboxSubscriptions.Subscription(
-					Set.of(UnitAdvertisingChangedEvent.UNIT_ID), List.of(CONSUMER, "listing-unit-advertising"))));
+					Set.of(UnitAdvertisingChangedEvent.UNIT_ID), List.of(CONSUMER, "listing-unit-advertising")),
+					ListingPagesRefreshEvent.TYPE,
+					new OutboxSubscriptions.Subscription(Set.of(), List.of("listing-page"))));
 		}
 
 		/** Records nothing: the worker is off in the test profile, so nothing is delivered. */

@@ -11,6 +11,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
+import vn.sunvibe.shared.outbox.ListingPagesRefreshEvent;
 import vn.sunvibe.shared.outbox.OutboxEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 
@@ -24,7 +25,7 @@ class OutboxSubscriptionsTest {
 		OutboxSubscriptions production = OutboxSubscriptions.production();
 
 		assertThat(production.consumersOf(UnitAdvertisingChangedEvent.TYPE)).containsExactly("listing-unit-advertising");
-		assertThat(production.consumers()).containsExactly("listing-unit-advertising");
+		assertThat(production.consumers()).containsExactly("listing-page", "listing-unit-advertising");
 		assertThatCode(() -> production.check(UnitAdvertisingChangedEvent.now(UNIT_ID))).doesNotThrowAnyException();
 
 		assertThatThrownBy(() -> production.check(unitEvent(Map.of("unitId", UNIT_ID, "name", "x"))))
@@ -52,19 +53,33 @@ class OutboxSubscriptionsTest {
 	}
 
 	/**
-	 * listing-publish E06-S6 spec E06S6-D9: the listing event is declared with its listing id and still no consumer
-	 * (E06-S7 subscribes only E05's event, to listing-unit-advertising), so an append of it writes no row.
+	 * listing-publish E06-S6 spec E06S6-D9: the listing event is declared with its listing id. listing-detail E07-S4 spec
+	 * E07S4-D1: it goes to the web app's stored pages, to exactly one consumer, so an append of it writes one row.
 	 */
 	@Test
-	void production_listingChanged_acceptedWithoutConsumer() {
+	void production_listingChanged_goesToListingPage() {
 		OutboxSubscriptions production = OutboxSubscriptions.production();
 
 		assertThatCode(() -> production.check(ListingChangedEvent.now(UNIT_ID))).doesNotThrowAnyException();
-		assertThat(production.consumersOf(ListingChangedEvent.TYPE)).isEmpty();
-		assertThat(production.consumers()).containsExactly("listing-unit-advertising");
+		assertThat(production.consumersOf(ListingChangedEvent.TYPE)).containsExactly("listing-page");
+		assertThat(production.consumers()).containsExactly("listing-page", "listing-unit-advertising");
 		assertThatThrownBy(() -> production.check(new OutboxEvent(ListingChangedEvent.TYPE, 1, "listing", "listing",
 				UNIT_ID, Map.of("unitId", UNIT_ID), null)))
 				.isInstanceOf(IllegalArgumentException.class);
+	}
+
+	/** listing-detail E07-S4 spec E07S4-D10: the operator's event goes to the same consumer and names no listing. */
+	@Test
+	void production_pagesRefresh_goesToListingPageWithoutPayload() {
+		OutboxSubscriptions production = OutboxSubscriptions.production();
+
+		assertThatCode(() -> production.check(ListingPagesRefreshEvent.now())).doesNotThrowAnyException();
+		assertThat(production.consumersOf(ListingPagesRefreshEvent.TYPE)).containsExactly("listing-page");
+		assertThatThrownBy(() -> production.check(new OutboxEvent(ListingPagesRefreshEvent.TYPE, 1, "listing",
+				"listing_pages", "all", Map.of("listingId", UNIT_ID), null)))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("listingId")
+				.hasMessageNotContaining(UNIT_ID);
 	}
 
 	@Test

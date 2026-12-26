@@ -166,7 +166,7 @@ class OutboxSchedulingConfigTest {
 	void productionList_noConsumerThread() throws Exception {
 		OutboxScheduling scheduling = new OutboxScheduling(OutboxSubscriptions.production().consumers());
 		try {
-			assertThat(scheduling.consumers()).containsExactly("listing-unit-advertising");
+			assertThat(scheduling.consumers()).containsExactly("listing-page", "listing-unit-advertising");
 			assertThat(scheduling.deliveriesOutlivingTheirRun()).isEmpty();
 			assertThatThrownBy(() -> scheduling.submitRun("x", () -> { }))
 					.isInstanceOf(IllegalArgumentException.class);
@@ -358,11 +358,15 @@ class OutboxSchedulingConfigTest {
 					"app.outbox.status.queue-age-alert=5m");
 
 	/**
-	 * The production list subscribes listing-unit-advertising (listing-publish E06-S7 spec E06S7-D13, S-2), so the
-	 * contexts that run it hold a stand-in consumer of that name; {@link #subscribed} builds on the runner without it.
+	 * The production list subscribes listing-unit-advertising (listing-publish E06-S7 spec E06S7-D13, S-2) and listing-page
+	 * (listing-detail E07-S4 spec E07S4-D1), so the contexts that run it hold a stand-in consumer of each name;
+	 * {@link #subscribed} builds on the runner without them.
 	 */
-	private final ApplicationContextRunner runner = withoutConsumers.withBean("listingUnitAdvertisingStandIn",
-			OutboxConsumer.class, () -> new OutboxPostgresTestBase.TestConsumer("listing-unit-advertising"));
+	private final ApplicationContextRunner runner = withoutConsumers
+			.withBean("listingUnitAdvertisingStandIn", OutboxConsumer.class,
+					() -> new OutboxPostgresTestBase.TestConsumer("listing-unit-advertising"))
+			.withBean("listingPageStandIn", OutboxConsumer.class,
+					() -> new OutboxPostgresTestBase.TestConsumer("listing-page"));
 
 	private static void ready(ApplicationContext context) {
 		ConfigurableApplicationContext source = ((AssertableApplicationContext) context)
