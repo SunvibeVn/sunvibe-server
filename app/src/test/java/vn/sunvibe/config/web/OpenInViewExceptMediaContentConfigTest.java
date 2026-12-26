@@ -200,7 +200,7 @@ class OpenInViewExceptMediaContentConfigTest {
 		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
-	/** E05-S8 spec S8-D15, OV-1: the four stop paths are excluded; a path beside them keeps open-in-view. */
+	/** E05-S8 spec S8-D15, OV-1: the four stop paths are excluded; the own account keeps open-in-view. */
 	@Test
 	void stopCommandPaths_excluded() {
 		MappedInterceptor openInView = openInView();
@@ -220,7 +220,7 @@ class OpenInViewExceptMediaContentConfigTest {
 		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
-	/** listing-publish E06-S1 spec E06S1-D11, LC-15: the three listing paths are excluded; a path beside them keeps it. */
+	/** listing-publish E06-S1 spec E06S1-D11, LC-15: the three listing paths are excluded; the own account keeps it. */
 	@Test
 	void listingPaths_haveNoEntityManagerBound() {
 		MappedInterceptor openInView = openInView();

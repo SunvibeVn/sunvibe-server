@@ -271,9 +271,9 @@ class PropertyCreateCharacterizationTest {
 
 			Property answered = readBacks.execute(id);
 
-			assertEquals("Read back", answered.getTitle(), "the session's, not the row's");
+			assertEquals("Read back", answered.getTitle(), "the session answers, not the row: the title was changed there");
 			assertTrue(Duration.between(stored, answered.getCreatedAt()).abs().compareTo(Duration.ofNanos(1000)) < 0,
-					"the row holds the same time, rounded to the microsecond");
+					"at most the rounding of the column apart");
 			assertCounts(answered);
 			return null;
 		});
