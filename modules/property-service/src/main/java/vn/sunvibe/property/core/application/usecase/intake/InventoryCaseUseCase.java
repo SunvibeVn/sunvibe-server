@@ -8,6 +8,7 @@ import java.util.List;
 /** Use Case - the manager's duplicate cases (property-create intake spec 4.10, 7.2). Nobody who worked either side reads one. */
 public interface InventoryCaseUseCase {
 
+    /** @param statusOrNull OPEN when null, DECIDED, or ANSWER_DUE: the decided ones that wait for an answer about their owners */
     CasePage list(IntakeActor actor, String statusOrNull, int page, int size);
 
     InventoryCaseView read(String caseId, IntakeActor actor);
@@ -25,6 +26,8 @@ public interface InventoryCaseUseCase {
     }
 
     @Schema(name = "InventoryCaseItem")
-    record CaseItem(String caseId, String leadCode, String wardName, Instant createdAt) {
+    record CaseItem(String caseId, String leadCode, String wardName, Instant createdAt,
+                    @Schema(description = "A manager has to say whether the two owners are one person; never on an open case")
+                    boolean ownerAnswerDue) {
     }
 }

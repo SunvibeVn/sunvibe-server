@@ -49,6 +49,9 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     private static final int MAX_SIZE = 50;
     private static final int MAX_PAGE = 10_000;
     private static final String CASE_READ = "CASE_READ";
+    /** A status of the list and of no case: the decided cases that wait for an answer about their owners. */
+    private static final String ANSWER_DUE = "ANSWER_DUE";
+    private static final int ANSWER_DUE_LIMIT = 500;
     private static final String BASIS_FIELD = "basis";
     private static final String OWNER_ANSWER_FIELD = "ownerAnswer";
 
@@ -63,27 +66,33 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     private final CaseAnswerChecks answerChecks;
     private final CaseAnswerSteps answerSteps;
     private final InventoryCaseAssembler views;
+    private final CaseAnswerDueAssembler answersDue;
     private final IntakeTrailDomainRepository trail;
 
     @Override
     @Transactional(readOnly = true)
     public CasePage list(IntakeActor actor, String statusOrNull, int page, int size) {
-        CaseStatus status = listStatus(statusOrNull);
+        boolean answerDue = ANSWER_DUE.equals(statusOrNull);
+        CaseStatus status = answerDue ? CaseStatus.DECIDED : listStatus(statusOrNull);
         if (page < 0 || page > MAX_PAGE || size < 1 || size > MAX_SIZE) {
             throw refused("size");
         }
-        List<CaseItem> visible = new ArrayList<>();
+        List<DuplicateCase> visible = new ArrayList<>();
         Map<String, Boolean> workedByLead = new HashMap<>();
-        for (DuplicateCase item : cases.findByStatus(status)) {
+        for (DuplicateCase item : answerDue ? answersDue.due(ANSWER_DUE_LIMIT) : cases.findByStatus(status)) {
             boolean reads = status == CaseStatus.DECIDED || CasePolicy.read(evaluator.caseFacts(item)) == Reading.OPEN;
             if (reads && !answerChecks.workedEitherSide(item, actor, workedByLead)) {
-                IntakeLead lead = leadOf(item.getIntakeId());
-                visible.add(new CaseItem(item.getId(), lead.leadCode(), lead.wardName(), item.getCreatedAt()));
+                visible.add(item);
             }
         }
         int from = Math.min(page * size, visible.size());
         int to = Math.min(from + size, visible.size());
-        return new CasePage(List.copyOf(visible.subList(from, to)), page, size, visible.size());
+        List<CaseItem> items = visible.subList(from, to).stream().map(item -> {
+            IntakeLead lead = leadOf(item.getIntakeId());
+            return new CaseItem(item.getId(), lead.leadCode(), lead.wardName(), item.getCreatedAt(),
+                    answerDue || evaluator.answerDue(item));
+        }).toList();
+        return new CasePage(items, page, size, visible.size());
     }
 
     private static CaseStatus listStatus(String statusOrNull) {

@@ -687,7 +687,7 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 
 		assertEquals(Set.of("items", "page", "size", "totalElements"),
 				Set.copyOf(AcquisitionApiTestSupport.fieldNames(answer.body())));
-		assertEquals(Set.of("caseId", "leadCode", "wardName", "createdAt"),
+		assertEquals(Set.of("caseId", "leadCode", "wardName", "createdAt", "ownerAnswerDue"),
 				Set.copyOf(AcquisitionApiTestSupport.fieldNames(answer.body().path("items").path(0))));
 		assertEquals(400, api.get(manager, CASES + "?size=51").status());
 	}

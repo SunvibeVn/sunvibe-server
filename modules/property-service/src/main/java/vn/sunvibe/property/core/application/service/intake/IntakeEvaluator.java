@@ -209,6 +209,12 @@ public class IntakeEvaluator {
         return withAnswers(pairs, facts -> true);
     }
 
+    /** Whether a manager has to say something about the owners of this case now (property-create paper-owner spec 4.10). */
+    public boolean answerDue(DuplicateCase item) {
+        return item.decidedAs(CaseOutcome.SAME_ASSET)
+                && !CaseOwnerAnswerPolicy.due(answerFacts(item), pairsHolding(rowOf(CasePolicy.waitingIntake(item)))).isEmpty();
+    }
+
     /** The decided pairs in which any of these intakes waits, in whatever selection. They do without an open winner's owner. */
     public List<CaseFacts> pairsWaiting(List<InventoryIntake> ofTheLead) {
         Set<String> ids = ofTheLead.stream().map(InventoryIntake::getId).collect(Collectors.toSet());

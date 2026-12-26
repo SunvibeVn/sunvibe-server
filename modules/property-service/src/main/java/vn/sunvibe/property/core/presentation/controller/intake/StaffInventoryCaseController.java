@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.presentation.controller.intake;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -58,7 +59,10 @@ public class StaffInventoryCaseController {
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: the intake switch is off",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public InventoryCaseUseCase.CasePage list(@RequestParam(name = "status", required = false) String status,
+    public InventoryCaseUseCase.CasePage list(@Parameter(description = "OPEN (also when it is left out), DECIDED, or ANSWER_DUE: the"
+                                                      + " decided cases that wait for an answer about their owners, the"
+                                                      + " longest waiting first")
+                                              @RequestParam(name = "status", required = false) String status,
                                               @RequestParam(name = "page", defaultValue = "0") int page,
                                               @RequestParam(name = "size", defaultValue = "20") int size) {
         return cases.list(actors.current(), status, page, size);
