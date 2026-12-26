@@ -104,6 +104,10 @@ logging:
     org.hibernate.SQL: WARN
 # ── App / Security ────────────────────────────────────────────
 app:
+  id-generator:
+    # The part of every new BIGINT id that keeps two instances apart, 0 to 31, checked at start-up. Two instances on one
+    # database at the same time need different values (SV-100)
+    node-id: ${ID_GENERATOR_NODE_ID:1}
   # The transactional outbox (ADR-014): bounds are checked at start-up (OutboxConfig)
   outbox:
     worker:
