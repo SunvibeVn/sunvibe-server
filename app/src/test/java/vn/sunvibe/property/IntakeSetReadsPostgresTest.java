@@ -116,10 +116,7 @@ class IntakeSetReadsPostgresTest extends IntakeApiTestBase {
 		Passed kept = house(unique("Set Kept"));
 		Issued ofKept = proved(kept, owner);
 		Passed onPaper = house(unique("Set On Paper"));
-		proved(onPaper, owner);
-		jdbc.update("update inventory_owner_proofs set voided_at = ? where id = ?", Timestamp.from(Instant.now()),
-				proofIdOf(onPaper.leadId()));
-		paperOwners().waiting((String) intakeRow(onPaper.leadId()).get("id"), paperOwners().record(recordPhone()));
+		waitingOnPaper(onPaper, owner);
 
 		assertEquals(List.of(ofKept.requestId() + " CONFIRMED " + leadCode(kept)), listed(owner));
 	}
@@ -150,10 +147,18 @@ class IntakeSetReadsPostgresTest extends IntakeApiTestBase {
 		proved(closed, owner);
 		started(manager, closed.leadId());
 		close(closed.leadId());
+		// a completed intake whose photos are gone, and a proof of another selection
+		Passed completed = house(unique("Signals Completed"));
+		createdHouse(completed, owner);
+		photosGone(completed);
+		Passed otherScope = house(unique("Signals Other Scope"));
+		proved(otherScope, owner);
+		assertEquals(1, jdbc.update("update inventory_owner_proofs set scope_hash = ? where id = ?", "0".repeat(64),
+				proofIdOf(otherScope.leadId())));
 		Map<String, Long> expected = new TreeMap<>(before);
 		expected.put("accountProofs", 2L);
 		expected.put("accountRefusals", 2L);
-		expected.put("creatorProofs", 5L);
+		expected.put("creatorProofs", 7L);
 		expected.merge("creatorRefusals", 2L, Long::sum);
 		assertEquals(expected, signals(main.leadId()));
 
@@ -170,6 +175,8 @@ class IntakeSetReadsPostgresTest extends IntakeApiTestBase {
 		Passed homeOfAnother = house(unique("Signals Home Of Another"));
 		createdHouse(homeOfAnother, owner());
 		voidProof(homeOfAnother);
+		// its result is the latest one, no longer the current one
+		fixture.requalify(leader, homeOfAnother.checklistId(), "OTHER");
 		Passed homeOfSame = house(unique("Signals Home Of Same"));
 		createdHouse(homeOfSame, owner);
 		voidProof(homeOfSame);
@@ -177,12 +184,22 @@ class IntakeSetReadsPostgresTest extends IntakeApiTestBase {
 		String recordHome = createdHouse(homeOfRecord, owner).path("propertyId").asString();
 		voidProof(homeOfRecord);
 		handedToARecord(recordHome);
-		for (Passed passed : List.of(same, another, died, nobody, homeOfAnother, homeOfSame, homeOfRecord)) {
+		// this account's live proof beside a result on a home that is another account's by now
+		Passed homeSold = house(unique("Signals Home Sold"));
+		String soldHome = createdHouse(homeSold, owner).path("propertyId").asString();
+		assertEquals(1, jdbc.update("update properties set owner_id = ? where id = ?", owner().userId(), soldHome));
+		// evidence on paper of a landlord record, and the same of a record that was stopped since
+		Passed onPaper = house(unique("Signals On Paper"));
+		waitingOnPaper(onPaper, owner);
+		Passed stopped = house(unique("Signals Stopped Record"));
+		paperOwners().stopAll(waitingOnPaper(stopped, owner));
+		for (Passed passed : List.of(same, another, died, nobody, homeOfAnother, homeOfSame, homeOfRecord, homeSold, onPaper,
+				stopped)) {
 			samePhone(main, passed);
 		}
 		Map<String, Long> now = signals(main.leadId());
-		assertEquals(7L, now.get("otherOpenLeadsOfPhone"));
-		assertEquals(3L, now.get("otherOwnersOnPhone"), "the live proof, and the two results on homes of others");
+		assertEquals(10L, now.get("otherOpenLeadsOfPhone"));
+		assertEquals(5L, now.get("otherOwnersOnPhone"), "two live proofs, and the three results on homes of others");
 	}
 
 	/** property-create intake spec 4.7: each home of the page with its own units, by unit code. */
@@ -289,6 +306,15 @@ class IntakeSetReadsPostgresTest extends IntakeApiTestBase {
 	private void photosGone(Passed passed) {
 		assertTrue(jdbc.update("update survey_media set content_missing_at = ? where checklist_id = ?",
 				Timestamp.from(Instant.now()), passed.checklistId()) > 0);
+	}
+
+	/** An intake that this account confirmed first stands on evidence of a new landlord record; answers the record. */
+	private String waitingOnPaper(Passed passed, TestUser first) throws Exception {
+		proved(passed, first);
+		voidProof(passed);
+		String record = paperOwners().record(recordPhone());
+		paperOwners().waiting((String) intakeRow(passed.leadId()).get("id"), record);
+		return record;
 	}
 
 	private void voidProof(Passed passed) {
