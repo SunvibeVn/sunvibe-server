@@ -12,6 +12,7 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
@@ -24,6 +25,7 @@ import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy;
+import vn.sunvibe.property.core.domain.repository.CaseOwnerAnswerDomainRepository;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.IntakeSuspensionDomainRepository;
 import vn.sunvibe.property.core.domain.repository.IntakeUnitMappingDomainRepository;
@@ -70,6 +72,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
     private final OwnerProofDomainRepository proofs;
     private final IntakeOwners owners;
     private final DuplicateCaseDomainRepository cases;
+    private final CaseOwnerAnswerDomainRepository answers;
 
     @Override
     @Transactional(readOnly = true)
@@ -122,10 +125,8 @@ public class UnitIntakeService implements UnitIntakeUseCase {
                 ownerByProperty.values().stream().filter(Objects::nonNull).collect(Collectors.toSet()),
                 proofById.values().stream().map(OwnerProof::owner).collect(Collectors.toSet()));
         // 13. the dispute rows, as IntakeDisputes reads them per property (E05S6b-P1, P9), and the evidence of the leads on
-        // the homes of landlord records
-        Disputes disputes = disputes(completedByProperty, completedByProperty.entrySet().stream()
-                .filter(home -> ownerByProperty.get(home.getKey()) != null && ownerByProperty.get(home.getKey()).isParty())
-                .flatMap(home -> home.getValue().stream()).map(InventoryIntake::getLeadId).collect(Collectors.toSet()));
+        // the homes of landlord records; 14. what managers said about the owners of the pairs with a landlord record on a side
+        Disputes disputes = disputes(completedByProperty, ownerByProperty);
 
         Map<String, List<UnitIntakeView.IntakeEntry>> entriesByUnit = new HashMap<>();
         Map<String, Set<String>> unitsByIntake = IntakeReadiness.unitsByIntake(mapped);
@@ -149,7 +150,7 @@ public class UnitIntakeService implements UnitIntakeUseCase {
             boolean holdsAlone = IntakeReadiness.ownerHoldsAlone(owner,
                     () -> holdersByProperty.getOrDefault(propertyId, List.of()));
             boolean disputed = IntakeDisputes.ownerDisputedOf(disputes.casesNamingByProperty().get(propertyId),
-                    disputes::intake, disputes::proofsOfLead, owner);
+                    disputes::intake, disputes::proofsOfLead, disputes::answersOfCase, owner);
             boolean ruledOut = IntakeDisputes.resultRuledOutOf(naming, () -> onProperty, disputes::intake, lead.leadId());
             Instant laterCheckAt = IntakeReadiness.laterCheckAt(owner, standing, onProperty, leadsOfHome -> leadsOfHome.stream()
                     .flatMap(leadId -> disputes.proofsOfLead(leadId).stream()).toList());
@@ -175,11 +176,10 @@ public class UnitIntakeService implements UnitIntakeUseCase {
      * property, the cases of its COMPLETED results, which a result won (brokerage-agreement BR-3 (c) through a winner's
      * case, E05S6b-P9); the intakes a decided SAME_ASSET case of either list waits on and those a DIFFERENT_ASSET ruling
      * of the naming list names; and the accepted proofs of the waiting intakes' leads, in one statement with those of the
-     * leads on the homes of landlord records.
-     *
-     * @param leadsOnRecordHomes the leads with a COMPLETED result on the home of a landlord record
+     * leads on the homes of landlord records. What managers said about two owners is one statement more, and only when such a
+     * SAME_ASSET case has a landlord record on a side.
      */
-    private Disputes disputes(Map<String, List<InventoryIntake>> completedByProperty, Set<String> leadsOnRecordHomes) {
+    private Disputes disputes(Map<String, List<InventoryIntake>> completedByProperty, Map<String, OwnerRef> ownerByProperty) {
         Map<String, List<DuplicateCase>> namingByProperty = cases.findNamingProperties(completedByProperty.keySet()).stream()
                 .collect(Collectors.groupingBy(DuplicateCase::getCandidatePropertyId));
         // a case is filed under both of its intakes, so the lookup of one answers what findForIntake answers for it
@@ -207,17 +207,35 @@ public class UnitIntakeService implements UnitIntakeUseCase {
         Set<String> wanted = new TreeSet<>(waiting);
         wanted.addAll(ruled);
         Map<String, InventoryIntake> intakesById = byKey(intakes.findByIds(wanted), InventoryIntake::getId);
-        Set<String> leadsWithProofs = new TreeSet<>(leadsOnRecordHomes);
+        Set<String> leadsWithProofs = new TreeSet<>();
+        completedByProperty.forEach((propertyId, onProperty) -> {
+            if (ownerByProperty.get(propertyId) != null && ownerByProperty.get(propertyId).isParty()) {
+                onProperty.forEach(row -> leadsWithProofs.add(row.getLeadId()));
+            }
+        });
         waiting.stream().map(intakesById::get).filter(Objects::nonNull).map(InventoryIntake::getLeadId)
                 .forEach(leadsWithProofs::add);
         Map<String, List<OwnerProof>> proofsByLead = proofs.findAcceptedByLeadIds(leadsWithProofs).stream()
                 .collect(Collectors.groupingBy(proof -> proof.getBinding().leadId()));
-        return new Disputes(namingByProperty, casesNamingByProperty, intakesById, proofsByLead);
+        Disputes read = new Disputes(namingByProperty, casesNamingByProperty, intakesById, proofsByLead, Map.of());
+        Set<String> readByAnswers = new TreeSet<>();
+        casesNamingByProperty.forEach((propertyId, casesNaming) -> casesNaming.stream()
+                .filter(item -> decided(item, CaseOutcome.SAME_ASSET))
+                .filter(item -> IntakeDisputes.readByAnswers(item, read.proofsOfWaitingLead(item),
+                        ownerByProperty.get(propertyId)))
+                .forEach(item -> readByAnswers.add(item.getId())));
+        return read.with(answers.findByCaseIds(readByAnswers));
     }
 
     private record Disputes(Map<String, List<DuplicateCase>> namingByProperty,
                             Map<String, List<DuplicateCase>> casesNamingByProperty,
-                            Map<String, InventoryIntake> intakesById, Map<String, List<OwnerProof>> proofsByLead) {
+                            Map<String, InventoryIntake> intakesById, Map<String, List<OwnerProof>> proofsByLead,
+                            Map<String, List<CaseOwnerAnswer>> answersByCase) {
+
+        Disputes with(List<CaseOwnerAnswer> answers) {
+            return new Disputes(namingByProperty, casesNamingByProperty, intakesById, proofsByLead,
+                    answers.stream().collect(Collectors.groupingBy(CaseOwnerAnswer::caseId)));
+        }
 
         Optional<InventoryIntake> intake(String intakeId) {
             return Optional.ofNullable(intakesById.get(intakeId));
@@ -225,6 +243,14 @@ public class UnitIntakeService implements UnitIntakeUseCase {
 
         List<OwnerProof> proofsOfLead(String leadId) {
             return proofsByLead.getOrDefault(leadId, List.of());
+        }
+
+        List<OwnerProof> proofsOfWaitingLead(DuplicateCase item) {
+            return intake(CasePolicy.waitingIntake(item)).map(row -> proofsOfLead(row.getLeadId())).orElse(List.of());
+        }
+
+        List<CaseOwnerAnswer> answersOfCase(String caseId) {
+            return answersByCase.getOrDefault(caseId, List.of());
         }
     }
 

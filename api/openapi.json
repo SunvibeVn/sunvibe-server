@@ -5323,6 +5323,7 @@
       "get" : {
         "operationId" : "list_3",
         "parameters" : [ {
+          "description" : "OPEN (also when it is left out), DECIDED, or ANSWER_DUE: the decided cases that wait for an answer about their owners, the longest waiting first",
           "in" : "query",
           "name" : "status",
           "required" : false,
@@ -5507,7 +5508,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST; OWNER_ANSWER_REQUIRED at ownerAnswer: two different owners meet, one of them a landlord on paper"
           },
           "401" : {
             "content" : {
@@ -5547,7 +5548,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+            "description" : "CONCURRENT_MODIFICATION; INTAKE_STATE, with an entry case.<id> when that case ties the intake to another home"
           },
           "413" : {
             "content" : {
@@ -5583,6 +5584,125 @@
           "bearerAuth" : [ ]
         } ],
         "summary" : "Rule on a case: DIFFERENT_ASSET or SAME_ASSET",
+        "tags" : [ "Inventory cases" ]
+      }
+    },
+    "/api/v1/staff/inventory-cases/{caseId}/owner-answers" : {
+      "post" : {
+        "operationId" : "answer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "caseId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CaseOwnerAnswerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InventoryCaseView"
+                }
+              }
+            },
+            "description" : "The case"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CASE_NOT_ALLOWED: the caller had a part in a side or its evidence, or gave the answer that they would correct; or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: no such case, or the waiting intake never had this proof accepted"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CONCURRENT_MODIFICATION: the case or a proof is not what the caller read; INTAKE_STATE: nothing is asked about these owners, or the same answer stands and would end nothing"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Say whether the two owners of a case decided SAME_ASSET are one person, or correct another manager's answer; it can end the evidence of the intake that waits",
         "tags" : [ "Inventory cases" ]
       }
     },
@@ -19817,6 +19937,13 @@
             "maxLength" : 40,
             "minLength" : 0
           },
+          "ownerAnswer" : {
+            "type" : "string",
+            "description" : "Whether the two owners are one person; only where the decision needs it",
+            "enum" : [ "SAME_PERSON", "OTHER_PERSON" ],
+            "maxLength" : 40,
+            "minLength" : 0
+          },
           "proceedingIntakeId" : {
             "type" : "string",
             "maxLength" : 26,
@@ -19824,6 +19951,42 @@
             "pattern" : "[0-9A-Za-z]*"
           }
         }
+      },
+      "CaseOwnerAnswerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "type" : "string",
+            "description" : "Whether the two owners are one person",
+            "enum" : [ "SAME_PERSON", "OTHER_PERSON" ]
+          },
+          "basis" : {
+            "type" : "string",
+            "description" : "Why, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the case"
+          },
+          "otherProofId" : {
+            "type" : [ "string", "null" ],
+            "description" : "The proof of the other side; null where the case shows none",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The accepted proof of the waiting intake whose owner the answer is about",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          }
+        },
+        "required" : [ "answer", "basis", "expectedVersion", "proofId" ]
       },
       "ChangeAppointmentRequest" : {
         "type" : "object",
@@ -25965,8 +26128,94 @@
           "leadCode" : {
             "type" : "string"
           },
+          "ownerAnswerDue" : {
+            "type" : "boolean",
+            "description" : "A manager has to say whether the two owners are one person; never on an open case"
+          },
           "wardName" : {
             "type" : "string"
+          }
+        }
+      },
+      "InventoryCaseOwner" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "fullName" : {
+            "type" : [ "string", "null" ]
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "ACCOUNT", "PAPER" ]
+          }
+        }
+      },
+      "InventoryCaseOwnerAnswer" : {
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "SAME_PERSON", "OTHER_PERSON", null ]
+          },
+          "answeredAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time"
+          },
+          "due" : {
+            "type" : "boolean"
+          },
+          "mayAnswer" : {
+            "type" : "boolean"
+          },
+          "otherOwner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InventoryCaseOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null without an answer, and where the owner is null"
+          },
+          "owner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InventoryCaseOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null while no answer about the owners is possible, and for a caller who is not independent of both sides"
+          },
+          "proofId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "InventoryCaseOwnerSide" : {
+        "type" : "object",
+        "properties" : {
+          "answerNeeded" : {
+            "type" : "boolean"
+          },
+          "intakeId" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for a home"
+          },
+          "owner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InventoryCaseOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null while nobody knows them, while no answer about the owners is possible, and for a caller who is not independent of both sides"
+          },
+          "proofId" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for a home, and while the owner of an open intake is not known"
           }
         }
       },
@@ -25997,7 +26246,8 @@
         "type" : "object",
         "properties" : {
           "basis" : {
-            "type" : [ "string", "null" ]
+            "type" : [ "string", "null" ],
+            "description" : "Null until a decision. Once an answer about the owners is stored, null whenever the owners are not shown: people write names there"
           },
           "candidate" : {
             "$ref" : "#/components/schemas/InventoryCaseCandidate"
@@ -26016,6 +26266,24 @@
             "type" : [ "string", "null" ],
             "enum" : [ "DIFFERENT_ASSET", "SAME_ASSET", null ]
           },
+          "ownerAnswerDue" : {
+            "type" : "boolean",
+            "description" : "A manager has to say whether two owners are one person"
+          },
+          "ownerAnswers" : {
+            "type" : "array",
+            "description" : "One entry per owner of the waiting intake that counts for the case; empty unless both sides were ruled to be one home",
+            "items" : {
+              "$ref" : "#/components/schemas/InventoryCaseOwnerAnswer"
+            }
+          },
+          "ownerSides" : {
+            "type" : "array",
+            "description" : "The case's intake, then the other side",
+            "items" : {
+              "$ref" : "#/components/schemas/InventoryCaseOwnerSide"
+            }
+          },
           "signal" : {
             "type" : "string",
             "enum" : [ "ADDRESS", "PIN", "INTAKE", "LINK_PLACE" ]
@@ -26027,6 +26295,10 @@
           "version" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "waitingIntakeId" : {
+            "type" : [ "string", "null" ],
+            "description" : "The intake that waits for the other side; only when both sides were ruled to be one home"
           }
         }
       },
@@ -29769,6 +30041,10 @@
           "accepted" : {
             "type" : "boolean",
             "description" : "True for an acceptance, which can only be cancelled; false for evidence that waits"
+          },
+          "boundByAnswer" : {
+            "type" : "boolean",
+            "description" : "True: a manager said that the lead's landlord is the person of this record, so a typed number that differs does not hold the acceptance; a call has to reach the stored phone"
           },
           "countingRefusalUsed" : {
             "type" : "boolean",

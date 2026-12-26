@@ -92,7 +92,7 @@ class IntakeDisputesTest {
                         null, null, null));
 
         assertTrue(IntakeDisputes.ownerDisputedOf(List.of(sameAsset), id -> Optional.of(waiting), lead -> List.of(paper),
-                OwnerRef.user("01OWNER")));
+                id -> List.of(), OwnerRef.user("01OWNER")));
     }
 
     private static boolean stops(DuplicateCase ruling, InventoryIntake... rows) {

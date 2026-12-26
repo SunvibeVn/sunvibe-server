@@ -72,7 +72,7 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertTrue(answer.header("Cache-Control").contains("no-store"), answer.header("Cache-Control"));
 		JsonNode context = answer.body();
 		assertEquals(Set.of("proofId", "version", "landlordVersion", "questionVersion", "accepted", "onCurrentIntake", "gateReady",
-				"recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "documentType", "documentDate",
+				"recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "boundByAnswer", "documentType", "documentDate",
 				"fileReference", "recordedAt", "typedName", "typedPhone", "storedName", "storedPhone", "nameDiffers", "phoneDiffers",
 				"pendingName", "pendingPhone", "nameAfterCheck", "sameAsLeadPhone", "leadPhoneUsable", "leadPhoneReason", "signals",
 				"refusals"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(context)));
@@ -80,8 +80,8 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(versionOf(sale, lead), context.path("version").asLong());
 		assertEquals(((Number) party(record).get("version")).longValue(), context.path("landlordVersion").asLong());
 		assertEquals("landlord-check-2026-12", context.path("questionVersion").asString());
-		for (String no : List.of("accepted", "recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "phoneDiffers",
-				"sameAsLeadPhone")) {
+		for (String no : List.of("accepted", "recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "boundByAnswer",
+				"phoneDiffers", "sameAsLeadPhone")) {
 			assertFalse(context.path(no).asBoolean(true), no);
 		}
 		for (String yes : List.of("onCurrentIntake", "gateReady", "nameDiffers", "leadPhoneUsable")) {

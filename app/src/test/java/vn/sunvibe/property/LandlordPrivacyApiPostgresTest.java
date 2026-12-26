@@ -222,6 +222,89 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		assertNoValueLeft();
 	}
 
+	/**
+	 * What a manager notes about two owners, and their names: in the case for whoever may answer, and nowhere else, whatever a
+	 * decision, an answer, a read or the list met.
+	 */
+	@Test
+	void answers_leaveNoValue() throws Exception {
+		TestUser third = staff("Privacy Third Manager", "SALES_MANAGER");
+		TestUser worker = staff("Privacy Case Worker", "SALES_MANAGER");
+		Passed first = selectedHouse("Privacy Case Home");
+		SurveyApiTestSupport.ok(sent(first.leadId(), phone()));
+		done(accept(manager, first.leadId(), noted(meeting(checkContextOk(manager, first.leadId())))));
+		readyToComplete(first);
+		String home = completed(first.leadId()).path("propertyId").asString();
+		Passed second = house(streetOf(home));
+		String lead = second.leadId();
+		String phone = phone();
+		selected(lead, second.spaceIds());
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		String proof = proofInForce(lead);
+		assertFoundIn("The case is about " + NAME, NAME);
+		done(createTarget(lead, null));
+		String path = CASES + "/" + jdbc.queryForObject("select id from inventory_duplicate_cases where intake_id = ?", String.class,
+				intakeId(lead));
+		workedOn(lead, worker);
+
+		Map<String, Object> decision = new LinkedHashMap<>();
+		decision.put("outcome", "SAME_ASSET");
+		decision.put("proceedingIntakeId", null);
+		decision.put("basis", NOTE);
+		decision.put("ownerAnswer", "OTHER_PERSON");
+		decision.put("expectedVersion", api.get(manager, path).body().path("version").asLong());
+		refusedOf("a decision", path + "/decision", decision, "ownerAnswer", worker, phone);
+		refused("a decision without an answer", 400, api.post(manager, path + "/decision", with(decision, "ownerAnswer", null)));
+		assertNamedTo(manager, path);
+		namedOnly(api.post(manager, path + "/decision", decision));
+
+		Map<String, Object> answer = new LinkedHashMap<>();
+		answer.put("proofId", proof);
+		answer.put("otherProofId", null);
+		answer.put("answer", "SAME_PERSON");
+		answer.put("basis", NOTE);
+		answer.put("expectedVersion", api.get(third, path).body().path("version").asLong());
+		refusedOf("an answer", path + "/owner-answers", answer, "answer", worker, phone);
+		refused("an answer with an unknown field", 400, api.post(third, path + "/owner-answers", with(answer, "note", NOTE + phone)));
+		refused("an answer by its author", 403, api.post(manager, path + "/owner-answers", answer));
+		refused("an answer about other evidence", 409,
+				api.post(third, path + "/owner-answers", with(answer, "otherProofId", proof)));
+		namedOnly(api.post(third, path + "/owner-answers", answer));
+
+		assertNamedTo(third, path);
+		refused("a read by somebody who worked there", 403, api.get(worker, path));
+		done(api.get(leader, path));
+		for (String status : List.of("OPEN", "DECIDED", "ANSWER_DUE")) {
+			done(api.get(third, CASES + "?size=50&status=" + status));
+		}
+		refused("a list of an unknown status", 400, api.get(third, CASES + "?status=" + phone));
+
+		assertNoValueLeft();
+	}
+
+	/** Every way in which a decision with an answer, or an answer, is sent back. */
+	private void refusedOf(String what, String path, Map<String, Object> body, String answerField, TestUser worker, String phone)
+			throws Exception {
+		refused(what + " by somebody who worked there", 403, api.post(worker, path, body));
+		refused(what + " by a team leader", 403, api.post(leader, path, body));
+		refused(what + " with a stale version", 409, api.post(admin, path, with(body, "expectedVersion", 99L)));
+		refused(what + " with a number as a value", 400, api.post(admin, path, with(body, answerField, phone)));
+		refused(what + " with too long a basis", 400, api.post(admin, path, with(body, "basis", NOTE.repeat(200))));
+	}
+
+	/** The names go to this manager, and the words of the decision; no number and no file reference. */
+	private void assertNamedTo(TestUser reader, String path) throws Exception {
+		namedOnly(api.get(reader, path));
+	}
+
+	private void namedOnly(Result answer) {
+		SurveyApiTestSupport.ok(answer);
+		List<String> values = new ArrayList<>(found(answer.rawBody()));
+		values.remove(NOTE);
+		assertEquals(List.of(NAME), values);
+	}
+
 	/** The steps after an acceptance: the preview says the name to the assignee, and nothing else of them holds a value. */
 	@Test
 	void results_leaveNoValue() throws Exception {

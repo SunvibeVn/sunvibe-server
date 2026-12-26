@@ -48,6 +48,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     private final OwnerPathChecks ownerPaths;
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks records;
+    private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
     private final CheckSignalAssembler signals;
     private final OwnerProofDomainRepository proofs;
@@ -106,6 +107,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 proof.accepted(), state.currentOrNull() != null && row.getId().equals(state.currentOrNull().getId()),
                 state.gateReasons().isEmpty(), party.getRecheckSince() != null, records.stopped(party, leadId),
                 PaperCheckPolicy.countingRefusalUsed(ofLead, actor.userId()), records.phoneNotAccepted(party),
+                caseAnswers.binds(state, proof),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(), evidence.recordedAt(),
                 typedName, typedPhone, party.getFullName(), party.getPhone(),
                 typedName != null && !typedName.equals(party.getFullName()),

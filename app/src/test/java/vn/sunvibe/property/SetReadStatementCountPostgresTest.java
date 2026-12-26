@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.sql.Timestamp;
@@ -31,6 +32,10 @@ import vn.sunvibe.auth.core.application.usecase.role.OwnerAccountUseCase;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerStanding;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerStandingUseCase;
 import vn.sunvibe.auth.core.application.usecase.staff.StaffPhoneUseCase;
+import vn.sunvibe.property.core.application.shared.external.lead.IntakeViewer;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeReadUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipView;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
@@ -70,6 +75,8 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	private static final long RECORDS = 3;
 	/** A decided case: its waiting intakes 1, the proofs of their leads 1. */
 	private static final long DECIDED_CASE = 2;
+	/** What managers said about the owners of a decided case with a landlord record on a side (paper-owner spec 4.10) 1. */
+	private static final long ANSWERS = 1;
 	/** Read 1b: properties 1, holdings 1. */
 	private static final long READ_1B = 2;
 	/** Read 2: checklists 1, evidence 1, media 1, media variants 1, requalifications 1. */
@@ -83,6 +90,11 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	/** The phones of staff accounts, by key and by legacy username (property-create paper-owner spec 7.5) 1. */
 	private static final long STAFF_PHONES = 1;
 
+	/** The block of an account's intake with a decided case that names an account's home. */
+	private static final long BLOCK_WITH_DECIDED_CASE = 43;
+	/** The same once the account's proof is over; counted before anybody could answer. */
+	private static final long BLOCK_WITHOUT_PROOF = 38;
+
 	private static final String[] CODES = {"P101", "P102", "P103", "P104", "P105"};
 
 	@Autowired
@@ -90,6 +102,9 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 
 	@Autowired
 	private UnitIntakeUseCase unitIntakes;
+
+	@Autowired
+	private IntakeReadUseCase blocks;
 
 	@Autowired
 	private PropertyOwnershipUseCase ownership;
@@ -356,7 +371,7 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	@Test
 	void forUnits_recordOwnedChunkWithADecidedCase_evidenceSharesItsStatement() throws Exception {
 		Homes built = homes();
-		long expected = READ_1_UNDISPUTED + DECIDED_CASE - READ_4 + RECORDS - 1;
+		long expected = READ_1_UNDISPUTED + DECIDED_CASE - READ_4 + RECORDS - 1 + ANSWERS;
 
 		assertStatements(expected, List.of(built.ofRecordWithCase()));
 		assertStatements(expected, together(built.ofRecords().subList(0, 7), built.ofRecordWithCase(), List.of()));
@@ -376,10 +391,61 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	@Test
 	void forUnits_mixedChunkWithADecidedCase_twoMore() throws Exception {
 		Homes built = homes();
-		long expected = READ_1_UNDISPUTED + DECIDED_CASE + RECORDS - 1;
+		long expected = READ_1_UNDISPUTED + DECIDED_CASE + RECORDS - 1 + ANSWERS;
 
 		assertStatements(expected, together(List.of(), built.ofRecordWithCase(), built.ofAccounts().subList(0, 1)));
 		assertStatements(expected, together(built.ofRecords().subList(0, 3), built.ofRecordWithCase(), built.ofAccounts()));
+	}
+
+	/** The unit of an account's home, and the lead of another intake of that account that waits there by a ruling. */
+	private record AccountHomeWithCase(String unitId, String rivalLeadId) {
+	}
+
+	private AccountHomeWithCase accountHomeWithCase() throws Exception {
+		TestUser owner = owner();
+		JsonNode result = createdHouse(house(unique("Counted Account With Case")), owner);
+		Passed rival = house(unique("Counted Account Rival"));
+		checked(rival, owner);
+		paperOwners().caseDecided((String) intakeRow(rival.leadId()).get("id"), result.path("propertyId").asString());
+		return new AccountHomeWithCase(result.path("units").path(0).path("unitId").asString(), rival.leadId());
+	}
+
+	/** Nobody is asked about two accounts, so their pairs cost no statement for an answer. */
+	@Test
+	void forUnits_accountChunkWithADecidedCase_sameStatements() throws Exception {
+		Homes built = homes();
+		AccountHomeWithCase home = accountHomeWithCase();
+
+		assertStatements(READ_1_UNDISPUTED + DECIDED_CASE, List.of(home.unitId()));
+		assertStatements(READ_1_UNDISPUTED + DECIDED_CASE, together(built.ofAccounts(), home.unitId(), List.of()));
+	}
+
+	@Test
+	void block_accountRowWithADecidedCase_sameStatements() throws Exception {
+		AccountHomeWithCase home = accountHomeWithCase();
+		IntakeActor actor = new IntakeActor(new IntakeViewer(sale.userId(), false), true, false, false);
+		AtomicReference<IntakeBlockView> answer = new AtomicReference<>();
+
+		long statements = counted(() -> blocks.block(home.rivalLeadId(), actor), answer);
+
+		assertEquals("OWNER_CONFIRMED", answer.get().status());
+		assertEquals("DECIDED", answer.get().caseState());
+		assertEquals(BLOCK_WITH_DECIDED_CASE, statements);
+	}
+
+	/** What an account confirmed is over: nobody looks for an answer that could have ended it. */
+	@Test
+	void block_accountRow_sameStatements() throws Exception {
+		AccountHomeWithCase home = accountHomeWithCase();
+		jdbc.update("update inventory_owner_proofs set voided_at = ? where lead_id = ? and voided_at is null",
+				Timestamp.from(Instant.now()), home.rivalLeadId());
+		IntakeActor actor = new IntakeActor(new IntakeViewer(sale.userId(), false), true, false, false);
+		AtomicReference<IntakeBlockView> answer = new AtomicReference<>();
+
+		long statements = counted(() -> blocks.block(home.rivalLeadId(), actor), answer);
+
+		assertNull(answer.get().paperOwner());
+		assertEquals(BLOCK_WITHOUT_PROOF, statements);
 	}
 
 	@Test

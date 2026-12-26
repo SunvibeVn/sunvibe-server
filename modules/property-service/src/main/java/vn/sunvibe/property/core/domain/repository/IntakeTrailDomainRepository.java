@@ -22,6 +22,10 @@ public interface IntakeTrailDomainRepository {
     void recordLandlordAccess(String userId, String leadId, String intakeIdOrNull, String partyIdOrNull, String action,
                               Instant accessedAt);
 
+    /** A landlord's name was read in a duplicate case (property-create paper-owner spec 9.2). */
+    void recordCaseOwnerAccess(String userId, String leadId, String intakeId, String caseId, String partyId, String action,
+                               Instant accessedAt);
+
     /** How often anybody tried to record evidence on the lead after this time. */
     int evidenceAttemptsOnLead(String leadId, Instant since);
 

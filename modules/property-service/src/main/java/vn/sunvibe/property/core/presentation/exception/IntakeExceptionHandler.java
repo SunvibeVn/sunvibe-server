@@ -36,6 +36,7 @@ import java.util.regex.Pattern;
 public class IntakeExceptionHandler {
 
     private static final String GATE_MESSAGE = "The intake gate is closed for this reason.";
+    private static final String CASE_MESSAGE = "This case ties the intake to another home.";
     private static final String FIELD_MESSAGE = "This value is not accepted.";
     /** What a field's name looks like. Anything else a caller sent as a name may be a value, so it is not repeated. */
     private static final Pattern FIELD_NAME = Pattern.compile("[A-Za-z_]{1,64}");
@@ -43,9 +44,11 @@ public class IntakeExceptionHandler {
     @ExceptionHandler(IntakeRefusedException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleRefusal(IntakeRefusedException e) {
         IntakeError error = e.error();
-        List<ValidationError> entries = error == IntakeError.INTAKE_GATE_FAILED
-                ? e.fieldErrors().stream().map(reason -> ValidationError.of("gate." + reason, GATE_MESSAGE)).toList()
-                : e.fieldErrors().stream().map(field -> ValidationError.of(field, FIELD_MESSAGE)).toList();
+        List<ValidationError> entries = e.fieldErrors().stream().map(entry -> switch (error) {
+            case INTAKE_GATE_FAILED -> ValidationError.of("gate." + entry, GATE_MESSAGE);
+            case INTAKE_STATE -> ValidationError.of("case." + entry, CASE_MESSAGE);
+            default -> ValidationError.of(entry, FIELD_MESSAGE);
+        }).toList();
         return ResponseEntity.status(error.status()).body(ErrorResponse.of(error.name(), error.message(), entries));
     }
 

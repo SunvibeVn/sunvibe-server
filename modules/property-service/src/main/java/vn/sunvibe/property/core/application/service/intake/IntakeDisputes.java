@@ -3,15 +3,18 @@ package vn.sunvibe.property.core.application.service.intake;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
+import vn.sunvibe.property.core.domain.repository.CaseOwnerAnswerDomainRepository;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
@@ -36,9 +39,22 @@ public class IntakeDisputes {
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
     private final IntakeEvaluator evaluator;
+    private final CaseOwnerAnswerDomainRepository answers;
 
+    /**
+     * A decided pair with a landlord record on a side answers what {@link #ownerDisputed} answers for it, so a landlord comes
+     * back while another intake of the same person still waits (property-create paper-owner spec 4.10).
+     */
     public boolean disputed(String propertyId) {
-        return casesNaming(propertyId).stream().map(evaluator::caseFacts).anyMatch(facts -> holds(facts, propertyId));
+        return casesNaming(propertyId).stream().anyMatch(item -> disputes(item, propertyId));
+    }
+
+    private boolean disputes(DuplicateCase item, String propertyId) {
+        CaseFacts facts = evaluator.caseFacts(item);
+        Optional<Boolean> onPaper = !item.decidedAs(CaseOutcome.SAME_ASSET) ? Optional.empty()
+                : disputedOnPaper(item, proofsOfWaitingLead(item, intakes::findById, proofs::findByLeadId), this::answersOf,
+                facts.propertyOwnerOrNull());
+        return onPaper.orElseGet(() -> holds(facts, propertyId));
     }
 
     /**
@@ -46,10 +62,11 @@ public class IntakeDisputes {
      * winner's result, showed another owner: its waiting intake has an accepted proof of an owner other than the
      * property's that was in force when the manager ruled or was confirmed after ({@link CasePolicy#showsAnotherOwner}).
      * An OPEN case, the property owner's own proofs and a proof that died before the decision do not count; a proof that
-     * counted keeps counting after it dies, until a separate flow exists. Read from the stored cases and proofs.
+     * counted keeps counting after it dies, until a separate flow exists. A pair with a landlord record on a side also reads
+     * what a manager said about the two owners (property-create paper-owner spec 4.10). Read from the stored cases and proofs.
      */
     public boolean ownerDisputed(String propertyId, OwnerRef ownerOrNull) {
-        return ownerDisputedOf(casesNaming(propertyId), intakes::findById, proofs::findByLeadId, ownerOrNull);
+        return ownerDisputedOf(casesNaming(propertyId), intakes::findById, proofs::findByLeadId, this::answersOf, ownerOrNull);
     }
 
     /**
@@ -62,6 +79,10 @@ public class IntakeDisputes {
     public boolean resultRuledOut(String propertyId, String exceptLeadId) {
         return resultRuledOutOf(cases.findNamingProperty(propertyId), () -> intakes.findCompletedByResult(propertyId),
                 intakes::findById, exceptLeadId);
+    }
+
+    private List<CaseOwnerAnswer> answersOf(String caseId) {
+        return answers.findByCaseIds(List.of(caseId));
     }
 
     private List<DuplicateCase> casesNaming(String propertyId) {
@@ -89,21 +110,45 @@ public class IntakeDisputes {
 
     /**
      * {@link #ownerDisputed} over the cases that name the property; the waiting intake and its lead's proofs are asked for a
-     * decided SAME_ASSET case only.
+     * decided SAME_ASSET case only, the answers of managers for one of those with a landlord record on a side only.
      */
     static boolean ownerDisputedOf(List<DuplicateCase> casesNaming, Function<String, Optional<InventoryIntake>> intakeById,
-                                   Function<String, List<OwnerProof>> proofsOfLead, OwnerRef ownerOrNull) {
+                                   Function<String, List<OwnerProof>> proofsOfLead,
+                                   Function<String, List<CaseOwnerAnswer>> answersOfCase, OwnerRef ownerOrNull) {
         for (DuplicateCase row : casesNaming) {
-            if (row.getStatus() != CaseStatus.DECIDED || row.getOutcome() != CaseOutcome.SAME_ASSET) {
+            if (!row.decidedAs(CaseOutcome.SAME_ASSET)) {
                 continue;
             }
-            List<OwnerProof> ofWaitingLead = intakeById.apply(CasePolicy.waitingIntake(row))
-                    .map(waiting -> proofsOfLead.apply(waiting.getLeadId())).orElse(List.of());
-            if (CasePolicy.showsAnotherOwner(row, ofWaitingLead, ownerOrNull)) {
+            List<OwnerProof> ofWaitingLead = proofsOfWaitingLead(row, intakeById, proofsOfLead);
+            if (disputedOnPaper(row, ofWaitingLead, answersOfCase, ownerOrNull)
+                    .orElseGet(() -> CasePolicy.showsAnotherOwner(row, ofWaitingLead, ownerOrNull))) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Whether the answers of managers decide what this decided pair says of the home it names (paper-owner spec 4.10). */
+    static boolean readByAnswers(DuplicateCase row, List<OwnerProof> ofWaitingLead, OwnerRef ownerOrNull) {
+        return CaseOwnerAnswerPolicy.recordOnASide(CaseFacts.ofHome(row, ofWaitingLead, List.of(), ownerOrNull));
+    }
+
+    /** What a decided pair with a landlord record on a side says of the home it names; empty where two accounts meet. */
+    private static Optional<Boolean> disputedOnPaper(DuplicateCase row, List<OwnerProof> ofWaitingLead,
+                                                     Function<String, List<CaseOwnerAnswer>> answersOfCase,
+                                                     OwnerRef ownerOrNull) {
+        if (!readByAnswers(row, ofWaitingLead, ownerOrNull)) {
+            return Optional.empty();
+        }
+        return Optional.of(CaseOwnerAnswerPolicy.homeDisputed(
+                CaseFacts.ofHome(row, ofWaitingLead, answersOfCase.apply(row.getId()), ownerOrNull)));
+    }
+
+    private static List<OwnerProof> proofsOfWaitingLead(DuplicateCase row,
+                                                        Function<String, Optional<InventoryIntake>> intakeById,
+                                                        Function<String, List<OwnerProof>> proofsOfLead) {
+        return intakeById.apply(CasePolicy.waitingIntake(row)).map(waiting -> proofsOfLead.apply(waiting.getLeadId()))
+                .orElse(List.of());
     }
 
     /**

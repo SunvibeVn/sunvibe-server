@@ -30,6 +30,7 @@ import vn.sunvibe.integration.AuthStaffContactAdapter;
 import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -474,6 +475,75 @@ class PaperReadinessApiPostgresTest extends IntakeApiTestBase {
 		step.reads(usable(lead, "PROPERTY_STOP"));
 	}
 
+	// ==================== the stories: what a manager said about two owners (spec 4.10) ====================
+
+	/** A record's home, and another lead's evidence of a second record that waits there by a ruling. */
+	private record Ruled(Passed lead, OwnerRef owner, Passed rival, String rivalProof, String caseId) {
+	}
+
+	private Ruled ruled(PaperOwnerFixture paper) throws Exception {
+		String record = paper.record(recordPhone());
+		Single home = single(paper, record, called);
+		Passed rival = house(unique("Paper Ruled Rival"));
+		selected(rival.leadId(), rival.spaceIds());
+		String proof = paper.accepted(rowOf(rival), paper.record(recordPhone()), called);
+		return new Ruled(home.lead(), OwnerRef.party(record), rival, proof, paper.caseDecided(rowOf(rival), home.propertyId()));
+	}
+
+	private void samePerson(Step step) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Ruled home = ruled(paper);
+		paper.answered(home.caseId(), home.rivalProof(), home.owner(), "SAME_PERSON");
+
+		step.reads(usable(home.lead()));
+	}
+
+	private void otherPerson(Step step) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Ruled home = ruled(paper);
+		paper.answered(home.caseId(), home.rivalProof(), home.owner(), "OTHER_PERSON");
+
+		step.reads(usable(home.lead(), "PROPERTY_STOP"));
+
+		paper.answered(home.caseId(), home.rivalProof(), home.owner(), "SAME_PERSON");
+		step.reads(usable(home.lead()));
+	}
+
+	private void noAnswer(Step step) throws Exception {
+		step.reads(usable(ruled(paperOwners()).lead(), "PROPERTY_STOP"));
+	}
+
+	private void samePersonThenNewOwner(Step step) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Ruled home = ruled(paper);
+		paper.answered(home.caseId(), home.rivalProof(), home.owner(), "SAME_PERSON");
+		step.reads(usable(home.lead()));
+
+		paper.accepted(rowOf(home.rival()), paper.record(recordPhone()), Instant.now());
+
+		step.reads(usable(home.lead(), "PROPERTY_STOP"));
+	}
+
+	private void otherAccountAccepted(Step step) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String street = unique("Paper After Two Accounts");
+		TestUser owner = owner();
+		Passed first = house(street);
+		String propertyId = createdHouse(first, owner).path("propertyId").asString();
+		Passed rival = house(street);
+		checked(rival, owner());
+		SurveyApiTestSupport.ok(createTarget(rival.leadId(), null));
+		decideSameAsset(propertyId);
+		step.reads(usable(first, "PROPERTY_STOP"));
+
+		String proof = paper.accepted(rowOf(rival), paper.record(recordPhone()), Instant.now());
+		String caseId = jdbc.queryForObject("select id from inventory_duplicate_cases where candidate_property_id = ?", String.class,
+				propertyId);
+		paper.answered(caseId, proof, OwnerRef.user(owner.userId()), "SAME_PERSON");
+
+		step.reads(usable(first, "PROPERTY_STOP"));
+	}
+
 	// ==================== one lead ====================
 
 	@Test
@@ -574,6 +644,35 @@ class PaperReadinessApiPostgresTest extends IntakeApiTestBase {
 	@Test
 	void usersHomeWithARecordRow_stops() throws Exception {
 		usersHomeWithARecordRow(this::perLead);
+	}
+
+	/** Nobody but the landlord themselves owns the home: another record of the same person disputes nothing. */
+	@Test
+	void readiness_samePerson_homeNotDisputed() throws Exception {
+		samePerson(this::perLead);
+	}
+
+	/** Until a later answer about that owner. */
+	@Test
+	void readiness_otherPerson_homeDisputed() throws Exception {
+		otherPerson(this::perLead);
+	}
+
+	@Test
+	void readiness_noAnswer_homeDisputed() throws Exception {
+		noAnswer(this::perLead);
+	}
+
+	/** An answer speaks of one owner: the next one is asked about again. */
+	@Test
+	void readiness_samePersonThenNewOwner_disputedAgain() throws Exception {
+		samePersonThenNewOwner(this::perLead);
+	}
+
+	/** Two accounts met there once, and no answer about a record lifts that. */
+	@Test
+	void readiness_accountHome_otherAccountAccepted_forGood() throws Exception {
+		otherAccountAccepted(this::perLead);
 	}
 
 	/** A phone that the answer leaves out is not known to be nobody's on the staff. */
@@ -687,6 +786,31 @@ class PaperReadinessApiPostgresTest extends IntakeApiTestBase {
 	@Test
 	void usersHomeWithARecordRow_stops_forUnitsMatches() throws Exception {
 		usersHomeWithARecordRow(inOneCall());
+	}
+
+	@Test
+	void readiness_samePerson_homeNotDisputed_forUnitsMatches() throws Exception {
+		samePerson(inOneCall());
+	}
+
+	@Test
+	void readiness_otherPerson_homeDisputed_forUnitsMatches() throws Exception {
+		otherPerson(inOneCall());
+	}
+
+	@Test
+	void readiness_noAnswer_homeDisputed_forUnitsMatches() throws Exception {
+		noAnswer(inOneCall());
+	}
+
+	@Test
+	void readiness_samePersonThenNewOwner_disputedAgain_forUnitsMatches() throws Exception {
+		samePersonThenNewOwner(inOneCall());
+	}
+
+	@Test
+	void readiness_accountHome_otherAccountAccepted_forGood_forUnitsMatches() throws Exception {
+		otherAccountAccepted(inOneCall());
 	}
 
 	@Test

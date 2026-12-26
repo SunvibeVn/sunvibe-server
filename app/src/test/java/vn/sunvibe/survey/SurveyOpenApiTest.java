@@ -397,6 +397,7 @@ class SurveyOpenApiTest {
 				"post owner-leads/{leadId}/inventory-intake/paper-check/refusal",
 				"post owner-leads/{leadId}/inventory-intake/paper-check/cancellation",
 				"post inventory-cases/{caseId}/decision",
+				"post inventory-cases/{caseId}/owner-answers",
 				"post me/property-confirmations/{id}/details",
 				"post me/property-confirmations/{id}/confirm",
 				"post me/property-confirmations/{id}/decline",
