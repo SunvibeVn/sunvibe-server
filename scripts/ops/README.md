@@ -1374,8 +1374,8 @@ restart of the API. Before the limit is set:
   breaks valid work off.
 - It is above `app.command.bound`, 10 s (the start-up checks that), so that a command can still answer 503 itself, and below
   `app.jwt.refreshReuseGraceSeconds`, 30 s: a session refresh whose answer was lost can then be repeated.
-- PostgreSQL ends a statement whose client is gone: `client_connection_check_interval` on the server. By default the statement
-  goes on, keeps its locks and may still store its change, so a 500 after the limit does not say whether the change was stored.
+- PostgreSQL ends a statement whose client is gone: `client_connection_check_interval` on the server, such as `10s`. By default
+  (0) the statement goes on, keeps its locks and may still store its change, so a 500 after the limit does not say whether the change was stored.
   No `statement_timeout` for this on the server, the database, the role or in the driver settings: it would end migrations too.
 - It is set in this variable only. A `socketTimeout` in `DB_URL` wins over it and reaches Flyway too.
 

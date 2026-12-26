@@ -55,7 +55,7 @@ class FlywayConnectionConfigTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = { "postgresql://localhost:5432/not_shown", "jdbc:postgresql://localhost:5432?user=not_shown" })
+	@ValueSource(strings = { "postgresql://localhost:5432/not_shown", "jdbc:postgresql://localhost:5432?ApplicationName=not_shown" })
 	void url_thatTheDriverCannotRead_stopsTheStartWithoutTheValue(String url) {
 		HikariDataSource pool = pool(url);
 
@@ -72,8 +72,9 @@ class FlywayConnectionConfigTest {
 			"jdbc:postgresql://nobody:not_shown@localhost:5432/unused",
 			"jdbc:postgresql://nobody:not_shown@localhost/unused",
 			"jdbc:postgresql://localhost:5432?user=nobody&password=not_shown",
-			"jdbc:postgresql://localhost:5432/unused?user=nobody&Password=not_shown" })
-	void url_withAPassword_stopsTheStartWithoutTheValue(String url) {
+			"jdbc:postgresql://localhost:5432/unused?Password=not_shown",
+			"jdbc:postgresql://localhost:5432/unused?user=not_shown" })
+	void url_withAUserOrAPassword_stopsTheStartWithoutTheValue(String url) {
 		HikariDataSource pool = pool(url);
 
 		IllegalStateException refused = assertThrows(IllegalStateException.class, () -> flywaySource(pool));

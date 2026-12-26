@@ -108,8 +108,10 @@ logging:
     # At INFO these two quote a request line, a header or a cookie the container cannot read
     org.apache.coyote.http11.Http11Processor: WARN
     org.apache.tomcat.util.http.parser.Cookie: WARN
-    # Its warning of a database URL it cannot read holds the whole URL; FlywayConnectionConfig stops the start and says so
+    # Their warnings of a database URL that cannot be read hold the URL or its host; FlywayConnectionConfig stops the start
+    # and says so
     org.postgresql.Driver: ERROR
+    org.postgresql.util.PGPropertyUtil: ERROR
     org.hibernate.SQL: WARN
 # ── App / Security ────────────────────────────────────────────
 app:

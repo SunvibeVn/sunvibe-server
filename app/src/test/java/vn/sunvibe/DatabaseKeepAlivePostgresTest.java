@@ -49,10 +49,11 @@ class DatabaseKeepAlivePostgresTest {
 		}
 	}
 
-	/** The driver's warning of a URL it cannot read holds the whole URL. */
+	/** The driver's warnings of a URL it cannot read hold the URL or its host. */
 	@Test
 	void driver_doesNotLogTheUrl() {
 		assertFalse(LoggerFactory.getLogger("org.postgresql.Driver").isWarnEnabled());
+		assertFalse(LoggerFactory.getLogger("org.postgresql.util.PGPropertyUtil").isWarnEnabled());
 	}
 
 	/** What it does: FlywayConnectionConfigTest. */

@@ -52,7 +52,7 @@ public class FlywayConnectionConfig {
 		Properties settings = new Properties();
 		settings.putAll(pool.getDataSourceProperties());
 		requireUsable((String) settings.remove(READ_LIMIT), commandBound);
-		requireNoPassword(pool.getJdbcUrl());
+		requireNoCredentials(pool.getJdbcUrl());
 		SimpleDriverDataSource own = DataSourceBuilder.create().type(SimpleDriverDataSource.class)
 				.url(pool.getJdbcUrl()).username(pool.getUsername()).password(pool.getPassword())
 				.driverClassName(pool.getDriverClassName()).build();
@@ -65,8 +65,9 @@ public class FlywayConnectionConfig {
 	}
 
 	/** Before the driver sees the URL: its log lines and errors can hold the URL, or the host with what stands before it. */
-	private static void requireNoPassword(String url) {
-		if (url.contains("@") || url.toLowerCase(Locale.ROOT).contains("password=")) {
+	private static void requireNoCredentials(String url) {
+		String lower = url.toLowerCase(Locale.ROOT);
+		if (lower.contains("@") || lower.contains("user=") || lower.contains("password=")) {
 			throw new IllegalStateException("DB_URL (spring.datasource.url) holds a user or a password:"
 					+ " they belong in DB_USERNAME and DB_PASSWORD.");
 		}
