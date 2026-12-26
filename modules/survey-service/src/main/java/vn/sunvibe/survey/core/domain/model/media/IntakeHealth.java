@@ -36,7 +36,10 @@ public record IntakeHealth(long failureSeq, long stateEpoch, Instant lastSweepOk
         return scanBlockedSince != null;
     }
 
-    /** True when no complete sweep was recorded, or the last is older than 10 minutes (plan PD-4, IntakeGate). */
+    /**
+     * True when no complete sweep was recorded, or the last is older than 10 minutes (survey-media plan PD-4,
+     * IntakeGate).
+     */
     public boolean sweepStale(Instant now) {
         return lastSweepOkAt == null || now.isAfter(lastSweepOkAt.plus(SWEEP_STALE_AFTER));
     }

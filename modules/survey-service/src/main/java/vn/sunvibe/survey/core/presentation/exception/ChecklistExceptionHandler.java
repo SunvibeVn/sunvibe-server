@@ -108,7 +108,10 @@ final class ChecklistExceptionHandler {
                 .map(field -> ValidationError.of(field, DECISION_NOT_ALLOWED_MESSAGE)).toList()));
     }
 
-    /** plan PD-8: a SUBMITTED revision of the cycle, or its unmarked PASSED, was committed first. */
+    /**
+     * survey-checklist submission plan PD-8: a SUBMITTED revision of the cycle, or its unmarked PASSED, was committed
+     * first.
+     */
     static ResponseEntity<ErrorResponse<ValidationError>> handleSubmittedConflict(
             ChecklistSubmittedConflictException e) {
         return handleStaleVersion(new SurveyConcurrentModificationException("expectedVersion"));

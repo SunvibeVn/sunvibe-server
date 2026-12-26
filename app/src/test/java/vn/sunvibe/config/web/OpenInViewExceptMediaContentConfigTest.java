@@ -14,9 +14,9 @@ import org.springframework.web.servlet.handler.MappedInterceptor;
 import org.springframework.web.servlet.handler.WebRequestHandlerInterceptorAdapter;
 
 /**
- * Open-in-view stays for every endpoint except the two media content streams (survey-media spec A-13; plan Task A12):
- * no EntityManager, and so no pooled connection, is bound while their bytes move; the server-wide switch is a
- * separate decision.
+ * Open-in-view stays for every endpoint except the listed ones (survey-media spec A-13; ADR-012 decision 8; SV-173): on
+ * those no EntityManager, and so no pooled connection, is bound outside their own transactions; the server-wide switch
+ * is a separate decision.
  */
 class OpenInViewExceptMediaContentConfigTest {
 
@@ -35,15 +35,14 @@ class OpenInViewExceptMediaContentConfigTest {
 	void otherPaths_keepOpenInView() {
 		MappedInterceptor openInView = openInView();
 
-		for (String path : List.of("/api/v1/staff/owner-leads", "/api/v1/staff/survey-checklists/x/media",
-				"/api/v1/staff/survey-media/01JMEDIA0000000000000000AA/removal", "/api/v1/me")) {
+		for (String path : List.of("/api/v1/properties", "/api/v1/me")) {
 			assertTrue(openInView.matches(request("GET", path)), path);
 		}
 	}
 
-	/** The seven group saves of a checklist read their body with no EntityManager bound; the paths beside them keep it. */
+	/** The seven group saves of a checklist read their body with no EntityManager bound; so do the paths beside them. */
 	@Test
-	void checklistGroupSaves_haveNoEntityManagerBound() {
+	void checklistPaths_haveNoEntityManagerBound() {
 		MappedInterceptor openInView = openInView();
 		String checklist = "/api/v1/staff/survey-checklists/01JCHECKLIST00000000000000";
 
@@ -52,16 +51,53 @@ class OpenInViewExceptMediaContentConfigTest {
 		}
 		for (String other : List.of("", "/media", "/submission", "/decision", "/revisions", "/takeovers", "/takeovers/1",
 				"/requalification")) {
-			assertTrue(openInView.matches(request("GET", checklist + other)), other);
+			assertFalse(openInView.matches(request("GET", checklist + other)), other);
 		}
 	}
 
+	/** SV-173: every other path of survey-service, those under a lead included. */
 	@Test
-	void intakeBlock_keepsOpenInView() {
+	void surveyPaths_haveNoEntityManagerBound() {
 		MappedInterceptor openInView = openInView();
 
-		assertTrue(openInView.matches(request("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+		for (String path : List.of("/api/v1/staff/survey-checklists/review-queue", "/api/v1/staff/survey-appointments",
+				"/api/v1/staff/survey-appointments/x/visit", "/api/v1/staff/survey-media/x/removal",
+				"/api/v1/staff/survey-media/x/hold-release", "/api/v1/staff/owner-leads/x/survey",
+				"/api/v1/staff/owner-leads/x/survey-appointments", "/api/v1/staff/owner-leads/x/survey-overlaps",
+				"/api/v1/staff/owner-leads/x/survey-resumptions")) {
+			assertFalse(openInView.matches(request("GET", path)), path);
+		}
+	}
+
+	/** SV-173: every path of acquisition-service, those under a lead included. */
+	@Test
+	void acquisitionPaths_haveNoEntityManagerBound() {
+		MappedInterceptor openInView = openInView();
+
+		for (String path : List.of("/api/v1/public/owner-intake-requests", "/api/v1/staff/owner-leads",
+				"/api/v1/staff/owner-leads/x", "/api/v1/staff/owner-leads/assignments",
+				"/api/v1/staff/owner-leads/x/assign", "/api/v1/staff/owner-leads/x/status-changes",
+				"/api/v1/staff/owner-leads/x/intent-changes", "/api/v1/staff/owner-leads/x/activities",
+				"/api/v1/staff/owner-lead-assignees", "/api/v1/staff/sale-territories",
+				"/api/v1/staff/sale-territories/20194")) {
+			assertFalse(openInView.matches(request("GET", path)), path);
+		}
+	}
+
+	/** SV-173: every path of property-service but the direct create; one that a pattern covers before it exists too. */
+	@Test
+	void propertyPaths_haveNoEntityManagerBound() {
+		MappedInterceptor openInView = openInView();
+		String intake = "/api/v1/staff/owner-leads/x/inventory-intake";
+
+		for (String path : List.of(intake, intake + "/selection", intake + "/owner-confirmation",
+				intake + "/owner-check/start", intake + "/suspensions/x/release", intake + "/landlord",
+				intake + "/paper-check/refusal", "/api/v1/staff/inventory-cases", "/api/v1/staff/inventory-cases/x",
+				"/api/v1/staff/inventory-cases/x/decision", "/api/v1/staff/inventory-cases/x/a-later-command",
+				"/api/v1/me/property-confirmations", "/api/v1/me/property-confirmations/x/confirm",
+				"/api/v1/public/provinces", "/api/v1/public/provinces/48/wards")) {
+			assertFalse(openInView.matches(request("GET", path)), path);
+		}
 	}
 
 	/** E05-S1 spec S1-D8, ADR-012 decision 8: the brokerage eligibility read runs without open-in-view. */
@@ -103,8 +139,7 @@ class OpenInViewExceptMediaContentConfigTest {
 				OpenInViewExceptMediaContentConfig.BROKERAGE_AGREEMENT_SUBMISSION_PATTERN);
 		assertFalse(openInView.matches(request("POST",
 				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/draft/submission")));
-		assertTrue(openInView.matches(request("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
 	/**
@@ -134,7 +169,6 @@ class OpenInViewExceptMediaContentConfigTest {
 				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/owner-refusal")));
 		assertFalse(openInView.matches(request("POST", "/api/v1/staff/brokerage-agreements/paper-records")));
 		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
-		assertTrue(openInView.matches(request("GET", "/api/v1/me/property-confirmations")));
 	}
 
 	/** E05-S6 spec S6-D18, SD-1: the activation and its refusal run without open-in-view. */
@@ -150,8 +184,7 @@ class OpenInViewExceptMediaContentConfigTest {
 				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/activation")));
 		assertFalse(openInView.matches(request("POST",
 				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/activation-refusal")));
-		assertTrue(openInView.matches(request("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
 	/** E05-S7 spec S7-D11, OV-1: the history runs without open-in-view; the list GET is on the collection pattern. */
@@ -164,11 +197,10 @@ class OpenInViewExceptMediaContentConfigTest {
 		assertFalse(openInView.matches(request("GET",
 				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/history")));
 		assertFalse(openInView.matches(request("GET", "/api/v1/staff/brokerage-agreements")));
-		assertTrue(openInView.matches(request("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
-	/** E05-S8 spec S8-D15, OV-1: the four stop paths are excluded; a path beside them keeps open-in-view. */
+	/** E05-S8 spec S8-D15, OV-1: the four stop paths are excluded; the own account keeps open-in-view. */
 	@Test
 	void stopCommandPaths_excluded() {
 		MappedInterceptor openInView = openInView();
@@ -185,11 +217,10 @@ class OpenInViewExceptMediaContentConfigTest {
 			assertFalse(openInView.matches(request("POST",
 					"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/" + operation)), operation);
 		}
-		assertTrue(openInView.matches(request("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
-	/** listing-publish E06-S1 spec E06S1-D11, LC-15: the three listing paths are excluded; a path beside them keeps it. */
+	/** listing-publish E06-S1 spec E06S1-D11, LC-15: the three listing paths are excluded; the own account keeps it. */
 	@Test
 	void listingPaths_haveNoEntityManagerBound() {
 		MappedInterceptor openInView = openInView();
@@ -202,8 +233,7 @@ class OpenInViewExceptMediaContentConfigTest {
 		assertFalse(openInView.matches(request("GET", "/api/v1/staff/listings/01JGLISTING000000000000000")));
 		assertFalse(openInView.matches(request("GET",
 				"/api/v1/staff/listings/by-agreement/01JFAGREEMENT0000000000000")));
-		assertTrue(openInView.matches(request("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
 	private MappedInterceptor openInView() {

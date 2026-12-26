@@ -65,7 +65,7 @@ public class ChecklistContextLoader {
     public record StartContext(LeadFacts lead, SurveyAppointment appointment, List<SurveyAppointment> ofLead) {
     }
 
-    /** What a save or takeover needs after steps 2..5 (spec 5.5). */
+    /** What a save or takeover needs after steps 2..5 (survey-checklist spec 5.5). */
     public record CommandContext(LeadFacts lead, SurveyChecklist checklist, List<SurveyAppointment> ofLead,
                                  SurveyAppointment visit, VisitFacts visitFacts) {
     }
@@ -162,7 +162,7 @@ public class ChecklistContextLoader {
         return editableContext(viewer, context.lead(), context.checklist(), context.ofLead());
     }
 
-    /** Steps (4) read-only 409 and (5) ineligible 422 of a command (spec 5.5). */
+    /** Steps (4) read-only 409 and (5) ineligible 422 of a command (survey-checklist spec 5.5). */
     private CommandContext editableContext(SurveyViewer viewer, LeadFacts lead, SurveyChecklist checklist,
                                            List<SurveyAppointment> ofLead) {
         Optional<String> currentVisit = CurrentVisitPolicy.currentVisit(ofLead, lead.intentCycle())
@@ -182,8 +182,8 @@ public class ChecklistContextLoader {
     /**
      * A survey-media command on a checklist (survey-media plan PD-10, spec 5.4): {@link #loadForCommand}'s order, but
      * the checklist's first load is its share lock (after the lead's), and the refusal events are the throttled media
-     * ones (spec A-19) of the given resource: (2) checklist or lead not visible 404, (3) not the assignee 403, (4)
-     * read-only 409, (5) ineligible 422. A malformed or unknown checklist id is 404 without an event.
+     * ones (survey-media spec A-19) of the given resource: (2) checklist or lead not visible 404, (3) not the assignee
+     * 403, (4) read-only 409, (5) ineligible 422. A malformed or unknown checklist id is 404 without an event.
      */
     public CommandContext loadForMediaCommand(SurveyViewer viewer, String checklistId,
                                               SecurityResourceType resourceType, String resourceId,
@@ -270,7 +270,7 @@ public class ChecklistContextLoader {
                 .findFirst().orElseThrow(() -> new IllegalStateException("A checklist names a visit of its lead."));
     }
 
-    /** spec 4.5: the performer, the Vietnam date of the arrival and the appointment's number. */
+    /** survey-checklist spec 4.5: the performer, the Vietnam date of the arrival and the appointment's number. */
     public static VisitFacts visitFacts(SurveyAppointment visit) {
         return new VisitFacts(visit.getVisit().performedBy(), SurveyTimeRules.vietnamDate(visit.getVisit()
                 .arrivedAt()), visit.getAppointmentNo());

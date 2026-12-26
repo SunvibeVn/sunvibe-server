@@ -222,7 +222,7 @@ class InventoryIntakeRepositoryPostgresTest {
 		assertEquals(2, tx(() -> intakes.nextIntakeNo(lead)));
 	}
 
-	/** spec 5.3: open-in-view keeps entities; a read after a lock must see what changed meanwhile. */
+	/** spec 5.3: a persistence context keeps entities; a read after a lock must see what changed meanwhile. */
 	@Test
 	void repository_lockInATransaction_readsTheLatestRow() {
 		InventoryIntake intake = inserted(id(), 1);

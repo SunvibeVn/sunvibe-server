@@ -8,7 +8,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.TemplateV1;
 import java.util.Map;
 
 /**
- * The stored document of one group (survey-checklist spec PD-1): the content and, per unit key, the metadata of units
+ * The stored document of one group (survey-checklist plan PD-1): the content and, per unit key, the metadata of units
  * that hold or held a value, plus the tombstones of units that left the content while their key can come back: units
  * the scope no longer allows (survey-checklist spec A-19) and removed G6 items, other items and hazards, kept by the identity they can
  * come back under (survey-checklist spec A-29, survey-checklist BR-28..BR-30). The G1 document also keeps the province and ward names

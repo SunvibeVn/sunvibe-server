@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Intake rows (property-create intake spec 5.2, 5.3). Every read answers the stored row as it stands now: open-in-view
+ * Intake rows (property-create intake spec 5.2, 5.3). Every read answers the stored row as it stands now: an earlier read
  * cannot leave an old state behind, because no entity stays managed.
  */
 public interface InventoryIntakeDomainRepository {

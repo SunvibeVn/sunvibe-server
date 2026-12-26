@@ -28,7 +28,7 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class OwnerLeadIntentChangeEntity {
+public class OwnerLeadIntentChangeEntity extends InsertOnlyEntity {
 
     @Id
     @Column(name = "id")

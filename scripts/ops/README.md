@@ -724,6 +724,19 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   scan + 1 listing probe, so 5, times the number of API instances (10 for two). A scan waiting for a clamd thread counts
   against the client timeout. Read the deployed values with
   `docker exec <clamd container> clamconf | grep -E 'MaxScanTime|MaxThreads'` and the API's environment.
+- **clamd scans with the newest signatures** (both photo intakes pause with `SCANNER` when the ones clamd has loaded are
+  older than 48 hours). freshclam looks for new ones every 2 hours. clamd finds them on the volume by itself, within 20
+  minutes (`SelfCheck`), except those that arrive while it loads at its start; for these `start-clamd.sh` has clamd
+  load once more. The line `WARNING: Clamd was NOT notified` of freshclam is normal: it has no way to clamd (ADR-011
+  decision 4). Compare what clamd has loaded with what is on the volume; the number after the first `/` and
+  `Version` are the same:
+  `docker exec <clamd container> clamdscan --config-file=/etc/clamav-sunvibe/clamd.conf --version`
+  `docker exec <freshclam container> sh -c 'sigtool --info /var/lib/clamav/daily.c[lv]d' | grep -E 'Version|Build time'`
+  - The volume is newer for more than 20 minutes: clamd missed them, and its log goes on saying `SelfCheck: Database status
+    OK`. Have it load them, without a restart:
+    `docker exec <clamd container> clamdscan --config-file=/etc/clamav-sunvibe/clamd.conf --reload`
+    Its log says `Database correctly reloaded` within a minute, and the next clean sweep opens the intakes.
+  - Both are the same and older than 48 hours: freshclam gets nothing new. Its log says why.
 - **The two image processors apart** (ADR-013 decision 2; `ListingMediaDeploymentFilesTest` checks only the committed
   files): survey's and the listing's container never run a file under the same uid of the host and never share a network.
   While each has a run (upload a survey photo and a listing photo; repeat the command, a run lasts a second or two),
@@ -853,9 +866,25 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   activate it nor end its waiting time, so both wait until the slice is deployed again. The columns stay; they do not
   disturb the older code.
   The older code also has the landlord's online path that E05-S11 closed: it mails the landlord when an agreement is sent
-  or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts, set
-  `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending. That does not stop the mail of an activation or the
-  answer to a version already waiting, so activate nothing until the slice is deployed again.
+  or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts:
+  1. Set `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending.
+  2. Close the landlord's path at the proxy, or a landlord can still answer a version that already waits: in the Caddyfile
+     (`docker/test-env/Caddyfile`, section 10), as the first line of the API host's block,
+     `respond /api/v1/me/brokerage-agreements* 404`; then recreate the proxy alone:
+     `sudo docker compose $F up -d --no-deps --force-recreate caddy`. Now, and again once the older API runs,
+     `curl -s -o /dev/null -w '%{http_code}' https://<API host>/api/v1/me/brokerage-agreements` answers 404, not 401.
+     Leave the line there as long as the older API runs: a restarted proxy reads the file again. `build-api-image.sh`
+     refuses a checkout with a changed file, so build the next image from a second, clean clone.
+
+  Nothing stops the mail of an activation, so activate nothing until the slice is deployed again. The 7 days of a version
+  that waits run on meanwhile and staff cannot record its paper; when they are over, the Sale opens a new draft. Once the
+  new API runs, take the line out of the Caddyfile, recreate the proxy the same way and give
+  `BROKERAGE_OWNER_SENDING_ENABLED` its former value: while it is false no draft can be locked for signing. Then count the
+  versions a landlord confirmed on the website all the same:
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
+  status = 'OWNER_CONFIRMED' AND paper_outcome IS NULL;"`
+  Such a version has no paper record and cannot be activated: a manager refuses the activation, and the Sale opens a new
+  draft, locks it for signing and records the paper. Left alone it lapses after 14 days.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
   quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:
@@ -1395,6 +1424,45 @@ large offset. The API survives a step back: the ids of new rows go on from the l
 `ID_CLOCK_BEHIND` once for a step of 100 ms or more. After a clock that was ahead, new ids stay ahead until the real time has
 passed them, restarts included. Times, deadlines and token lifetimes follow the wrong clock all the same.
 
+**An id far ahead of the clock (SV-501).** At each start the API reads the highest id of every table and goes on after the
+highest of all. Two lines of the log, each with the names of the tables and never an id, say that this one is odd. A row
+written by hand, an import, a seed or a clock that was ahead can leave such an id. This query, with a table of the line for
+`<table>`, shows the rows and the time their ids stand for, the highest id first:
+
+```sql
+SELECT id, timestamptz '2010-11-04 01:42:54.657+00' + (id >> 22) * interval '1 millisecond' AS time_of_id
+FROM "<table>" WHERE id >> 22 > (extract(epoch FROM now()) * 1000)::bigint - 1288834974657 + 86400000
+ORDER BY id DESC LIMIT 20;
+```
+
+Look at the clock first: when it stands days behind, every table with new rows is named, and the clock is what to correct.
+Then restart the API, and the line is gone.
+
+- **`ID_STORED_AHEAD`**: an id more than a day ahead of the clock. The API runs, and new ids are still unique and still grow;
+  only the time in them is wrong until the clock has passed it. `ID_CLOCK_BEHIND` comes with it at the first new id, also
+  when the clock is right. New rows of every table go on from there, so the next start names those tables too, and the row
+  that began it is the lowest one of all these tables (the query with `ORDER BY id`). Correct it only right after it came in,
+  before the API has written others: stop the API, make a dump, correct the row as below, start. Later, leave it as it is,
+  unless `time_of_id` lies in 2080: ids end there, so correct those rows now.
+- **`ID_STORED_AT_THE_END`**: an id in the last day of what the column can hold, in July 2080; ids that go on from there
+  could become negative numbers, which stand before all others. The API does not start. A running one is not stopped, since
+  only a start looks: the outage comes with its next restart. The container tries again without end, so stop it. Do not go
+  back to an older release to get past this: it starts, and can give those ids. The migrations of the release have already
+  run.
+  1. `sudo docker compose $F stop api`, with `F` as in "Restore into a scratch database" below, then a dump
+     (`backup-db.sh`, below).
+  2. The query above shows the row first. Find out where it came from; what happens to it is the owner's decision, like
+     every change of data by hand.
+  3. In one transaction, delete the row or give it a free id: one more than the highest correct id of its table, or, in a
+     table that counts its ids itself, `nextval(pg_get_serial_sequence('<table>', 'id'))` (null for the other tables). The
+     database does not refuse every mistake. Deleting a row of `owner_lead_activities` deletes its row of
+     `owner_lead_note_idempotency_keys` too, and a new id for it is refused while that row exists: delete that one first.
+     `survey_media.removed_by_save_id` and `survey_checklist_media_selections.deselected_by_save_id` hold an id of
+     `survey_checklist_saves` without a foreign key: give such a save a new id, do not delete it, and change them with it.
+  4. If an older release ran after the row came in, look for ids it gave after the end, in every table:
+     `id < -1000000000000000000`. The API does not report them. Treat them as in step 3.
+  5. Start the API. The log has neither line, or `ID_STORED_AHEAD` when other rows remain.
+
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
 
@@ -1797,7 +1865,7 @@ confirmation or withdrawal of an owner, which checks the password before the com
 limits for itself. The answer does not say whether the password was right, and no wrong one is counted.
 An urgent take-down of a listing waits for the whole of `app.command.bound` and is refused only when others hold that
 listing for longer: send it again, and when it keeps coming back look for the transaction as below.
-A single line means that two people changed the same lead or listing at once. Many lines, or lines for many minutes, mean that a
+A single line means that two people changed the same record at once. Many lines, or lines for many minutes, mean that a
 transaction stays open: look for the oldest one in `pg_stat_activity` (`xact_start`, `state`, `wait_event_type`).
 
 A person has at most `app.survey.command.in-progress` of the survey commands in progress at the same time (SV-473); the next

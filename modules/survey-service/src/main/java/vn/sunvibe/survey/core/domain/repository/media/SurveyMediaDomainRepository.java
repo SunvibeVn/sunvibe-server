@@ -21,7 +21,8 @@ public interface SurveyMediaDomainRepository {
     /**
      * Insert a new photo and flush; the aggregate gets version 0.
      *
-     * @throws vn.sunvibe.survey.core.domain.exception.media.MediaDuplicateContentException on the A-16 (a) backstop
+     * @throws vn.sunvibe.survey.core.domain.exception.media.MediaDuplicateContentException on the survey-media spec
+     * A-16 (a) backstop
      * @throws vn.sunvibe.survey.core.domain.exception.media.MediaUploadKeyTakenException on the upload-key unique key
      */
     void insert(SurveyMedia media);
@@ -50,10 +51,12 @@ public interface SurveyMediaDomainRepository {
     /** A plain read of a photo with its variants, for checks before a conditional update (survey-media spec 4.4 step 2). */
     Optional<SurveyMedia> findById(SurveyMediaId id);
 
-    /** Every uploader of a photo of these revisions, removed ones included (submission plan PD-2). */
+    /** Every uploader of a photo of these revisions, removed ones included (survey-checklist submission plan PD-2). */
     List<ChecklistPerson> findUploaders(Collection<String> checklistIds);
 
-    /** Everyone who removed a photo of these revisions, by hand or by a cascade (submission plan PD-2). */
+    /**
+     * Everyone who removed a photo of these revisions, by hand or by a cascade (survey-checklist submission plan PD-2).
+     */
     List<ChecklistPerson> findRemovers(Collection<String> checklistIds);
 
     /** The photos with these ids, with their variants, in id order; unknown ids are skipped. */

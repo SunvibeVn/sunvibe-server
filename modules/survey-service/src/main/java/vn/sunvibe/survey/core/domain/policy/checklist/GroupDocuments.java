@@ -15,8 +15,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * The next document of a group (survey-checklist spec A-19, A-29, PD-1): the changed units get their new metadata. A
- * unit that leaves the content while its key can come back keeps a tombstone, the stamp its removal got
+ * The next document of a group (survey-checklist spec A-19, A-29, plan PD-1): the changed units get their new metadata.
+ * A unit that leaves the content while its key can come back keeps a tombstone, the stamp its removal got
  * ({@link MetaRules#removed}: the remover as last editor, survey-checklist BR-29): units the scope no longer allows
  * (shared wet areas, charge overrides, space fees), G6 items (shared, or of a space), other items and hazards
  * (survey-checklist BR-28, BR-30). Tombstones of a space's units go with the space, since a space id never comes back,

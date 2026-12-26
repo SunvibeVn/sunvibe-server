@@ -27,7 +27,7 @@ public record ChecklistTakeoverRow(long id, SurveyChecklistId checklistId, int t
         }
     }
 
-    /** Takeover #1 of a draft started by someone who did not perform the visit (spec 4.5). */
+    /** Takeover #1 of a draft started by someone who did not perform the visit (survey-checklist spec 4.5). */
     public static ChecklistTakeoverRow startByOther(long id, SurveyChecklistId checklistId, String starterUserId,
                                                     String reason, Basis basis, Instant now) {
         return new ChecklistTakeoverRow(id, checklistId, 1, TakeoverKind.START_BY_OTHER, null, starterUserId, reason,

@@ -142,8 +142,9 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
     }
 
     /**
-     * One create-only write of known length (I-3); a store failure answers 503 and asks for a store probe (A-18). A spooled
-     * copy that fails while the store reads it ends the write the same way, but the store is not to blame: no probe.
+     * One create-only write of known length (survey-media spec I-3); a store failure answers 503 and asks for a store
+     * probe (A-18). A spooled copy that fails while the store reads it ends the write the same way, but the store is
+     * not to blame: no probe.
      */
     private void write(ContentTarget target, ContentClaim claim, SpooledBody spooled) {
         try (InputStream content = spooled.open()) {

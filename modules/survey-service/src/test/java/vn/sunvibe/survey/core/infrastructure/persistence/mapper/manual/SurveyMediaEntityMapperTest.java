@@ -1,10 +1,12 @@
 package vn.sunvibe.survey.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static vn.sunvibe.survey.core.testsupport.StoredColumns.expected;
 
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -22,6 +24,7 @@ import vn.sunvibe.survey.core.domain.model.media.RemovalKind;
 import vn.sunvibe.media.common.SourceFormat;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
+import vn.sunvibe.survey.core.testsupport.StoredColumns;
 import vn.sunvibe.media.common.VariantKind;
 
 /**
@@ -78,6 +81,40 @@ class SurveyMediaEntityMapperTest {
         MediaRemoval cascade = new MediaRemoval(at(14), "remover-2", RemovalKind.CASCADE, null, 6L);
         assertEquals(new MediaRemoval(at(14), "remover-2", RemovalKind.CASCADE, null, 6L),
                 roundTrip(photo(cascade)).getRemoval());
+    }
+
+    /** A round trip does not notice two columns that both ways swap (SV-280). */
+    @Test
+    void toEntity_everyFieldDistinct_writesEachColumnItsOwnValue() {
+        SurveyMedia corrected = photo(new MediaRemoval(at(7), "remover-1", RemovalKind.HOLDER,
+                new MediaRemovalCorrection("reason-1", new Basis(LocalDate.of(2026, 11, 5), "basis-1")), null));
+        Map<String, Object> columns = expected("id", ID, "checklist_id", "checklist-1", "upload_key", "upload-1",
+                "media_no", 3, "version", 5L, "space_id", "space-1", "space_code_at_upload", "A1", "category",
+                EvidenceCategory.KITCHEN, "caption", "caption-1", "uploaded_by_user_id", "uploader-1", "created_at",
+                at(1), "declared_size_bytes", 4000L, "source_sha256", "sha-1", "status", MediaStatus.READY,
+                "status_reason", MediaStatusReason.MOTION_PHOTO, "receive_token", "rt-1", "receive_key", "rk-1",
+                "receive_started_at", at(2), "content_received_at", at(3), "source_storage_key", "src-1",
+                "source_deleted_at", at(4), "source_format", SourceFormat.WEBP, "ready_at", at(5), "finished_at", at(6),
+                "removed_at", at(7), "removed_by_user_id", "remover-1", "removal_kind", RemovalKind.HOLDER,
+                "removal_correction_reason", "reason-1", "removal_correction_basis_on", LocalDate.of(2026, 11, 5),
+                "removal_correction_basis_text", "basis-1", "held_at", at(8), "held_by_user_id", "holder-1",
+                "hold_reason", HoldReason.CREDENTIAL_EXPOSURE, "hold_released_at", at(9), "hold_released_by_user_id",
+                "releaser-1", "content_delete_requested_at", at(10), "content_deleted_at", at(11),
+                "content_missing_at", at(12));
+
+        assertEquals(columns, StoredColumns.of(SurveyMediaEntityMapper.toEntity(corrected)));
+
+        // a removal by a save names the save in place of a correction
+        columns.keySet().removeIf(name -> name.startsWith("removal_correction_"));
+        columns.putAll(Map.of("removed_at", at(14), "removed_by_user_id", "remover-2", "removal_kind",
+                RemovalKind.CASCADE, "removed_by_save_id", 6L));
+        assertEquals(columns, StoredColumns.of(SurveyMediaEntityMapper.toEntity(
+                photo(new MediaRemoval(at(14), "remover-2", RemovalKind.CASCADE, null, 6L)))));
+
+        assertEquals(expected("media_id", ID, "variant", VariantKind.PREVIEW, "attempt", 2, "storage_key", "var-1",
+                "sha256", "vsha-1", "size_bytes", 3000L, "width", 800, "height", 600, "processor_version", "proc-1",
+                "created_at", at(13)), StoredColumns.of(SurveyMediaEntityMapper.toEntity(corrected.getId(),
+                corrected.getVariants().get(0))));
     }
 
     private static SurveyMedia photo(MediaRemoval removal) {

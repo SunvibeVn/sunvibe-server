@@ -1,11 +1,14 @@
 package vn.sunvibe.survey.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static vn.sunvibe.survey.core.testsupport.StoredColumns.expected;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 
@@ -26,6 +29,7 @@ import vn.sunvibe.survey.core.domain.model.appointment.SurveyAppointmentId;
 import vn.sunvibe.survey.core.domain.model.appointment.SurveyIntent;
 import vn.sunvibe.survey.core.domain.model.appointment.VisitRecord;
 import vn.sunvibe.survey.core.domain.model.appointment.VisitRecordKind;
+import vn.sunvibe.survey.core.testsupport.StoredColumns;
 
 /**
  * A stored survey appointment keeps every value in its own field through the row and back (cleanup spec A-5, SV-169):
@@ -73,6 +77,43 @@ class SurveyAppointmentEntityMapperTest {
         Cancellation cancellation = new Cancellation(CancelReason.NO_ACCESS, "cancel-1", "canceller-1", at(7));
         assertEquals(new Cancellation(CancelReason.NO_ACCESS, "cancel-1", "canceller-1", at(7)),
                 roundTrip(appointment(AppointmentStatus.CANCELLED, null, cancellation)).getCancellation());
+    }
+
+    /** A round trip does not notice two columns that both ways swap (SV-280). */
+    @Test
+    void toEntity_everyFieldDistinct_writesEachColumnItsOwnValue() {
+        Map<String, Object> visited = expected("id", ID, "lead_id", "lead-1", "appointment_no", 2, "kind",
+                AppointmentKind.RESURVEY, "previous_visit_id", PREVIOUS_ID, "resurvey_reason", "resurvey-1", "intent",
+                SurveyIntent.LONG_TERM_RENT, "intent_cycle", 3, "status", AppointmentStatus.VISITED, "start_at", at(1),
+                "duration_minutes", 45, "meeting_address", "meeting-1", "meeting_province_code", "48",
+                "meeting_province_name", "province-1", "meeting_ward_code", "20194", "meeting_ward_name", "ward-1",
+                "meeting_latitude", new BigDecimal("16.050001"), "meeting_longitude", new BigDecimal("108.200001"),
+                "access_note", "access-1", "on_site_contact_name", "contact-1", "on_site_contact_role", "role-1",
+                "current_revision_no", 4, "lead_address_detail", "lead-address-1", "lead_province_code", "49",
+                "lead_province_name", "province-2", "lead_ward_code", "20195", "lead_ward_name", "ward-2",
+                "lead_latitude", new BigDecimal("16.060002"), "lead_longitude", new BigDecimal("108.210002"),
+                "location_reason", "location-1", "surveyor_user_id", "surveyor-1", "confirmation_state",
+                ConfirmationState.UNCONFIRMED, "confirmation_cause", ConfirmationCause.TIME_CHANGED, "ever_confirmed",
+                true, "confirmation_changed_by", "confirmer-1", "confirmation_changed_at", at(2), "confirmation_note",
+                "confirm-1", "visit_record_kind", VisitRecordKind.PROXY, "performed_by", "performer-1", "arrived_at",
+                at(5), "visit_revision_no", 5, "visit_note", "visit-1", "visit_recorded_by", "recorder-1",
+                "visit_recorded_at", at(6), "proxy_reason", "proxy-1", "basis_confirmed_on", LocalDate.of(2026, 11, 4),
+                "basis_text", "basis-1", "created_by", "creator-1", "created_at", at(3), "updated_at", at(4), "version",
+                6L);
+
+        assertEquals(visited, StoredColumns.of(mapper.toEntity(appointment(AppointmentStatus.VISITED, visit(), null))));
+
+        Map<String, Object> cancelled = StoredColumns.of(mapper.toEntity(appointment(AppointmentStatus.CANCELLED, null,
+                new Cancellation(CancelReason.NO_ACCESS, "cancel-1", "canceller-1", at(7)))));
+        assertEquals(expected("cancel_reason", CancelReason.NO_ACCESS, "cancel_description", "cancel-1", "cancelled_by",
+                "canceller-1", "cancelled_at", at(7), "status", AppointmentStatus.CANCELLED), difference(cancelled, visited));
+    }
+
+    /** The columns that are new or have another value. */
+    private static Map<String, Object> difference(Map<String, Object> columns, Map<String, Object> before) {
+        Map<String, Object> changed = new TreeMap<>(columns);
+        changed.entrySet().removeAll(before.entrySet());
+        return changed;
     }
 
     private static SurveyAppointment appointment(AppointmentStatus status, VisitRecord visit,

@@ -36,7 +36,7 @@ import java.util.stream.Collectors;
  * The rules of save step 9 that need stored data (survey-checklist spec 5.5), besides the source rules: spaces G1 does
  * not know, links to earlier hazards, the units only separate parts have against the scope read under the G1 lock,
  * and the owner fix-report dates. The space and scope rules run on the entries as the request sent them, with the
- * request's own paths (spec PD-5); links and dates on created or changed units only.
+ * request's own paths (survey-checklist plan PD-5); links and dates on created or changed units only.
  */
 public final class StoredDataRules {
 
@@ -75,8 +75,8 @@ public final class StoredDataRules {
     }
 
     /**
-     * survey-checklist spec 4.6, PD-4: shared wet areas, charge overrides and space fees exist only in PARTS scope;
-     * there a shared wet area is always a wrapper and the overrides always an object.
+     * survey-checklist spec 4.6, plan PD-4: shared wet areas, charge overrides and space fees exist only in PARTS
+     * scope; there a shared wet area is always a wrapper and the overrides always an object.
      */
     public static void scopeNulls(GroupContent content, RentalScope scope, List<Violation> violations) {
         boolean parts = scope == RentalScope.PARTS;

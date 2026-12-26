@@ -14,7 +14,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * The units a save changes (survey-checklist spec 4.5, A-19, PD-5). The stored side is read as GET shows it
+ * The units a save changes (survey-checklist spec 4.5, A-19, plan PD-5). The stored side is read as GET shows it
  * ({@link InputForm#ofStored}) with the G1 content that was stored; the next side is canonical with the new G1, so a
  * null unit only separate parts have and an UNKNOWN one are the same, the entries of a removed space are REMOVED, and
  * a reorder lists no unit. A key coming back from its tombstone (a shared wet area, or a G6 item, other item or hazard

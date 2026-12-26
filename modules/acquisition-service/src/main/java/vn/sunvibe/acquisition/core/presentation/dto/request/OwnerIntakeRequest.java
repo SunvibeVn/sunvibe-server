@@ -127,6 +127,8 @@ public record OwnerIntakeRequest(
     public record AskingPriceRequest(
             // Decimal type so that 1500.5 or 1500.0 reach the check and are refused here, on this field
             @DecimalMin(value = "1", message = "Asking price amount must be a whole number from 1 to 15 digits.")
+            @DecimalMax(value = "999999999999999",
+                    message = "Asking price amount must be a whole number from 1 to 15 digits.")
             @Digits(integer = 15, fraction = 0,
                     message = "Asking price amount must be a whole number from 1 to 15 digits.")
             @Schema(types = {"integer"}, format = "int64", example = "15000000", minimum = "1",

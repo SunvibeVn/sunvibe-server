@@ -20,28 +20,39 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
  * Counts the JDBC statements a piece of code executes on the calling thread (E05-S6b SR-4, plan E05S6b-P4): every
  * {@code execute*} call of a {@link Statement}, {@link PreparedStatement} or {@link CallableStatement}, from JPA and
  * {@code JdbcTemplate} alike. Statements of other threads (scheduled jobs of the context) never count. Test support only:
- * {@link Config} wraps the context's {@link DataSource}.
+ * {@link Config} wraps the context's {@link DataSource}. It counts the connections that code takes in the same way.
  */
 final class StatementCounter {
 
+	private static final int STATEMENTS = 0;
+	private static final int CONNECTIONS = 1;
 	private static final ThreadLocal<long[]> COUNTING = new ThreadLocal<>();
 
 	/** Runs the action on this thread and answers how many statements it executed. */
 	long count(Runnable action) {
-		long[] counted = new long[1];
+		return counted(action)[STATEMENTS];
+	}
+
+	/** Runs the action on this thread and answers how many times it took a connection from the pool. */
+	long connections(Runnable action) {
+		return counted(action)[CONNECTIONS];
+	}
+
+	private static long[] counted(Runnable action) {
+		long[] counted = new long[2];
 		COUNTING.set(counted);
 		try {
 			action.run();
 		} finally {
 			COUNTING.remove();
 		}
-		return counted[0];
+		return counted;
 	}
 
-	private static void executed() {
+	private static void add(int what) {
 		long[] counted = COUNTING.get();
 		if (counted != null) {
-			counted[0]++;
+			counted[what]++;
 		}
 	}
 
@@ -75,12 +86,16 @@ final class StatementCounter {
 
 		@Override
 		public Connection getConnection() throws SQLException {
-			return connection(super.getConnection());
+			Connection taken = connection(super.getConnection());
+			add(CONNECTIONS);
+			return taken;
 		}
 
 		@Override
 		public Connection getConnection(String username, String password) throws SQLException {
-			return connection(super.getConnection(username, password));
+			Connection taken = connection(super.getConnection(username, password));
+			add(CONNECTIONS);
+			return taken;
 		}
 	}
 
@@ -107,7 +122,7 @@ final class StatementCounter {
 						return objectMethod(proxy, method, args);
 					}
 					if (method.getName().startsWith("execute")) {
-						executed();
+						add(STATEMENTS);
 					}
 					return invoke(target, method, args);
 				});

@@ -474,6 +474,7 @@ class OwnerIntakeApiPostgresTest {
 		assertValidationError(result, field);
 		assertTrue(elapsedMillis < 5_000, "answered in " + elapsedMillis + " ms");
 		assertFalse(result.rawBody().contains("999999999"), "the value is never echoed");
+		assertFalse(result.rawBody().contains("2147483647"), "the value is never echoed");
 		assertEquals(before, intakeRowCounts());
 	}
 
@@ -486,6 +487,7 @@ class OwnerIntakeApiPostgresTest {
 				Arguments.of("longitude", "-1e999999999"),
 				Arguments.of("longitude", "1e-999999999"),
 				Arguments.of("askingPrice.amount", "1e999999999"),
+				Arguments.of("askingPrice.amount", "1e2147483647"),
 				Arguments.of("askingPrice.amount", "1e-999999999"));
 	}
 
