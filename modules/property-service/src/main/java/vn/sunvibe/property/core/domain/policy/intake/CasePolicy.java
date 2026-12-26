@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.domain.policy.intake;
 
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
@@ -10,6 +11,7 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * How a duplicate case reads now (property-create intake spec 4.10). Who owns what is read each time, never stored, so a
@@ -53,8 +55,35 @@ public final class CasePolicy {
      * @param side                the side of {@code intake_id}
      * @param candidateOrNull     the side of {@code candidate_intake_id}
      * @param propertyOwnerOrNull the owner of the property the case names, directly or as a completed winner's result
+     * @param otherOwnerOrNull    the owner of the side that the intake waits for (property-create paper-owner spec 4.10): the
+     *                            owner of the home, or whom the evidence of an open winner names; null when nobody knows
+     *                            them, and where the pair does not hold
+     * @param waitingProofs       the proofs of the waiting intake that are accepted and not cancelled; what else is given
+     *                            is left out
+     * @param answers             what managers said about the two owners, in the order in which they said it
+     * @param canBind             an answer can bind the waiting intake (PL-37): its row is the lead's current open one, on
+     *                            the selection of the case, and the lead has no completed result
      */
-    public record CaseFacts(DuplicateCase row, Side side, Side candidateOrNull, OwnerRef propertyOwnerOrNull) {
+    public record CaseFacts(DuplicateCase row, Side side, Side candidateOrNull, OwnerRef propertyOwnerOrNull,
+                            OwnerRef otherOwnerOrNull, List<OwnerProof> waitingProofs, List<CaseOwnerAnswer> answers,
+                            boolean canBind) {
+
+        public CaseFacts {
+            String waiting = waitingIntake(row);
+            waitingProofs = waitingProofs.stream().filter(proof -> waiting.equals(proof.getIntakeId()) && proof.accepted())
+                    .toList();
+            answers = answers.stream().sorted(CaseOwnerAnswerPolicy.AS_GIVEN).toList();
+        }
+
+        /** A case that nobody is asked about: the owners of both sides are accounts. */
+        public CaseFacts(DuplicateCase row, Side side, Side candidateOrNull, OwnerRef propertyOwnerOrNull) {
+            this(row, side, candidateOrNull, propertyOwnerOrNull, propertyOwnerOrNull, List.of(), List.of(), false);
+        }
+
+        CaseFacts withAnswer(CaseOwnerAnswer answer) {
+            return new CaseFacts(row, side, candidateOrNull, propertyOwnerOrNull, otherOwnerOrNull, waitingProofs,
+                    Stream.concat(answers.stream(), Stream.of(answer)).toList(), canBind);
+        }
     }
 
     public static Reading read(CaseFacts facts) {
@@ -69,13 +98,34 @@ public final class CasePolicy {
             return Reading.RELEASED;
         }
         if (row.onProperty()) {
-            return byOwner(facts.side(), facts.propertyOwnerOrNull());
+            return byOwner(facts);
         }
         Side winner = winner(facts);
         if (winner.completed()) {
-            return byOwner(waiting(facts), facts.propertyOwnerOrNull());
+            return byOwner(facts);
         }
         return winner.live() ? Reading.WAITING : Reading.RELEASED;
+    }
+
+    /**
+     * {@link #read}, with the other pairs the intake waits in (property-create paper-owner spec 4.10, line 6): once it is tied
+     * to one home, a pair whose two records are one person holds it no more. The duplicate gate of a create or a link reads a
+     * pair alone, because this never leads past a ruling to a new home.
+     *
+     * @param ofTheIntake the decided SAME_ASSET cases that wait on this intake with its selection of now, this one included
+     */
+    public static Reading readAmong(CaseFacts facts, List<CaseFacts> ofTheIntake) {
+        Reading alone = read(facts);
+        if (alone != Reading.WAITING || !facts.canBind() || namedProperty(facts) == null
+                || CaseOwnerAnswerPolicy.otherPersonCounts(facts)) {
+            return alone;
+        }
+        boolean samePerson = CaseOwnerAnswerPolicy.counting(facts, presentOwner(facts))
+                .filter(CaseOwnerAnswer::samePersonOfTwoRecords).isPresent();
+        boolean tiedElsewhere = samePerson && ofTheIntake.stream()
+                .filter(other -> !other.row().getId().equals(facts.row().getId()))
+                .anyMatch(other -> CaseOwnerAnswerPolicy.ties(other, ofTheIntake));
+        return tiedElsewhere ? Reading.RELEASED : alone;
     }
 
     /** The intake a SAME_ASSET decision can hold: the case's intake, or the loser of an intake pair. */
@@ -105,7 +155,12 @@ public final class CasePolicy {
         Instant decidedAt = row.getDecidedAt();
         return proofs.stream().anyMatch(proof -> waiting.equals(proof.getIntakeId())
                 && proof.accepted() && !OwnerRef.same(proof.owner(), propertyOwnerOrNull)
-                && notBefore(proof.getWithdrawnAt(), decidedAt) && notBefore(proof.getVoidedAt(), decidedAt));
+                && notOverBefore(proof, decidedAt));
+    }
+
+    /** Whether the proof was in force at the decision or was made after it; a time equal to the decision counts as in force. */
+    static boolean notOverBefore(OwnerProof proof, Instant decidedAt) {
+        return notBefore(proof.getWithdrawnAt(), decidedAt) && notBefore(proof.getVoidedAt(), decidedAt);
     }
 
     private static boolean notBefore(Instant atOrNull, Instant decidedAt) {
@@ -144,18 +199,30 @@ public final class CasePolicy {
         return facts.side().live() && (facts.candidateOrNull() == null || facts.candidateOrNull().live());
     }
 
-    private static Reading byOwner(Side waiting, OwnerRef ownerOrNull) {
+    /** The pair names a home: what stops or forces the waiting intake there. */
+    private static Reading byOwner(CaseFacts facts) {
+        Side waiting = waiting(facts);
         if (!waiting.live() || waiting.checkedOwnerOrNull() == null) {
             return Reading.RELEASED;
         }
-        return OwnerRef.same(waiting.checkedOwnerOrNull(), ownerOrNull) ? Reading.FORCED : Reading.WAITING;
+        if (CaseOwnerAnswerPolicy.recordOnASide(facts) && CaseOwnerAnswerPolicy.otherPersonCounts(facts)) {
+            return Reading.WAITING;
+        }
+        return OwnerRef.same(waiting.checkedOwnerOrNull(), facts.propertyOwnerOrNull()) ? Reading.FORCED : Reading.WAITING;
+    }
+
+    /** Whom the live, accepted proof of the waiting intake names; null without one, and for a reader that gives no sides. */
+    static OwnerRef presentOwner(CaseFacts facts) {
+        Side waiting = facts.side() == null ? null : waiting(facts);
+        return waiting == null ? null : waiting.checkedOwnerOrNull();
     }
 
     private static Side waiting(CaseFacts facts) {
         return waitingIntake(facts.row()).equals(facts.side().intakeId()) ? facts.side() : facts.candidateOrNull();
     }
 
-    private static Side winner(CaseFacts facts) {
+    /** The side that proceeds, for a decided pair of intakes only. */
+    static Side winner(CaseFacts facts) {
         return facts.row().getProceedingIntakeId().equals(facts.side().intakeId()) ? facts.side()
                 : facts.candidateOrNull();
     }
