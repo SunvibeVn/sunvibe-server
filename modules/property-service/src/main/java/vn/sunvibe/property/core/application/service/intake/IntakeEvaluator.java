@@ -189,6 +189,16 @@ public class IntakeEvaluator {
         return withAnswers(List.of(openWinnerKnown(sides(item))), facts -> true).getFirst();
     }
 
+    /** Whether ruling that both sides of an undecided case are one home needs an answer about their owners. */
+    public boolean asksWith(DuplicateCase undecided, String proceedingIntakeIdOrNull) {
+        return CaseOwnerAnswerPolicy.asks(openWinnerKnown(sides(undecided.ifSameAsset(proceedingIntakeIdOrNull))));
+    }
+
+    /** The evidence that tells who the owner of this open side is, should the other side wait for it; none while nobody knows. */
+    public Optional<OwnerProof> evidenceIfItGoesOn(Side side) {
+        return side.live() && !side.completed() ? evidenceOfOpenSide(rowOf(side.intakeId())) : Optional.empty();
+    }
+
     /** The decided pairs that hold this intake with its selection of now, read the same way. */
     public List<CaseFacts> pairsHolding(InventoryIntake waiting) {
         String scope = waiting.scopeHash();

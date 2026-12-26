@@ -86,7 +86,7 @@ public class CaseOwnerAnswerService implements CaseOwnerAnswerUseCase {
         item.answered();
         cases.update(item);
         locked.forEach(lead -> support.settle(evaluator.read(lead, now), now));
-        return views.view(item);
+        return views.view(item, actor);
     }
 
     /** The evidence the caller read, if both sides still go by what they saw. */

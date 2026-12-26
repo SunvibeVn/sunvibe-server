@@ -146,6 +146,26 @@ abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
 		return paperOwners().caseOpen(intakeId(leadId), home.propertyId(), "ADDRESS");
 	}
 
+	/** Two open intakes and the case that asks whether they are one home, with the evidence of both sides. */
+	record Pair(Passed waiting, Passed winner, String waitingProof, String winnerProof, String winnerRecord, String caseId) {
+	}
+
+	Pair pair(String text) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String winnerRecord = paper.record(recordPhone());
+		Passed winner = waiting(text + " Winner", winnerRecord, 14_400);
+		Passed waiting = waiting(text, paper.record(recordPhone()), 7200);
+		return new Pair(waiting, winner, proofInForce(waiting.leadId()), proofInForce(winner.leadId()), winnerRecord,
+				paper.pairOpen(intakeId(waiting.leadId()), intakeId(winner.leadId())));
+	}
+
+	Pair decidedPair(String text, String answer) throws Exception {
+		Pair pair = pair(text);
+		SurveyApiTestSupport.ok(decide(manager, pair.caseId(), decision(pair.caseId(), "SAME_ASSET", intakeId(pair.winner().leadId()),
+				answer)));
+		return pair;
+	}
+
 	Map<String, Object> caseRow(String caseId) {
 		return jdbc.queryForMap("select * from inventory_duplicate_cases where id = ?", caseId);
 	}

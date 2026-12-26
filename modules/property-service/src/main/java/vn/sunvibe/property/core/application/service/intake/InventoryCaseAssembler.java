@@ -2,10 +2,12 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import vn.sunvibe.property.core.application.service.intake.CaseOwnerAssembler.CaseOwners;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSource;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSourcePort;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseView;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerRequestSnapshot;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
@@ -29,15 +31,21 @@ class InventoryCaseAssembler {
     private final IntakeLeadPort leads;
     private final IntakeSourcePort sources;
     private final IntakeEvaluator evaluator;
+    private final CaseOwnerAssembler owners;
 
-    InventoryCaseView view(DuplicateCase item) {
-        CaseFacts facts = evaluator.caseFacts(item);
+    /** The names in it leave rows in the access log, so this needs a transaction that writes. */
+    InventoryCaseView view(DuplicateCase item, IntakeActor actor) {
+        CaseFacts facts = evaluator.answerFacts(item);
+        CaseOwners named = owners.owners(facts, actor);
         InventoryIntake row = rowOf(item.getIntakeId());
         IntakeLead lead = leadOf(row.getId());
         return new InventoryCaseView(item.getId(), item.getStatus().name(), item.getSignal().name(),
-                item.getOutcome() == null ? null : item.getOutcome().name(), item.getBasis(), item.getDecidedAt(),
+                item.getOutcome() == null ? null : item.getOutcome().name(),
+                named.mayRead() || facts.answers().isEmpty() ? item.getBasis() : null, item.getDecidedAt(),
                 new InventoryCaseView.IntakeSide(row.getId(), lead.leadCode(), lead.wardName(), parts(row)),
-                item.onProperty() ? propertyCandidate(item, facts) : intakeCandidate(item, facts), item.getVersion());
+                item.onProperty() ? propertyCandidate(item, facts) : intakeCandidate(item, facts), named.waitingIntakeIdOrNull(),
+                named.sides(), named.answers(), named.answers().stream().anyMatch(InventoryCaseView.OwnerAnswer::due),
+                item.getVersion());
     }
 
     private InventoryCaseView.Candidate propertyCandidate(DuplicateCase item, CaseFacts facts) {

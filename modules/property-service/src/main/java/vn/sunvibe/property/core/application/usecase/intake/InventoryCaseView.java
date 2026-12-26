@@ -3,21 +3,34 @@ package vn.sunvibe.property.core.application.usecase.intake;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 /**
  * One duplicate case for a manager (property-create intake spec 7.2). It holds an address and the manager's basis, so it stays out
- * of every log. Whether the owners match is read each time; no user id shows.
+ * of every log. Whether the owners match is read each time; no user id shows. Who the owners are shows only to whoever may say
+ * whether they are one person (property-create paper-owner spec 7.3).
  *
  * @param outcome null until a decision
- * @param basis   null until a decision
+ * @param basis   null until a decision; once an answer about the owners is stored, null for whoever may not read them,
+ *                because people write names there
  */
 public record InventoryCaseView(String caseId,
                                 @Schema(allowableValues = {"OPEN", "DECIDED", "CLOSED"}) String status,
                                 @Schema(allowableValues = {"ADDRESS", "PIN", "INTAKE", "LINK_PLACE"}) String signal,
                                 @Schema(nullable = true, allowableValues = {"DIFFERENT_ASSET", "SAME_ASSET"}) String outcome,
-                                @Schema(nullable = true) String basis, @Schema(nullable = true) Instant decidedAt,
-                                IntakeSide intake, Candidate candidate, long version) {
+                                @Schema(nullable = true, description = "Null until a decision. Once an answer about the owners is"
+                                        + " stored, null for a caller who may not answer: people write names there")
+                                String basis,
+                                @Schema(nullable = true) Instant decidedAt,
+                                IntakeSide intake, Candidate candidate,
+                                @Schema(nullable = true, description = "The intake that waits for the other side; only when both"
+                                        + " sides were ruled to be one home") String waitingIntakeId,
+                                @Schema(description = "The case's intake, then the other side") List<OwnerSide> ownerSides,
+                                @Schema(description = "One entry per owner of the waiting intake that counts for the case; empty"
+                                        + " unless both sides were ruled to be one home") List<OwnerAnswer> ownerAnswers,
+                                @Schema(description = "A manager has to say whether two owners are one person")
+                                boolean ownerAnswerDue, long version) {
 
     @Schema(name = "InventoryCaseIntake")
     public record IntakeSide(String intakeId, String leadCode, String wardName, List<OwnerRequestSnapshot.Part> parts) {
@@ -44,6 +57,57 @@ public record InventoryCaseView(String caseId,
         @Override
         public String toString() {
             return "Boundary[" + assetType + "]";
+        }
+    }
+
+    /**
+     * @param proofId      the evidence that the owner is read from, and that an answer names as the other side's
+     * @param answerNeeded a ruling that both sides are one home, under which this one waits, needs an answer; every reader sees it
+     */
+    @Schema(name = "InventoryCaseOwnerSide")
+    public record OwnerSide(@Schema(nullable = true, description = "Null for a home") String intakeId,
+                            @Schema(nullable = true, description = "Null for a home, and while the owner of an open intake is not"
+                                    + " known") String proofId,
+                            boolean answerNeeded,
+                            @Schema(nullable = true, description = "Null while nobody knows them, and for a caller who may not"
+                                    + " answer") Owner owner) {
+
+        @Override
+        public String toString() {
+            return "OwnerSide[" + proofId + "]";
+        }
+    }
+
+    /**
+     * One owner of the waiting intake and what was said last about them and the other side's owner.
+     *
+     * @param proofId    their latest accepted evidence, which an answer names
+     * @param mayAnswer  this caller may give, correct or repeat the answer now
+     * @param otherOwner whom the answer was about, also when the other side has another owner by now
+     */
+    @Schema(name = "InventoryCaseOwnerAnswer")
+    public record OwnerAnswer(String proofId,
+                              @Schema(nullable = true, allowableValues = {"SAME_PERSON", "OTHER_PERSON"}) String answer,
+                              @Schema(nullable = true) Instant answeredAt, boolean due, boolean mayAnswer,
+                              @Schema(nullable = true, description = "Null for a caller who may not answer") Owner owner,
+                              @Schema(nullable = true, description = "Null without an answer, and for a caller who may not answer")
+                              Owner otherOwner) {
+
+        @Override
+        public String toString() {
+            return "OwnerAnswer[" + proofId + "]";
+        }
+    }
+
+    /** Of an account only the kind; the name is that of the landlord's record. */
+    @Schema(name = "InventoryCaseOwner")
+    public record Owner(@Schema(allowableValues = {"ACCOUNT", "PAPER"}) String kind, @Schema(nullable = true) String fullName,
+                        @Schema(nullable = true, allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION"})
+                        String documentType, @Schema(nullable = true) LocalDate documentDate) {
+
+        @Override
+        public String toString() {
+            return "Owner[" + kind + "]";
         }
     }
 

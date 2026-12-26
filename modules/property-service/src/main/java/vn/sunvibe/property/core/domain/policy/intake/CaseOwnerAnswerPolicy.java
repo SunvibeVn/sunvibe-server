@@ -226,6 +226,11 @@ public final class CaseOwnerAnswerPolicy {
                 .noneMatch(CaseOwnerAnswerPolicy::tiesByEqualOwners);
     }
 
+    /** The owners of the waiting intake that count for a pair ruled to be one home, once each, in the order of their evidence. */
+    public static List<OwnerRef> ownersShown(CaseFacts facts) {
+        return shown(facts).toList();
+    }
+
     /**
      * The owners of the waiting intake that a manager has to be asked about in this pair: everybody whom an accepted proof
      * shows and nobody has answered about, and the landlord of accepted evidence in force that the same answer again would

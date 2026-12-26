@@ -104,7 +104,7 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         answerChecks.requireNotWorked(item, actor, false);
         trail.recordAccess(actor.userId(), rowOf(item.getIntakeId()).getLeadId(), item.getIntakeId(), caseId, CASE_READ,
                 IntakeCommandSupport.now());
-        return views.view(item);
+        return views.view(item, actor);
     }
 
     @Override
@@ -169,7 +169,7 @@ public class InventoryCaseService implements InventoryCaseUseCase {
             clearTarget(item.getIntakeId(), now);
         }
         locked.forEach(lead -> support.settle(evaluator.read(lead, now), now));
-        return views.view(item);
+        return views.view(item, actor);
     }
 
     /**

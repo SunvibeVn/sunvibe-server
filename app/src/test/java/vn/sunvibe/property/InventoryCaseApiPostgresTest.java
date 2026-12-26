@@ -734,7 +734,8 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 		Result answer = api.get(manager, CASES + "/" + caseId);
 
 		assertEquals(200, answer.status(), answer.rawBody());
-		assertEquals(Set.of("caseId", "status", "signal", "outcome", "basis", "decidedAt", "intake", "candidate", "version"),
+		assertEquals(Set.of("caseId", "status", "signal", "outcome", "basis", "decidedAt", "intake", "candidate", "waitingIntakeId",
+						"ownerSides", "ownerAnswers", "ownerAnswerDue", "version"),
 				Set.copyOf(AcquisitionApiTestSupport.fieldNames(answer.body())));
 		JsonNode candidate = answer.body().path("candidate");
 		assertEquals("PROPERTY", candidate.path("kind").asString());

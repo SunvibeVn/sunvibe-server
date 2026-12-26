@@ -57,26 +57,6 @@ class CaseOwnerAnswerCommandApiPostgresTest extends CaseAnswerApiTestBase {
 		return new Decided(asked, proofId);
 	}
 
-	/** Two open intakes that the manager ruled to be one home, with the evidence of both sides. */
-	private record Pair(Passed waiting, Passed winner, String waitingProof, String winnerProof, String winnerRecord, String caseId) {
-	}
-
-	private Pair pair(String text) throws Exception {
-		PaperOwnerFixture paper = paperOwners();
-		String winnerRecord = paper.record(recordPhone());
-		Passed winner = waiting(text + " Winner", winnerRecord, 14_400);
-		Passed waiting = waiting(text, paper.record(recordPhone()), 7200);
-		return new Pair(waiting, winner, proofInForce(waiting.leadId()), proofInForce(winner.leadId()), winnerRecord,
-				paper.pairOpen(intakeId(waiting.leadId()), intakeId(winner.leadId())));
-	}
-
-	private Pair decidedPair(String text, String answer) throws Exception {
-		Pair pair = pair(text);
-		SurveyApiTestSupport.ok(decide(manager, pair.caseId(), decision(pair.caseId(), "SAME_ASSET", intakeId(pair.winner().leadId()),
-				answer)));
-		return pair;
-	}
-
 	// ==================== who and what ====================
 
 	@Test
