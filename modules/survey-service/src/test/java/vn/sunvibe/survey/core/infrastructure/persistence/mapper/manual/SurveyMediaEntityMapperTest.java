@@ -1,7 +1,7 @@
 package vn.sunvibe.survey.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static vn.sunvibe.survey.core.testsupport.StoredColumns.expected;
+import static vn.sunvibe.shared.testsupport.StoredColumns.expected;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -24,7 +24,7 @@ import vn.sunvibe.survey.core.domain.model.media.RemovalKind;
 import vn.sunvibe.media.common.SourceFormat;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
-import vn.sunvibe.survey.core.testsupport.StoredColumns;
+import vn.sunvibe.shared.testsupport.StoredColumns;
 import vn.sunvibe.media.common.VariantKind;
 
 /**

@@ -1,6 +1,7 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static vn.sunvibe.shared.testsupport.StoredColumns.expected;
 
 import java.time.Instant;
 
@@ -11,6 +12,7 @@ import vn.sunvibe.acquisition.core.domain.model.activity.OwnerLeadActivityType;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadActivityEntity;
+import vn.sunvibe.shared.testsupport.StoredColumns;
 
 /**
  * A stored lead activity keeps every value in its own field through the row and back (cleanup spec A-5, SV-169):
@@ -44,6 +46,22 @@ class OwnerLeadActivityEntityMapperTest {
         assertEquals("ref-1", back.getReferenceId());
         assertEquals(7, back.getReferenceNo());
         assertEquals("detail-1", back.getReferenceDetail());
+    }
+
+    /** A round trip does not notice two columns that both ways swap (SV-280). */
+    @Test
+    void toEntity_everyFieldDistinct_writesEachColumnItsOwnValue() {
+        OwnerLeadActivity stored = OwnerLeadActivity.load(201L, OwnerLeadId.of("lead-1"),
+                OwnerLeadActivityType.REASSIGNED, "actor-1", OwnerLeadStatus.CONTACTED,
+                OwnerLeadStatus.SURVEY_SCHEDULED, "from-1", "to-1", "note-1", at(1), at(3), at(2), "ref-1",
+                7, "detail-1");
+
+        assertEquals(expected("id", 201L, "lead_id", "lead-1", "type", OwnerLeadActivityType.REASSIGNED,
+                "actor_user_id", "actor-1", "from_status", OwnerLeadStatus.CONTACTED,
+                "to_status", OwnerLeadStatus.SURVEY_SCHEDULED, "from_assignee_id", "from-1", "to_assignee_id", "to-1",
+                "note", "note-1", "next_action_at", at(1), "completed_next_action_at", at(3), "occurred_at", at(2),
+                "reference_id", "ref-1", "reference_no", 7, "reference_detail", "detail-1"),
+                StoredColumns.of(mapper.toEntity(stored)));
     }
 
     /** acquisition-owner-lead-queue-ui DS-D4: the ended call-back beside the one the entry set. */

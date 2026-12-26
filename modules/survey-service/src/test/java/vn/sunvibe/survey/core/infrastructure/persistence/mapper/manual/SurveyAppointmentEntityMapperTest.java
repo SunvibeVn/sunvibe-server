@@ -1,7 +1,7 @@
 package vn.sunvibe.survey.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static vn.sunvibe.survey.core.testsupport.StoredColumns.expected;
+import static vn.sunvibe.shared.testsupport.StoredColumns.expected;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -29,7 +29,7 @@ import vn.sunvibe.survey.core.domain.model.appointment.SurveyAppointmentId;
 import vn.sunvibe.survey.core.domain.model.appointment.SurveyIntent;
 import vn.sunvibe.survey.core.domain.model.appointment.VisitRecord;
 import vn.sunvibe.survey.core.domain.model.appointment.VisitRecordKind;
-import vn.sunvibe.survey.core.testsupport.StoredColumns;
+import vn.sunvibe.shared.testsupport.StoredColumns;
 
 /**
  * A stored survey appointment keeps every value in its own field through the row and back (cleanup spec A-5, SV-169):

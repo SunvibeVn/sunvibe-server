@@ -94,6 +94,9 @@ logging:
   level:
     vn.sunvibe: INFO
     org.springframework.security: INFO
+    # Spring MVC keeps these levels when the rest of Spring's web classes log at DEBUG (SpringMvcLogLevelConfigTest)
+    org.springframework.web.servlet: INFO
+    org.springframework.web.method: INFO
     # Its warning of a refused resource path writes the whole path, as long as the caller made it
     org.springframework.web.servlet.resource.ResourceHandlerUtils: ERROR
     # Its warning of an Accept header it cannot read says nothing the refusal of the request does not

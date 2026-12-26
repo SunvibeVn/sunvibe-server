@@ -170,11 +170,14 @@ class PropertyIntakeRoundTripPostgresTest {
 			return null;
 		});
 
-		assertThrows(UnitCodeTakenException.class, () -> inTransaction(() -> {
+		UnitCodeTakenException refusal = assertThrows(UnitCodeTakenException.class, () -> inTransaction(() -> {
 			units.save(Unit.createFromIntake(property.getId(), " p101 ", "p101 · Tầng 1", 1, 1, 25.5,
 					UnitAvailabilityState.AVAILABLE));
 			return null;
 		}));
+
+		// the refusal says all there is to say; the database error behind it stays where it was translated (SV-103)
+		assertNull(refusal.getCause());
 	}
 
 	private Property saved(int number, String intakeId) {
