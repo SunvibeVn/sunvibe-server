@@ -1,7 +1,7 @@
 # Operations runbook
 
 Sections A to E are for the operator of the first production start and of each switch after it, in the order they are
-done. Section 7 holds the checks of single deployments, 8 to 14 the parts A to E link to. Sections 1 to 6 are operations
+done. Section 7 holds the checks of single deployments, 8 to 14 and 17 the parts A to E link to. Sections 1 to 6 are operations
 on survey photos (survey-media spec A-23, A-24, A-29, 9.4): every step of theirs goes through the API or a configuration
 switch; direct SQL on the hold columns is not the procedure (spec A-29).
 
@@ -69,6 +69,7 @@ Each line has to be true, with its evidence in the record:
    | `PROPERTY_INTAKE_PAPER_PATH_ENABLED` | `false` | `false` | C4 |
    | `PROPERTY_DIRECT_CREATE_ENABLED` | `false` | `true` in releases before server PR #160 | nobody: the old way in (SV-217) |
    | `LISTING_PUBLIC_READ_ENABLED` | `false` | `false` | D |
+   | `LISTING_PAGE_SIGNAL_WEB_URL`, `LISTING_PAGE_SIGNAL_KEY_ID`, `LISTING_PAGE_SIGNAL_PRIVATE_KEY` (releases with E07-S4) | empty, all three | empty | 17, before D |
    | `APP_LISTING_MEDIA_UPLOADENABLED`, `APP_LISTING_MEDIA_PROCESSINGENABLED` (releases with E06-S12) | `false` | `false` | E |
    | `AUTH_PHONE_MODE`; `SMS_PROVIDER` | `off`; `none` | `off`; `none` | the owner; no section here |
    | `ACQUISITION_OWNER_INTAKE_ENABLED` | `false` | `false` | the owner, after the legal review of its consent text (acquisition-owner-intake BR-15) and SV-016; no section yet |
@@ -368,6 +369,12 @@ so **this section stops here until they do**:
 - E07-S4 is in the release and was verified on the staging target with a page opened before the stop: a listing that is
   paused or taken down leaves a page the web app has stored within 10 minutes, 60 in an incident. Without it, a
   suspected fraud stays readable for up to an hour.
+- The page signal is on in production (section 17): its three variables are set, the all-pages script ended with its row
+  `DONE`, and `scripts/ops/outbox-dead-list.sql` names no row of `listing-page`. That list is asked apart, because the
+  query named below counts the dead rows of the other consumer only. "On" has the last check of it.
+- The API's release runs before the web app's, and in a rollback the web app goes back before the API. In the other order
+  the web app finds no list of the shown listings, takes that for "switched off", and its sitemap names no listing;
+  nothing alerts.
 - SV-011 is closed or the owner has accepted it in writing; SV-343 has passed; an urgent unpublish is never refused
   (LP-18); the listing of one real landlord went through the whole flow; and "Off" below was rehearsed.
 - The web app does not follow a redirect with its service key (SV-352, item 1).
@@ -382,8 +389,11 @@ so **this section stops here until they do**:
 - `q listing-public-read-status.sql`: all three lines `STOP unless 0` say 0. Each code under `published_without_row`
   answers 404 until it is put live or resumed again.
 
-**On.** `LISTING_PUBLIC_READ_ENABLED=true`, restart, check the API; then build and deploy the web app with
-`NEXT_PUBLIC_LISTING_PUBLIC_READ_ENABLED=true` (exactly `true`).
+**On.** `LISTING_PUBLIC_READ_ENABLED=true`, restart, check the API. A line `LISTING_PAGE_SIGNAL_OFF` at this start means that
+the page signal has no settings: go back to `false` and to section 17. Then build and deploy the web app with
+`NEXT_PUBLIC_LISTING_PUBLIC_READ_ENABLED=true` (exactly `true`). When only the API was off and the web app is still the build
+from before: after the restart run the all-pages script of section 17 instead of a build. The web app has stored the 404 it
+gave meanwhile, and would go on giving it.
 
 **Check.** Without signing in, `<api>` being the API's origin:
 
@@ -398,12 +408,16 @@ opens, in a private window. Open a test listing's page, then pause the listing: 
 open page's address is gone from the web app within 10 minutes. Run the query again after a minute:
 `rows_the_job_has_not_seen` is 0 and `visible_by_the_job` is one lower.
 
-**Off.** `LISTING_PUBLIC_READ_ENABLED=false` and restart: the API answers 404 for every code from then on. A report sent
-from a stored page is still answered as accepted (202) but not kept. Pages the web app stored stay for up to 60 minutes;
-**when it is urgent, also build and deploy the web app with its switch `false`**, which starts with an empty store. To
-hide one listing, use the urgent unpublish in the workspace, not the switch. **Check:** the list and one known code
-answer 404 at the API, and a page that was open before the switch is gone from the web app, at once after the new build,
-else within 60 minutes.
+**Off**, in this order:
+
+1. `LISTING_PUBLIC_READ_ENABLED=false` and restart: the API answers 404 for every code from then on. A report sent from a
+   stored page is still answered as accepted (202) but not kept.
+2. The all-pages script of section 17, so the pages the web app stored go too. Not before step 1, or the web app stores them
+   again. The page signal does not depend on this switch.
+
+When the script's row does not become `DONE`, build and deploy the web app with its switch `false`: it starts with an empty
+store. To hide one listing, use the urgent unpublish in the workspace, not the switch. **Check:** the list and one known code
+answer 404 at the API, and a page that was open before the switch is gone from the web app once the row is `DONE`.
 
 **Cannot be undone:** what visitors and search engines copied. Before a server rollback below E06-S7: section 7, "The
 public read after a rollback".
@@ -1047,14 +1061,25 @@ names every variable at fault, never a value:
 | One of them still holds a placeholder, `${...}` or the `<...>` of a template | the same |
 | One of the keys is not base64; a quote, a space or a line break around it counts too (remove it, the key stays the same) | `... is not base64` |
 | One of them, or `LISTING_REPORT_HASH_KEY`, holds a value of this repository | `... is a value of this repository for development or tests`, for the password `... for development` |
-| Two of them hold the same value (each has its own), or one of them and one of these where it is set: `MAIL_PASSWORD`, `LISTING_READ_SERVICE_KEY`, `LISTING_READ_SERVICE_KEY_NEXT`, `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS`, which differ among themselves too; only `LISTING_REPORT_HASH_KEY` may equal `ACQUISITION_HASH_KEY`, which it is anyway unless set | `<variable> (<property>) and <variable> (<property>) hold the same value` |
+| Two of them hold the same value (each has its own), or one of them and one of these where it is set: `MAIL_PASSWORD`, `LISTING_READ_SERVICE_KEY`, `LISTING_READ_SERVICE_KEY_NEXT`, `LISTING_PAGE_SIGNAL_PRIVATE_KEY`, `ID_CARD_CRYPTO_RETIRED_KEYS`, `ID_CARD_CRYPTO_RETIRED_INDEX_KEYS`, which differ among themselves too; only `LISTING_REPORT_HASH_KEY` may equal `ACQUISITION_HASH_KEY`, which it is anyway unless set | `<variable> (<property>) and <variable> (<property>) hold the same value` |
 | `dev` or `test` active together with `prod` | `the profile prod never runs together with dev or test` |
+
+In every profile it stops on the settings of the page signal (section 17; not measured on the bootJar). These messages hold
+no value either:
+
+| Mistake | Message |
+|---|---|
+| One or two of `LISTING_PAGE_SIGNAL_WEB_URL`, `LISTING_PAGE_SIGNAL_KEY_ID` and `LISTING_PAGE_SIGNAL_PRIVATE_KEY` empty | `The page signal needs its three settings or none; not set: ...` |
+| An address with a path, even `/`, or `http` to another host than this machine or a name without a dot | `LISTING_PAGE_SIGNAL_WEB_URL (...) must be an origin ...`, `... must use https ...` |
+| A key id with another character than `a-z`, `0-9` and `-`, or over 40 of them | `LISTING_PAGE_SIGNAL_KEY_ID (...) must be ...` |
+| A key that is no Ed25519 private key as section 17 makes it, the public half included | `LISTING_PAGE_SIGNAL_PRIVATE_KEY (...) must be an Ed25519 private key, PKCS#8 DER in base64` |
 
 Of two variables with one value, change the one that comes first here:
 
 1. `JWT_SECRET` or `AUTH_OTP_HASH_KEY`: nothing stored needs the old value. The same holds for a service key,
    which is changed in the web app too, and for `MAIL_PASSWORD`, which is changed at the mail provider first. When
    `LISTING_READ_SERVICE_KEY` takes the value of `LISTING_READ_SERVICE_KEY_NEXT`, empty the latter.
+   `LISTING_PAGE_SIGNAL_PRIVATE_KEY` is changed as section 17 says, the web app first.
 2. The database password: in the database first (`\password <user>` in `psql`, so that it is in no command line), then in
    `DB_PASSWORD` and `POSTGRES_PASSWORD`. The container reads the latter only for an empty volume.
 3. `LISTING_REPORT_HASH_KEY` alone, or `ACQUISITION_HASH_KEY` together with a report key that holds the same value. Keep the
@@ -1419,7 +1444,8 @@ The owner signs in again; then `SUPER_ADMIN` grants `ADMIN` through the API. Nev
 ## 11. Outbox: dead rows (ADR-014 decision 8)
 
 A row of `outbox_events` goes `DEAD` when a consumer with the default policy failed its 10th attempt (about 16 hours), or
-when its consumer is not in the running API's subscription list after it was due for 5 minutes (`NO_CONSUMER`). The API
+when its consumer is not in the running API's subscription list after it was due for 24 hours (`NO_CONSUMER`; 5 minutes in
+releases before E07-S4). Until then such a row raises `OUTBOX_QUEUE_STALE` once it was due for 5 minutes. The API
 logs `OUTBOX_DEAD` once per row, and `OUTBOX_DEAD_ROWS dead=<n>` in every status run (5 minutes) while one exists; the
 `OUTBOX_STATUS` line counts them. Nothing retries a `DEAD` row by itself.
 
@@ -1433,7 +1459,32 @@ logs `OUTBOX_DEAD` once per row, and `OUTBOX_DEAD_ROWS dead=<n>` in every status
 
 Consumers are idempotent and read the current state (ADR-014 decision 6), so a requeued row delivered twice does no harm.
 `OUTBOX_REMOVAL_FAILED` is no dead row: a removal consumer retries every 5 minutes without limit, and the line asks for the
-cause to be fixed while it retries.
+cause to be fixed while it retries. `listing-page` is such a consumer: it tells the web app to drop the stored pages of a
+listing that changed, so while one of its rows fails, a page of a hidden listing may still be readable.
+
+**After a rollback below E07-S4 and the release after it.** The older code does not know `listing-page` and buries its rows
+after 5 minutes. Once the newer code runs again:
+
+1. `scripts/ops/outbox-dead-list.sql`: look for `listing-page`. The check query of section D does not count these rows.
+2. Requeue them (step 3 above, `-v consumer=listing-page`), then run the all-pages script of section 17: the older code told
+   the web app of no change it made itself.
+3. List again: no row of `listing-page` is left.
+
+**A page signal that keeps failing** (listing-detail E07-S4 spec E07S4-D16), in this order:
+
+1. List what failed and is still tried, of every consumer; ids, type, consumer, attempts, error code and times only:
+   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/ops/outbox-retrying-list.sql`
+2. Read the log around the lines of that row (by `rowId`). `LISTING_PAGE_REVALIDATION_FAILED status=<n>`: the web app did not
+   take the signal. 401 means that it refused it: another key or key id on the two sides, or clocks more than 5 minutes
+   apart. 0 means that no answer came, any other number that something else answers at that address.
+   `LISTING_PAGE_STILL_SHOWN status=<n>`: it took the signal, and the page of a hidden listing still answers `<n>` and not
+   404; 403 or 429 can be a web host that refuses the API's request. Neither line: the listing could not be read.
+3. Fix that cause. The next try, at most 5 minutes later, ends the row by itself.
+4. Only when the row itself is wrong (written by hand, or by a release whose event has another shape) no try can succeed.
+   Run the all-pages script and check it (section 17); then nothing depends on the wrong row any more, and it can go:
+   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v row_id=<id> -f scripts/ops/listing-page-end-row.sql`
+   It takes a row of `listing-page` that failed and is still tried, and refuses every other id. When the API holds the row at
+   that moment, it logs one `OUTBOX_LEASE_LOST`.
 
 ## 12. The API image (SV-218)
 
@@ -1678,3 +1729,73 @@ together with `app.survey.checklist.saves-in-progress` it stays at half of it. P
 and the starts of photo uploads have a limit of their own, `app.survey.media.starts-in-progress`, and answer 503
 `MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Neither limit
 writes a line to the log.
+
+## 17. Stored listing pages: the emergency refresh
+
+The web app stores the page of a listing for up to 60 minutes. When a listing changes, the API tells it to drop that page
+(the page signal, listing-detail E07-S4): an outbox row of the consumer `listing-page`, delivered within seconds, tried every 5
+minutes until it succeeds (section 11).
+
+**When to run it.** At once after an urgent unpublish of a listing whose page must not be read for another minute, without
+waiting for an alert or for the 60 minutes. For all pages: after the page signal was turned on or a rollback went forward
+again (section 11), after the public read went off, or on again with the same web build (section D).
+
+**One listing.** Its page and the sitemap are dropped, and the API asks for the page of a hidden listing and expects 404. The
+code is read in lower case too:
+
+`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v code=<TD-XXXX-XXXX> -f scripts/ops/listing-page-refresh-one.sql`
+
+**All of them.** Every listing page and the sitemap; no page is asked for:
+
+`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/ops/listing-page-refresh-all.sql`
+
+Each prints the id of the row it wrote, a negative number.
+
+**Check.** One listing: open its address in the web app, or `curl -s -o /dev/null -w '%{http_code}\n' "<its address>"`, which
+answers 404 for a hidden one. All: the row is `DONE`, a few seconds later:
+
+`psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT status, attempts, last_error_code FROM outbox_events WHERE id = <row id>;"`
+
+`DONE` proves nothing while the page signal is off: the row is then done without a call. The API's log says
+`LISTING_PAGE_SIGNAL_OFF` at its start when that is so and the public read is on.
+
+**When it does not work,** or the web app or the key is the problem: build and deploy the web app again. It starts without a
+stored page. Then find the cause (section 11, "A page signal that keeps failing").
+
+**The settings.** Three variables of the API, all set or all empty; empty turns the signal off:
+
+| Variable | Value |
+|---|---|
+| `LISTING_PAGE_SIGNAL_WEB_URL` | the web app's address as the API reaches it: `https://`, the host and at most a port, without a `/` at the end; `http` only to this machine or to a container by a name without a dot |
+| `LISTING_PAGE_SIGNAL_KEY_ID` | the name of the key pair, 1 to 40 of `a-z`, `0-9` and `-`; a new pair gets a new one |
+| `LISTING_PAGE_SIGNAL_PRIVATE_KEY` | the private half. **Secret**: in the secret store of the API only, never in the web app, a ticket or a chat |
+
+**Make a key pair** (*not run*: written from the documents of openssl), on the machine that fills the secret store, in an empty
+folder. Only the public half is printed:
+
+```bash
+umask 077
+openssl genpkey -algorithm ed25519 -out page-signal.pem
+openssl pkcs8 -topk8 -nocrypt -in page-signal.pem -outform DER -out page-signal.der
+openssl base64 -A -in page-signal.der -out page-signal.txt   # the value of LISTING_PAGE_SIGNAL_PRIVATE_KEY, not printed
+openssl pkey -in page-signal.pem -pubout -outform DER | openssl base64 -A; echo   # the public half, for the web app
+```
+
+Put the content of `page-signal.txt` into the secret store without showing it, then delete the three files (`shred -u`).
+Each environment has a pair of its own.
+
+**Turn it on,** once the releases of the API and of the web app that hold E07-S4 both run, in this order. The other way round
+every signal fails and alerts until the web app knows the key:
+
+1. The web app gets the public half: `LISTING_PAGE_SIGNAL_KEY_ID` and `LISTING_PAGE_SIGNAL_PUBLIC_KEY`.
+2. The API gets the three variables; restart it.
+3. The all-pages script: changes made while the signal was off told the web app nothing.
+
+**Change the key,** as a routine or because it may be known to somebody else:
+
+1. Make a new pair with a new name. The web app gets it as `LISTING_PAGE_SIGNAL_KEY_ID_NEXT` and
+   `LISTING_PAGE_SIGNAL_PUBLIC_KEY_NEXT`, beside the old pair; both are accepted.
+2. The API gets the new name and the new private half; restart it. Check it with the all-pages script.
+3. In the web app, move the new pair to `LISTING_PAGE_SIGNAL_KEY_ID` and `LISTING_PAGE_SIGNAL_PUBLIC_KEY` and empty the two
+   `_NEXT` variables. Only now the old key is refused; when it may be known to somebody else, do this step at once. With it
+   somebody can make the web app build pages again, and nothing more.
