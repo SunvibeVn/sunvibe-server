@@ -102,7 +102,9 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 	}
 
 	@BeforeEach
-	void openUploads() {
+	void openUploads() throws InterruptedException {
+		// a completion accepts a confirmed availability on its own day only, so no test runs over midnight in Vietnam
+		VietnamDay.waitForRoom();
 		MediaIntakeFixture.open(jdbc);
 		switches.submission(true);
 	}
@@ -332,14 +334,10 @@ abstract class IntakeApiTestBase extends MediaApiTestBase {
 		return api.put(sale, base(leadId) + "/availability", body);
 	}
 
-	/**
-	 * Every space confirmed in this state today; the answer must be 200. A completion accepts the confirmation on its own
-	 * day only, so the day has room left for it ({@link VietnamDay}).
-	 */
+	/** Every space confirmed in this state today; the answer must be 200. */
 	void available(String leadId, List<String> spaceIds, String state) throws Exception {
-		LocalDate contactedOn = VietnamDay.withRoomLeft();
 		SurveyApiTestSupport.ok(availability(leadId, spaceIds.stream()
-				.map(id -> availabilityItem(id, state, contactedOn, "Owner said so on the phone")).toList()));
+				.map(id -> availabilityItem(id, state, today(), "Owner said so on the phone")).toList()));
 	}
 
 	Result preview(TestUser caller, String leadId) throws Exception {
