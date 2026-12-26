@@ -1,12 +1,10 @@
 package vn.sunvibe.survey.core.application.shared.checklist;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
+import vn.sunvibe.survey.core.testsupport.CapturedLog;
 
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -16,12 +14,10 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** SV-444: sixty group saves at once and one more each second, and four in progress at the same time, per user. */
-@ExtendWith(OutputCaptureExtension.class)
 class ChecklistSaveLimiterTest {
 
     private static final String A = "01JSALEAAAAAAAAAAAAAAAAAAA";
@@ -180,20 +176,19 @@ class ChecklistSaveLimiterTest {
 
     /** SV-488: one line for operations, which tells the two limits apart and does not name the user. */
     @Test
-    void take_refused_leavesALineInTheLog(CapturedOutput output) {
-        List<ChecklistSaveLimiter.Lease> open = open(A, 4);
-        retryAfter(A);
-        open.forEach(ChecklistSaveLimiter.Lease::close);
-        takes(A, 56);
-        retryAfter(A);
+    void take_refused_leavesALineInTheLog() {
+        try (CapturedLog log = new CapturedLog(ChecklistSaveLimiter.class)) {
+            List<ChecklistSaveLimiter.Lease> open = open(A, 4);
+            retryAfter(A);
+            open.forEach(ChecklistSaveLimiter.Lease::close);
+            takes(A, 56);
+            retryAfter(A);
 
-        List<String> lines = output.getOut().lines().filter(line -> line.contains("WARN")).toList();
-        assertEquals(2, lines.size(), lines.toString());
-        assertTrue(lines.get(0).contains("A checklist save was refused: its user has 4 in progress, the most allowed"
-                + " (correlationId="), lines.toString());
-        assertTrue(lines.get(1).contains("A checklist save was refused: its user has none left of 60 a minute"
-                + " (correlationId="), lines.toString());
-        assertFalse(output.getAll().contains(A));
+            assertEquals(List.of("WARN A checklist save was refused: its user has 4 in progress, the most allowed"
+                            + " (correlationId=null)",
+                    "WARN A checklist save was refused: its user has none left of 60 a minute (correlationId=null)"),
+                    log.lines());
+        }
     }
 
     private ChecklistSaveLimiter limiter(int perMinute) {

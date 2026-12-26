@@ -3,16 +3,16 @@ package vn.sunvibe.survey.core.application.shared.media;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 import vn.sunvibe.survey.core.application.exception.media.MediaServerBusyException;
+import vn.sunvibe.survey.core.application.shared.common.SurveyCommandLimiter;
+import vn.sunvibe.survey.core.testsupport.CapturedLog;
 
 /** The limit of the photo starts one user has in progress (SV-473). */
-@ExtendWith(OutputCaptureExtension.class)
 class MediaStartLimiterTest {
 
     private final MediaStartLimiter limiter = new MediaStartLimiter(new MediaInstanceSettings("one", 3, 16, 2));
@@ -43,12 +43,14 @@ class MediaStartLimiterTest {
 
     /** SV-488: the line names what was refused, so that it is not taken for a command. */
     @Test
-    void run_refused_leavesALineInTheLog(CapturedOutput output) {
-        limiter.run("a", () -> limiter.run("a", () -> assertThrows(MediaServerBusyException.class,
-                () -> limiter.run("a", () -> 1))));
+    void run_refused_leavesALineInTheLog() {
+        try (CapturedLog log = new CapturedLog(SurveyCommandLimiter.class)) {
+            limiter.run("a", () -> limiter.run("a", () -> assertThrows(MediaServerBusyException.class,
+                    () -> limiter.run("a", () -> 1))));
 
-        assertEquals(1, output.getOut().lines().filter(line -> line.contains("WARN") && line.contains("A photo upload start"
-                + " was refused: its user has 2 in progress, the most allowed (correlationId=")).count(), output.getOut());
+            assertEquals(List.of("WARN A photo upload start was refused: its user has 2 in progress, the most allowed"
+                    + " (correlationId=null)"), log.lines());
+        }
     }
 
     @ParameterizedTest

@@ -1,26 +1,21 @@
 package vn.sunvibe.survey.core.application.shared.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.boot.test.system.CapturedOutput;
-import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import vn.sunvibe.survey.core.application.exception.common.SurveyCommandLimitException;
+import vn.sunvibe.survey.core.testsupport.CapturedLog;
 
 /** SV-473: a user has two commands in progress at the same time here. */
-@ExtendWith(OutputCaptureExtension.class)
 class SurveyCommandLimiterTest {
 
     private static final String A = "01JSALEAAAAAAAAAAAAAAAAAAA";
@@ -60,14 +55,14 @@ class SurveyCommandLimiterTest {
 
     /** SV-488: one line for operations, without the user. */
     @Test
-    void run_refused_leavesALineInTheLog(CapturedOutput output) {
-        inside(A, () -> inside(A, () -> assertThrows(SurveyCommandLimitException.class, () -> limiter.run(A, () -> 1))));
+    void run_refused_leavesALineInTheLog() {
+        try (CapturedLog log = new CapturedLog(SurveyCommandLimiter.class)) {
+            inside(A, () -> inside(A, () -> assertThrows(SurveyCommandLimitException.class,
+                    () -> limiter.run(A, () -> 1))));
 
-        List<String> lines = output.getOut().lines().filter(line -> line.contains("WARN")).toList();
-        assertEquals(1, lines.size(), lines.toString());
-        assertTrue(lines.getFirst().contains("A survey command was refused: its user has 2 in progress, the most allowed"
-                + " (correlationId="), lines.toString());
-        assertFalse(output.getAll().contains(A));
+            assertEquals(List.of("WARN A survey command was refused: its user has 2 in progress, the most allowed"
+                    + " (correlationId=null)"), log.lines());
+        }
     }
 
     /** More than half of the connections of an instance would be no limit (SV-488). */
