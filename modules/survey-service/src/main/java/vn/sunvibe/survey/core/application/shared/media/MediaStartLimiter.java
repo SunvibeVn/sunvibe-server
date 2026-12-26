@@ -19,7 +19,8 @@ public class MediaStartLimiter {
     private final SurveyCommandLimiter starts;
 
     public MediaStartLimiter(MediaInstanceSettings instance) {
-        this.starts = new SurveyCommandLimiter(new SurveyCommandSettings(instance.startsPerUser()));
+        this.starts = new SurveyCommandLimiter("photo upload start",
+                new SurveyCommandSettings(instance.startsPerUser()));
     }
 
     /**

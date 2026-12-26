@@ -1,7 +1,10 @@
 package vn.sunvibe.survey.core.application.shared.checklist;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import vn.sunvibe.shared.logging.CorrelationId;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 
 import java.util.Map;
@@ -21,9 +24,11 @@ import java.util.function.LongSupplier;
 @Component
 public class ChecklistSaveLimiter {
 
+    private static final Logger log = LoggerFactory.getLogger(ChecklistSaveLimiter.class);
     /** A save in progress mostly ends within seconds; each of its waits for a lock has a limit. */
     private static final long RETRY_AFTER_ONE_IN_PROGRESS_SECONDS = 2;
 
+    private final int perMinute;
     private final long nanosPerSave;
     private final long nanosOfAFullBucket;
     private final int mostInProgress;
@@ -41,6 +46,7 @@ public class ChecklistSaveLimiter {
 
     /** With a clock of the caller; it counts like {@link System#nanoTime()}, so only differences mean something. */
     public ChecklistSaveLimiter(ChecklistSaveSettings settings, LongSupplier nanoTime) {
+        this.perMinute = settings.perMinute();
         this.nanosPerSave = TimeUnit.MINUTES.toNanos(1) / settings.perMinute();
         this.nanosOfAFullBucket = nanosPerSave * settings.perMinute();
         this.mostInProgress = settings.inProgress();
@@ -54,12 +60,14 @@ public class ChecklistSaveLimiter {
      */
     public Lease take(String userId) {
         long[] retryAfterSeconds = {0};
+        boolean[] noneLeft = {false};
         perUser.compute(userId, (key, saves) -> {
             long now = nanoTime.getAsLong();
             long used = saves == null ? 0 : Math.max(0, saves.fullAt() - now);
             int inProgress = saves == null ? 0 : saves.inProgress();
             long missing = used + nanosPerSave - nanosOfAFullBucket;
             if (missing > 0) {
+                noneLeft[0] = true;
                 retryAfterSeconds[0] = Math.ceilDiv(missing, TimeUnit.SECONDS.toNanos(1));
                 return saves;
             }
@@ -70,6 +78,13 @@ public class ChecklistSaveLimiter {
             return new Saves(now + used + nanosPerSave, inProgress + 1);
         });
         if (retryAfterSeconds[0] > 0) {
+            if (noneLeft[0]) {
+                log.warn("A checklist save was refused: its user has none left of {} a minute (correlationId={})", perMinute,
+                        CorrelationId.current());
+            } else {
+                log.warn("A checklist save was refused: its user has {} in progress, the most allowed (correlationId={})",
+                        mostInProgress, CorrelationId.current());
+            }
             throw new ChecklistRateLimitedException(retryAfterSeconds[0]);
         }
         return new Lease(userId);

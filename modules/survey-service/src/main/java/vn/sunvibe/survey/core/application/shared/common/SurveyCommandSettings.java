@@ -3,9 +3,15 @@ package vn.sunvibe.survey.core.application.shared.common;
 /** How many of the commands that one user presses may be in progress at the same time on this instance (SV-473). */
 public record SurveyCommandSettings(int inProgress) {
 
+    /**
+     * The most that any of the limits of one user may be set to (SV-488): half of the 20 connections of an instance
+     * ({@code spring.datasource.hikari.maximum-pool-size}), as a larger one would leave too few to the others.
+     */
+    public static final int MOST_IN_PROGRESS = 10;
+
     public SurveyCommandSettings {
-        if (inProgress < 1) {
-            throw new IllegalArgumentException("app.survey.command.in-progress is at least 1.");
+        if (inProgress < 1 || inProgress > MOST_IN_PROGRESS) {
+            throw new IllegalArgumentException("app.survey.command.in-progress is 1 to " + MOST_IN_PROGRESS + ".");
         }
     }
 }

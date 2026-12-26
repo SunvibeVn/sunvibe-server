@@ -1742,5 +1742,9 @@ A person has at most `app.survey.command.in-progress` of the survey commands in 
 one answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
 together with `app.survey.checklist.saves-in-progress` it stays at half of it. Photo records
 and the starts of photo uploads have a limit of their own, `app.survey.media.starts-in-progress`, and answer 503
-`MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Neither limit
-writes a line to the log.
+`MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Each of these three
+settings is 1 to 10; with another number the application does not start and names the setting. A refusal leaves a WARN line
+without the person: `A survey command was refused: its user has 6 in progress, the most allowed (correlationId=...)`, the
+same for `A photo upload start` and `A checklist save`, and for the saves of a minute
+`A checklist save was refused: its user has none left of 60 a minute (correlationId=...)`. A few lines are a page that sends
+much at once; lines for many minutes are one client that does not stop.
