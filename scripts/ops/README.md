@@ -1730,7 +1730,8 @@ save answers 429 instead. The log has a WARN line for each, without a stack trac
 beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
 `A photo claim release was refused` after a photo upload means that the photo takes its file again only after the next sweep
-that finds it older than 15 minutes. `A listing photo claim release was refused` after the upload of a listing photo means
+that finds it older than 15 minutes, and that its received file may stay in the store until a sweep.
+`A listing photo claim release was refused` after the upload of a listing photo means
 that the photo takes its file again 15 minutes after that upload began. `A landlord log row was refused` follows a refusal
 that went out as usual; only its row in `inventory_access_logs` is missing.
 An urgent take-down of a listing waits for the whole of `app.command.bound` and is refused only when others hold that
@@ -1742,5 +1743,12 @@ A person has at most `app.survey.command.in-progress` of the survey commands in 
 one answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
 together with `app.survey.checklist.saves-in-progress` it stays at half of it. Photo records
 and the starts of photo uploads have a limit of their own, `app.survey.media.starts-in-progress`, and answer 503
-`MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Neither limit
+`MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Each of these three
+settings is 1 to 10; with another number the application does not start and names the setting. It checks each number alone,
+not their sum and not the size of the pool: keep the sum as above when one of them changes.
+`A survey command was refused: its user has 6 in progress, the most allowed (correlationId=...)` in the log is such a limit;
+the same for `A photo upload start` and `A checklist save`, and for the saves of a minute
+`A checklist save was refused: its user has none left of 60 a minute (correlationId=...)`. It does not name the person. A few
+lines are a page that sends much at once; lines for many minutes mean that one or more clients do not stop. A refused
+upload body leaves no line; every refusal by one of the three settings, or by the saves of a minute,
 writes a line to the log.
