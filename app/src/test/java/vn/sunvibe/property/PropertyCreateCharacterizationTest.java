@@ -640,7 +640,7 @@ class PropertyCreateCharacterizationTest {
 	void create_numberOutOfItsBounds_returns400OnThatField() throws Exception {
 		for (String price : List.of("monthlyPrice", "depositPrice")) {
 			for (String value : List.of("1000000000000000", "5000000.5", "5000000.0", "1E+50000000",
-					"1E-50000000")) {
+					"1E+2147483647", "1E-50000000")) {
 				assertRefusedOn(price, price, new BigDecimal(value));
 			}
 		}
