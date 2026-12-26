@@ -263,6 +263,23 @@ class ListingLayerArchTest {
 						.check(all));
 	}
 
+	/**
+	 * listing-detail E07-S4 spec E07S4-D7: outside a put live, a resume and a reinstatement, only the freshness record and
+	 * the listing job move the time of a publication's last public change.
+	 */
+	@Test
+	void markPublicChanged_calledOnlyByTheFreshnessCommandAndTheJob() {
+		String repository = ROOT + ".domain.repository.ListingDomainRepository";
+
+		noClasses().that()
+				.doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingCommandService")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingEvaluationService")
+				.should().callMethodWhere(DescribedPredicate.describe("a call of the last public change's mark",
+						(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
+								&& call.getName().equals("markPublicChanged")))
+				.check(mainClassesOfTheApp());
+	}
+
 	private static JavaClasses mainClassesOfTheApp() {
 		return new ClassFileImporter()
 				.withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)

@@ -139,7 +139,7 @@ class ListingConfirmationPutLiveTest {
     }
 
     @Test
-    void record_validNothingWaiting_fourCalls() {
+    void record_validNothingWaiting_fiveCalls() {
         world(ListingState.PUBLISHED, live(1));
 
         FreshnessRecordResult result = service().recordFreshness(valid(VERSION), SALE_VIEWER);
@@ -147,10 +147,24 @@ class ListingConfirmationPutLiveTest {
         assertAll(
                 () -> assertEquals(new FreshnessRecordResult(LISTING, VERSION + 1, true), result),
                 () -> assertEquals(List.of("findRow " + LISTING, "findFreshnessSummary " + LISTING,
-                        "findApprovedRevisionNo " + LISTING, "recordFreshness " + LISTING), listings.calls()),
+                        "findApprovedRevisionNo " + LISTING, "recordFreshness " + LISTING,
+                        "markPublicChanged " + LISTING), listings.calls()),
                 () -> assertEquals(List.of("standings [" + AGREEMENT + "]"), rights.calls()),
                 () -> assertEquals(List.of(), units.calls()),
                 () -> assertEquals(nowAndAtDeadline(), events.events()));
+    }
+
+    /** listing-detail E07-S4 spec E07S4-D7: the new publication row carries the record's time already. */
+    @Test
+    void record_validPutsLive_notMarkedAgain() {
+        world(ListingState.PUBLISHED, live(1), approved(2));
+
+        service().recordFreshness(valid(VERSION), SALE_VIEWER);
+
+        assertAll(
+                () -> assertTrue(listings.calls().contains("recordFreshnessWithPutLive " + LISTING)),
+                () -> assertEquals(List.of(), listings.calls().stream()
+                        .filter(call -> call.startsWith("markPublicChanged")).toList()));
     }
 
     @Test

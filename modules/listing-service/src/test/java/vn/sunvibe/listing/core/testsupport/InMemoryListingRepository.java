@@ -78,6 +78,7 @@ public class InMemoryListingRepository implements ListingDomainRepository {
     private final List<ReviewCandidate> reviewCandidates = new ArrayList<>();
     private final Map<String, ListingPublication> publications = new HashMap<>();
     private final Map<String, PublicFingerprint> fingerprints = new HashMap<>();
+    private final List<Instant> markedTimes = new ArrayList<>();
     private final List<Map.Entry<String, Instant>> claims = new ArrayList<>();
     private final Map<String, OpenStops> openStops = new HashMap<>();
     private final List<StopChange> stopWrites = new ArrayList<>();
@@ -984,6 +985,18 @@ public class InMemoryListingRepository implements ListingDomainRepository {
         }
         fingerprints.put(listingId, next);
         return true;
+    }
+
+    /** The call and its time are recorded (E07S4-D7); the forward-only column itself is the adapter's. */
+    @Override
+    public void markPublicChanged(String listingId, Instant at) {
+        calls.add("markPublicChanged " + listingId);
+        markedTimes.add(at);
+    }
+
+    /** The time of every {@link #markPublicChanged} call, in call order. */
+    public List<Instant> markedTimes() {
+        return List.copyOf(markedTimes);
     }
 
     @Override

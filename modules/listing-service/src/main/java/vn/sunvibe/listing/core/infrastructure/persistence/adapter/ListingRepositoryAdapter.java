@@ -129,6 +129,12 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
     /** E06S7-D3: the listing's publication row deleted, its fee rows by the cascade; the row version it held, if any. */
     private static final String DELETE_PUBLICATION =
             "DELETE FROM listing_publications WHERE listing_id = ?1 RETURNING row_version";
+    /**
+     * listing-detail E07-S4 spec E07S4-D7: the last public change moved forward only, an empty one counted from the put
+     * live; no other column, the row version neither.
+     */
+    private static final String MARK_PUBLIC_CHANGED = "UPDATE listing_publications SET public_changed_at = :at"
+            + " WHERE listing_id = :id AND COALESCE(public_changed_at, went_live_at) < :at";
     /** listing-publish E06-S7c spec E06S7c-D2 step 2: the listing job's first page, on the publication primary key. */
     private static final String FIRST_PAGE =
             "SELECT listing_id FROM listing_publications ORDER BY listing_id LIMIT :limit";
@@ -1068,6 +1074,15 @@ public class ListingRepositoryAdapter implements ListingDomainRepository {
                 .setParameter("visitedOn", next.visitedOnOrNull())
                 .setParameter("at", evaluatedAt)
                 .executeUpdate() == 1;
+    }
+
+    /** listing-detail E07-S4 spec E07S4-D7: one guarded statement on the primary key; no row written is no error. */
+    @Override
+    public void markPublicChanged(String listingId, Instant at) {
+        entityManager.createNativeQuery(MARK_PUBLIC_CHANGED)
+                .setParameter("at", at)
+                .setParameter("id", listingId)
+                .executeUpdate();
     }
 
     /** E06S7c-D6: one statement on the primary key, none for an empty set. */

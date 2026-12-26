@@ -179,8 +179,8 @@ public interface ListingDomainRepository {
      * The publication row of that code with its fee rows in fee number order (listing-publish E06-S7 spec E06S7-D5 step
      * (1)); empty for a code no row holds. Two statements. {@link #update} and {@link #recordFreshnessWithPutLive}
      * replace a listing's row with each put live, resume and reinstatement (E06S7-D3), its time of the last public change
-     * then the time of that command (listing-detail E07-S4 spec E07S4-D7); nothing else writes its public data. That time
-     * is not part of the answer.
+     * then the time of that command (listing-detail E07-S4 spec E07S4-D7); nothing else writes its public data, except
+     * that time alone by {@link #markPublicChanged}. That time is not part of the answer.
      */
     Optional<ListingPublication> findPublication(String code);
 
@@ -228,6 +228,15 @@ public interface ListingDomainRepository {
      * {@code ListingEvaluationService}.
      */
     boolean saveFingerprint(String listingId, PublicFingerprint readOrNull, PublicFingerprint next, Instant evaluatedAt);
+
+    /**
+     * Moves the time of the listing's last public change to {@code at} (listing-detail E07-S4 spec E07S4-D7), forward
+     * only: an equal or an earlier time, and a listing without a publication row, change nothing and are no error; a row
+     * without that time counts from its put-live time. One statement; it moves no row version. Its two callers are the
+     * freshness record of {@code ListingCommandService} and {@code ListingEvaluationService}, which takes this row before
+     * the fingerprint, as an archive does.
+     */
+    void markPublicChanged(String listingId, Instant at);
 
     /**
      * Deletes the stored fingerprints of the listings given, so the next run of the listing job signals each once more
