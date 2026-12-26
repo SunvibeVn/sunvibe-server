@@ -104,8 +104,8 @@ public class PaperCheckService implements PaperCheckUseCase {
     }
 
     private Outcome acceptLocked(String leadId, IntakeActor actor, PaperCheckCommand command, CheckInput input, String basis) {
-        Instant now = IntakeCommandSupport.now();
-        Opened opened = open(leadId, actor, command.proofId(), now);
+        Opened opened = open(leadId, actor, command.proofId());
+        Instant now = opened.now();
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -168,8 +168,8 @@ public class PaperCheckService implements PaperCheckUseCase {
 
     /** The short guard list of spec 4.4: whatever became of the path, the gate or the row, wrong evidence can be refused. */
     private Outcome refuseLocked(String leadId, IntakeActor actor, PaperRefusalCommand command, String basis) {
-        Instant now = IntakeCommandSupport.now();
-        Opened opened = open(leadId, actor, command.proofId(), now);
+        Opened opened = open(leadId, actor, command.proofId());
+        Instant now = opened.now();
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -224,8 +224,8 @@ public class PaperCheckService implements PaperCheckUseCase {
 
     /** Only while nothing was built with it: a completed row, on whatever lead, names what it was completed with for good. */
     private Outcome cancelLocked(String leadId, IntakeActor actor, PaperCancellationCommand command, String basis) {
-        Instant now = IntakeCommandSupport.now();
-        Opened opened = open(leadId, actor, command.proofId(), now);
+        Opened opened = open(leadId, actor, command.proofId());
+        Instant now = opened.now();
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -255,16 +255,20 @@ public class PaperCheckService implements PaperCheckUseCase {
         return Outcome.done(assembler.block(evaluator.read(opened.state().lead(), now), actor, now));
     }
 
-    /** What the commands open with: a lead the caller sees, evidence on it, and whether they are independent of both. */
-    private Opened open(String leadId, IntakeActor actor, String proofId, Instant now) {
+    /**
+     * What the commands open with: a lead the caller sees, evidence on it, and whether they are independent of both. The time
+     * of the command is taken once the lead is held, so evidence ends no earlier than the work that went before.
+     */
+    private Opened open(String leadId, IntakeActor actor, String proofId) {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         IntakeState state = support.lockedState(lead, now);
         OwnerProof proof = proofs.findOnLead(leadId, proofId).orElseThrow(() -> refused(IntakeError.NOT_FOUND));
         boolean allowed = checkers.mayCheck(actor, lead, proof);
         if (allowed && !proof.isPaper()) {
             throw refused(IntakeError.OWNER_PATH_CLOSED);
         }
-        return new Opened(state, proof, allowed);
+        return new Opened(state, proof, allowed, now);
     }
 
     /** The evidence, then its landlord record; what a command decides on is read once both are held. */
@@ -319,7 +323,7 @@ public class PaperCheckService implements PaperCheckUseCase {
     }
 
     /** @param allowed false for a caller who had a part in the lead, the evidence or the contact */
-    private record Opened(IntakeState state, OwnerProof proof, boolean allowed) {
+    private record Opened(IntakeState state, OwnerProof proof, boolean allowed, Instant now) {
     }
 
     private record Held(OwnerProof proof, LandlordParty party) {

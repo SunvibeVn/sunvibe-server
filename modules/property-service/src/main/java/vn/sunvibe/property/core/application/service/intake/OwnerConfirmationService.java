@@ -115,8 +115,8 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     }
 
     private void confirmLocked(String userId, OwnerRequest bound) {
-        Instant now = IntakeCommandSupport.now();
         Locked locked = lock(bound);
+        Instant now = IntakeCommandSupport.now();
         OwnerRequest request = locked.request();
         InventoryIntake row = locked.row();
         OwnerStandingFacts standing = users.ownerStanding(userId);
@@ -168,8 +168,8 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     }
 
     private void withdrawLocked(String userId, OwnerRequest bound) {
-        Instant now = IntakeCommandSupport.now();
         Locked locked = lock(bound);
+        Instant now = IntakeCommandSupport.now();
         OwnerRequest request = locked.request();
         InventoryIntake row = locked.row();
         OwnerProof proof = liveProof(evaluator.read(locked.lead(), now), request)

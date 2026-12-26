@@ -115,8 +115,8 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
     }
 
     private Outcome recordLocked(String leadId, IntakeActor actor, Typed typed) {
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         ownerPaths.requireTakesEvidence(state);

@@ -110,8 +110,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
     }
 
     private Outcome completeLocked(String leadId, IntakeActor actor, Long expectedVersion, String previewHash) {
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         Optional<String> repeat = repeat(state, previewHash);

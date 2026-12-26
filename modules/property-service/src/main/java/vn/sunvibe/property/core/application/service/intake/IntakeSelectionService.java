@@ -56,8 +56,8 @@ public class IntakeSelectionService implements IntakeSelectionUseCase {
     }
 
     private IntakeBlockView selectLocked(String leadId, IntakeActor actor, List<String> spaceIds, Long expectedVersion) {
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         if (state.effectiveOrNull() == IntakeStatus.COMPLETED) {
