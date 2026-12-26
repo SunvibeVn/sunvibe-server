@@ -7,7 +7,7 @@ import vn.sunvibe.auth.core.application.usecase.role.OwnerAccountUseCase;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerLookup;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerNoticeKind;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerStanding;
-import vn.sunvibe.auth.core.application.usecase.user.PasswordReauthenticationUseCase;
+import vn.sunvibe.auth.core.application.usecase.user.CommandPasswordCheckUseCase;
 import vn.sunvibe.auth.core.application.usecase.user.ReauthenticationResult;
 import vn.sunvibe.property.core.application.shared.external.user.OwnerAccountFacts;
 import vn.sunvibe.property.core.application.shared.external.user.OwnerNotice;
@@ -25,7 +25,7 @@ import vn.sunvibe.property.core.application.shared.external.user.UserDirectoryPo
 public class AuthUserDirectoryAdapter implements UserDirectoryPort {
 
     private final OwnerAccountUseCase ownerAccountUseCase;
-    private final PasswordReauthenticationUseCase passwordReauthentication;
+    private final CommandPasswordCheckUseCase passwordCheck;
 
     @Override
     public boolean isEligibleOwner(String userId) {
@@ -62,7 +62,7 @@ public class AuthUserDirectoryAdapter implements UserDirectoryPort {
 
     @Override
     public PasswordCheck checkPassword(String userId, String password) {
-        ReauthenticationResult result = passwordReauthentication.check(userId, password);
+        ReauthenticationResult result = passwordCheck.checkForCommand(userId, password);
         return new PasswordCheck(PasswordCheck.Outcome.valueOf(result.outcome().name()), result.lockedFor());
     }
 }

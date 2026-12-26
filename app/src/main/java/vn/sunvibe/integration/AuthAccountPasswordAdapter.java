@@ -2,7 +2,7 @@ package vn.sunvibe.integration;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import vn.sunvibe.auth.core.application.usecase.user.PasswordReauthenticationUseCase;
+import vn.sunvibe.auth.core.application.usecase.user.CommandPasswordCheckUseCase;
 import vn.sunvibe.brokerage.core.application.shared.external.account.AccountPasswordPort;
 import vn.sunvibe.brokerage.core.application.shared.external.account.PasswordCheck;
 
@@ -15,10 +15,11 @@ import vn.sunvibe.brokerage.core.application.shared.external.account.PasswordChe
 @RequiredArgsConstructor
 public class AuthAccountPasswordAdapter implements AccountPasswordPort {
 
-    private final PasswordReauthenticationUseCase reauthentication;
+    private final CommandPasswordCheckUseCase passwordCheck;
 
     @Override
     public PasswordCheck check(String userId, String password) {
-        return new PasswordCheck(PasswordCheck.Outcome.valueOf(reauthentication.check(userId, password).outcome().name()));
+        return new PasswordCheck(
+                PasswordCheck.Outcome.valueOf(passwordCheck.checkForCommand(userId, password).outcome().name()));
     }
 }

@@ -1,5 +1,6 @@
 package vn.sunvibe.auth.core.testsupport;
 
+import org.springframework.dao.CannotAcquireLockException;
 import vn.sunvibe.auth.core.domain.exception.user.UserNotFoundException;
 import vn.sunvibe.auth.core.domain.model.user.aggregate.AppUser;
 import vn.sunvibe.auth.core.domain.model.user.vo.IdCardNumber;
@@ -33,6 +34,8 @@ public class InMemoryUserRepository implements UserDomainRepository, UserLoginAt
     public int saveCount;
     /** The order of lock and token calls, shared with the token fakes of a test. */
     public final List<String> calls = new java.util.ArrayList<>();
+    /** Another transaction holds the row for longer than {@link #lockAccount} waits. */
+    public boolean accountHeld;
     public int loginSuccessWrites;
     public int findFullNamesByIdsCalls;
 
@@ -138,7 +141,16 @@ public class InMemoryUserRepository implements UserDomainRepository, UserLoginAt
     }
 
     @Override
+    public void lockAccount(UserId userId) {
+        calls.add("lock-account");
+        if (accountHeld) {
+            throw new CannotAcquireLockException("another transaction holds the account");
+        }
+    }
+
+    @Override
     public int incrementReauthFailures(UserId userId) {
+        calls.add("count-wrong");
         AppUser user = findById(userId).orElseThrow();
         user.setReauthFailedAttempts(user.getReauthFailedAttempts() + 1);
         return user.getReauthFailedAttempts();
