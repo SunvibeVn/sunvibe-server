@@ -1,6 +1,7 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.mapper.manual;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static vn.sunvibe.shared.testsupport.StoredColumns.expected;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -21,6 +22,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
 import vn.sunvibe.acquisition.core.domain.model.lead.PhoneNumber;
 import vn.sunvibe.acquisition.core.domain.model.lead.PriceUnit;
 import vn.sunvibe.acquisition.core.domain.model.lead.RequestCode;
+import vn.sunvibe.shared.testsupport.StoredColumns;
 
 /**
  * A stored owner lead keeps every value in its own field through the row and back (cleanup spec A-5, SV-169): each
@@ -36,17 +38,7 @@ class OwnerLeadEntityMapperTest {
 
     @Test
     void load_everyFieldDistinct_survivesTheMapperRoundTrip() {
-        OwnerLead stored = OwnerLead.load(OwnerLeadId.of("lead-1"), RequestCode.of("SV-7K3M-Q9TX"),
-                OwnerLeadStatus.SURVEY_SCHEDULED, OwnerLeadIntent.LONG_TERM_RENT, OwnerLeadSource.REFERRAL,
-                "name-1", PhoneNumber.parse("0909123456"), "mail-1@example.com", "48", "province-1", "20194",
-                "ward-1", "address-1", "norm-1", GeoPoint.of(LATITUDE, LONGITUDE, false),
-                OwnerLeadPropertyType.VILLA,
-                Optional.of(AskingPrice.of(12_500_000L, AskingPrice.CURRENCY, PriceUnit.MONTH,
-                        OwnerLeadIntent.LONG_TERM_RENT)),
-                LocalDate.of(2026, 12, 1), "notes-1", "callback-1", ConsentRecordId.of("consent-1"),
-                "{\"snapshot\":1}", "assignee-1", at(1), OwnerLeadId.of("lead-2"), "close-1", at(2), at(3), 4L, 5);
-
-        OwnerLead back = mapper.toDomain(mapper.toEntity(stored));
+        OwnerLead back = mapper.toDomain(mapper.toEntity(stored()));
 
         assertEquals("lead-1", back.getId().getValue());
         assertEquals("SV-7K3M-Q9TX", back.getRequestCode().getValue());
@@ -80,6 +72,36 @@ class OwnerLeadEntityMapperTest {
         assertEquals(at(3), back.getUpdatedAt());
         assertEquals(4L, back.getVersion());
         assertEquals(5, back.getIntentCycle());
+    }
+
+    /** A round trip does not notice two columns that both ways swap (SV-280). */
+    @Test
+    void toEntity_everyFieldDistinct_writesEachColumnItsOwnValue() {
+        assertEquals(expected("id", "lead-1", "request_code", "SV-7K3M-Q9TX",
+                "status", OwnerLeadStatus.SURVEY_SCHEDULED, "intent", OwnerLeadIntent.LONG_TERM_RENT,
+                "source", OwnerLeadSource.REFERRAL, "contact_name", "name-1", "phone_normalized", "+84909123456",
+                "email", "mail-1@example.com", "province_code", "48", "province_name", "province-1",
+                "ward_code", "20194", "ward_name", "ward-1", "address_detail", "address-1", "address_key", "norm-1",
+                "latitude", LATITUDE, "longitude", LONGITUDE, "property_type", OwnerLeadPropertyType.VILLA,
+                "asking_price_amount", BigDecimal.valueOf(12_500_000L), "asking_price_unit", PriceUnit.MONTH,
+                "available_from", LocalDate.of(2026, 12, 1), "notes", "notes-1",
+                "preferred_callback_time", "callback-1", "consent_record_id", "consent-1",
+                "submission_snapshot", "{\"snapshot\":1}", "assigned_user_id", "assignee-1", "next_action_at", at(1),
+                "duplicate_of_lead_id", "lead-2", "close_reason", "close-1", "created_at", at(2), "updated_at", at(3),
+                "version", 4L, "intent_cycle", 5),
+                StoredColumns.of(mapper.toEntity(stored())));
+    }
+
+    private static OwnerLead stored() {
+        return OwnerLead.load(OwnerLeadId.of("lead-1"), RequestCode.of("SV-7K3M-Q9TX"),
+                OwnerLeadStatus.SURVEY_SCHEDULED, OwnerLeadIntent.LONG_TERM_RENT, OwnerLeadSource.REFERRAL,
+                "name-1", PhoneNumber.parse("0909123456"), "mail-1@example.com", "48", "province-1", "20194",
+                "ward-1", "address-1", "norm-1", GeoPoint.of(LATITUDE, LONGITUDE, false),
+                OwnerLeadPropertyType.VILLA,
+                Optional.of(AskingPrice.of(12_500_000L, AskingPrice.CURRENCY, PriceUnit.MONTH,
+                        OwnerLeadIntent.LONG_TERM_RENT)),
+                LocalDate.of(2026, 12, 1), "notes-1", "callback-1", ConsentRecordId.of("consent-1"),
+                "{\"snapshot\":1}", "assignee-1", at(1), OwnerLeadId.of("lead-2"), "close-1", at(2), at(3), 4L, 5);
     }
 
     private static Instant at(int minute) {

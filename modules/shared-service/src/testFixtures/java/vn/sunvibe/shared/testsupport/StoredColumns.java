@@ -1,4 +1,4 @@
-package vn.sunvibe.survey.core.testsupport;
+package vn.sunvibe.shared.testsupport;
 
 import java.lang.reflect.Field;
 import java.util.Map;
@@ -9,7 +9,8 @@ import jakarta.persistence.EmbeddedId;
 
 /**
  * What an entity writes, by the name of the column. A round trip through a mapper does not notice when the way out and
- * the way back swap the same two columns; the rows already stored would be read wrongly then (SV-280).
+ * the way back swap the same two columns; the rows already stored would be read wrongly then (SV-280). For the tests of
+ * the feature modules, which take it as the test fixtures of shared-service.
  */
 public final class StoredColumns {
 
