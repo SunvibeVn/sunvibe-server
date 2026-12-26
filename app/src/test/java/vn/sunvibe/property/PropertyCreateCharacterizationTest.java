@@ -554,7 +554,6 @@ class PropertyCreateCharacterizationTest {
 
 	@Test
 	void create_imageWithBlankUrl_returns400WithFieldErrorAndStoresNothing() throws Exception {
-		// images has no @Valid, so the nested @NotBlank imageUrl never runs; the domain PropertyImage rejects it
 		String code = uniqueCode();
 		Map<String, Object> body = validBody(code, landlordA.userId());
 		body.put("images", List.of(image("", true, 0)));
@@ -563,7 +562,7 @@ class PropertyCreateCharacterizationTest {
 
 		assertEquals(400, result.status(), result.rawBody());
 		assertEquals("Validation failed.", result.body().path("message").asString());
-		assertEquals(Map.of("images", "Image URL cannot be blank."), validationErrors(result.body()));
+		assertEquals(Map.of("images[0].imageUrl", "ImageUrl cannot be null"), validationErrors(result.body()));
 		assertEquals(0, countPropertiesWithCode(code));
 	}
 
@@ -612,19 +611,36 @@ class PropertyCreateCharacterizationTest {
 	@Test
 	void create_textLongerThanItsBound_returns400OnThatField() throws Exception {
 		Map<String, Integer> bounds = new LinkedHashMap<>(TEXT_BOUNDS);
-		bounds.put("propertyCode", 50);
 		bounds.put("propertyType", 50);
 		bounds.put("ownerId", 36);
 
 		for (Map.Entry<String, Integer> bound : bounds.entrySet()) {
 			assertRefusedOn(bound.getKey(), bound.getKey(), "x".repeat(bound.getValue() + 1));
 		}
+		// Well formed, so only its length is wrong
+		assertRefusedOn("propertyCode", "propertyCode", "WT-CRT-" + "0".repeat(44));
+	}
+
+	/** PostgreSQL stores no U+0000. */
+	@Test
+	void create_textWithNulCharacter_returns400OnThatField() throws Exception {
+		for (String field : List.of("title", "description", "street", "ward", "district", "city", "postalCode",
+				"ownerId")) {
+			assertRefusedOn(field, field, "A\u0000B");
+		}
+		for (String field : List.of("imageUrl", "imageKey", "caption")) {
+			Map<String, Object> image = image("https://cdn.example.test/a.jpg", true, 0);
+			image.put(field, "A\u0000B");
+
+			assertRefusedOn("images[0]." + field, "images", List.of(image));
+		}
 	}
 
 	@Test
 	void create_numberOutOfItsBounds_returns400OnThatField() throws Exception {
 		for (String price : List.of("monthlyPrice", "depositPrice")) {
-			for (String value : List.of("1000000000000000", "5000000.5")) {
+			for (String value : List.of("1000000000000000", "5000000.5", "5000000.0", "1E+50000000",
+					"1E-50000000")) {
 				assertRefusedOn(price, price, new BigDecimal(value));
 			}
 		}
