@@ -1,8 +1,11 @@
 package vn.sunvibe.survey.core.application.shared.checklist;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import vn.sunvibe.survey.core.application.exception.checklist.ChecklistRateLimitedException;
 
 import java.util.List;
@@ -13,10 +16,12 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** SV-444: sixty group saves at once and one more each second, and four in progress at the same time, per user. */
+@ExtendWith(OutputCaptureExtension.class)
 class ChecklistSaveLimiterTest {
 
     private static final String A = "01JSALEAAAAAAAAAAAAAAAAAAA";
@@ -152,7 +157,7 @@ class ChecklistSaveLimiterTest {
     void take_manyAtOnce_givesExactlyTheLimit() {
         AtomicInteger taken = new AtomicInteger();
 
-        limiter = new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 1_000), () -> nanos);
+        limiter = new ChecklistSaveLimiter(new ChecklistSaveSettings(60, 10), () -> nanos);
         IntStream.range(0, 2_000).parallel().forEach(i -> taken.addAndGet(takes(A, 1)));
 
         assertEquals(60, taken.get());
@@ -163,6 +168,32 @@ class ChecklistSaveLimiterTest {
         assertThrows(IllegalArgumentException.class, () -> new ChecklistSaveSettings(0, 1));
         assertThrows(IllegalArgumentException.class, () -> new ChecklistSaveSettings(1, 0));
         assertDoesNotThrow(() -> new ChecklistSaveSettings(1, 1));
+    }
+
+    /** More than half of the connections of an instance would be no limit (SV-488); a minute may have any number. */
+    @Test
+    void settings_moreThanTenInProgress_areRefused() {
+        assertEquals("app.survey.checklist.saves-in-progress is 1 to 10.", assertThrows(IllegalArgumentException.class,
+                () -> new ChecklistSaveSettings(60, 11)).getMessage());
+        assertDoesNotThrow(() -> new ChecklistSaveSettings(100_000, 10));
+    }
+
+    /** SV-488: one line for operations, which tells the two limits apart and does not name the user. */
+    @Test
+    void take_refused_leavesALineInTheLog(CapturedOutput output) {
+        List<ChecklistSaveLimiter.Lease> open = open(A, 4);
+        retryAfter(A);
+        open.forEach(ChecklistSaveLimiter.Lease::close);
+        takes(A, 56);
+        retryAfter(A);
+
+        List<String> lines = output.getOut().lines().filter(line -> line.contains("WARN")).toList();
+        assertEquals(2, lines.size(), lines.toString());
+        assertTrue(lines.get(0).contains("A checklist save was refused: its user has 4 in progress, the most allowed"
+                + " (correlationId="), lines.toString());
+        assertTrue(lines.get(1).contains("A checklist save was refused: its user has none left of 60 a minute"
+                + " (correlationId="), lines.toString());
+        assertFalse(output.getAll().contains(A));
     }
 
     private ChecklistSaveLimiter limiter(int perMinute) {

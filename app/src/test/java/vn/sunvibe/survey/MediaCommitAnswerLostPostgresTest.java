@@ -1,6 +1,7 @@
 package vn.sunvibe.survey;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -36,8 +37,8 @@ import vn.sunvibe.survey.MediaApiTestSupport.RawUpload;
 
 /**
  * SV-474: the commit of a photo upload fails for the server and nobody can say whether the database stored it, so the
- * received file stays: a photo that is stored still has it, and the sweep deletes the one that no photo names. Needs
- * Docker.
+ * received file stays with a photo that is stored. The claim that can be given back proves that this one is not, and its
+ * file goes at once (SV-488). Needs Docker.
  */
 @Import(MediaCommitAnswerLostPostgresTest.LostAnswers.class)
 class MediaCommitAnswerLostPostgresTest extends MediaApiTestBase {
@@ -106,7 +107,7 @@ class MediaCommitAnswerLostPostgresTest extends MediaApiTestBase {
 
 	/** The same failure for the server; this time nothing is stored, and the photo takes its file again at once. */
 	@Test
-	void commitNotStored_theFileIsLeftToTheSweep_andIsTakenAgain() throws Exception {
+	void commitNotStored_theFileOfTheAttemptGoes_andIsTakenAgain() throws Exception {
 		String photo = photo();
 		String attempt;
 		jdbc.execute("create function refuse_photo_commit() returns trigger language plpgsql as $$ begin"
@@ -122,7 +123,7 @@ class MediaCommitAnswerLostPostgresTest extends MediaApiTestBase {
 			jdbc.execute("drop function refuse_photo_commit()");
 		}
 
-		assertTrue(MediaApiTestSupport.objectExists(Bucket.QUARANTINE, attempt), "only the sweep knows that no photo names it");
+		assertFalse(MediaApiTestSupport.objectExists(Bucket.QUARANTINE, attempt), "no photo names it");
 		assertEquals("AWAITING_CONTENT", media.row(photo).get("status"));
 		assertNull(media.row(photo).get("receive_token"));
 		assertEquals(202, media.put(sale, photo, PHOTO).status());
