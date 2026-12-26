@@ -15,6 +15,7 @@ import vn.sunvibe.property.core.domain.policy.party.LandlordStandingPolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -50,6 +51,21 @@ class IntakeOwners {
         }
         return OwnerRef.ofProperty(propertyOrNull.ownerId(), propertyOrNull.ownerId() != null ? List.of()
                 : inventory.currentOwners(propertyOrNull.id(), IntakeCommandSupport.today(IntakeCommandSupport.now())));
+    }
+
+    /** {@link #ownerOf} of each of these properties, by property id; one whose owner is not known is absent. */
+    Map<String, OwnerRef> ownersOf(Collection<String> propertyIds) {
+        List<InventoryReadRepository.PropertyFacts> homes = inventory.properties(propertyIds);
+        Map<String, List<OwnerRef>> holders = inventory.currentOwnersOf(homes.stream().filter(home -> home.ownerId() == null)
+                .map(InventoryReadRepository.PropertyFacts::id).toList(), IntakeCommandSupport.today(IntakeCommandSupport.now()));
+        Map<String, OwnerRef> known = new HashMap<>();
+        for (InventoryReadRepository.PropertyFacts home : homes) {
+            OwnerRef owner = OwnerRef.ofProperty(home.ownerId(), holders.getOrDefault(home.id(), List.of()));
+            if (owner != null) {
+                known.put(home.id(), owner);
+            }
+        }
+        return known;
     }
 
     /** The owner of the home as its loaded ownership rows of today, of any relation, name it. */
