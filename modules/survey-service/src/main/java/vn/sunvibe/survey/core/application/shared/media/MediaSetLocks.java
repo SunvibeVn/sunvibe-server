@@ -53,7 +53,7 @@ public class MediaSetLocks {
         return origin == null ? Optional.empty() : Optional.of(new LockedSets(origin, List.copyOf(locked.values())));
     }
 
-    /** spec 4.6: a change of the photo bumps every set that shows it. */
+    /** survey-checklist submission spec 4.6: a change of the photo bumps every set that shows it. */
     public void bumpAll(LockedSets locked, Instant now) {
         for (MediaSet set : locked.all()) {
             set.bump(now);

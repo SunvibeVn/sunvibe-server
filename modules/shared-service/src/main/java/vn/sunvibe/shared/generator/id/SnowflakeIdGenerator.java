@@ -7,7 +7,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.Objects;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -37,6 +39,10 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
     private static final int LARGEST_NODE_ID = 31;
     private static final long DATA_CENTRE_ID = 1;
     private static final long WORTH_A_WARNING_MS = 100;
+    /** The 41 bits full: a time after it would set the sign bit. */
+    private static final long LARGEST_TIME = Long.MAX_VALUE >> TIME_SHIFT;
+    private static final long ONE_DAY_MS = 86_400_000;
+    private static final String RUNBOOK = "scripts/ops/README.md, \"An id far ahead of the clock\"";
 
     private final long origin;
     private final LongSupplier clock;
@@ -47,7 +53,7 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
     /** Spring Boot makes every {@code JdbcTemplate} wait for Flyway, so the tables are there to be read. */
     @Autowired
     public SnowflakeIdGenerator(@Value("${app.id-generator.node-id:1}") int nodeId, JdbcTemplate jdbcTemplate) {
-        this(nodeId, highestStoredId(jdbcTemplate), System::currentTimeMillis);
+        this(nodeId, highestStoredId(highestIds(jdbcTemplate), System.currentTimeMillis()), System::currentTimeMillis);
     }
 
     SnowflakeIdGenerator(int nodeId, long highestStoredId, LongSupplier clock) {
@@ -83,19 +89,48 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
         }
     }
 
-    /** The highest value of every {@code BIGINT} column {@code id}: Snowflakes, and smaller numbers the database counts. */
-    private static long highestStoredId(JdbcTemplate jdbcTemplate) {
-        return jdbcTemplate.queryForList("""
-                        select t.table_name from information_schema.tables t
-                        join information_schema.columns c
-                          on c.table_schema = t.table_schema and c.table_name = t.table_name
-                        where t.table_schema = current_schema and t.table_type = 'BASE TABLE'
-                          and lower(c.column_name) = 'id' and lower(c.data_type) = 'bigint'
-                        """, String.class).stream()
-                .map(table -> jdbcTemplate.queryForObject("select max(id) from \"" + table + "\"", Long.class))
-                .filter(Objects::nonNull)
-                .mapToLong(Long::longValue)
-                .max()
-                .orElse(0);
+    /**
+     * The id to go on after, from the highest one of each table (SV-501). One in the last day of what a {@code BIGINT}
+     * holds stops the start: ids that go on from it could become negative numbers, before every other one. One more than a
+     * day ahead of the clock is taken, and the log says so. Both name the tables and never a value of a row.
+     */
+    static long highestStoredId(Map<String, Long> highestIds, long clock) {
+        List<String> atTheEnd = tablesAfter(highestIds, LARGEST_TIME - ONE_DAY_MS);
+        if (!atTheEnd.isEmpty()) {
+            throw new IllegalStateException("ID_STORED_AT_THE_END the highest id of " + atTheEnd + " is too near the end of"
+                    + " BIGINT: new ids could become negative. Correct the row first, see " + RUNBOOK);
+        }
+        List<String> ahead = tablesAfter(highestIds, clock - EPOCH + ONE_DAY_MS);
+        if (!ahead.isEmpty()) {
+            log.warn("ID_STORED_AHEAD the highest id of {} is more than a day ahead of the clock; new ids of every table go"
+                    + " on from the highest one. See {}", ahead, RUNBOOK);
+        }
+        return highestIds.values().stream().mapToLong(Long::longValue).max().orElse(0);
+    }
+
+    private static List<String> tablesAfter(Map<String, Long> highestIds, long time) {
+        return highestIds.entrySet().stream().filter(highest -> highest.getValue() >> TIME_SHIFT > time)
+                .map(Map.Entry::getKey).sorted().toList();
+    }
+
+    /**
+     * The highest value of every {@code BIGINT} column {@code id}, by table; a table without a row is left out. They are
+     * Snowflakes, and smaller numbers the database counts.
+     */
+    private static Map<String, Long> highestIds(JdbcTemplate jdbcTemplate) {
+        Map<String, Long> highestIds = new HashMap<>();
+        for (String table : jdbcTemplate.queryForList("""
+                select t.table_name from information_schema.tables t
+                join information_schema.columns c
+                  on c.table_schema = t.table_schema and c.table_name = t.table_name
+                where t.table_schema = current_schema and t.table_type = 'BASE TABLE'
+                  and lower(c.column_name) = 'id' and lower(c.data_type) = 'bigint'
+                """, String.class)) {
+            Long highest = jdbcTemplate.queryForObject("select max(id) from \"" + table + "\"", Long.class);
+            if (highest != null) {
+                highestIds.put(table, highest);
+            }
+        }
+        return highestIds;
     }
 }

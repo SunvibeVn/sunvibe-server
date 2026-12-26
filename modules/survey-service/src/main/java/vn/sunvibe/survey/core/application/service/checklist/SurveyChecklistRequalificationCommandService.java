@@ -57,9 +57,9 @@ import java.util.List;
 @Service
 public class SurveyChecklistRequalificationCommandService implements SurveyChecklistRequalificationCommandUseCase {
 
-    /** spec A-6. */
+    /** property-create requalification spec A-6. */
     private static final int REASON_MAX = 2000;
-    /** spec A-6: the source and the scope. */
+    /** property-create requalification spec A-6: the source and the scope. */
     private static final int DETAIL_MAX = 500;
     private static final String CHECKLIST = "checklist";
     private static final String NOT_CURRENT_MESSAGE = "This revision is not the lead's current PASSED revision.";
@@ -117,8 +117,8 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
     }
 
     private Marked markInTransaction(SurveyViewer viewer, RequalifyCommand command, MarkBody body) {
-        // submission plan PD-8: the lead's lock, then the checklist's first load under its own, so the row read here is
-        // the one a concurrent mark, decision or hold left
+        // survey-checklist submission plan PD-8: the lead's lock, then the checklist's first load under its own, so the
+        // row read here is the one a concurrent mark, decision or hold left
         ReadContext locked = loader.lockForDecision(viewer, command.checklistId());
         SurveyChecklist checklist = locked.checklist();
         LeadFacts lead = locked.lead();
@@ -168,7 +168,7 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
         }
     }
 
-    /** The texts of a mark, cleaned (spec A-6). */
+    /** The texts of a mark, cleaned (property-create requalification spec A-6). */
     private record MarkBody(String reason, String eventSource, String scope) {
 
         @Override
@@ -177,7 +177,7 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
         }
     }
 
-    /** spec 5.3 body: every violation at once. */
+    /** property-create requalification spec 5.3 body: every violation at once. */
     private static MarkBody markBody(RequalifyCommand command) {
         List<Violation> violations = new ArrayList<>();
         if (command.expectedVersion() == null) {

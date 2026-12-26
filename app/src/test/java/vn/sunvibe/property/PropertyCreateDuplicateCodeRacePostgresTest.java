@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
@@ -59,7 +60,11 @@ class PropertyCreateDuplicateCodeRacePostgresTest {
 		propertyCreateUseCase.execute(command());
 		int ownershipsBefore = countRows("select count(*) from property_ownerships");
 
-		assertThrows(PropertyAlreadyExistsException.class, () -> propertyCreateUseCase.execute(command()));
+		PropertyAlreadyExistsException refusal = assertThrows(PropertyAlreadyExistsException.class,
+				() -> propertyCreateUseCase.execute(command()));
+
+		// the refusal says all there is to say; the database error behind it stays where it was translated (SV-103)
+		assertNull(refusal.getCause());
 
 		assertEquals(1, countRows("select count(*) from properties where property_code = ?", PROPERTY_CODE));
 		assertEquals(1, countRows("select count(*) from units where unit_code = ?", PROPERTY_CODE));

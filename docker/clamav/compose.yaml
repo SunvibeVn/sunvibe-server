@@ -5,7 +5,8 @@
 services:
   clamd:
     image: clamav/clamav:1.5.5@sha256:46eb6eaa5c37f92e472b9347090a5bb09f6d2ed57a0fce36af0843ddea98eddd
-    entrypoint: ["clamd", "--foreground", "--config-file=/etc/clamav-sunvibe/clamd.conf"]
+    # Starts clamd, which would miss the signatures freshclam writes while it loads the old ones
+    entrypoint: ["/bin/sh", "/etc/clamav-sunvibe/start-clamd.sh"]
     read_only: true
     tmpfs:
       - /tmp:size=256m
@@ -15,6 +16,7 @@ services:
     volumes:
       - signatures:/var/lib/clamav:ro
       - ./clamd.conf:/etc/clamav-sunvibe/clamd.conf:ro
+      - ./start-clamd.sh:/etc/clamav-sunvibe/start-clamd.sh:ro
     security_opt:
       - no-new-privileges:true
     cap_drop:

@@ -219,6 +219,10 @@ class OwnerLeadIntentChangeApiPostgresTest {
 		halfDong.put("amount", new BigDecimal("1500.5"));
 		assertError(post(leadId, body(version, "SHORT_TERM_RENT", halfDong, "Short", today(), "Owner said so")), 400,
 				"VALIDATION_FAILED", "askingPrice.amount");
+		Map<String, Object> aboveTheBound = new LinkedHashMap<>(nightPrice(1));
+		aboveTheBound.put("amount", new BigDecimal("1E+2147483647"));
+		assertError(post(leadId, body(version, "SHORT_TERM_RENT", aboveTheBound, "Short", today(), "Owner said so")),
+				400, "VALIDATION_FAILED", "askingPrice.amount");
 		assertError(post(leadId, body(version, "SHORT_TERM_RENT", null, "Short", created.minusDays(1),
 				"Owner said so")), 400, "VALIDATION_FAILED", "basis.confirmedOn");
 		assertError(post(leadId, body(version, "SHORT_TERM_RENT", null, "Short", today().plusDays(1),

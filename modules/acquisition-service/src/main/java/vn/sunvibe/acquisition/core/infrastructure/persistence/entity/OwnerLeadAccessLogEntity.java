@@ -25,7 +25,7 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class OwnerLeadAccessLogEntity {
+public class OwnerLeadAccessLogEntity extends InsertOnlyEntity {
 
     @Id
     @Column(name = "id")

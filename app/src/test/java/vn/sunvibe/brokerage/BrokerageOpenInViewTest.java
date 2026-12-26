@@ -24,7 +24,7 @@ import vn.sunvibe.brokerage.core.presentation.controller.MeBrokerageAgreementCon
 import java.util.Map;
 
 /**
- * The brokerage eligibility read runs without open-in-view, while the intake block keeps it (E05-S1 spec S1-D8, EL-11;
+ * The brokerage eligibility read runs without open-in-view, while the caller's own account keeps it (E05-S1 spec S1-D8, EL-11;
  * ADR-012 decision 8; plan decision E05S1-P2): asked of the handler mapping of the running context, so the interceptor
  * Spring applies is the one checked. The H2 test profile and the annotations of {@code SurveyOpenApiTest}, so no
  * database is needed and its context is reused.
@@ -39,15 +39,15 @@ class BrokerageOpenInViewTest {
 	private RequestMappingHandlerMapping handlerMapping;
 
 	@Test
-	void handlerChain_eligibilityPath_noOpenInView_intakeBlockKeepsIt() throws Exception {
+	void handlerChain_eligibilityPath_noOpenInView_ownAccountKeepsIt() throws Exception {
 		HandlerExecutionChain eligibility = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/brokerage-eligibility");
 		HandlerMethod handler = assertInstanceOf(HandlerMethod.class, eligibility.getHandler());
 		assertEquals(BrokerageEligibilityController.class, handler.getBeanType());
 		assertEquals("eligibility", handler.getMethod().getName());
 		assertEquals(0, openInViewInterceptors(eligibility));
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/** E05-S2 spec S2-D13, AD-11: the agreement create and detail run without open-in-view. */
@@ -65,8 +65,8 @@ class BrokerageOpenInViewTest {
 		assertEquals("detail", detailHandler.getMethod().getName());
 		assertEquals(0, openInViewInterceptors(detail));
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/** E05-S3 spec S3-D16, ED-13: the draft write and the survey reference run without open-in-view. */
@@ -85,8 +85,8 @@ class BrokerageOpenInViewTest {
 		assertEquals("surveyTerms", surveyHandler.getMethod().getName());
 		assertEquals(0, openInViewInterceptors(surveyTerms));
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/** E05-S4 spec S4-D12, SD-10: the draft submission runs without open-in-view. */
@@ -99,8 +99,8 @@ class BrokerageOpenInViewTest {
 		assertEquals("submitDraft", handler.getMethod().getName());
 		assertEquals(0, openInViewInterceptors(submission));
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/**
@@ -133,8 +133,8 @@ class BrokerageOpenInViewTest {
 			assertEquals(0, openInViewInterceptors(paper), expected.getKey());
 		}
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/** E05-S5 spec S5-D15, SD-1: the staff new draft is a POST on the draft pattern, already excluded. */
@@ -161,8 +161,8 @@ class BrokerageOpenInViewTest {
 			assertEquals(0, openInViewInterceptors(chain), expected.getKey());
 		}
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/** E05-S7 spec S7-D11, OV-1: the list is a GET on the collection path, already excluded, and runs without it. */
@@ -174,8 +174,8 @@ class BrokerageOpenInViewTest {
 		assertEquals("list", handler.getMethod().getName());
 		assertEquals(0, openInViewInterceptors(list));
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/** E05-S7 spec S7-D11, OV-1: the history of an agreement runs without open-in-view. */
@@ -188,8 +188,8 @@ class BrokerageOpenInViewTest {
 		assertEquals("history", handler.getMethod().getName());
 		assertEquals(0, openInViewInterceptors(history));
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	/** E05-S8 spec S8-D15, OV-1: the four stop commands run without open-in-view. */
@@ -208,8 +208,8 @@ class BrokerageOpenInViewTest {
 			assertEquals(0, openInViewInterceptors(chain), expected.getKey());
 		}
 
-		HandlerExecutionChain intakeBlock = chain("/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	private HandlerExecutionChain chain(String method, String path) throws Exception {

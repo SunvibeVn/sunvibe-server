@@ -164,7 +164,7 @@ public final class SurveyChecklist {
         }
     }
 
-    /** What the editability rule reads (spec 4.4). */
+    /** What the editability rule reads (survey-checklist spec 4.4). */
     public ChecklistEditState snapshot() {
         return new ChecklistEditState(id.getValue(), visitAppointmentId.getValue(), intentCycle, holderUserId,
                 status);

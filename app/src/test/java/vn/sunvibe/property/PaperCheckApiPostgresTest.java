@@ -10,6 +10,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -632,12 +633,14 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(partyOf(leads.getFirst()), partyOf(leads.getLast()));
 	}
 
+	/** A whole minute, written with its seconds: the contract's date-time has them, and OffsetDateTime.toString() drops them at 0. */
 	@Test
 	void accept_offsetTime_sameMoment() throws Exception {
 		String lead = waiting("Accept Offset Time").leadId();
-		OffsetDateTime inVietnam = Instant.now().minusSeconds(300).truncatedTo(ChronoUnit.SECONDS).atOffset(ZoneOffset.ofHours(7));
+		OffsetDateTime inVietnam = Instant.now().minusSeconds(300).truncatedTo(ChronoUnit.MINUTES).atOffset(ZoneOffset.ofHours(7));
 
-		SurveyApiTestSupport.ok(accept(manager, lead, with(accepting(manager, lead), "contactedAt", inVietnam.toString())));
+		SurveyApiTestSupport.ok(accept(manager, lead, with(accepting(manager, lead), "contactedAt",
+				DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(inVietnam))));
 
 		assertEquals(Timestamp.from(inVietnam.toInstant()), evidenceInForce(lead).get("confirmed_at"));
 	}

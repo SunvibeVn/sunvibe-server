@@ -19,9 +19,10 @@ import java.util.function.BiFunction;
 
 /**
  * Collects every broken rule of one checklist body while it normalises the values (survey-checklist spec 5.5 save
- * step 1, PD-2): text through {@link SurveyText} (NFC, trimmed, optional blank is absent, phone rule, survey-checklist spec A-11), the
- * wrapper consistency of survey-checklist spec 4.6 and the source rules. Paths are JSON paths of the request; messages never quote a
- * value. A rule that fails returns null, so the caller keeps walking the body and reports all violations at once.
+ * step 1, plan PD-2): text through {@link SurveyText} (NFC, trimmed, optional blank is absent, phone rule,
+ * survey-checklist spec A-11), the wrapper consistency of survey-checklist spec 4.6 and the source rules. Paths are
+ * JSON paths of the request; messages never quote a value. A rule that fails returns null, so the caller keeps walking
+ * the body and reports all violations at once.
  */
 final class BodyChecker {
 

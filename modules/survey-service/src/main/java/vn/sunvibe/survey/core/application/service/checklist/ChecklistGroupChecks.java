@@ -66,11 +66,16 @@ public class ChecklistGroupChecks {
         }
     }
 
-    /** The G1 content with the catalog's pin, and the names to keep (spec PD-1), when the address is a value. */
+    /**
+     * The G1 content with the catalog's pin, and the names to keep (survey-checklist plan PD-1), when the address is a
+     * value.
+     */
     record PlacedAddress(IdentificationContent content, ObservedPlaceNames names) {
     }
 
-    /** Step 1: province, ward and pin by the intake location rules through the lead port (spec 4.6). */
+    /**
+     * Step 1: province, ward and pin by the intake location rules through the lead port (survey-checklist spec 4.6).
+     */
     PlacedAddress placeAddress(IdentificationContent g1, List<Violation> violations) {
         SourcedField<ObservedLocation> address = g1.observedAddress();
         ObservedLocation value = address == null || !address.isValue() ? null : address.value();
@@ -105,7 +110,10 @@ public class ChecklistGroupChecks {
     record EarlierChain(Map<String, Set<String>> hazardIds, Map<String, Map<String, Hazard>> hazards,
                         Map<String, LocalDate> arrivals) {
 
-        /** spec A-7: the arrival date of the visit of the first hazard of the chain; this visit's when unlinked. */
+        /**
+         * survey-checklist spec A-7: the arrival date of the visit of the first hazard of the chain; this visit's when
+         * unlinked.
+         */
         LocalDate firstSightingArrival(Hazard hazard, LocalDate ownArrival) {
             LocalDate arrival = ownArrival;
             HazardLink link = hazard.previous();
@@ -139,7 +147,7 @@ public class ChecklistGroupChecks {
         return new EarlierChain(ids, hazards, arrivals);
     }
 
-    /** The code of the unit's space in the stored G1, so a removed space keeps its code (spec 5.2). */
+    /** The code of the unit's space in the stored G1, so a removed space keeps its code (survey-checklist spec 5.2). */
     static String spaceCode(UnitKey key, IdentificationContent storedG1) {
         String spaceId = key.spaceId();
         if (spaceId == null) {
@@ -149,7 +157,7 @@ public class ChecklistGroupChecks {
                 .map(ObservedSpace::code).findFirst().orElse(null);
     }
 
-    /** The owner's form as the source rules read it: the submission's Vietnam date (spec A-18). */
+    /** The owner's form as the source rules read it: the submission's Vietnam date (survey-checklist spec A-18). */
     static SubmittedForm form(OwnerFormFacts facts) {
         return new SubmittedForm(SurveyTimeRules.vietnamDate(facts.submittedAt()), facts.addressDetail(),
                 facts.provinceCode(), facts.wardCode(), facts.latitude(), facts.longitude(),

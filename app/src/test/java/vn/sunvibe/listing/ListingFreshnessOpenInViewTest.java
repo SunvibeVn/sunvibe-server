@@ -52,9 +52,8 @@ class ListingFreshnessOpenInViewTest {
 			assertEquals(0, openInViewInterceptors(chain), expected.getKey());
 		}
 
-		HandlerExecutionChain intakeBlock = chain("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("GET", "/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	private HandlerExecutionChain chain(String method, String path) throws Exception {

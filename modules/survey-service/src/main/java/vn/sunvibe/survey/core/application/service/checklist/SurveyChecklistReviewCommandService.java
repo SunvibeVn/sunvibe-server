@@ -47,7 +47,8 @@ public class SurveyChecklistReviewCommandService implements SurveyChecklistRevie
 
     /**
      * Decides a submitted revision, not in a transaction of this class: {@link ChecklistDecider#decide} runs the decision
-     * and the lead move in one transaction of their own, then builds the answer after it ends (spec 9.5).
+     * and the lead move in one transaction of their own, then builds the answer after it ends (survey-checklist
+     * submission spec 9.5).
      */
     @Override
     public ChecklistDecideResult decide(SurveyViewer viewer, DecideChecklistCommand command) {

@@ -12,10 +12,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import vn.sunvibe.survey.core.application.shared.common.SecurityEventRecorder;
 
 /**
- * Writes the refusal events of a survey request after the request has been handled (SV-052). Open-in-view keeps the
- * request's database connection until the dispatcher returns, so a write before that would ask the pool for a second
- * connection: a burst of refused requests could then empty the pool and lose its own rows. It runs on every path and
- * does nothing when no refusal was deferred, so a new survey endpoint cannot be forgotten.
+ * Writes the refusal events of a survey request after the request has been handled (SV-052). The refused transaction
+ * still has its database connection when its completion callbacks run, so a write there would ask the pool for a second
+ * one: a burst of refused requests could then empty the pool and lose its own rows. It runs on every path and does
+ * nothing when no refusal was deferred, so a new survey endpoint cannot be forgotten.
  */
 @Component
 public class SurveySecurityEventFilter extends OncePerRequestFilter {

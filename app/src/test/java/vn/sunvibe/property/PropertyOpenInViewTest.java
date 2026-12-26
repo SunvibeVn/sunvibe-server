@@ -1,0 +1,85 @@
+package vn.sunvibe.property;
+
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerExecutionChain;
+import org.springframework.web.servlet.handler.WebRequestHandlerInterceptorAdapter;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+import org.springframework.web.util.ServletRequestPathUtils;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * One operation of property-service has open-in-view, the direct create: every other request holds a connection for its
+ * transactions only and none while its answer is written (SV-173); asked of the handler mapping of the running context, as
+ * {@code AcquisitionOpenInViewTest} does for acquisition-service. No database is needed.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class PropertyOpenInViewTest {
+
+	private static final String CONTROLLERS = "vn.sunvibe.property.core.presentation.controller.";
+	private static final String ID = "01JPROPERTY000000000000000";
+
+	@Autowired
+	@Qualifier("requestMappingHandlerMapping")
+	private RequestMappingHandlerMapping handlerMapping;
+
+	/**
+	 * Read from the mapping, so an operation added later is asked for as well. The direct create answers from the session of
+	 * its own request: {@code PropertyCreateCharacterizationTest} shows what it would answer without it.
+	 */
+	@Test
+	void handlerChain_everyPropertyOperation_noOpenInViewButTheDirectCreate() throws Exception {
+		Set<String> asked = new TreeSet<>();
+		Set<String> keepIt = new TreeSet<>();
+		for (Map.Entry<RequestMappingInfo, HandlerMethod> mapped : handlerMapping.getHandlerMethods().entrySet()) {
+			if (!mapped.getValue().getBeanType().getName().startsWith(CONTROLLERS)) {
+				continue;
+			}
+			for (RequestMethod method : mapped.getKey().getMethodsCondition().getMethods()) {
+				for (String pattern : mapped.getKey().getPatternValues()) {
+					String operation = method + " " + pattern;
+					HandlerExecutionChain chain = chain(method.name(), pattern.replaceAll("\\{\\w+}", ID));
+					assertEquals(mapped.getValue().getMethod(), assertInstanceOf(HandlerMethod.class,
+							chain.getHandler()).getMethod(), operation);
+					asked.add(operation);
+					if (openInViewInterceptors(chain) != 0) {
+						keepIt.add(operation);
+					}
+				}
+			}
+		}
+		assertTrue(asked.size() >= 32, asked.toString());
+		assertEquals(Set.of("POST /api/v1/properties"), keepIt);
+	}
+
+	private HandlerExecutionChain chain(String method, String path) throws Exception {
+		MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+		request.setRequestURI(path);
+		ServletRequestPathUtils.parseAndCache(request);
+		HandlerExecutionChain chain = handlerMapping.getHandler(request);
+		assertNotNull(chain, method + " " + path);
+		return chain;
+	}
+
+	private static long openInViewInterceptors(HandlerExecutionChain chain) {
+		return chain.getInterceptorList().stream().filter(WebRequestHandlerInterceptorAdapter.class::isInstance).count();
+	}
+}

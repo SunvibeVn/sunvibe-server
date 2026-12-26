@@ -13,7 +13,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -21,6 +23,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -31,8 +37,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -44,6 +52,12 @@ import vn.sunvibe.auth.core.domain.model.user.vo.ProfileImage;
 import vn.sunvibe.auth.core.domain.model.user.vo.UserId;
 import vn.sunvibe.auth.core.domain.model.user.vo.PhoneNumber;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
+import vn.sunvibe.property.core.application.command.PropertyCreateCommand;
+import vn.sunvibe.property.core.application.usecase.PropertyCreateUseCase;
+import vn.sunvibe.property.core.application.usecase.PropertyFindByIdUseCase;
+import vn.sunvibe.property.core.domain.model.property.Property;
+import vn.sunvibe.property.core.domain.model.property.enums.PropertyType;
+import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
 
@@ -82,6 +96,9 @@ class PropertyCreateCharacterizationTest {
 	private static final List<Integer> RULE_IDS = List.of(1, 2);
 	private static final List<Integer> AMENITY_IDS = List.of(10, 11);
 	private static final int UNKNOWN_MASTER_ID = 9999;
+	/** What the columns of properties hold; the description is TEXT, so its number is a technical ceiling. */
+	private static final Map<String, Integer> TEXT_BOUNDS = Map.of("title", 255, "description", 10_000, "street", 255,
+			"ward", 100, "district", 100, "city", 100, "postalCode", 20);
 	/** ADR-006: 26 characters, Crockford base32. */
 	private static final String ULID = "^[0-9A-HJKMNP-TV-Z]{26}$";
 
@@ -105,6 +122,15 @@ class PropertyCreateCharacterizationTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private EntityManagerFactory entityManagerFactory;
+
+	@Autowired
+	private PropertyCreateUseCase creates;
+
+	@Autowired
+	private PropertyFindByIdUseCase readBacks;
 
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
@@ -229,6 +255,70 @@ class PropertyCreateCharacterizationTest {
 		assertEquals(Set.of(admin.userId()), Set.copyOf(jdbc.queryForList(
 				"select uploaded_by from property_images where property_id = ?", String.class, id)),
 				"image uploaded_by is the user id too");
+	}
+
+	/**
+	 * Why the direct create keeps open-in-view (SV-173): its two use cases share the session of the request, so the answer is
+	 * what the create put there and not the row. {@code createdAt} shows it in every answer, with the digits of the server's
+	 * clock below the microsecond, which the column does not keep.
+	 */
+	@Test
+	void readBack_withTheSessionOfTheRequest_answersWhatTheCreateStoredThere() {
+		withASessionForTheRequest(() -> {
+			PropertyId id = createdWithEverything();
+			LocalDateTime stored = createdAt(id);
+			jdbc.update("update properties set title = 'Changed since' where id = ?", id.getValue());
+
+			Property answered = readBacks.execute(id);
+
+			assertEquals("Read back", answered.getTitle(), "the session answers, not the row: the title was changed there");
+			assertTrue(Duration.between(stored, answered.getCreatedAt()).abs().compareTo(Duration.ofNanos(1000)) < 0,
+					"at most the rounding of the column apart");
+			assertCounts(answered);
+			return null;
+		});
+	}
+
+	/** Without that session the same read takes the row, its images, rules and amenities in its own transaction. */
+	@Test
+	void readBack_withoutASessionForTheRequest_answersTheRow() {
+		PropertyId id = createdWithEverything();
+		jdbc.update("update properties set title = 'Changed since' where id = ?", id.getValue());
+
+		Property answered = readBacks.execute(id);
+
+		assertEquals("Changed since", answered.getTitle());
+		assertEquals(createdAt(id), answered.getCreatedAt());
+		assertCounts(answered);
+	}
+
+	private static void assertCounts(Property property) {
+		assertEquals(List.of(2, 2, 2), List.of(property.getImages().size(), property.getAppliedRules().size(),
+				property.getAmenities().size()));
+	}
+
+	private LocalDateTime createdAt(PropertyId id) {
+		return jdbc.queryForObject("select created_at from properties where id = ?", LocalDateTime.class, id.getValue());
+	}
+
+	private PropertyId createdWithEverything() {
+		return creates.execute(new PropertyCreateCommand(uniqueCode(), "Read back", null, "1 Bạch Đằng", "Thạch Thang",
+				"Hải Châu", null, null, null, null, PropertyType.STUDIO, 1, 1, 35.5, new BigDecimal("5000000"),
+				new BigDecimal("5000000"), 6, landlordB.userId(), admin.userId(), admin.userId(), RULE_IDS, AMENITY_IDS,
+				List.of(new PropertyCreateCommand.ImageData("https://cdn.example.test/a.jpg", "key/0", null, true, 0),
+						new PropertyCreateCommand.ImageData("https://cdn.example.test/b.jpg", "key/1", null, false, 1))));
+	}
+
+	/** One EntityManager bound to the thread from before the first transaction to after the last, as open-in-view does. */
+	private <T> T withASessionForTheRequest(Supplier<T> request) {
+		try (EntityManager session = entityManagerFactory.createEntityManager()) {
+			TransactionSynchronizationManager.bindResource(entityManagerFactory, new EntityManagerHolder(session));
+			try {
+				return request.get();
+			} finally {
+				TransactionSynchronizationManager.unbindResource(entityManagerFactory);
+			}
+		}
 	}
 
 	@Test
@@ -550,7 +640,6 @@ class PropertyCreateCharacterizationTest {
 
 	@Test
 	void create_imageWithBlankUrl_returns400WithFieldErrorAndStoresNothing() throws Exception {
-		// images has no @Valid, so the nested @NotBlank imageUrl never runs; the domain PropertyImage rejects it
 		String code = uniqueCode();
 		Map<String, Object> body = validBody(code, landlordA.userId());
 		body.put("images", List.of(image("", true, 0)));
@@ -559,7 +648,7 @@ class PropertyCreateCharacterizationTest {
 
 		assertEquals(400, result.status(), result.rawBody());
 		assertEquals("Validation failed.", result.body().path("message").asString());
-		assertEquals(Map.of("images", "Image URL cannot be blank."), validationErrors(result.body()));
+		assertEquals(Map.of("images[0].imageUrl", "ImageUrl cannot be null"), validationErrors(result.body()));
 		assertEquals(0, countPropertiesWithCode(code));
 	}
 
@@ -578,6 +667,111 @@ class PropertyCreateCharacterizationTest {
 				"monthlyPrice", "MonthlyPrice must be > 0",
 				"bedrooms", "Bedrooms must be > 0"), validationErrors(result.body()));
 		assertEquals(0, countPropertiesWithCode(code));
+	}
+
+	// ==================== Bounds of the request (SV-097) ====================
+
+	/** Every text at the length its column holds is stored: the bounds refuse nothing that fits. */
+	@Test
+	void create_everyValueAtItsBound_returns201() throws Exception {
+		String code = "WT-CRT-" + "0".repeat(37) + CODE_SEQUENCE.getAndIncrement();
+		assertEquals(50, code.length());
+		Map<String, Object> body = validBody(code, landlordA.userId());
+		TEXT_BOUNDS.forEach((field, longest) -> body.put(field, "ă".repeat(longest)));
+		body.put("monthlyPrice", new BigDecimal("999999999999999"));
+		body.put("depositPrice", 1);
+		body.put("squareMeters", new BigDecimal("99999.9"));
+		body.put("latitude", -90);
+		body.put("longitude", 180);
+		Map<String, Object> image = image("u".repeat(2048), false, 1);
+		image.put("imageKey", "k".repeat(500));
+		image.put("caption", "ă".repeat(255));
+		body.put("images", List.of(image));
+
+		Result result = post(admin, body);
+
+		assertEquals(201, result.status(), result.rawBody());
+		assertEquals(0, new BigDecimal("999999999999999").compareTo((BigDecimal) propertyRow(code).get("MONTHLY_PRICE")));
+	}
+
+	@Test
+	void create_textLongerThanItsBound_returns400OnThatField() throws Exception {
+		Map<String, Integer> bounds = new LinkedHashMap<>(TEXT_BOUNDS);
+		bounds.put("propertyType", 50);
+		bounds.put("ownerId", 36);
+
+		for (Map.Entry<String, Integer> bound : bounds.entrySet()) {
+			assertRefusedOn(bound.getKey(), bound.getKey(), "x".repeat(bound.getValue() + 1));
+		}
+		// Well formed, so only its length is wrong
+		assertRefusedOn("propertyCode", "propertyCode", "WT-CRT-" + "0".repeat(44));
+	}
+
+	/** PostgreSQL stores no U+0000. */
+	@Test
+	void create_textWithNulCharacter_returns400OnThatField() throws Exception {
+		for (String field : List.of("title", "description", "street", "ward", "district", "city", "postalCode",
+				"ownerId")) {
+			assertRefusedOn(field, field, "A\u0000B");
+		}
+		for (String field : List.of("imageUrl", "imageKey", "caption")) {
+			Map<String, Object> image = image("https://cdn.example.test/a.jpg", true, 0);
+			image.put(field, "A\u0000B");
+
+			assertRefusedOn("images[0]." + field, "images", List.of(image));
+		}
+	}
+
+	@Test
+	void create_numberOutOfItsBounds_returns400OnThatField() throws Exception {
+		for (String price : List.of("monthlyPrice", "depositPrice")) {
+			for (String value : List.of("1000000000000000", "5000000.5", "5000000.0", "1E+50000000",
+					"1E+2147483647", "1E-50000000")) {
+				assertRefusedOn(price, price, new BigDecimal(value));
+			}
+		}
+		for (Object value : List.of(new BigDecimal("1E+400"), 100000, "NaN")) {
+			assertRefusedOn("squareMeters", "squareMeters", value);
+		}
+		for (Object value : List.of(90.1, -90.1, new BigDecimal("1E+400"), "NaN")) {
+			assertRefusedOn("latitude", "latitude", value);
+		}
+		for (Object value : List.of(180.1, -180.1, new BigDecimal("-1E+400"), "NaN")) {
+			assertRefusedOn("longitude", "longitude", value);
+		}
+	}
+
+	@Test
+	void create_listTooLongOrWithNull_returns400OnThatField() throws Exception {
+		for (String list : List.of("ruleCategories", "amenityTypes", "images")) {
+			assertRefusedOn(list, list, Collections.nCopies(101, null));
+			assertRefusedOn(list + "[0]", list, Collections.singletonList(null));
+		}
+	}
+
+	@Test
+	void create_imageTextLongerThanItsBound_returns400OnThatField() throws Exception {
+		for (Map.Entry<String, Integer> bound : Map.of("imageUrl", 2048, "imageKey", 500, "caption", 255).entrySet()) {
+			Map<String, Object> image = image("https://cdn.example.test/a.jpg", true, 0);
+			image.put(bound.getKey(), "x".repeat(bound.getValue() + 1));
+
+			assertRefusedOn("images[0]." + bound.getKey(), "images", List.of(image));
+		}
+	}
+
+	/** Refused by the request's own rules on {@code errorField}, and nothing is stored. */
+	private void assertRefusedOn(String errorField, String field, Object value) throws Exception {
+		Map<String, Object> body = validBody(uniqueCode(), landlordA.userId());
+		body.put(field, value);
+		int before = countRows("properties");
+
+		Result result = post(admin, body);
+
+		assertEquals(400, result.status(), field + ": " + result.rawBody());
+		assertEquals("Validation failed.", result.body().path("message").asString());
+		assertTrue(result.body().path("errors").valueStream()
+				.anyMatch(error -> errorField.equals(error.path("field").asString())), result.rawBody());
+		assertEquals(before, countRows("properties"), field);
 	}
 
 	@Test
