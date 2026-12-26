@@ -288,6 +288,15 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(side(pair.winner().leadId(), correction + " PAPER " + HOLDS + PAPER), sides.getLast());
 		assertDecisionRefused(400, "OWNER_ANSWER_REQUIRED", manager, pair.caseId(),
 				decision(pair.caseId(), "SAME_ASSET", intakeId(pair.winner().leadId()), null), "ownerAnswer");
+
+		Pair mirrored = pairByName("Correction Mirrored");
+		String own = paperOwners().waiting(intakeId(mirrored.waiting().leadId()),
+				(String) proofRow(mirrored.waitingProof()).get("party_id"));
+		assertEquals(List.of(side(mirrored.waiting().leadId(), own + " PAPER " + WAITS + PAPER),
+				side(mirrored.winner().leadId(), mirrored.winnerProof() + " needed PAPER " + HOLDS + PAPER)),
+				sides(readOk(manager, mirrored.caseId())), "only the other side would wait with a question");
+		assertDecisionRefused(400, "OWNER_ANSWER_REQUIRED", manager, mirrored.caseId(),
+				decision(mirrored.caseId(), "SAME_ASSET", intakeId(mirrored.waiting().leadId()), null), "ownerAnswer");
 	}
 
 	/** The landlord stays in the answers, and the side names nobody until there is evidence again. */
@@ -398,6 +407,9 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 				Set.copyOf(answers(readOk(admin, second))));
 		assertEquals(Set.of(own + " SAME_PERSON may" + owner + " / PAPER Record Holder", bound + " -" + owner + " / nobody"),
 				Set.copyOf(answers(readOk(admin, first.caseId()))));
+		assertEquals(Set.of(first.record(), first.home().record()), rowsOf(admin, first.caseId()).stream()
+				.map(row -> row.get("party_id")).collect(Collectors.toSet()));
+		assertEquals(2, rowsOf(admin, first.caseId()).size(), "the record on both sides has one row");
 	}
 
 	// ==================== in which state of the case ====================
@@ -408,6 +420,10 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		for (JsonNode side : readOk(reader, caseId).path("ownerSides")) {
 			assertFalse(side.path("answerNeeded").asBoolean(true), side.toString());
 		}
+	}
+
+	private void assertOwnersDiffer(String caseId) throws Exception {
+		assertFalse(readOk(manager, caseId).path("candidate").path("ownerMatches").asBoolean(true));
 	}
 
 	@Test
@@ -444,6 +460,7 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		jdbc.update("update inventory_duplicate_cases set status = 'CLOSED' where id = ?", asked.caseId());
 
 		assertNothingIsAsked(manager, asked.caseId());
+		assertOwnersDiffer(asked.caseId());
 	}
 
 	@Test
@@ -457,6 +474,7 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(List.of(), ownerRows(asked.caseId()));
 		assertNothingIsAsked(manager, asked.caseId());
 		assertNothingIsAsked(admin, asked.caseId());
+		assertOwnersDiffer(asked.caseId());
 	}
 
 	/** Ruled to be one home, and no answer can be given: the winner is gone, or the evidence spoken of was cancelled. */
