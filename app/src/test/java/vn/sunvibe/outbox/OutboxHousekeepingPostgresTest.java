@@ -150,8 +150,8 @@ class OutboxHousekeepingPostgresTest extends OutboxPostgresTestBase {
 	}
 
 	@Test
-	void report_unknownConsumerRowDueFiveMinutes_deadWithNoConsumer() {
-		long row = insertRow("gone", "PENDING", START.minus(Duration.ofMinutes(5)).minusSeconds(1), null, null);
+	void report_unknownConsumerRowDueTwentyFourHours_deadWithNoConsumer() {
+		long row = insertRow("gone", "PENDING", START.minus(Duration.ofHours(24)).minusSeconds(1), null, null);
 		OutboxWorker worker = worker(OutboxSubscriptions.production(), scheduling(), limits(ONE_SECOND));
 
 		worker.report();
@@ -165,6 +165,26 @@ class OutboxHousekeepingPostgresTest extends OutboxPostgresTestBase {
 			assertThat(line.getFormattedMessage()).contains("rowId=" + row, "consumer=gone", "errorCode=NO_CONSUMER");
 		});
 		assertThat(worker.deadCount()).isEqualTo(1);
+	}
+
+	/**
+	 * listing-detail E07-S4 spec E07S4-D6: while a deploy still runs the release before a new consumer, its rows wait
+	 * for 24 hours, and the stale queue is logged long before.
+	 */
+	@Test
+	void report_unknownConsumerRowDueTwentyThreeHours_keptAndStaleLogged() {
+		long row = insertRow("gone", "PENDING", START.minus(Duration.ofHours(23)), null, null);
+
+		worker(OutboxSubscriptions.production(), scheduling(), limits(ONE_SECOND)).report();
+
+		Map<String, Object> kept = jdbc.queryForMap("SELECT * FROM outbox_events WHERE id = ?", row);
+		assertThat(kept.get("status")).isEqualTo("PENDING");
+		assertThat(kept.get("last_error_code")).isNull();
+		assertThat(lines("OUTBOX_DEAD")).isEmpty();
+		assertThat(lines("OUTBOX_QUEUE_STALE")).singleElement().satisfies(line -> {
+			assertThat(line.getLevel()).isEqualTo(Level.ERROR);
+			assertThat(line.getFormattedMessage()).isEqualTo("OUTBOX_QUEUE_STALE oldestDueAgeSeconds=82800 due=1");
+		});
 	}
 
 	@Test
@@ -182,7 +202,7 @@ class OutboxHousekeepingPostgresTest extends OutboxPostgresTestBase {
 	void report_lines_carryNoPayloadOrAggregateId() {
 		insertRow("x", "DEAD", START.minus(Duration.ofDays(1)), null, "CONSUMER_ERROR");
 		insertRow("x", "PENDING", START.minus(Duration.ofMinutes(10)), null, "DELIVERY_TIMEOUT");
-		insertRow("gone", "PENDING", START.minus(Duration.ofMinutes(10)), null, null);
+		insertRow("gone", "PENDING", START.minus(Duration.ofHours(25)), null, null);
 		OutboxWorker worker = worker("x");
 
 		worker.report();

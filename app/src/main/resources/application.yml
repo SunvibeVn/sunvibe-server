@@ -114,7 +114,7 @@ app:
       done-retention: 7d     # DONE rows kept this long
     status:
       interval: 5m           # how often the OUTBOX_STATUS line is logged
-      queue-age-alert: 5m    # OUTBOX_QUEUE_STALE past this; an unknown consumer's row goes DEAD past it
+      queue-age-alert: 5m    # OUTBOX_QUEUE_STALE past this; an unknown consumer's row goes DEAD after 24 hours
   command:
     # How long each wait of a command for a lock may last (SV-452, SV-461, SV-472), 100 ms to 30 s; then nothing is
     # stored, and the answer is 503 (429 for a checklist save). The commands of the leads, the territories, the public
@@ -234,8 +234,12 @@ app:
         # The anonymous list of live listings (listing-search E07-S13 spec E07S13-D14, assumption): 60 a minute per
         # address, or per visitor named by a valid service key, and 1,200 a minute for the key itself (E07S13-D13)
         - { method: GET, path: /api/v1/public/listings, limit: 60, window: 1m, bucket: public-listing-list, key-limit: 1200 }
-        # The anonymous listing read by its public code (listing-publish E06-S7 spec E06S7-D8, assumption A-1)
-        - { method: GET, path: "/api/v1/public/listings/*", limit: 60, window: 1m, bucket: public-listing-read }
+        # The anonymous sitemap feed (listing-detail E07-S4 spec E07S4-D9): 10 a minute per address and 240 for the web
+        # server's key. Before the next rule, whose pattern matches this path too: the first match counts
+        - { method: GET, path: "/api/v1/public/listings/sitemap-entries", limit: 10, window: 1m, bucket: public-listing-sitemap, key-limit: 240 }
+        # The anonymous listing read by its public code (listing-publish E06-S7 spec E06S7-D8, assumption A-1), and 1,200
+        # a minute for the web server's key (listing-detail E07-S4 spec E07S4-D9)
+        - { method: GET, path: "/api/v1/public/listings/*", limit: 60, window: 1m, bucket: public-listing-read, key-limit: 1200 }
         # The anonymous report of a listing (listing-detail E07-S2 spec E07S2-D5): 5 an hour per address, and no key
         # limit, so the web server's service key never lifts it; a refused or absorbed report counts too
         - { method: POST, path: /api/v1/public/listing-reports, limit: 5, window: 1h, bucket: public-listing-report }
@@ -303,10 +307,20 @@ app:
       enabled: false
   listing:
     public-read:
-      # The anonymous listing read by its public code (listing-publish E06-S7 spec E06S7-D7; ADR-012 decision 4): off by
-      # default. While off, every GET of the public path answers the one 404 before any read. Turning it on in an
-      # environment is the owner's act, with LISTING_PUBLIC_READ_ENABLED=true (staging-local needs that line too).
+      # The three anonymous listing reads (ADR-012 decision 4): one listing by its public code (listing-publish E06-S7
+      # spec E06S7-D7), the list of shown listings (listing-search E07-S13 spec E07S13-D11) and the sitemap feed
+      # (listing-detail E07-S4 spec E07S4-D12). Off by default: while off, every GET of the three paths answers the one
+      # 404 before any read. Turning it on in an environment is the owner's act, with LISTING_PUBLIC_READ_ENABLED=true
+      # (staging-local needs that line too).
       enabled: ${LISTING_PUBLIC_READ_ENABLED:false}
+    page-signal:
+      # The signed call that drops the web app's stored pages of a listing that changed (listing-detail E07-S4 spec 4.3,
+      # 4.5). All three empty: off, and a stored page is renewed by its own expiry alone. Some empty or one malformed: the
+      # start-up stops. web-url is the web app's origin as the API reaches it, private-key an Ed25519 key (PKCS#8 DER in
+      # base64); how a pair is made and changed: scripts/ops/README.md section 17.
+      web-url: ${LISTING_PAGE_SIGNAL_WEB_URL:}
+      key-id: ${LISTING_PAGE_SIGNAL_KEY_ID:}
+      private-key: ${LISTING_PAGE_SIGNAL_PRIVATE_KEY:}
     evaluation:
       # The listing job (listing-publish E06-S7c spec E06S7c-D2): every listing with a publication row re-evaluated at
       # this fixed rate (10 to 30 seconds accepted, else the start-up stops), its signal appended when its public

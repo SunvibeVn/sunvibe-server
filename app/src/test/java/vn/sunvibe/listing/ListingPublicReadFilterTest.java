@@ -38,6 +38,7 @@ class ListingPublicReadFilterTest {
 	private static final String PATH = "/api/v1/public/listings/";
 	private static final String CODE = "TD-2345-6789";
 	private static final String LIST_PATH = "/api/v1/public/listings";
+	private static final String FEED_PATH = "/api/v1/public/listings/sitemap-entries";
 
 	/** A chain that fails the test when the filter calls it. */
 	private static final FilterChain NEVER = (request, response) -> {
@@ -170,6 +171,43 @@ class ListingPublicReadFilterTest {
 		MockHttpServletResponse response = new MockHttpServletResponse();
 
 		new ListingPublicReadFilter(JSON, enabled).doFilter(request("HEAD", path), response, NEVER);
+
+		assertEquals(405, response.getStatus());
+		assertEquals("GET", response.getHeader("Allow"));
+		assertEquals("no-store", response.getHeader("Cache-Control"));
+		assertEquals(0, response.getContentAsByteArray().length);
+	}
+
+	/** listing-detail E07-S4 spec E07S4-D12: the sitemap feed with the switch off answers the one 404, no chain. */
+	@Test
+	void doFilter_sitemapFeedSwitchOff_notFoundNoStoreNoChain() throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		new ListingPublicReadFilter(JSON, false).doFilter(get(FEED_PATH), response, NEVER);
+
+		assertNotFound(response);
+	}
+
+	/** E07S4-D12: the sitemap feed is no code, and with the switch on reaches the chain with no-store already set. */
+	@Test
+	void doFilter_sitemapFeedSwitchOn_chainWithNoStore() throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		new ListingPublicReadFilter(JSON, true).doFilter(get(FEED_PATH), response, chain);
+
+		assertNotNull(chain.getRequest());
+		assertEquals("no-store", response.getHeader("Cache-Control"));
+		assertEquals(200, response.getStatus());
+	}
+
+	/** listing-detail E07-S4 spec 4.1: HEAD of the feed as of the other two paths, the switch on or off. */
+	@ParameterizedTest
+	@ValueSource(booleans = { true, false })
+	void doFilter_sitemapFeedHead_methodNotAllowedNoBodyNoChain(boolean enabled) throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		new ListingPublicReadFilter(JSON, enabled).doFilter(request("HEAD", FEED_PATH), response, NEVER);
 
 		assertEquals(405, response.getStatus());
 		assertEquals("GET", response.getHeader("Allow"));

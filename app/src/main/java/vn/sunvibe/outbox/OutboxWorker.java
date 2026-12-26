@@ -46,6 +46,12 @@ public class OutboxWorker {
     };
     private static final int CLEANUP_ROWS_PER_STATEMENT = 1_000;
     private static final int CLEANUP_STATEMENTS_PER_RUN = 20;
+    /**
+     * How long a row of a consumer this instance does not know waits, once due, before it goes {@code DEAD}
+     * (listing-detail E07-S4 spec E07S4-D6): an instance of the release before a new consumer, still running during a
+     * deploy or after a rollback, leaves that consumer's rows to the release that has it.
+     */
+    static final Duration UNKNOWN_CONSUMER_DEAD_AFTER = Duration.ofHours(24);
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
@@ -71,8 +77,8 @@ public class OutboxWorker {
      * @param timeout       the wait for one delivery
      * @param leaseMargin   added to batch x timeout to give the lease
      * @param doneRetention how long a {@code DONE} row is kept
-     * @param queueAgeAlert the age of the oldest due row that raises an alert, and of an unknown consumer's row that
-     *                      goes {@code DEAD}
+     * @param queueAgeAlert the age of the oldest due row that raises an alert, an unknown consumer's row included; such
+     *                      a row goes {@code DEAD} only after {@link #UNKNOWN_CONSUMER_DEAD_AFTER}
      */
     public record Limits(int batchSize, Duration timeout, Duration leaseMargin, Duration doneRetention,
                          Duration queueAgeAlert) {
@@ -170,10 +176,11 @@ public class OutboxWorker {
     }
 
     /**
-     * The status run (spec 4.7): first moves stale rows of unknown consumers to {@code DEAD}, then logs one
-     * {@code OUTBOX_STATUS} line with the database counts, the counters since start and the consumers whose delivery
-     * outlived its timeout; {@code OUTBOX_DEAD_ROWS} while {@code DEAD} rows exist and {@code OUTBOX_QUEUE_STALE} while
-     * the oldest due row waited longer than the queue-age threshold.
+     * The status run (spec 4.7): first moves the rows of unknown consumers that were due for 24 hours to {@code DEAD},
+     * then logs one {@code OUTBOX_STATUS} line with the database counts, the counters since start and the consumers whose
+     * delivery outlived its timeout; {@code OUTBOX_DEAD_ROWS} while {@code DEAD} rows exist and
+     * {@code OUTBOX_QUEUE_STALE} while the oldest due row, an unknown consumer's included, waited longer than the
+     * queue-age threshold (5 minutes).
      */
     public void report() {
         Instant now = now();
@@ -252,9 +259,12 @@ public class OutboxWorker {
         return removalFailures.sum();
     }
 
-    /** A row of a consumer this instance does not know: no policy here, {@code DEAD} once stale (S5b-D7). */
+    /**
+     * A row of a consumer this instance does not know: no policy here, {@code DEAD} once it was due for 24 hours
+     * (S5b-D7, E07S4-D6).
+     */
     private void deadUnknownConsumers(Instant now) {
-        OffsetDateTime staleBefore = time(now.minus(limits.queueAgeAlert()));
+        OffsetDateTime staleBefore = time(now.minus(UNKNOWN_CONSUMER_DEAD_AFTER));
         String[] known = subscriptions.consumers().toArray(String[]::new);
         jdbc.query(connection -> {
             var statement = connection.prepareStatement(OutboxSql.DEAD_UNKNOWN_CONSUMERS);

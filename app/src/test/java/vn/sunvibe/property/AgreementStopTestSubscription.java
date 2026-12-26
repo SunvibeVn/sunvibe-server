@@ -12,6 +12,7 @@ import vn.sunvibe.outbox.OutboxConsumer;
 import vn.sunvibe.outbox.OutboxRetryPolicy;
 import vn.sunvibe.outbox.OutboxSubscriptions;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
+import vn.sunvibe.shared.outbox.ListingPagesRefreshEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 
 /**
@@ -31,6 +32,11 @@ class AgreementStopTestSubscription {
 	 * app context, and a consumer bean subscribed to nothing stops the start-up, so this list subscribes it too.
 	 */
 	static final String LISTING_UNIT_ADVERTISING = "listing-unit-advertising";
+	/**
+	 * The consumer of the web app's stored pages (listing-detail E07-S4 spec LE-12), a bean of every context for the same
+	 * reason. It gets the operator's event only, which nothing here appends, so no count of rows changes.
+	 */
+	static final String LISTING_PAGE = "listing-page";
 
 	@Bean
 	@Primary
@@ -38,7 +44,8 @@ class AgreementStopTestSubscription {
 		return OutboxSubscriptions.of(Map.of(UnitAdvertisingChangedEvent.TYPE, new OutboxSubscriptions.Subscription(
 				Set.of(UnitAdvertisingChangedEvent.UNIT_ID), List.of(CONSUMER, LISTING_UNIT_ADVERTISING)),
 				ListingChangedEvent.TYPE, new OutboxSubscriptions.Subscription(
-						Set.of(ListingChangedEvent.LISTING_ID), List.of(LISTING_CONSUMER))));
+						Set.of(ListingChangedEvent.LISTING_ID), List.of(LISTING_CONSUMER)),
+				ListingPagesRefreshEvent.TYPE, new OutboxSubscriptions.Subscription(Set.of(), List.of(LISTING_PAGE))));
 	}
 
 	/** Records nothing: the worker is off in the test profile, so nothing is delivered. */

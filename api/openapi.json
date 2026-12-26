@@ -3089,6 +3089,118 @@
         "tags" : [ "Public listing" ]
       }
     },
+    "/api/v1/public/listings/sitemap-entries" : {
+      "get" : {
+        "operationId" : "listPublicListingSitemapEntries",
+        "parameters" : [ {
+          "description" : "The web server's key for the feed; a caller without it is limited per address",
+          "in" : "header",
+          "name" : "X-Sunvibe-Service-Key",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Only the listings after this code, which need not be that of a listing",
+          "in" : "query",
+          "name" : "after",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "^TD-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingSitemapEntriesResponse"
+                }
+              }
+            },
+            "description" : "Up to 250 shown listings after the code given, by code, and the code to ask on with while more follow",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: after is not one listing code (an empty one included); one entry names the parameter, never the value; MALFORMED_REQUEST: the query cannot be read",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the public read is switched off",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many reads from this address or with this key; the Retry-After header gives the seconds to wait"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR: a read failed, a listing's facts could not be read, or a ward is not in the catalog's province; no list is shown",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "summary" : "The shown listings by code, for the sitemap: their addresses' parts and when they last changed",
+        "tags" : [ "Public listing" ]
+      }
+    },
     "/api/v1/public/listings/{code}" : {
       "get" : {
         "operationId" : "getPublicListing",
@@ -27550,6 +27662,51 @@
           }
         },
         "required" : [ "advertising", "checklist", "code", "dataVersion", "freshness", "listingId", "notEligibleReasons", "revisionNo", "status", "termsMatch", "unit", "viewerMayReview" ]
+      },
+      "ListingSitemapEntriesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "description" : "The first 250 shown listings after the code asked with, by code, or all of them when there are fewer",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingSitemapEntryResponse"
+            },
+            "maxItems" : 250
+          },
+          "nextAfter" : {
+            "type" : [ "string", "null" ],
+            "description" : "The code of the last entry when more shown listings follow it: ask again with it; null on the last page"
+          }
+        },
+        "required" : [ "entries", "nextAfter" ]
+      },
+      "ListingSitemapEntryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "description" : "The public code, TD- and two groups of four"
+          },
+          "lastChangedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the listing's public data last changed or it was last shown again"
+          },
+          "provinceCode" : {
+            "type" : [ "string", "null" ]
+          },
+          "urlWords" : {
+            "type" : "string",
+            "description" : "The URL words: type, bedrooms and ward, lower-case ASCII; empty when no part has a value",
+            "pattern" : "^([a-z0-9]+(-[a-z0-9]+)*)?$"
+          },
+          "wardCode" : {
+            "type" : [ "string", "null" ],
+            "description" : "The province and ward codes are set together from the catalog, or both null"
+          }
+        },
+        "required" : [ "code", "lastChangedAt", "provinceCode", "urlWords", "wardCode" ]
       },
       "ListingStateChange" : {
         "type" : "object",

@@ -68,6 +68,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.random.RandomGenerator;
 import java.util.regex.Pattern;
@@ -288,6 +289,11 @@ public class ListingCommandService implements ListingCommandUseCase {
         Listing wentLive = record.valid() ? putLiveOnConfirmation(row, next, now).orElse(null) : null;
         if (wentLive == null) {
             listings.recordFreshness(row.listingId(), row.rowVersion(), now, next, record, entry);
+            // listing-detail E07-S4 spec E07S4-D7: the page shows the confirmation date, so a newer one is a public
+            // change; a put live's publication row carries the time of this command already
+            if (record.valid() && !Objects.equals(previous.confirmedOnOrNull(), next.confirmedOnOrNull())) {
+                listings.markPublicChanged(row.listingId(), now);
+            }
         } else {
             listings.recordFreshnessWithPutLive(wentLive, row.rowVersion(), now, next, record, entry);
         }

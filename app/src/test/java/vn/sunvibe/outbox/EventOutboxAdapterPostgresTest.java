@@ -113,14 +113,20 @@ class EventOutboxAdapterPostgresTest extends OutboxPostgresTestBase {
 
 	@Test
 	void append_noSubscriber_writesNothing() {
-		inTransaction(status -> {
-			twoConsumers.append(new OutboxEvent(SAMPLE_TYPE, 1, "test", "unit", UNIT_ID, Map.of("unitId", UNIT_ID),
-					null));
-			// listing-publish E06-S7 spec S-3: E05's event has a production consumer now; the listing event has none
-			adapter(OutboxSubscriptions.production()).append(ListingChangedEvent.now(UNIT_ID));
-		});
+		inTransaction(status -> twoConsumers.append(new OutboxEvent(SAMPLE_TYPE, 1, "test", "unit", UNIT_ID,
+				Map.of("unitId", UNIT_ID), null)));
 
 		assertThat(count("outbox_events")).isZero();
+	}
+
+	/** listing-detail E07-S4 spec E07S4-D1: each listing event of the running application is one row for the web app. */
+	@Test
+	void append_listingChangedOnProductionList_oneRowForListingPage() {
+		inTransaction(status -> adapter(OutboxSubscriptions.production()).append(ListingChangedEvent.now(UNIT_ID)));
+
+		assertThat(jdbc.queryForList("SELECT consumer, event_type, aggregate_id FROM outbox_events")).singleElement()
+				.isEqualTo(Map.of("consumer", "listing-page", "event_type", "listing.listing-changed", "aggregate_id",
+						UNIT_ID));
 	}
 
 	@Test

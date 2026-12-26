@@ -119,6 +119,26 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * listing-detail E07-S4 spec 5.2 (ADR-012 decision 1): the sitemap feed's anonymous controller reaches only its use case
+	 * and the view it answers, its response DTOs, its converter and shared or framework types.
+	 */
+	@Test
+	void sitemapController_dependsOnItsUseCaseDtosConverterAndSharedTypesOnly() {
+		String controller = ROOT + ".presentation.controller.ListingSitemapController";
+		assertThat(classes.contain(controller)).isTrue();
+
+		classes().that().haveFullyQualifiedName(controller)
+				.should().onlyDependOnClassesThat(resideInAnyPackage("java..", "org.springframework..", "io.swagger..",
+						"jakarta..", "lombok..", "vn.sunvibe.shared..")
+						.or(name(controller))
+						.or(name(ROOT + ".application.usecase.ListingSitemapQueryUseCase"))
+						.or(name(ROOT + ".application.query.ListingSitemapView"))
+						.or(name(ROOT + ".presentation.converter.ListingSitemapResponseConverter"))
+						.or(name(ROOT + ".presentation.dto.response.ListingSitemapEntriesResponse")))
+				.check(classes);
+	}
+
+	/**
 	 * listing-publish E06-S7 spec E06S7-D13, D6, PB-12: listing's answer to E05's event is called only by the
 	 * integration adapter (and implemented by its service), so no controller can reach it over HTTP.
 	 */
@@ -132,6 +152,23 @@ class ListingLayerArchTest {
 
 		noClasses().that().resideOutsideOfPackage("vn.sunvibe.integration..")
 				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingSignalService")
+				.and().doNotHaveFullyQualifiedName(useCase)
+				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
+				.check(all);
+	}
+
+	/**
+	 * listing-detail E07-S4 spec E07S4-D3: what the page signal asks of listing is asked only by the integration package
+	 * (and answered by its service), so no controller tells anybody whether a hidden listing exists.
+	 */
+	@Test
+	void pageSignalUseCase_dependedOnOnlyByIntegrationAndItsService() {
+		String useCase = ROOT + ".application.usecase.ListingPageSignalUseCase";
+		JavaClasses all = mainClassesOfTheApp();
+		assertThat(all.contain(useCase)).isTrue();
+
+		noClasses().that().resideOutsideOfPackage("vn.sunvibe.integration..")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingPageSignalService")
 				.and().doNotHaveFullyQualifiedName(useCase)
 				.should().dependOnClassesThat().haveFullyQualifiedName(useCase)
 				.check(all);
@@ -261,6 +298,23 @@ class ListingLayerArchTest {
 								(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
 										&& call.getName().equals("deleteFingerprints")))
 						.check(all));
+	}
+
+	/**
+	 * listing-detail E07-S4 spec E07S4-D7: outside a put live, a resume and a reinstatement, only the freshness record and
+	 * the listing job move the time of a publication's last public change.
+	 */
+	@Test
+	void markPublicChanged_calledOnlyByTheFreshnessCommandAndTheJob() {
+		String repository = ROOT + ".domain.repository.ListingDomainRepository";
+
+		noClasses().that()
+				.doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingCommandService")
+				.and().doNotHaveFullyQualifiedName(ROOT + ".application.service.ListingEvaluationService")
+				.should().callMethodWhere(DescribedPredicate.describe("a call of the last public change's mark",
+						(JavaMethodCall call) -> call.getTargetOwner().getFullName().equals(repository)
+								&& call.getName().equals("markPublicChanged")))
+				.check(mainClassesOfTheApp());
 	}
 
 	private static JavaClasses mainClassesOfTheApp() {

@@ -150,7 +150,60 @@ class ListingFreshnessCommandServiceTest {
         assertEquals(VERSION + 1, result.dataVersion());
         assertTrue(result.valid());
         assertEquals(List.of("findRow " + LISTING, "findFreshnessSummary " + LISTING, "findApprovedRevisionNo " + LISTING,
-                "recordFreshness " + LISTING), added);
+                "recordFreshness " + LISTING, "markPublicChanged " + LISTING), added);
+    }
+
+    /** listing-detail E07-S4 spec E07S4-D7: a valid record that moves the shown confirmation date marks the change. */
+    @Test
+    void recordFreshness_newerDate_marks() {
+        stored(LISTING, AGREEMENT, ListingState.PUBLISHED);
+        standing(AGREEMENT, false, SALE);
+        listings.putFreshness(LISTING, new FreshnessSummary(FreshnessPolicy.today(Instant.now()).minusDays(3), true),
+                null);
+
+        service.recordFreshness(valid(LISTING), SALE_VIEWER);
+
+        assertEquals(List.of("markPublicChanged " + LISTING), marks());
+        assertEquals(List.of(listings.freshnessRecords(LISTING).getFirst().recordedAt()), listings.markedTimes());
+    }
+
+    /**
+     * E07S4-D7: a second valid record of the day shows the same date and marks nothing: one mark per confirmation date
+     * (two only when the Vietnam midnight falls between the two records).
+     */
+    @Test
+    void recordFreshness_sameDay_notMarked() {
+        stored(LISTING, AGREEMENT, ListingState.PUBLISHED);
+        standing(AGREEMENT, false, SALE);
+
+        service.recordFreshness(command(LISTING, VERSION, FreshnessOutcome.AVAILABLE, true, true, null), SALE_VIEWER);
+        service.recordFreshness(command(LISTING, VERSION + 1, FreshnessOutcome.AVAILABLE, true, true, null),
+                SALE_VIEWER);
+
+        List<FreshnessRecord> records = listings.freshnessRecords(LISTING);
+        assertEquals(2, records.size());
+        assertEquals(records.stream().map(FreshnessRecord::contactDate).distinct().count(), marks().size());
+    }
+
+    /** E07S4-D7: a record that is not valid keeps the shown date, so it marks nothing. */
+    @Test
+    void recordFreshness_invalid_notMarked() {
+        stored(LISTING, AGREEMENT, ListingState.PUBLISHED);
+        standing(AGREEMENT, false, SALE);
+        listings.putFreshness(LISTING, new FreshnessSummary(FreshnessPolicy.today(Instant.now()).minusDays(3), true),
+                null);
+
+        service.recordFreshness(command(LISTING, VERSION, FreshnessOutcome.NOT_AVAILABLE, null, null, null),
+                SALE_VIEWER);
+        service.recordFreshness(command(LISTING, VERSION + 1, FreshnessOutcome.AVAILABLE, true, false, null),
+                SALE_VIEWER);
+
+        assertEquals(2, listings.freshnessRecords(LISTING).size());
+        assertEquals(List.of(), marks());
+    }
+
+    private List<String> marks() {
+        return listings.calls().stream().filter(call -> call.startsWith("markPublicChanged ")).toList();
     }
 
     @Test

@@ -175,8 +175,9 @@ class ListingOpenApiTest {
 
 	/**
 	 * listing-publish E06-S7 spec S-17, PB-27; listing-search E07-S13 spec E07S13-D5; listing-detail E07-S2 spec
-	 * E07S2-D12: of the public paths, only the anonymous listing read and the anonymous list name a listing, each a GET of
-	 * the tag {@code Public listing} with no security entry, and the anonymous report, a POST of that tag with none.
+	 * E07S2-D12; E07-S4 spec 4.1: of the public paths, only the anonymous listing read, the anonymous list and the sitemap
+	 * feed name a listing, each a GET of the tag {@code Public listing} with no security entry, and the anonymous report, a
+	 * POST of that tag with none.
 	 */
 	@Test
 	void openApi_publicPaths_onlyThePublicListingRead() {
@@ -190,13 +191,14 @@ class ListingOpenApiTest {
 				.sorted()
 				.toList();
 		assertEquals(List.of("/api/v1/public/listing-reports", "/api/v1/public/listings",
-				"/api/v1/public/listings/{code}"), listingPaths);
+				"/api/v1/public/listings/sitemap-entries", "/api/v1/public/listings/{code}"), listingPaths);
 		JsonNode report = contract.path("paths").path("/api/v1/public/listing-reports");
 		assertEquals(List.of("post"), names(report));
 		assertEquals("submitListingReport", report.path("post").path("operationId").asString());
 		assertEquals("[\"Public listing\"]", report.path("post").path("tags").toString());
 		assertFalse(report.path("post").has("security"), report.toString());
 		Map<String, String> operationIds = Map.of("/api/v1/public/listings", "listPublicListings",
+				"/api/v1/public/listings/sitemap-entries", "listPublicListingSitemapEntries",
 				"/api/v1/public/listings/{code}", "getPublicListing");
 		for (String listingPath : operationIds.keySet()) {
 			JsonNode publicRead = contract.path("paths").path(listingPath);

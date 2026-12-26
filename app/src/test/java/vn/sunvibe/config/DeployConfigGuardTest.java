@@ -211,7 +211,7 @@ class DeployConfigGuardTest {
 	void oneValueInTwoVariables_refused_namesBoth() throws IOException {
 		List<String> variables = new ArrayList<>(keyVariables());
 		variables.addAll(List.of(DB_PASSWORD, "LISTING_READ_SERVICE_KEY", "LISTING_READ_SERVICE_KEY_NEXT", "MAIL_PASSWORD",
-				"ID_CARD_CRYPTO_RETIRED_KEYS", "ID_CARD_CRYPTO_RETIRED_INDEX_KEYS"));
+				"ID_CARD_CRYPTO_RETIRED_KEYS", "ID_CARD_CRYPTO_RETIRED_INDEX_KEYS", "LISTING_PAGE_SIGNAL_PRIVATE_KEY"));
 		for (String first : variables) {
 			for (String second : variables.subList(variables.indexOf(first) + 1, variables.size())) {
 				if (first.equals("ACQUISITION_HASH_KEY") && second.equals("LISTING_REPORT_HASH_KEY")) {
