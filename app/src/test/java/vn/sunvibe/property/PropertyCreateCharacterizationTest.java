@@ -13,6 +13,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -22,6 +23,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -32,8 +37,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.jpa.EntityManagerHolder;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -45,6 +52,12 @@ import vn.sunvibe.auth.core.domain.model.user.vo.ProfileImage;
 import vn.sunvibe.auth.core.domain.model.user.vo.UserId;
 import vn.sunvibe.auth.core.domain.model.user.vo.PhoneNumber;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
+import vn.sunvibe.property.core.application.command.PropertyCreateCommand;
+import vn.sunvibe.property.core.application.usecase.PropertyCreateUseCase;
+import vn.sunvibe.property.core.application.usecase.PropertyFindByIdUseCase;
+import vn.sunvibe.property.core.domain.model.property.Property;
+import vn.sunvibe.property.core.domain.model.property.enums.PropertyType;
+import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
 
@@ -109,6 +122,15 @@ class PropertyCreateCharacterizationTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private EntityManagerFactory entityManagerFactory;
+
+	@Autowired
+	private PropertyCreateUseCase creates;
+
+	@Autowired
+	private PropertyFindByIdUseCase readBacks;
 
 	private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
@@ -233,6 +255,70 @@ class PropertyCreateCharacterizationTest {
 		assertEquals(Set.of(admin.userId()), Set.copyOf(jdbc.queryForList(
 				"select uploaded_by from property_images where property_id = ?", String.class, id)),
 				"image uploaded_by is the user id too");
+	}
+
+	/**
+	 * Why the direct create keeps open-in-view (SV-173): its two use cases share the session of the request, so the answer is
+	 * what the create put there and not the row. {@code createdAt} shows it in every answer, with the digits of the server's
+	 * clock below the microsecond, which the column does not keep.
+	 */
+	@Test
+	void readBack_withTheSessionOfTheRequest_answersWhatTheCreateStoredThere() {
+		withASessionForTheRequest(() -> {
+			PropertyId id = createdWithEverything();
+			LocalDateTime stored = createdAt(id);
+			jdbc.update("update properties set title = 'Changed since' where id = ?", id.getValue());
+
+			Property answered = readBacks.execute(id);
+
+			assertEquals("Read back", answered.getTitle(), "the session answers, not the row: the title was changed there");
+			assertTrue(Duration.between(stored, answered.getCreatedAt()).abs().compareTo(Duration.ofNanos(1000)) < 0,
+					"at most the rounding of the column apart");
+			assertCounts(answered);
+			return null;
+		});
+	}
+
+	/** Without that session the same read takes the row, its images, rules and amenities in its own transaction. */
+	@Test
+	void readBack_withoutASessionForTheRequest_answersTheRow() {
+		PropertyId id = createdWithEverything();
+		jdbc.update("update properties set title = 'Changed since' where id = ?", id.getValue());
+
+		Property answered = readBacks.execute(id);
+
+		assertEquals("Changed since", answered.getTitle());
+		assertEquals(createdAt(id), answered.getCreatedAt());
+		assertCounts(answered);
+	}
+
+	private static void assertCounts(Property property) {
+		assertEquals(List.of(2, 2, 2), List.of(property.getImages().size(), property.getAppliedRules().size(),
+				property.getAmenities().size()));
+	}
+
+	private LocalDateTime createdAt(PropertyId id) {
+		return jdbc.queryForObject("select created_at from properties where id = ?", LocalDateTime.class, id.getValue());
+	}
+
+	private PropertyId createdWithEverything() {
+		return creates.execute(new PropertyCreateCommand(uniqueCode(), "Read back", null, "1 Bạch Đằng", "Thạch Thang",
+				"Hải Châu", null, null, null, null, PropertyType.STUDIO, 1, 1, 35.5, new BigDecimal("5000000"),
+				new BigDecimal("5000000"), 6, landlordB.userId(), admin.userId(), admin.userId(), RULE_IDS, AMENITY_IDS,
+				List.of(new PropertyCreateCommand.ImageData("https://cdn.example.test/a.jpg", "key/0", null, true, 0),
+						new PropertyCreateCommand.ImageData("https://cdn.example.test/b.jpg", "key/1", null, false, 1))));
+	}
+
+	/** One EntityManager bound to the thread from before the first transaction to after the last, as open-in-view does. */
+	private <T> T withASessionForTheRequest(Supplier<T> request) {
+		try (EntityManager session = entityManagerFactory.createEntityManager()) {
+			TransactionSynchronizationManager.bindResource(entityManagerFactory, new EntityManagerHolder(session));
+			try {
+				return request.get();
+			} finally {
+				TransactionSynchronizationManager.unbindResource(entityManagerFactory);
+			}
+		}
 	}
 
 	@Test

@@ -25,7 +25,7 @@ import vn.sunvibe.listing.core.presentation.controller.ListingReviewController;
 
 /**
  * The six review operations run without open-in-view (listing-publish E06-S4 spec RV-14; ADR-012 decision 8): asked of
- * the handler mapping of the running context; the intake path keeps its interceptor. The annotations of
+ * the handler mapping of the running context; the caller's own account keeps its interceptor. The annotations of
  * {@link ListingRevisionOpenInViewTest}, so its context is reused.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
@@ -58,9 +58,8 @@ class ListingReviewOpenInViewTest {
 			assertEquals(0, openInViewInterceptors(chain), expected.getKey());
 		}
 
-		HandlerExecutionChain intakeBlock = chain("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("GET", "/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	private HandlerExecutionChain chain(String method, String path) throws Exception {

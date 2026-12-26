@@ -159,7 +159,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     public void withdraw(String userId, String requestId, String password) {
         OwnerRequest bound = bound(userId, requestId);
         // A proof withdrawn or voided answers before the password counter can move; one that died another way answers under the
-        // lock. Only the proof row is read here: a lead would stay in the persistence context and hide what the lock must see
+        // lock, which reads the lead for the first time
         if (proofs.findByRequestId(requestId).filter(OwnerProof::inForce).isEmpty()) {
             throw notFound();
         }

@@ -48,9 +48,8 @@ class ListingPhotoOpenInViewTest {
 				"GET " + listing + "/revisions/1/photos", "revisionPhotos",
 				"GET " + listing + "/photographers", "photographers"));
 
-		HandlerExecutionChain intakeBlock = chain("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake");
-		assertEquals(1, openInViewInterceptors(intakeBlock));
+		HandlerExecutionChain ownAccount = chain("GET", "/api/v1/me");
+		assertEquals(1, openInViewInterceptors(ownAccount));
 	}
 
 	private void assertWithoutOpenInView(Class<?> controller, Map<String, String> handlers) throws Exception {

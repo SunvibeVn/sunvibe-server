@@ -76,10 +76,10 @@ class SurveyOpenInViewTest {
 		assertEquals(Set.of(), keepIt);
 	}
 
-	/** The path of the lead that belongs to property-service, beside the four of the survey, keeps it. */
+	/** The interceptor is there to be found: a path outside the list keeps it. */
 	@Test
-	void handlerChain_inventoryIntakeOfTheLead_keepsOpenInView() throws Exception {
-		assertEquals(1, openInViewInterceptors(chain("GET", "/api/v1/staff/owner-leads/" + ID + "/inventory-intake")));
+	void handlerChain_ownAccount_keepsOpenInView() throws Exception {
+		assertEquals(1, openInViewInterceptors(chain("GET", "/api/v1/me")));
 	}
 
 	private HandlerExecutionChain chain(String method, String path) throws Exception {
