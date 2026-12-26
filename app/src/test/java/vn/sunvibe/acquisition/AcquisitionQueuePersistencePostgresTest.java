@@ -699,6 +699,24 @@ class AcquisitionQueuePersistencePostgresTest {
 		assertEquals(new LeadIntentChangeSlice(List.of(), 0), intentChanges.findNewest(without.getId(), 3));
 	}
 
+	@Test
+	void intentChanges_before_followTheCycleNotTheTime() {
+		OwnerLead lead = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		OwnerLead other = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		changesAgainstTheClock(lead);
+		change(9510L, other, 2, T1);
+
+		assertEquals(List.of(9504L, 9503L, 9502L), idsBefore(lead, 4, 5));
+		assertEquals(List.of(9504L, 9503L), idsBefore(lead, 4, 2));
+		assertEquals(List.of(9502L), idsBefore(lead, 3, 5));
+		assertEquals(List.of(), idsBefore(lead, 2, 5));
+	}
+
+	private List<Long> idsBefore(OwnerLead lead, int beforeCycle, int limit) {
+		return intentChanges.findBefore(lead.getId(), beforeCycle, limit).stream().map(OwnerLeadIntentChange::getId)
+				.toList();
+	}
+
 	/** Cycle 4 has the earliest time and the lowest id; two rows share cycle 3. */
 	private void changesAgainstTheClock(OwnerLead lead) {
 		change(9501L, lead, 4, T0);

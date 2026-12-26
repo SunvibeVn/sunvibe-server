@@ -5,6 +5,7 @@ import vn.sunvibe.acquisition.core.application.query.AssignLeadsResult;
 import vn.sunvibe.acquisition.core.application.query.IntentChangeView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityView;
+import vn.sunvibe.acquisition.core.application.query.LeadIntentChangePageView;
 import vn.sunvibe.acquisition.core.application.query.LeadNoteResult;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadDetail;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadSummary;
@@ -13,6 +14,7 @@ import vn.sunvibe.acquisition.core.domain.repository.PageResult;
 import vn.sunvibe.acquisition.core.presentation.dto.response.AssignLeadsResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadActivityPageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadActivityResponse;
+import vn.sunvibe.acquisition.core.presentation.dto.response.LeadIntentChangePageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadNoteResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadPageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.OwnerLeadDetailResponse;
@@ -75,6 +77,11 @@ public class OwnerLeadResponseConverter {
                 activity.toAssigneeId(), activity.toAssigneeName(), activity.note(), activity.nextActionAt(),
                 activity.completedNextActionAt(), activity.occurredAt(), activity.referenceId(),
                 activity.referenceNo(), activity.referenceDetail());
+    }
+
+    public LeadIntentChangePageResponse toIntentChangePage(LeadIntentChangePageView page) {
+        return new LeadIntentChangePageResponse(
+                page.items().stream().map(OwnerLeadResponseConverter::toIntentChange).toList(), page.hasMore());
     }
 
     private static OwnerLeadDetailResponse.IntentChangeResponse toIntentChange(IntentChangeView change) {

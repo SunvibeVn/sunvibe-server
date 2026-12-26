@@ -40,4 +40,12 @@ public class OwnerLeadIntentChangeRepositoryAdapter implements OwnerLeadIntentCh
         return new LeadIntentChangeSlice(rows.stream().map(row -> mapper.toDomain(row.getChange())).toList(),
                 rows.isEmpty() ? 0 : rows.getFirst().getTotal());
     }
+
+    @Override
+    public List<OwnerLeadIntentChange> findBefore(OwnerLeadId leadId, int beforeCycle, int limit) {
+        return jpaRepository.findByLeadIdAndNewIntentCycleLessThanOrderByNewIntentCycleDescIdDesc(leadId.getValue(),
+                        beforeCycle, Limit.of(limit)).stream()
+                .map(mapper::toDomain)
+                .toList();
+    }
 }

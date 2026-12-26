@@ -22,6 +22,9 @@ public interface OwnerLeadIntentChangeJpaRepository extends JpaRepository<OwnerL
             + " order by c.newIntentCycle desc, c.id desc")
     List<CountedIntentChange> findNewest(@Param("leadId") String leadId, Limit limit);
 
+    List<OwnerLeadIntentChangeEntity> findByLeadIdAndNewIntentCycleLessThanOrderByNewIntentCycleDescIdDesc(
+            String leadId, int beforeCycle, Limit limit);
+
     /** A row and the number of rows of its lead. */
     interface CountedIntentChange {
         OwnerLeadIntentChangeEntity getChange();

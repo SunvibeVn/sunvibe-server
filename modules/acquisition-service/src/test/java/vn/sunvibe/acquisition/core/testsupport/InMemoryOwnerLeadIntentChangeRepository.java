@@ -14,6 +14,7 @@ public class InMemoryOwnerLeadIntentChangeRepository implements OwnerLeadIntentC
 
     private final List<OwnerLeadIntentChange> changes = new ArrayList<>();
     private final List<Integer> newestLimits = new ArrayList<>();
+    private final List<Integer> beforeLimits = new ArrayList<>();
 
     public List<OwnerLeadIntentChange> all() {
         return new ArrayList<>(changes);
@@ -34,6 +35,18 @@ public class InMemoryOwnerLeadIntentChangeRepository implements OwnerLeadIntentC
         newestLimits.add(limit);
         List<OwnerLeadIntentChange> newestFirst = newestFirst(leadId);
         return new LeadIntentChangeSlice(newestFirst.stream().limit(limit).toList(), newestFirst.size());
+    }
+
+    /** The limit of each {@link #findBefore} call, in call order. */
+    public List<Integer> beforeLimits() {
+        return new ArrayList<>(beforeLimits);
+    }
+
+    @Override
+    public List<OwnerLeadIntentChange> findBefore(OwnerLeadId leadId, int beforeCycle, int limit) {
+        beforeLimits.add(limit);
+        return newestFirst(leadId).stream().filter(change -> change.getNewIntentCycle() < beforeCycle).limit(limit)
+                .toList();
     }
 
     private List<OwnerLeadIntentChange> newestFirst(OwnerLeadId leadId) {

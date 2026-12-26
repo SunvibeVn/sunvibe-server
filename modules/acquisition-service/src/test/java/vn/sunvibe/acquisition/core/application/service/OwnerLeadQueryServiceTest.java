@@ -7,6 +7,7 @@ import vn.sunvibe.acquisition.core.application.query.ConsentView;
 import vn.sunvibe.acquisition.core.application.query.DuplicateCandidateView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityView;
+import vn.sunvibe.acquisition.core.application.query.LeadIntentChangePageView;
 import vn.sunvibe.acquisition.core.application.query.LeadListQuery;
 import vn.sunvibe.acquisition.core.application.query.LeadScope;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadDetail;
@@ -748,6 +749,74 @@ class OwnerLeadQueryServiceTest {
         assertEquals(1, directory.nameLookups());
         assertEquals(Set.of(SALE_A), directory.lastNameLookup());
         assertEquals("Nguyen An", page.items().get(0).actorName());
+    }
+
+    // ==================== the older requirement changes ====================
+
+    @Test
+    void intentChanges_moreThanOnePage_givesTwentyNewestFirst() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        changes(lead, 2, 46, LEADER);
+
+        LeadIntentChangePageView page = service.intentChanges(OWN_A, lead.getId().getValue(), 27);
+
+        assertEquals(IntStream.rangeClosed(7, 26).boxed().toList().reversed(), cyclesOf(page));
+        assertTrue(page.hasMore());
+        assertEquals(List.of(21), intentChanges.beforeLimits());
+    }
+
+    @Test
+    void intentChanges_exactlyTwentyOlder_hasNoMore() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        changes(lead, 2, 41, LEADER);
+
+        LeadIntentChangePageView page = service.intentChanges(OWN_A, lead.getId().getValue(), 22);
+
+        assertEquals(IntStream.rangeClosed(2, 21).boxed().toList().reversed(), cyclesOf(page));
+        assertFalse(page.hasMore());
+    }
+
+    /** One lookup, and nobody of the change that only tells that there is more. */
+    @Test
+    void intentChanges_page_looksNamesUpOnce() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        changes(lead, 2, 2, SALE_B);
+        changes(lead, 3, 22, LEADER);
+
+        LeadIntentChangePageView page = service.intentChanges(OWN_A, lead.getId().getValue(), 23);
+
+        assertEquals(1, directory.nameLookups());
+        assertEquals(Set.of(LEADER), directory.lastNameLookup());
+        assertEquals("Le Cuong", page.items().get(0).actorName());
+    }
+
+    /** survey-schedule BR-5: also when there is nothing older. */
+    @Test
+    void intentChanges_eachRead_writesOneAccessLogRow() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        changes(lead, 2, 3, LEADER);
+
+        service.intentChanges(OWN_A, lead.getId().getValue(), 4);
+        service.intentChanges(ALL_LEADER, lead.getId().getValue(), 2);
+
+        assertEquals(List.of(SALE_A, LEADER), accessLogs.all().stream().map(OwnerLeadAccessLog::getUserId).toList());
+    }
+
+    @Test
+    void intentChanges_leadTheViewerCannotSee_isNotFoundWithoutLogOrRead() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_B, WARD_X);
+        changes(lead, 2, 3, LEADER);
+
+        assertThrows(OwnerLeadNotFoundException.class,
+                () -> service.intentChanges(OWN_A, lead.getId().getValue(), 4));
+
+        assertTrue(accessLogs.all().isEmpty());
+        assertEquals(List.of(), intentChanges.beforeLimits());
+        assertEquals(0, directory.nameLookups());
+    }
+
+    private static List<Integer> cyclesOf(LeadIntentChangePageView page) {
+        return page.items().stream().map(IntentChangeView::newIntentCycle).toList();
     }
 
     // ==================== helpers ====================
