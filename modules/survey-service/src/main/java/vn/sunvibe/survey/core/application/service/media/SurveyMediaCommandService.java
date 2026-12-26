@@ -102,7 +102,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
             intakeGate.recordRefusal(e);
             throw e;
         } catch (MediaUploadKeyTakenException e) {
-            // survey-media spec 4.4 step 1: a twin with this key committed between the re-check and the insert: its replay
+            // survey-media spec 4.4 step 1: a twin with this key committed between the re-check and the insert: its
+            // replay
             return answerTransaction.execute(status -> uploads.replay(viewer, viewerCanHold, input, null)
                     .orElseThrow(() -> new IllegalStateException("The photo of the upload key is gone.", e)));
         } catch (MediaDuplicateContentException e) {
@@ -133,9 +134,9 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     }
 
     /**
-     * Content order (2) to (3b) (survey-media spec 5.4), answered before the body slots: an unknown or malformed photo 404 without
-     * an event; its lead hidden 404 and the caller not the assignee 403, each with a throttled event of resource MEDIA;
-     * the uploader at the A-27 cap of expensive outcomes 429. One short transaction.
+     * Content order (2) to (3b) (survey-media spec 5.4), answered before the body slots: an unknown or malformed photo
+     * 404 without an event; its lead hidden 404 and the caller not the assignee 403, each with a throttled event of
+     * resource MEDIA; the uploader at the A-27 cap of expensive outcomes 429. One short transaction.
      */
     public ContentTarget authorizeContent(SurveyViewer viewer, String mediaId) {
         if (!SurveyMediaId.isValid(mediaId)) {
@@ -146,10 +147,11 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     }
 
     /**
-     * Content order (5) to (12) and the claim (survey-media spec 5.4, 4.4 step 2): read-only 409, ineligible 422, takeover required
-     * 409, not the creator or removed 409 MEDIA_NOT_AVAILABLE, the upload state (a replay of the same bytes, other
-     * bytes received, in progress, expired), uploads off 409, intake paused 503, then the headers against the
-     * declaration 400; the claim is a conditional update under the set lock that also enforces the 60-minute window.
+     * Content order (5) to (12) and the claim (survey-media spec 5.4, 4.4 step 2): read-only 409, ineligible 422,
+     * takeover required 409, not the creator or removed 409 MEDIA_NOT_AVAILABLE, the upload state (a replay of the same
+     * bytes, other bytes received, in progress, expired), uploads off 409, intake paused 503, then the headers against
+     * the declaration 400; the claim is a conditional update under the set lock that also enforces the 60-minute
+     * window.
      */
     public ContentClaim claimContent(SurveyViewer viewer, boolean viewerCanHold, ContentTarget target,
                                      ContentHeaders headers) {
@@ -162,9 +164,9 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     }
 
     /**
-     * An aborted or refused upload gives its claim back (survey-media spec 4.4 step 2): AWAITING_CONTENT again when it still holds
-     * this token, the set version bumped. A limit that ended is logged with the correlation id, any other failure with
-     * the photo's id; the sweeper releases a stale claim later.
+     * An aborted or refused upload gives its claim back (survey-media spec 4.4 step 2): AWAITING_CONTENT again when it
+     * still holds this token, the set version bumped. A limit that ended is logged with the correlation id, any other
+     * failure with the photo's id; the sweeper releases a stale claim later.
      *
      * @return whether the photo still had this claim and has it no longer; false also when nobody can say. A photo whose
      *         upload is stored has no claim, so true proves that no photo has the file of this attempt (SV-488)
@@ -181,10 +183,10 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     }
 
     /**
-     * The commit, the completion point of BR-17 (survey-media spec 4.4 step 2): a fresh transaction re-checks (2) to (11), the
-     * creator, the claim token, the placement in the current G1 and the content identity of A-16, in the lock order
-     * of 5.4 (lead and checklist shared, G1 shared, set, photo, job, activity); then PROCESSING with the source key,
-     * the PROCESS job, the History entry CHECKLIST_MEDIA_ADDED with the category and a set version bump.
+     * The commit, the completion point of BR-17 (survey-media spec 4.4 step 2): a fresh transaction re-checks (2) to
+     * (11), the creator, the claim token, the placement in the current G1 and the content identity of A-16, in the lock
+     * order of 5.4 (lead and checklist shared, G1 shared, set, photo, job, activity); then PROCESSING with the source
+     * key, the PROCESS job, the History entry CHECKLIST_MEDIA_ADDED with the category and a set version bump.
      *
      * @param nothingStored runs before the failure is thrown when the database has certainly not stored the photo. After
      *                      the last step a failure may be the commit's own answer that got lost, which proves nothing;
@@ -214,7 +216,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     // ==================== removal (survey-media spec 4.7) ====================
 
     /**
-     * Removal order (survey-media spec 5.4): (1) the correction's shape, before any lookup → (2) 404 → (3) 403 not the assignee →
+     * Removal order (survey-media spec 5.4): (1) the correction's shape, before any lookup → (2) 404 → (3) 403 not
+     * the assignee →
      * (4) 409 read-only → (5) 422 ineligible → (6) 409 takeover required; then under the set and photo locks (7) an
      * already removed photo answers as it is → (8) 409 referenced → (9) 400 correction missing where BR-12 needs it,
      * or its date out of range; then the removal: the deletion request and its job (due 10 minutes later, A-17) only
@@ -265,10 +268,11 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     // ==================== security hold (survey-media spec A-23) ====================
 
     /**
-     * Hold order (survey-media spec 5.4): (1) the reason, before any lookup (the role is checked before this call) → (3) 404 →
-     * under the lead and checklist share locks and the set and photo locks: (4) already held answers the photo as it
-     * is, nothing bumped and no event → (5) 409 MEDIA_NOT_AVAILABLE field status for a photo that is removed or not
-     * PROCESSING or READY; then the hold, the set version bumped and one HOLD/HELD event in the transaction.
+     * Hold order (survey-media spec 5.4): (1) the reason, before any lookup (the role is checked before this call) →
+     * (3) 404 → under the lead and checklist share locks and the set and photo locks: (4) already held answers the
+     * photo as it is, nothing bumped and no event → (5) 409 MEDIA_NOT_AVAILABLE field status for a photo that is
+     * removed or not PROCESSING or READY; then the hold, the set version bumped and one HOLD/HELD event in the
+     * transaction.
      */
     @Override
     public MediaStateResult hold(SurveyViewer viewer, String mediaId, HoldReason reasonOrNull) {
@@ -281,7 +285,8 @@ public class SurveyMediaCommandService implements SurveyMediaCommandUseCase {
     }
 
     /**
-     * Release order (survey-media spec 5.4): (3) 404 → under the locks (4) not held answers the photo as it is → the release
+     * Release order (survey-media spec 5.4): (3) 404 → under the locks (4) not held answers the photo as it is →
+     * the release
      * ({@code hold_released_at} not before {@code held_at}), for a removed READY photo its deletion request and job in
      * the same transaction, the set version bumped and one RELEASE/RELEASED event.
      */

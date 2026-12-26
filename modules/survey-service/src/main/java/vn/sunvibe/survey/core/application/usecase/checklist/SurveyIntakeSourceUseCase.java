@@ -16,8 +16,8 @@ public interface SurveyIntakeSourceUseCase {
     Optional<IntakeSourceView> currentSource(String leadId, int intentCycle);
 
     /**
-     * Every marked revision of the lead, in any cycle, also when no PASSED is current (property-create intake spec D5-12, 4.11), with the kind and
-     * the time of its mark.
+     * Every marked revision of the lead, in any cycle, also when no PASSED is current (property-create intake spec
+     * D5-12, 4.11), with the kind and the time of its mark.
      */
     List<IntakeSourceView.MarkedRevision> markedRevisions(String leadId);
 }

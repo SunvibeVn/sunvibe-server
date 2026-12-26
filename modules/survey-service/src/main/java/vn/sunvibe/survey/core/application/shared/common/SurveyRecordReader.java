@@ -58,7 +58,8 @@ public class SurveyRecordReader {
 
         /**
          * The current PASSED: a cycle has at most one unmarked, by a unique index, and it refuses booking and every later
-         * revision (survey-checklist submission spec 4.8). A requalified one stopped being used (property-create requalification D5-1).
+         * revision (survey-checklist submission spec 4.8). A requalified one stopped being used (property-create
+         * requalification D5-1).
          */
         public Optional<SurveyChecklist> passed() {
             return ofCycle.stream().filter(checklist -> checklist.getStatus() == ChecklistStatus.PASSED
@@ -91,12 +92,18 @@ public class SurveyRecordReader {
                     decision == null ? null : decision.failedKindOrNull());
         }
 
-        /** survey-checklist submission spec 4.8: a booking is refused while the latest revision of the current visit waits for a decision. */
+        /**
+         * survey-checklist submission spec 4.8: a booking is refused while the latest revision of the current visit
+         * waits for a decision.
+         */
         public boolean latestSubmitted() {
             return latestMark().filter(mark -> mark.status() == ChecklistStatus.SUBMITTED).isPresent();
         }
 
-        /** survey-checklist submission spec 4.8: cancel keeps SURVEY_SCHEDULED and resume returns to it only with this record. */
+        /**
+         * survey-checklist submission spec 4.8: cancel keeps SURVEY_SCHEDULED and resume returns to it only with this
+         * record.
+         */
         public boolean completable() {
             return CompletableRecord.completable(currentVisit.isPresent(), latestMark());
         }
@@ -139,7 +146,10 @@ public class SurveyRecordReader {
                 CurrentVisitPolicy.currentVisit(ofLead, intentCycle));
     }
 
-    /** Whether the PASSED revision can still be used, from its frozen photos as they stand (survey-checklist submission spec 4.7). */
+    /**
+     * Whether the PASSED revision can still be used, from its frozen photos as they stand (survey-checklist submission
+     * spec 4.7).
+     */
     public Usability usability(SurveyChecklist passed, int leadIntentCycle, boolean leadClosed) {
         List<SurveyMediaId> frozen = evidence.findByChecklistId(passed.getId()).stream().map(EvidenceEntry::mediaId)
                 .map(SurveyMediaId::of).toList();
@@ -148,8 +158,9 @@ public class SurveyRecordReader {
     }
 
     /**
-     * survey-checklist submission spec 4.8, plan PD-7: where a resume of a held lead goes; empty when the record leaves it nowhere (a PASSED that is
-     * not usable, or a current visit that cannot be completed). The command and the read ask here.
+     * survey-checklist submission spec 4.8, plan PD-7: where a resume of a held lead goes; empty when the record leaves
+     * it nowhere (a PASSED that is not usable, or a current visit that cannot be completed). The command and the read
+     * ask here.
      */
     public Optional<ResumeTarget> resumeTarget(CycleRecord record, int leadIntentCycle) {
         if (record.hasPassed()) {

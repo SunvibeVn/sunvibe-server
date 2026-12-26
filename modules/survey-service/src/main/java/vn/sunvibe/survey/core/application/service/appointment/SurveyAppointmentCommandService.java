@@ -300,8 +300,9 @@ public class SurveyAppointmentCommandService implements SurveyAppointmentCommand
 
     /**
      * survey-schedule BR-11, B-6: a held lead with a current visit goes back with a reason and a basis dated from the
-     * day it went on hold (survey-schedule spec A-25): to QUALIFIED with a usable PASSED of its cycle, to SURVEY_SCHEDULED with a record
-     * that can still be completed; anything else stays held (survey-checklist submission spec 4.8, plan PD-7).
+     * day it went on hold (survey-schedule spec A-25): to QUALIFIED with a usable PASSED of its cycle, to
+     * SURVEY_SCHEDULED with a record that can still be completed; anything else stays held (survey-checklist submission
+     * spec 4.8, plan PD-7).
      */
     @Override
     public SurveyCommandResult resume(SurveyViewer viewer, ResumeSurveyCommand command) {

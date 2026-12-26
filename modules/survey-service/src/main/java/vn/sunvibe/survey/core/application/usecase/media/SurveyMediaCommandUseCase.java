@@ -13,10 +13,11 @@ import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 public interface SurveyMediaCommandUseCase {
 
     /**
-     * survey-media spec 4.4 step 1: the checklist holder creates a photo record awaiting its bytes; the same upload key and body
-     * again is the replay of that photo.
+     * survey-media spec 4.4 step 1: the checklist holder creates a photo record awaiting its bytes; the same upload key
+     * and body again is the replay of that photo.
      *
-     * @param viewerCanHold the viewer may hold photos (ADMIN, survey-media spec A-23), which only changes how a held photo is shown
+     * @param viewerCanHold the viewer may hold photos (ADMIN, survey-media spec A-23), which only changes how a held
+     * photo is shown
      */
     MediaCreateResult create(SurveyViewer viewer, boolean viewerCanHold, CreateMediaCommand command);
 

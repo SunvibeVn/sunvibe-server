@@ -102,13 +102,16 @@ public class ChecklistGroupWriter {
         this.snowflakes = snowflakes;
     }
 
-    /** The checklist context the save ran on, and whether it wrote a group: false for a no-op (survey-checklist spec A-17). */
+    /**
+     * The checklist context the save ran on, and whether it wrote a group: false for a no-op (survey-checklist spec
+     * A-17).
+     */
     record Saved(CommandContext context, boolean written) {
     }
 
     /**
-     * What the body alone tells (survey-checklist spec 5.5, step 1): the content and the correction, cleaned, and the refusals found so
-     * far, which only a G1 body still carries on, to the catalog's.
+     * What the body alone tells (survey-checklist spec 5.5, step 1): the content and the correction, cleaned, and the
+     * refusals found so far, which only a G1 body still carries on, to the catalog's.
      */
     record CheckedBody(GroupContent content, ReasonBasis correctionOrNull, List<Violation> violations) {
     }
@@ -138,9 +141,9 @@ public class ChecklistGroupWriter {
     }
 
     /**
-     * Save check order (survey-checklist spec 5.5): (1) the body, checked before ({@link #checkBody}), and the G1 catalog and pin,
-     * before any lookup → (2)..(5) checklist, visible lead, assignee, read-only, eligible → (6) holder → locks, no
-     * group row read before its lock:
+     * Save check order (survey-checklist spec 5.5): (1) the body, checked before ({@link #checkBody}), and the G1
+     * catalog and pin, before any lookup → (2)..(5) checklist, visible lead, assignee, read-only, eligible → (6)
+     * holder → locks, no group row read before its lock:
      * a G2..G8 save shares the G1 row then locks its own; a G1 save locks G1, reads the others, cascades and locks each
      * group it changes in group order → (7) the canonical content equal to the stored one and no cascade: a no-op →
      * (8) versions → (9) rules that need stored data, on changed units → (10) a correction where the rule asks for one.
@@ -194,7 +197,8 @@ public class ChecklistGroupWriter {
         }
         GroupContent next = TemplateV1Rules.canonical(body, nextG1);
 
-        // (7) survey-checklist spec A-17: nothing to write, also with a stale version; only the access-log row of the answer
+        // (7) survey-checklist spec A-17: nothing to write, also with a stale version; only the access-log row of the
+        // answer
         if (cascaded.isEmpty() && next.equals(InputForm.ofStored(stored.document(), storedG1))) {
             return new Saved(context, false);
         }
@@ -284,10 +288,10 @@ public class ChecklistGroupWriter {
     }
 
     /**
-     * One group's next document, row and save-log row (survey-checklist spec 5.2): meta for every changed unit that stays and the
-     * removal stamp of every removed one (survey-checklist BR-29, spec A-29: the caller as last editor), pointing to
-     * the named row when a correction covered it; the correction itself only on the named group's row, which always
-     * has the save's id (a G1 cascade of photos names it, survey-media spec A-9).
+     * One group's next document, row and save-log row (survey-checklist spec 5.2): meta for every changed unit that
+     * stays and the removal stamp of every removed one (survey-checklist BR-29, spec A-29: the caller as last editor),
+     * pointing to the named row when a correction covered it; the correction itself only on the named group's row,
+     * which always has the save's id (a G1 cascade of photos names it, survey-media spec A-9).
      */
     private void write(SurveyChecklistId id, ChecklistGroup group, GroupState stored, GroupContent next,
                        List<UnitChange> changes, Set<UnitKey> covered, long namedSaveId, boolean named,
@@ -317,7 +321,8 @@ public class ChecklistGroupWriter {
             written = groups.update(id, group, stored.version(), new GroupState(document, stored.version(), now,
                     viewer.userId()));
         } catch (OptimisticLockingFailureException e) {
-            // survey-checklist spec 5.5: the row changed after its lock was read; answered on the version the caller sent
+            // survey-checklist spec 5.5: the row changed after its lock was read; answered on the version the caller
+            // sent
             throw new SurveyConcurrentModificationException("expectedVersion");
         }
         long saveId = named ? namedSaveId : snowflakes.generateId();

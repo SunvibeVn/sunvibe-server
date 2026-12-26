@@ -64,7 +64,10 @@ public interface SurveyLeadPort {
      */
     ChecklistActivityResult recordChecklistActivity(String leadId, ChecklistActivity activity);
 
-    /** Whether the lead exists, whoever may see it; only for the survey-block security event (survey-checklist spec 4.10). */
+    /**
+     * Whether the lead exists, whoever may see it; only for the survey-block security event (survey-checklist spec
+     * 4.10).
+     */
     boolean leadExists(String leadId);
 
     /** The owner's own web form values (survey-checklist spec A-18, A-27); empty for a lead from another source. */

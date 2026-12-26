@@ -203,7 +203,10 @@ public final class ReadinessCalculator {
         }
     }
 
-    /** survey-checklist spec 4.7: open important hazards, earlier hazards nothing addresses (survey-checklist spec A-20), partly entered spaces. */
+    /**
+     * survey-checklist spec 4.7: open important hazards, earlier hazards nothing addresses (survey-checklist spec
+     * A-20), partly entered spaces.
+     */
     private static List<PreviewWarning> warnings(PartsContent parts, SafetyContent safety,
                                                    List<EarlierHazard> earlier) {
         List<PreviewWarning> warnings = new ArrayList<>();

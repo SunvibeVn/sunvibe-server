@@ -25,7 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Writes the security events of the survey boundary (survey-checklist BR-20, E-2 and spec 4.10, A-24, PD-6;
+ * Writes the security events of the survey boundary (survey-checklist BR-20, E-2 and spec 4.10, A-24, plan PD-6;
  * survey-media spec A-19, 4.9), each with the client's correlation id and the server's request id.
  * <p>
  * Refusals are deferred while the refused transaction runs, so its rollback cannot remove them, and written by

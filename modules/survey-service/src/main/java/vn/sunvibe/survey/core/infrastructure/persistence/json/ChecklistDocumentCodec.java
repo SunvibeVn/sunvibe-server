@@ -51,7 +51,7 @@ import java.util.Set;
 
 /**
  * The stored JSON of checklist group documents, takeover checkpoints and corrected units (survey-checklist spec A-3,
- * A-29, PD-1): {@code {"schema": 2, "content": {...}, "meta": {"<unitKey>": UnitMeta}, "tombstones": {"<unitKey>":
+ * A-29, plan PD-1): {@code {"schema": 2, "content": {...}, "meta": {"<unitKey>": UnitMeta}, "tombstones": {"<unitKey>":
  * UnitMeta fields + "ownerReport"}, "place": ...}}. Schema 1, written before removed hazards kept their fix report's
  * receiver and date, is still read, its tombstones without report facts; nothing is rewritten. A mapper of its own
  * reads the domain records by their fields in declaration order and fails on unknown and missing keys, so a document

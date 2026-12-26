@@ -9,8 +9,8 @@ import vn.sunvibe.survey.core.application.shared.external.lead.SurveyViewer;
 public interface SurveyMediaQueryUseCase {
 
     /**
-     * survey-media spec 7.1, A-30: the checklist's photos for this viewer; empty (204) when {@code knownVersionOrNull} equals the
-     * version the view would be computed from.
+     * survey-media spec 7.1, A-30: the checklist's photos for this viewer; empty (204) when {@code knownVersionOrNull}
+     * equals the version the view would be computed from.
      *
      * @param viewerCanHold the viewer may hold photos (ADMIN, survey-media spec A-23)
      */

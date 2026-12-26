@@ -182,8 +182,8 @@ public class ChecklistContextLoader {
     /**
      * A survey-media command on a checklist (survey-media plan PD-10, spec 5.4): {@link #loadForCommand}'s order, but
      * the checklist's first load is its share lock (after the lead's), and the refusal events are the throttled media
-     * ones (survey-media spec A-19) of the given resource: (2) checklist or lead not visible 404, (3) not the assignee 403, (4)
-     * read-only 409, (5) ineligible 422. A malformed or unknown checklist id is 404 without an event.
+     * ones (survey-media spec A-19) of the given resource: (2) checklist or lead not visible 404, (3) not the assignee
+     * 403, (4) read-only 409, (5) ineligible 422. A malformed or unknown checklist id is 404 without an event.
      */
     public CommandContext loadForMediaCommand(SurveyViewer viewer, String checklistId,
                                               SecurityResourceType resourceType, String resourceId,

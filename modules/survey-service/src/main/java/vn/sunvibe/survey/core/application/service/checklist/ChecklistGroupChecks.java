@@ -66,11 +66,16 @@ public class ChecklistGroupChecks {
         }
     }
 
-    /** The G1 content with the catalog's pin, and the names to keep (survey-checklist plan PD-1), when the address is a value. */
+    /**
+     * The G1 content with the catalog's pin, and the names to keep (survey-checklist plan PD-1), when the address is a
+     * value.
+     */
     record PlacedAddress(IdentificationContent content, ObservedPlaceNames names) {
     }
 
-    /** Step 1: province, ward and pin by the intake location rules through the lead port (survey-checklist spec 4.6). */
+    /**
+     * Step 1: province, ward and pin by the intake location rules through the lead port (survey-checklist spec 4.6).
+     */
     PlacedAddress placeAddress(IdentificationContent g1, List<Violation> violations) {
         SourcedField<ObservedLocation> address = g1.observedAddress();
         ObservedLocation value = address == null || !address.isValue() ? null : address.value();
@@ -105,7 +110,10 @@ public class ChecklistGroupChecks {
     record EarlierChain(Map<String, Set<String>> hazardIds, Map<String, Map<String, Hazard>> hazards,
                         Map<String, LocalDate> arrivals) {
 
-        /** survey-checklist spec A-7: the arrival date of the visit of the first hazard of the chain; this visit's when unlinked. */
+        /**
+         * survey-checklist spec A-7: the arrival date of the visit of the first hazard of the chain; this visit's when
+         * unlinked.
+         */
         LocalDate firstSightingArrival(Hazard hazard, LocalDate ownArrival) {
             LocalDate arrival = ownArrival;
             HazardLink link = hazard.previous();

@@ -75,8 +75,8 @@ public final class StoredDataRules {
     }
 
     /**
-     * survey-checklist spec 4.6, PD-4: shared wet areas, charge overrides and space fees exist only in PARTS scope;
-     * there a shared wet area is always a wrapper and the overrides always an object.
+     * survey-checklist spec 4.6, plan PD-4: shared wet areas, charge overrides and space fees exist only in PARTS
+     * scope; there a shared wet area is always a wrapper and the overrides always an object.
      */
     public static void scopeNulls(GroupContent content, RentalScope scope, List<Violation> violations) {
         boolean parts = scope == RentalScope.PARTS;

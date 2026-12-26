@@ -5,7 +5,8 @@ import java.time.LocalDate;
 /**
  * A sourced checklist field (survey-checklist spec 4.6): state, value and reason as {@link Field}, plus where the
  * value comes from. An owner statement carries the day the owner said it, the staff member who heard it and, when
- * someone else enters it, how it reached them (BR-21). A plain carrier: the template rules check it (survey-checklist plan PD-2).
+ * someone else enters it, how it reached them (BR-21). A plain carrier: the template rules check it (survey-checklist
+ * plan PD-2).
  */
 public record SourcedField<V>(FieldState state, V value, String naReason, ChecklistSource source,
                               LocalDate confirmedOn, String receivedByUserId, String relayBasis) {

@@ -43,8 +43,8 @@ public final class CorrectionPolicy {
 
     /**
      * The keys of the units that need a correction, in change order. A new override under a common charge someone
-     * else recorded brings both: the override, which the correction covers (survey-checklist spec 4.5: it points to the correcting
-     * save), and the common charge it overrides.
+     * else recorded brings both: the override, which the correction covers (survey-checklist spec 4.5: it points to the
+     * correcting save), and the common charge it overrides.
      */
     public static List<UnitKey> requiring(GroupDocument stored, List<UnitChange> changes, String callerUserId,
                                           VisitFacts visit) {
@@ -107,8 +107,9 @@ public final class CorrectionPolicy {
     }
 
     /**
-     * BR-27, survey-checklist spec A-19: a stored owner statement replaced by an owner statement with a later date, or with the same date,
-     * another receiver and another business value. A cleared statement keeps no business value, so only a later date.
+     * BR-27, survey-checklist spec A-19: a stored owner statement replaced by an owner statement with a later date, or
+     * with the same date, another receiver and another business value. A cleared statement keeps no business value, so
+     * only a later date.
      */
     private static boolean isNewStatement(ProvenanceUnit before, ProvenanceUnit after, UnitMeta meta) {
         boolean recorded = before != null && !before.isUnknown();
@@ -130,9 +131,9 @@ public final class CorrectionPolicy {
     }
 
     /**
-     * survey-checklist spec A-19: a hazard whose only change is its owner fix report, a first one (from OPEN) or a newer one under the
-     * same test as owner statements, with description, severity, space and link unchanged. Only for a hazard the
-     * stored content holds ({@code before} not null, survey-checklist spec A-29).
+     * survey-checklist spec A-19: a hazard whose only change is its owner fix report, a first one (from OPEN) or a
+     * newer one under the same test as owner statements, with description, severity, space and link unchanged. Only for
+     * a hazard the stored content holds ({@code before} not null, survey-checklist spec A-29).
      */
     private static boolean isOnlyANewFixReport(ProvenanceUnit before, ProvenanceUnit after) {
         Hazard old = (Hazard) before.wholeValue();
@@ -165,8 +166,8 @@ public final class CorrectionPolicy {
     }
 
     /**
-     * survey-checklist spec A-19: the override replaces what the recorded common charge gives that space, so the rule applies to the
-     * common unit, unless the override is a new owner statement against an owner-stated common value.
+     * survey-checklist spec A-19: the override replaces what the recorded common charge gives that space, so the rule
+     * applies to the common unit, unless the override is a new owner statement against an owner-stated common value.
      */
     private static boolean commonNeedsCorrection(ProvenanceUnit common, UnitMeta meta, ProvenanceUnit override,
                                                  String callerUserId) {

@@ -293,8 +293,8 @@ public class MediaUploadSteps {
     }
 
     /**
-     * survey-media spec 4.4 step 1: the caller's photo of this upload key on the checklist; the same body answers it again (200),
-     * another body is 409 IDEMPOTENCY_KEY_REUSED. Keys are scoped per checklist and uploader.
+     * survey-media spec 4.4 step 1: the caller's photo of this upload key on the checklist; the same body answers it
+     * again (200), another body is 409 IDEMPOTENCY_KEY_REUSED. Keys are scoped per checklist and uploader.
      *
      * @param lockedSetOrNull the set row when the caller holds its lock, else it is read plainly
      */
@@ -312,14 +312,20 @@ public class MediaUploadSteps {
         return Optional.of(new MediaCreateResult(items.assemble(stored.get(), viewerCanHold), setVersion, false));
     }
 
-    /** The selected photo of the checklist with the hash, after the backstop refused a twin (survey-media spec A-16 (a)). */
+    /**
+     * The selected photo of the checklist with the hash, after the backstop refused a twin (survey-media spec A-16
+     * (a)).
+     */
     String selectedWithHash(CreateInput input) {
         return media.findForChecklist(input.checklistId()).stream()
                 .filter(photo -> photo.isSelected() && photo.getSourceSha256().equals(input.sha256()))
                 .map(photo -> photo.getId().getValue()).findFirst().orElse(null);
     }
 
-    /** survey-media spec 5.4 create (10), A-9, A-12: a space of the current G1 at the category's level; SHARED_* only in PARTS. */
+    /**
+     * survey-media spec 5.4 create (10), A-9, A-12: a space of the current G1 at the category's level; SHARED_* only in
+     * PARTS.
+     */
     private static MediaPlacement placement(CreateInput input, IdentificationContent g1) {
         Optional<String> field = PlacementRules.violation(input.category(), input.spaceIdOrNull(), g1);
         if (field.isPresent()) {

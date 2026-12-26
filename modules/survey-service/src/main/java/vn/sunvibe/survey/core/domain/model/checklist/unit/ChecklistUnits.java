@@ -255,7 +255,8 @@ public final class ChecklistUnits {
                     nullable(UnitKey.override(id, "serviceFee"), UnitKind.OVERRIDE, overrides.serviceFee(),
                             path + "serviceFee");
                 }
-                // survey-checklist plan PD-4, PD-5: space fees are a unit of PARTS entries, which always carry the overrides object
+                // survey-checklist plan PD-4, PD-5: space fees are a unit of PARTS entries, which always carry the
+                // overrides object
                 if (overrides != null || space.spaceFees() != null) {
                     nullable(UnitKey.spaceField(group, id, "spaceFees"), UnitKind.SPACE_FEES, space.spaceFees(),
                             at + ".spaceFees");

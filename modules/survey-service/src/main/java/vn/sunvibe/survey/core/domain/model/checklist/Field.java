@@ -2,7 +2,8 @@ package vn.sunvibe.survey.core.domain.model.checklist;
 
 /**
  * An unsourced checklist field (survey-checklist spec 4.6): its state, the value exactly when VALUE and the reason
- * exactly when NOT_APPLICABLE. A plain carrier: the template rules check it (survey-checklist plan PD-2), the constructor does not.
+ * exactly when NOT_APPLICABLE. A plain carrier: the template rules check it (survey-checklist plan PD-2), the
+ * constructor does not.
  */
 public record Field<V>(FieldState state, V value, String naReason) {
 

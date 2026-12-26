@@ -187,7 +187,10 @@ public class MediaContentDeletionJob {
         }
     }
 
-    /** The locks of survey-media spec 5.4 for a path without a lead lock; null when the photo is gone or the lease was lost. */
+    /**
+     * The locks of survey-media spec 5.4 for a path without a lead lock; null when the photo is gone or the lease was
+     * lost.
+     */
     private Locked lock(MediaJob job, String token) {
         SurveyMediaId mediaId = job.mediaId();
         String checklistId = media.findChecklistIdById(mediaId).orElse(null);

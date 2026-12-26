@@ -68,8 +68,8 @@ public class SurveyMediaController {
     /**
      * GET /api/v1/staff/survey-checklists/{checklistId}/media
      * <p>
-     * The checklist's photos for the viewer (survey-media spec 7.1, 7.2); 204 while {@code knownVersion} is current (A-30). Every
-     * list read counts in the hourly list budget and is access-logged once per 10 minutes (A-6, A-26).
+     * The checklist's photos for the viewer (survey-media spec 7.1, 7.2); 204 while {@code knownVersion} is current
+     * (A-30). Every list read counts in the hourly list budget and is access-logged once per 10 minutes (A-6, A-26).
      */
     @GetMapping(CREATE)
     @Operation(operationId = "listSurveyMedia",
@@ -111,8 +111,8 @@ public class SurveyMediaController {
     /**
      * POST /api/v1/staff/survey-checklists/{checklistId}/media
      * <p>
-     * The checklist holder creates a photo record awaiting its bytes (survey-media spec 4.4 step 1); the same upload key and body
-     * again answers that photo with 200.
+     * The checklist holder creates a photo record awaiting its bytes (survey-media spec 4.4 step 1); the same upload
+     * key and body again answers that photo with 200.
      */
     @PostMapping(CREATE)
     @Operation(operationId = "createSurveyMedia",
@@ -171,8 +171,8 @@ public class SurveyMediaController {
     /**
      * POST /api/v1/staff/survey-media/{mediaId}/removal
      * <p>
-     * The checklist holder removes a photo (survey-media spec 4.7): a correction is needed for a received photo another person
-     * uploaded; removing again answers the photo as it is.
+     * The checklist holder removes a photo (survey-media spec 4.7): a correction is needed for a received photo another
+     * person uploaded; removing again answers the photo as it is.
      */
     @PostMapping(REMOVAL)
     @Operation(operationId = "removeSurveyMedia",
@@ -278,8 +278,8 @@ public class SurveyMediaController {
     /**
      * POST /api/v1/staff/survey-media/{mediaId}/hold
      * <p>
-     * An ADMIN holds a photo for a security reason (survey-media spec A-23): ADMIN only, checked before any lookup (a role 403
-     * writes no event); on any checklist state; a photo already held answers unchanged.
+     * An ADMIN holds a photo for a security reason (survey-media spec A-23): ADMIN only, checked before any lookup (a
+     * role 403 writes no event); on any checklist state; a photo already held answers unchanged.
      */
     @PostMapping(HOLD)
     // survey-media spec A-23: ADMIN only (SUPER_ADMIN through the role hierarchy), before any lookup

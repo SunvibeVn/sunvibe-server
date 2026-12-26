@@ -30,7 +30,10 @@ public final class SubmissionGate {
     private SubmissionGate() {
     }
 
-    /** Every failing gate, one entry each, in the order of survey-checklist submission spec 4.4; empty when the revision can be submitted. */
+    /**
+     * Every failing gate, one entry each, in the order of survey-checklist submission spec 4.4; empty when the revision
+     * can be submitted.
+     */
     public static List<GateFailure> check(GateFacts facts) {
         List<GateFailure> failures = new ArrayList<>();
         if (!facts.uploadsOn() || !facts.submissionOn()) {

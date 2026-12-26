@@ -10,7 +10,9 @@ import java.util.List;
 public record Readiness(boolean submissionAvailable, String submissionUnavailableReason, List<MissingItem> missing,
                         List<UnconfirmedTerm> unconfirmedTerms, List<PreviewWarning> warnings) {
 
-    /** survey-checklist spec 4.7: photos are not available, or uploads are off (survey-checklist submission spec A-3). */
+    /**
+     * survey-checklist spec 4.7: photos are not available, or uploads are off (survey-checklist submission spec A-3).
+     */
     public static final String EVIDENCE_NOT_AVAILABLE = "EVIDENCE_NOT_AVAILABLE";
 
     /** survey-checklist submission spec A-3: the submission switch is off. */
