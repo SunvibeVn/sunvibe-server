@@ -33,7 +33,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 class LiveProofs {
 
-    private static final String EVIDENCE_GONE = "EVIDENCE_GONE";
     private static final String MISSING_LEAD = "An intake names a lead that does not exist.";
 
     private final InventoryIntakeDomainRepository intakes;
@@ -45,11 +44,10 @@ class LiveProofs {
     /**
      * What a lead stands at.
      *
-     * @param currentOrNull         its current row
-     * @param liveProofOrNull       the live proof of that row
+     * @param liveProofOrNull       the live proof of its current row
      * @param latestCompletedOrNull its latest COMPLETED row, current or not
      */
-    record OfLead(InventoryIntake currentOrNull, OwnerProof liveProofOrNull, InventoryIntake latestCompletedOrNull) {
+    record OfLead(OwnerProof liveProofOrNull, InventoryIntake latestCompletedOrNull) {
     }
 
     /** The ids of the live ones among these, as {@link IntakeEvaluator#isLiveNow} answers each. */
@@ -88,13 +86,15 @@ class LiveProofs {
         rows.forEach((leadId, ofLead) -> CurrentRowPolicy.current(ofLead, facts.get(leadId))
                 .ifPresent(row -> currentByLead.put(leadId, row)));
         Map<String, OwnerProof> proofByRow = proofs.findInForceOf(currentByLead.values().stream().map(InventoryIntake::getId)
-                .toList()).stream().collect(Collectors.toMap(OwnerProof::getIntakeId, Function.identity()));
+                .toList()).stream().collect(Collectors.toMap(OwnerProof::getIntakeId, Function.identity(), (one, another) -> {
+                    throw new IllegalStateException("An intake has two proofs in force.");
+                }));
         IntakeOwners.Standings standings = standingsOf(proofByRow.values());
         Map<String, OfLead> answered = new HashMap<>();
         for (String leadId : leadIds) {
             InventoryIntake current = currentByLead.get(leadId);
             OwnerProof proof = current == null ? null : proofByRow.get(current.getId());
-            answered.put(leadId, new OfLead(current, proof != null && boundLive(proof, current, standings) ? proof : null,
+            answered.put(leadId, new OfLead(proof != null && boundLive(proof, current, standings) ? proof : null,
                     CurrentRowPolicy.latestCompleted(rows.getOrDefault(leadId, List.of())).orElse(null)));
         }
         return answered;
@@ -120,8 +120,7 @@ class LiveProofs {
         Map<String, SourceFacts> facts = new HashMap<>();
         leadsById.forEach((leadId, lead) -> {
             SourceStandingFacts source = Objects.requireNonNull(standings.get(leadId), "A set read left out a lead.");
-            facts.put(leadId, new SourceFacts(source.revisionIdOrNull(), EVIDENCE_GONE.equals(source.reasonOrNull()),
-                    lead.intentCycle(), lead.closed()));
+            facts.put(leadId, IntakeEvaluator.sourceFacts(lead, source.revisionIdOrNull(), source.reasonOrNull()));
         });
         return facts;
     }
