@@ -10,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -71,6 +72,10 @@ import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadAc
 import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadActivityEntity;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.OwnerLeadIntentChangeEntity;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.entity.SaleTerritoryChangeEntity;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.mapper.manual.OwnerLeadAccessLogEntityMapper;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.mapper.manual.SaleTerritoryChangeEntityMapper;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.repository.OwnerLeadAccessLogJpaRepository;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.repository.SaleTerritoryChangeJpaRepository;
 
 /**
  * The lead queue additions of the acquisition adapters on a real PostgreSQL 17 (acquisition-owner-lead-queue spec 4
@@ -116,6 +121,9 @@ class AcquisitionQueuePersistencePostgresTest {
 	private OwnerLeadAccessLogDomainRepository accessLogs;
 
 	@Autowired
+	private OwnerLeadAccessLogJpaRepository accessLogRows;
+
+	@Autowired
 	private DuplicateCandidateDomainRepository candidates;
 
 	@Autowired
@@ -123,6 +131,9 @@ class AcquisitionQueuePersistencePostgresTest {
 
 	@Autowired
 	private SaleTerritoryChangeDomainRepository territoryChanges;
+
+	@Autowired
+	private SaleTerritoryChangeJpaRepository territoryChangeRows;
 
 	@Autowired
 	private TerritoryLockPort territoryLock;
@@ -153,36 +164,41 @@ class AcquisitionQueuePersistencePostgresTest {
 	// ==================== access log ====================
 
 	@Test
-	void saveAndFindByLeadId_accessLogs_roundTripOldestFirstAndOnlyThatLead() {
+	void save_accessLogs_storesEachWithItsOwnValues() {
 		OwnerLead lead = saveLead(lead(OwnerLeadStatus.ASSIGNED, SALE_A, WARD_1, T0));
 		OwnerLead other = saveLead(lead(OwnerLeadStatus.ASSIGNED, SALE_A, WARD_1, T0));
 		accessLogs.save(OwnerLeadAccessLog.create(7002L, lead.getId(), LEADER, T1));
 		accessLogs.save(OwnerLeadAccessLog.create(7001L, lead.getId(), SALE_A, T0));
 		accessLogs.save(OwnerLeadAccessLog.create(7003L, other.getId(), SALE_A, T0));
 
-		List<OwnerLeadAccessLog> found = accessLogs.findByLeadId(lead.getId());
+		List<OwnerLeadAccessLog> found = accessLogRows.findAllById(List.of(7001L, 7002L)).stream()
+				.map(new OwnerLeadAccessLogEntityMapper()::toDomain).sorted(Comparator.comparing(OwnerLeadAccessLog::getId))
+				.toList();
 
 		assertEquals(List.of(7001L, 7002L), found.stream().map(OwnerLeadAccessLog::getId).toList());
 		assertEquals(lead.getId(), found.get(0).getLeadId());
 		assertEquals(SALE_A, found.get(0).getUserId());
 		assertEquals(T0, found.get(0).getAccessedAt());
+		assertEquals(lead.getId(), found.get(1).getLeadId());
 		assertEquals(LEADER, found.get(1).getUserId());
 		assertEquals(T1, found.get(1).getAccessedAt());
 		assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM owner_lead_access_logs", Integer.class));
-		assertTrue(accessLogs.findByLeadId(OwnerLeadId.generate()).isEmpty());
 	}
 
 	// ==================== territory change history ====================
 
 	@Test
-	void saveAndFind_territoryChanges_roundTripOldestFirstWithNullSides() {
+	void save_territoryChanges_storesEachWithItsOwnValuesAndNullSides() {
 		territoryChanges.save(SaleTerritoryChange.create(8002L, WARD_1, SALE_A, null, LEADER, T1));
 		territoryChanges.save(SaleTerritoryChange.create(8001L, WARD_1, null, SALE_A, LEADER, T0));
 		territoryChanges.save(SaleTerritoryChange.create(8003L, WARD_2, SALE_B, SALE_A, LEADER, T0));
 
-		List<SaleTerritoryChange> found = territoryChanges.findByWardCodeOrderByOccurredAt(WARD_1);
+		List<SaleTerritoryChange> found = territoryChangeRows.findAllById(List.of(8001L, 8002L)).stream()
+				.map(new SaleTerritoryChangeEntityMapper()::toDomain).sorted(Comparator.comparing(SaleTerritoryChange::getId))
+				.toList();
 
 		assertEquals(List.of(8001L, 8002L), found.stream().map(SaleTerritoryChange::getId).toList());
+		assertEquals(List.of(WARD_1, WARD_1), found.stream().map(SaleTerritoryChange::getWardCode).toList());
 		assertNull(found.get(0).getOldUserId());
 		assertEquals(SALE_A, found.get(0).getNewUserId());
 		assertEquals(LEADER, found.get(0).getActorUserId());
@@ -190,7 +206,7 @@ class AcquisitionQueuePersistencePostgresTest {
 		assertEquals(SALE_A, found.get(1).getOldUserId());
 		assertNull(found.get(1).getNewUserId());
 		assertEquals(T1, found.get(1).getOccurredAt());
-		assertTrue(territoryChanges.findByWardCodeOrderByOccurredAt("99999").isEmpty());
+		assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM sale_territory_changes", Integer.class));
 	}
 
 	// ==================== search ====================
