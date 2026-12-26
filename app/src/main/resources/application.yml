@@ -64,6 +64,13 @@ spring:
         # answer without end (SV-462). How soon is a setting of the container, or of the machine without one: 2 hours on a
         # plain Linux (scripts/ops/README.md section 10)
         tcpKeepAlive: true
+        # Seconds to open a connection, sign-in included: without it a database that hangs during the sign-in holds a
+        # start-up without end
+        loginTimeout: 30
+        # Seconds the driver waits for the next bytes of an answer before it gives the connection up; 0 is no limit. It has
+        # to be above app.command.bound (FlywayConnectionConfig checks it) and above the longest statement, which staging has
+        # to show first: scripts/ops/README.md section 10 says what else comes before it is set (SV-462). Flyway has none
+        socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:0}
 # One public answer, GET /actuator/health: UP or DOWN and nothing else (SV-098; what a host may conclude from it:
 # scripts/ops/README.md section 12). HealthEndpointApiTest holds that answer. No rate limit for now: security.md.
 management:
@@ -101,6 +108,10 @@ logging:
     # At INFO these two quote a request line, a header or a cookie the container cannot read
     org.apache.coyote.http11.Http11Processor: WARN
     org.apache.tomcat.util.http.parser.Cookie: WARN
+    # Their warnings of a database URL that cannot be read hold the URL or its host; FlywayConnectionConfig stops the start
+    # and says so
+    org.postgresql.Driver: ERROR
+    org.postgresql.util.PGPropertyUtil: ERROR
     org.hibernate.SQL: WARN
 # ── App / Security ────────────────────────────────────────────
 app:
