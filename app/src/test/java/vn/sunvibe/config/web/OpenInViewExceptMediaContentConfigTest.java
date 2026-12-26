@@ -35,8 +35,8 @@ class OpenInViewExceptMediaContentConfigTest {
 	void otherPaths_keepOpenInView() {
 		MappedInterceptor openInView = openInView();
 
-		for (String path : List.of("/api/v1/staff/owner-leads", "/api/v1/staff/owner-leads/x",
-				"/api/v1/staff/owner-leads/x/activities", "/api/v1/me")) {
+		for (String path : List.of("/api/v1/staff/owner-leads/x/inventory-intake/owner-confirmation",
+				"/api/v1/staff/owner-leads/x/inventory-intake/owner-check/start", "/api/v1/properties", "/api/v1/me")) {
 			assertTrue(openInView.matches(request("GET", path)), path);
 		}
 	}
@@ -66,6 +66,21 @@ class OpenInViewExceptMediaContentConfigTest {
 				"/api/v1/staff/survey-media/x/hold-release", "/api/v1/staff/owner-leads/x/survey",
 				"/api/v1/staff/owner-leads/x/survey-appointments", "/api/v1/staff/owner-leads/x/survey-overlaps",
 				"/api/v1/staff/owner-leads/x/survey-resumptions")) {
+			assertFalse(openInView.matches(request("GET", path)), path);
+		}
+	}
+
+	/** SV-173: every path of acquisition-service, those under a lead included. */
+	@Test
+	void acquisitionPaths_haveNoEntityManagerBound() {
+		MappedInterceptor openInView = openInView();
+
+		for (String path : List.of("/api/v1/public/owner-intake-requests", "/api/v1/staff/owner-leads",
+				"/api/v1/staff/owner-leads/x", "/api/v1/staff/owner-leads/assignments",
+				"/api/v1/staff/owner-leads/x/assign", "/api/v1/staff/owner-leads/x/status-changes",
+				"/api/v1/staff/owner-leads/x/intent-changes", "/api/v1/staff/owner-leads/x/activities",
+				"/api/v1/staff/owner-lead-assignees", "/api/v1/staff/sale-territories",
+				"/api/v1/staff/sale-territories/20194")) {
 			assertFalse(openInView.matches(request("GET", path)), path);
 		}
 	}
