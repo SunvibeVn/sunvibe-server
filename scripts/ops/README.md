@@ -1399,6 +1399,45 @@ large offset. The API survives a step back: the ids of new rows go on from the l
 `ID_CLOCK_BEHIND` once for a step of 100 ms or more. After a clock that was ahead, new ids stay ahead until the real time has
 passed them, restarts included. Times, deadlines and token lifetimes follow the wrong clock all the same.
 
+**An id far ahead of the clock (SV-501).** At each start the API reads the highest id of every table and goes on after the
+highest of all. Two lines of the log, each with the names of the tables and never an id, say that this one is odd. A row
+written by hand, an import, a seed or a clock that was ahead can leave such an id. This query, with a table of the line for
+`<table>`, shows the rows and the time their ids stand for, the highest id first:
+
+```sql
+SELECT id, timestamptz '2010-11-04 01:42:54.657+00' + (id >> 22) * interval '1 millisecond' AS time_of_id
+FROM "<table>" WHERE id >> 22 > (extract(epoch FROM now()) * 1000)::bigint - 1288834974657 + 86400000
+ORDER BY id DESC LIMIT 20;
+```
+
+Look at the clock first: when it stands days behind, every table with new rows is named, and the clock is what to correct.
+Then restart the API, and the line is gone.
+
+- **`ID_STORED_AHEAD`**: an id more than a day ahead of the clock. The API runs, and new ids are still unique and still grow;
+  only the time in them is wrong until the clock has passed it. `ID_CLOCK_BEHIND` comes with it at the first new id, also
+  when the clock is right. New rows of every table go on from there, so the next start names those tables too, and the row
+  that began it is the lowest one of all these tables (the query with `ORDER BY id`). Correct it only right after it came in,
+  before the API has written others: stop the API, make a dump, correct the row as below, start. Later, leave it as it is,
+  unless `time_of_id` lies in 2080: ids end there, so correct those rows now.
+- **`ID_STORED_AT_THE_END`**: an id in the last day of what the column can hold, in July 2080; ids that go on from there
+  could become negative numbers, which stand before all others. The API does not start. A running one is not stopped, since
+  only a start looks: the outage comes with its next restart. The container tries again without end, so stop it. Do not go
+  back to an older release to get past this: it starts, and can give those ids. The migrations of the release have already
+  run.
+  1. `sudo docker compose $F stop api`, with `F` as in "Restore into a scratch database" below, then a dump
+     (`backup-db.sh`, below).
+  2. The query above shows the row first. Find out where it came from; what happens to it is the owner's decision, like
+     every change of data by hand.
+  3. In one transaction, delete the row or give it a free id: one more than the highest correct id of its table, or, in a
+     table that counts its ids itself, `nextval(pg_get_serial_sequence('<table>', 'id'))` (null for the other tables). The
+     database does not refuse every mistake. Deleting a row of `owner_lead_activities` deletes its row of
+     `owner_lead_note_idempotency_keys` too, and a new id for it is refused while that row exists: delete that one first.
+     `survey_media.removed_by_save_id` and `survey_checklist_media_selections.deselected_by_save_id` hold an id of
+     `survey_checklist_saves` without a foreign key: give such a save a new id, do not delete it, and change them with it.
+  4. If an older release ran after the row came in, look for ids it gave after the end, in every table:
+     `id < -1000000000000000000`. The API does not report them. Treat them as in step 3.
+  5. Start the API. The log has neither line, or `ID_STORED_AHEAD` when other rows remain.
+
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
 
