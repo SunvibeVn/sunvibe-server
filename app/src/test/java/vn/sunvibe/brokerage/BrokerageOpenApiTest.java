@@ -856,7 +856,7 @@ class BrokerageOpenApiTest {
 		assertEquals("[\"CREATED\",\"DRAFT_EDITED\",\"VERSION_SENT\",\"OWNER_CONFIRMED\",\"OWNER_REJECTED\","
 				+ "\"VERSION_LAPSED\",\"DRAFT_OPENED\",\"ACTIVATED\",\"ACTIVATION_REFUSED\",\"VERSION_STARTED\",\"SUSPENDED\","
 				+ "\"SUSPENSION_RELEASED\",\"TERMINATED\",\"EXPIRED\",\"CANCELLED\",\"PAPER_RECORDED\",\"OWNER_NOT_SIGNED\","
-				+ "\"OTHER\"]",
+				+ "\"PHOTO_CONSENT_WITHDRAWN\",\"OTHER\"]",
 				entry.path("type").path("enum").toString());
 		assertEquals("[\"STAFF\",\"OWNER\",\"SYSTEM\"]", entry.path("actorType").path("enum").toString());
 		assertEquals("[\"integer\",\"null\"]", entry.path("versionNo").path("type").toString());
@@ -1152,6 +1152,52 @@ class BrokerageOpenApiTest {
 			assertTrue(operation.path("responses").path("404").path("description").asString().contains("NOT_FOUND"),
 					owner);
 		}
+	}
+
+	// ==================== E05-S9b (API-1) ====================
+
+	/**
+	 * E05-S9b spec 4.1, API-1: the operation that records a withdrawal of the photo permission, every code of its table in
+	 * the text of its answer, the 503's header, and its request schema: four required fields, two closed lists, a date and
+	 * the bound of the source.
+	 */
+	@Test
+	void openApi_photoConsentWithdrawal_operationSchemaAndCodes() {
+		String path = "/api/v1/staff/brokerage-agreements/{agreementId}/photo-consent-withdrawals";
+		JsonNode responses = commandOperation(path, "recordBrokerageAgreementPhotoConsentWithdrawal",
+				"BrokerageAgreementPhotoConsentWithdrawalRequest").path("responses");
+		Map<String, List<String>> codes = Map.of(
+				"400", List.of("VALIDATION_FAILED", "MALFORMED_REQUEST"),
+				"401", List.of("UNAUTHORIZED"),
+				"403", List.of("FORBIDDEN"),
+				"404", List.of("NOT_FOUND"),
+				"409", List.of("AGREEMENT_ENDED", "CONCURRENT_MODIFICATION"),
+				"413", List.of("PAYLOAD_TOO_LARGE"),
+				"500", List.of("INTERNAL_ERROR"),
+				"503", List.of("CHANGE_IN_PROGRESS"));
+		codes.forEach((status, expected) -> {
+			for (String code : expected) {
+				assertTrue(responses.path(status).path("description").asString().contains(code), status + " " + code);
+			}
+		});
+		JsonNode termination = contract.path("paths").path("/api/v1/staff/brokerage-agreements/{agreementId}/termination")
+				.path("post").path("responses").path("503");
+		assertEquals("integer", responses.path("503").path("headers").path("Retry-After").path("schema").path("type")
+				.asString());
+		assertEquals(termination, responses.path("503"));
+
+		JsonNode request = contract.path("components").path("schemas")
+				.path("BrokerageAgreementPhotoConsentWithdrawalRequest");
+		assertEquals(List.of("channel", "reportedOn", "source", "type"), requiredOf(request));
+		JsonNode properties = request.path("properties");
+		assertEquals(List.of("channel", "reportedOn", "source", "type"), names(properties).stream().sorted().toList());
+		assertEquals("[\"INTERIOR\",\"EXTERIOR\",\"BOTH\"]", properties.path("type").path("enum").toString());
+		assertEquals("[\"PHONE_CALL\",\"IN_PERSON\",\"MESSAGE\",\"EMAIL\",\"OTHER\"]",
+				properties.path("channel").path("enum").toString());
+		assertEquals("string", properties.path("reportedOn").path("type").asString());
+		assertEquals("date", properties.path("reportedOn").path("format").asString());
+		assertEquals("string", properties.path("source").path("type").asString());
+		assertEquals(500, properties.path("source").path("maxLength").asInt());
 	}
 
 	/** A staff command operation: its one method, id, tag, bearerAuth, request schema and seven answers. */

@@ -4985,6 +4985,128 @@
         "tags" : [ "Brokerage agreement" ]
       }
     },
+    "/api/v1/staff/brokerage-agreements/{agreementId}/photo-consent-withdrawals" : {
+      "post" : {
+        "operationId" : "recordBrokerageAgreementPhotoConsentWithdrawal",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "agreementId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrokerageAgreementPhotoConsentWithdrawalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Recorded: from now each item it names is off for every version signed on or before the reported date; the agreement's status, versions and terms stay; no body (read the detail again)"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry: type or channel with its allowedValues, reportedOn (2000-01-01 to today in Vietnam) or source) or MALFORMED_REQUEST (the body or the date cannot be read)"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "UNAUTHORIZED: authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the agreement does not exist, the id is malformed, its basis lead is not visible or the caller is neither the lead's assigned Sale nor a manager: one answer for all four"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "AGREEMENT_ENDED (it has ended) or CONCURRENT_MODIFICATION (no entry: the agreement's basis lead changed, or a change committed at the same time)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Record that the owner withdrew or narrowed the photo permission outside the site, on an agreement that has not ended",
+        "tags" : [ "Brokerage agreement" ]
+      }
+    },
     "/api/v1/staff/brokerage-agreements/{agreementId}/survey-terms" : {
       "get" : {
         "operationId" : "getBrokerageAgreementSurveyTerms",
@@ -19038,7 +19160,7 @@
           "type" : {
             "type" : "string",
             "description" : "The event; OTHER for one this version of the server does not know",
-            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "PAPER_RECORDED", "OWNER_NOT_SIGNED", "OTHER" ]
+            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "PAPER_RECORDED", "OWNER_NOT_SIGNED", "PHOTO_CONSENT_WITHDRAWN", "OTHER" ]
           },
           "versionNo" : {
             "type" : [ "integer", "null" ],
@@ -19386,6 +19508,39 @@
           }
         },
         "required" : [ "document", "statementVersion", "versions" ]
+      },
+      "BrokerageAgreementPhotoConsentWithdrawalRequest" : {
+        "type" : "object",
+        "example" : {
+          "type" : "INTERIOR",
+          "reportedOn" : "2026-12-20",
+          "channel" : "PHONE_CALL",
+          "source" : "The owner called the office line."
+        },
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "description" : "How the owner said it",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "reportedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date the owner said it, a calendar date in Vietnam from 2000-01-01 to today"
+          },
+          "source" : {
+            "type" : "string",
+            "description" : "Private: who said it and how it was checked; at most 500 characters as sent, trimmed, not blank; no control or bidirectional formatting character",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "type" : {
+            "type" : "string",
+            "description" : "What the owner no longer allows. INTERIOR: photos of the interior and common areas; EXTERIOR: photos of the exterior; BOTH: neither",
+            "enum" : [ "INTERIOR", "EXTERIOR", "BOTH" ]
+          }
+        },
+        "required" : [ "channel", "reportedOn", "source", "type" ]
       },
       "BrokerageAgreementRejectionRequest" : {
         "type" : "object",
