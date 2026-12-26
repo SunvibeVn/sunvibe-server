@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -100,6 +101,11 @@ class ChecklistCorrectionApiPostgresTest {
 		saleA = survey.user("Correction Sale A", "SALE");
 		saleB = survey.user("Correction Sale B", "SALE");
 		leader = survey.user("Correction Leader", "SALE_LEADER");
+	}
+
+	/** For each test: a report is refused when it is older than the visit, which the fixture dates yesterday. */
+	@BeforeEach
+	void takeToday() {
 		today = LocalDate.now(SurveyTimeRules.ZONE);
 	}
 
