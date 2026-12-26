@@ -1731,7 +1731,8 @@ beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
 `A photo claim release was refused` after a photo upload means that the photo takes its file again only after the next sweep
 that finds it older than 15 minutes, and that its received file may stay in the store until a sweep.
-`A listing photo claim release was refused` after the upload of a listing photo means that the photo takes its file again 15 minutes after that upload began. `A landlord log row was refused` follows a refusal
+`A listing photo claim release was refused` after the upload of a listing photo means
+that the photo takes its file again 15 minutes after that upload began. `A landlord log row was refused` follows a refusal
 that went out as usual; only its row in `inventory_access_logs` is missing.
 An urgent take-down of a listing waits for the whole of `app.command.bound` and is refused only when others hold that
 listing for longer: send it again, and when it keeps coming back look for the transaction as below.
