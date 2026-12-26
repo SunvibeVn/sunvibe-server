@@ -17,7 +17,8 @@ import java.util.List;
  * <p>
  * One lead as a staff member who may see it opens it (acquisition-owner-lead-queue spec 6): the summary fields plus
  * the contact data and the rest of the form, the consent (no hashes) and the possible duplicates the caller can
- * see; the History has a read of its own, in pages. Never the submission snapshot, a hash, an IP address or a user agent.
+ * see; the History has a read of its own, in pages. Never the submission snapshot, a hash, an IP
+ * address or a user agent.
  */
 @Schema(description = "Owner lead with contact data, consent and possible duplicates; the history has a read of its own")
 public record OwnerLeadDetailResponse(
