@@ -22,6 +22,9 @@ public interface OwnerProofDomainRepository {
     /** The one proof of the intake neither withdrawn nor voided, live or not. */
     Optional<OwnerProof> findInForce(String intakeId);
 
+    /** {@link #findInForce} of each of these intakes in one statement; an empty input reads nothing. */
+    List<OwnerProof> findInForceOf(Collection<String> intakeIds);
+
     /** Whether the intake has evidence on paper, in any state. */
     boolean paperProofOnRow(String intakeId);
 

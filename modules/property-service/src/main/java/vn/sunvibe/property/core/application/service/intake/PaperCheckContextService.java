@@ -80,7 +80,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
             throw new IntakeRefusedException(IntakeError.INTAKE_STATE);
         }
         trail.recordLandlordAccess(actor.userId(), leadId, proof.getIntakeId(), proof.owner().id(), READ, now);
-        return new Outcome(context(state, proof, ofLead, actor, now), null);
+        return new Outcome(context(state, proof, ofLead, actor), null);
     }
 
     /** What waits on the current row, else what was recorded last on another one, else the latest acceptance. */
@@ -92,8 +92,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 .or(() -> PaperOwnerAssembler.latestAcceptance(ofLead));
     }
 
-    private PaperCheckContext context(IntakeState state, OwnerProof proof, List<OwnerProof> ofLead, IntakeActor actor,
-                                      Instant now) {
+    private PaperCheckContext context(IntakeState state, OwnerProof proof, List<OwnerProof> ofLead, IntakeActor actor) {
         String leadId = state.lead().leadId();
         PaperEvidence evidence = proof.evidenceOrNull();
         LandlordParty party = parties.findById(LandlordPartyId.of(evidence.partyId())).orElseThrow();
@@ -113,7 +112,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 typedName == null || records.used(party) ? party.getFullName() : typedName, leadPhone.sameAsRecord(),
                 PaperCheckPolicy.unusable(leadPhone).isEmpty(),
                 PaperCheckPolicy.unusable(leadPhone).map(LeadPhoneReason::name).orElse(null),
-                signals.ofPaper(state.lead(), proof, party, ofLead, actor, now), refusals(ofLead));
+                signals.ofPaper(state.lead(), proof, party, ofLead, actor), refusals(ofLead));
     }
 
     private static List<PaperCheckContext.Refusal> refusals(List<OwnerProof> ofLead) {
