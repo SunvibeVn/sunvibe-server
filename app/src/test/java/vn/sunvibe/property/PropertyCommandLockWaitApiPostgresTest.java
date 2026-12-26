@@ -25,6 +25,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.test.context.TestPropertySource;
 
 import tools.jackson.databind.JsonNode;
+import vn.sunvibe.LogLines;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
@@ -413,7 +414,7 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 	/** One line for operations, which tells this 503 from a fault; no value of the request. */
 	private static void assertOneWarning(String output, String logged, List<String> values) {
 		assertFalse(output.contains("Caused by:"), "no stack trace");
-		List<String> lines = output.lines().filter(line -> line.contains("WARN") || line.contains("ERROR")).toList();
+		List<String> lines = LogLines.warningsAndErrors(output);
 		assertEquals(1, lines.stream().filter(line -> line.contains("A " + logged + " was refused: a row it needs was held"
 				+ " for too long")).count(), lines.toString());
 		for (String line : lines) {
