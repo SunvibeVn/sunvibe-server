@@ -2,8 +2,6 @@ package vn.sunvibe.property.core.domain.policy.intake;
 
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
-import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
-import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
@@ -40,11 +38,7 @@ public final class CaseOwnerAnswerPolicy {
 
     /** A SAME_ASSET pair holds while it names a home, or while its open winner is live; otherwise it speaks of nobody. */
     public static boolean holds(CaseFacts facts) {
-        DuplicateCase row = facts.row();
-        if (row.getStatus() != CaseStatus.DECIDED || row.getOutcome() != CaseOutcome.SAME_ASSET) {
-            return false;
-        }
-        return namesHome(facts) || CasePolicy.winner(facts).live();
+        return facts.row().decidedAs(CaseOutcome.SAME_ASSET) && (namesHome(facts) || CasePolicy.winner(facts).live());
     }
 
     /**

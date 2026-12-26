@@ -80,6 +80,19 @@ public final class CasePolicy {
             this(row, side, candidateOrNull, propertyOwnerOrNull, propertyOwnerOrNull, List.of(), List.of(), false);
         }
 
+        /**
+         * A decided case as the home it names reads it, whatever became of its sides (property-create paper-owner spec 4.10,
+         * second table).
+         *
+         * @param proofs  the proofs of the waiting intake's lead
+         * @param answers what managers said about the two owners; without them only {@link CaseOwnerAnswerPolicy#recordOnASide}
+         *                may be asked
+         */
+        public static CaseFacts ofHome(DuplicateCase row, List<OwnerProof> proofs, List<CaseOwnerAnswer> answers,
+                                       OwnerRef homeOwnerOrNull) {
+            return new CaseFacts(row, null, null, homeOwnerOrNull, homeOwnerOrNull, proofs, answers, false);
+        }
+
         CaseFacts withAnswer(CaseOwnerAnswer answer) {
             return new CaseFacts(row, side, candidateOrNull, propertyOwnerOrNull, otherOwnerOrNull, waitingProofs,
                     Stream.concat(answers.stream(), Stream.of(answer)).toList(), canBind);
@@ -134,6 +147,11 @@ public final class CasePolicy {
             return row.getIntakeId();
         }
         return row.getCandidateIntakeId();
+    }
+
+    /** The scope with which the waiting intake stands in the case. */
+    public static String waitingScope(DuplicateCase row) {
+        return waitingIntake(row).equals(row.getIntakeId()) ? row.getScopeHash() : row.getCandidateScopeHash();
     }
 
     /**

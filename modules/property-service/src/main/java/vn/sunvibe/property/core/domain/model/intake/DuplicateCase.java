@@ -86,6 +86,11 @@ public final class DuplicateCase {
         version++;
     }
 
+    /** Whether a manager decided the case this way. */
+    public boolean decidedAs(CaseOutcome ruling) {
+        return status == CaseStatus.DECIDED && outcome == ruling;
+    }
+
     public boolean onProperty() {
         return candidatePropertyId != null;
     }

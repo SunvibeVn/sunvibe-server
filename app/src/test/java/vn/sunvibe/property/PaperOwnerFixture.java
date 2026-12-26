@@ -7,10 +7,13 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import vn.sunvibe.property.core.domain.model.intake.ScopeHash;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.policy.intake.PairKey;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
@@ -23,6 +26,8 @@ final class PaperOwnerFixture {
 	/** The version of the questions a checker asks. */
 	private static final String QUESTIONS = "paper-check-2026-12";
 	private static final String OPEN = "('DRAFT', 'AWAITING_OWNER', 'OWNER_CONFIRMED', 'CASE_OPEN')";
+	/** Apart from the ids that a test of the answers writes by itself. */
+	private static final AtomicLong ANSWER_IDS = new AtomicLong(1_000_000);
 
 	private final JdbcTemplate jdbc;
 	private final IdGenerator<String> ids;
@@ -128,6 +133,36 @@ final class PaperOwnerFixture {
 		return id;
 	}
 
+	/** A manager ruled just now that the two intakes, each in the scope it has now, are one home, and that the winner goes on. */
+	String pairDecided(String waitingId, String winnerId) {
+		String id = ids.generateId();
+		Timestamp now = Timestamp.from(Instant.now());
+		String scope = scopeOf(waitingId);
+		String winnerScope = scopeOf(winnerId);
+		jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_intake_id, pair_key, scope_hash,"
+						+ " candidate_scope_hash, signal, status, outcome, proceeding_intake_id, decided_at, created_at)"
+						+ " values (?, ?, ?, ?, ?, ?, 'INTAKE', 'DECIDED', 'SAME_ASSET', ?, ?, ?)", id, waitingId, winnerId,
+				PairKey.intakes(waitingId, scope, winnerId, winnerScope), scope, winnerScope, winnerId, now, now);
+		return id;
+	}
+
+	/** A manager ruled just now on this open case that both sides are one home; the winner, of two intakes, goes on. */
+	void ruledSame(String caseId, String winnerIdOrNull) {
+		jdbc.update("update inventory_duplicate_cases set status = 'DECIDED', outcome = 'SAME_ASSET', proceeding_intake_id = ?,"
+				+ " basis = 'Checked both files', decided_by_user_id = ?, decided_at = ?, version = version + 1 where id = ?",
+				winnerIdOrNull, checkerId, Timestamp.from(Instant.now()), caseId);
+	}
+
+	/** What a manager said just now about the owner whom this evidence names and the owner of the other side, as the command stores it. */
+	void answered(String caseId, String proofId, OwnerRef other, String answer) {
+		String otherParty = other.isParty() ? other.id() : null;
+		jdbc.update("insert into inventory_case_owner_answers (id, case_id, waiting_proof_id, waiting_user_id, waiting_party_id,"
+						+ " other_user_id, other_party_id, answer, target_party_id, basis, answered_by_user_id, answered_at) select ?, ?, id,"
+						+ " user_id, party_id, ?, ?, ?, case when party_id is null then null else ? end, 'Compared both files', ?, ?"
+						+ " from inventory_owner_proofs where id = ?", ANSWER_IDS.incrementAndGet(), caseId, other.isParty() ? null : other.id(),
+				otherParty, answer, "SAME_PERSON".equals(answer) ? otherParty : null, checkerId, Timestamp.from(Instant.now()), proofId);
+	}
+
 	/** The landlord stops everything. */
 	void stopAll(String partyId) {
 		jdbc.update("update landlord_parties set state = 'STOPPED', stops = stops + 1 where id = ?", partyId);
@@ -153,18 +188,21 @@ final class PaperOwnerFixture {
 				+ " and voided_at is null", Timestamp.from(Instant.now()), intakeId);
 		Map<String, Object> row = jdbc.queryForMap("select lead_id, intent_cycle, source_checklist_id from inventory_intakes"
 				+ " where id = ?", intakeId);
-		List<String> spaceIds = jdbc.queryForList("select space ->> 'spaceId' from inventory_intakes i,"
-				+ " jsonb_array_elements(i.selection::jsonb) space where i.id = ?", String.class, intakeId);
 		String id = ids.generateId();
 		jdbc.update("insert into inventory_owner_proofs (id, intake_id, lead_id, intent_cycle, checklist_id, scope_hash,"
 						+ " owner_check, phrase_failed_attempts, party_id, party_stops, document_type, document_date, file_reference,"
 						+ " name_on_document, typed_phone, recorded_by_user_id, recorded_at, typed_cleared_at) values (?, ?, ?, ?, ?, ?,"
 						+ " 'REQUIRED', 0, ?, (select stops from landlord_parties where id = ?), 'TITLE_CERTIFICATE', ?, ?, ?, ?, ?, ?,"
 						+ " ?)", id, intakeId, row.get("lead_id"), row.get("intent_cycle"), row.get("source_checklist_id"),
-				ScopeHash.of(spaceIds), partyId, partyId, Date.valueOf(LocalDate.of(2020, 5, 4)),
+				scopeOf(intakeId), partyId, partyId, Date.valueOf(LocalDate.of(2020, 5, 4)),
 				String.format("HS-2026-%05d", IntakeApiTestBase.SEQUENCE.incrementAndGet() % 100000), nameOrNull, phoneOrNull,
 				recorderId, Timestamp.from(recordedAt), nameOrNull == null ? Timestamp.from(recordedAt) : null);
 		return id;
+	}
+
+	private String scopeOf(String intakeId) {
+		return ScopeHash.of(jdbc.queryForList("select space ->> 'spaceId' from inventory_intakes i,"
+				+ " jsonb_array_elements(i.selection::jsonb) space where i.id = ?", String.class, intakeId));
 	}
 
 	private void moveOpenRow(String intakeId, String status) {

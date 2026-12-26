@@ -492,6 +492,16 @@ class CasePolicyTest {
         return new Side(intakeId, true, true, null, resultProperty);
     }
 
+    @Test
+    void waitingScope_eachSide() {
+        DuplicateCase pair = intakeCase("01C");
+        pair.decide(CaseOutcome.SAME_ASSET, OTHER, "basis", "01MANAGER", T0);
+        assertEquals("scope", CasePolicy.waitingScope(pair));
+        pair.decide(CaseOutcome.SAME_ASSET, ME, "basis", "01MANAGER", T0);
+        assertEquals("other", CasePolicy.waitingScope(pair));
+        assertEquals("scope", CasePolicy.waitingScope(propertyCase("01D")));
+    }
+
     private static DuplicateCase propertyCase(String id) {
         return propertyCase(id, "01PROPERTY");
     }
