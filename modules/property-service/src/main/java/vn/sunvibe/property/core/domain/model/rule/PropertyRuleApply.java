@@ -12,7 +12,7 @@ import java.util.UUID;
  * Domain Model - PropertyRuleApply
  * <p>
  * Represents the relationship between Property and RuleCategory.
- * Allows overriding severity and adding custom notes per property.
+ * Holds the severity in force and the custom note of the rule on that property.
  * <p>
  * Relationship: Property (1) ──M── PropertyRuleApply ──N── RuleCategory
  */
@@ -22,9 +22,9 @@ public class PropertyRuleApply {
     private final PropertyId propertyId;          // FK to property
     private final RuleCategoryRef ruleCategory;   // The rule category (master), with the values this row keeps
 
-    private String severity;              // Override severity if needed (nullable)
+    private String severity;              // The stored severity in force; null for a rule not saved yet
     private String customNote;            // Custom note for this rule
-    private Boolean isMandatory;          // Override mandatory flag (nullable)
+    private Boolean isMandatory;          // The stored mandatory flag; null for a rule not saved yet
 
     private LocalDateTime createdAt;
 
@@ -80,7 +80,7 @@ public class PropertyRuleApply {
     // ==================== Business Methods ====================
 
     /**
-     * Get effective severity - uses override if set, otherwise uses the default.
+     * The severity in force: the stored one, or the default of the category for a rule not saved yet.
      */
     public String getEffectiveSeverity() {
         if (severity != null) {
@@ -90,13 +90,12 @@ public class PropertyRuleApply {
     }
 
     /**
-     * Get effective mandatory flag - uses override if set, otherwise uses the default.
+     * The mandatory flag in force: the stored one, or true for a rule not saved yet.
      */
     public boolean isEffectivelyMandatory() {
         if (isMandatory != null) {
             return isMandatory;
         }
-        // Default is true when no override is set
         return true;
     }
 
