@@ -21,7 +21,7 @@ public record InventoryCaseView(String caseId,
                                 @Schema(allowableValues = {"ADDRESS", "PIN", "INTAKE", "LINK_PLACE"}) String signal,
                                 @Schema(nullable = true, allowableValues = {"DIFFERENT_ASSET", "SAME_ASSET"}) String outcome,
                                 @Schema(nullable = true, description = "Null until a decision. Once an answer about the owners is"
-                                        + " stored, null for a caller who may not answer: people write names there")
+                                        + " stored, null whenever the owners are not shown: people write names there")
                                 String basis,
                                 @Schema(nullable = true) Instant decidedAt,
                                 IntakeSide intake, Candidate candidate,
@@ -70,8 +70,8 @@ public record InventoryCaseView(String caseId,
                             @Schema(nullable = true, description = "Null for a home, and while the owner of an open intake is not"
                                     + " known") String proofId,
                             boolean answerNeeded,
-                            @Schema(nullable = true, description = "Null while nobody knows them, and for a caller who may not"
-                                    + " answer") Owner owner) {
+                            @Schema(nullable = true, description = "Null while nobody knows them, while no answer about the"
+                                    + " owners is possible, and for a caller who is not independent of both sides") Owner owner) {
 
         @Override
         public String toString() {
@@ -90,8 +90,9 @@ public record InventoryCaseView(String caseId,
     public record OwnerAnswer(String proofId,
                               @Schema(nullable = true, allowableValues = {"SAME_PERSON", "OTHER_PERSON"}) String answer,
                               @Schema(nullable = true) Instant answeredAt, boolean due, boolean mayAnswer,
-                              @Schema(nullable = true, description = "Null for a caller who may not answer") Owner owner,
-                              @Schema(nullable = true, description = "Null without an answer, and for a caller who may not answer")
+                              @Schema(nullable = true, description = "Null while no answer about the owners is possible, and"
+                                      + " for a caller who is not independent of both sides") Owner owner,
+                              @Schema(nullable = true, description = "Null without an answer, and where the owner is null")
                               Owner otherOwner) {
 
         @Override

@@ -26180,7 +26180,7 @@
             }, {
               "type" : "null"
             } ],
-            "description" : "Null without an answer, and for a caller who may not answer"
+            "description" : "Null without an answer, and where the owner is null"
           },
           "owner" : {
             "anyOf" : [ {
@@ -26188,7 +26188,7 @@
             }, {
               "type" : "null"
             } ],
-            "description" : "Null for a caller who may not answer"
+            "description" : "Null while no answer about the owners is possible, and for a caller who is not independent of both sides"
           },
           "proofId" : {
             "type" : "string"
@@ -26211,7 +26211,7 @@
             }, {
               "type" : "null"
             } ],
-            "description" : "Null while nobody knows them, and for a caller who may not answer"
+            "description" : "Null while nobody knows them, while no answer about the owners is possible, and for a caller who is not independent of both sides"
           },
           "proofId" : {
             "type" : [ "string", "null" ],
@@ -26247,7 +26247,7 @@
         "properties" : {
           "basis" : {
             "type" : [ "string", "null" ],
-            "description" : "Null until a decision. Once an answer about the owners is stored, null for a caller who may not answer: people write names there"
+            "description" : "Null until a decision. Once an answer about the owners is stored, null whenever the owners are not shown: people write names there"
           },
           "candidate" : {
             "$ref" : "#/components/schemas/InventoryCaseCandidate"
