@@ -133,6 +133,14 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
+    public List<OwnerProof> findByLeadIds(Collection<String> leadIds) {
+        if (leadIds.size() > MAX_LEADS) {
+            throw new IllegalArgumentException("At most " + MAX_LEADS + " leads are read at once.");
+        }
+        return leadIds.isEmpty() ? List.of() : jpaRepository.findByLeadIds(leadIds).stream().map(this::read).toList();
+    }
+
+    @Override
     public List<OwnerProof> findByIds(Collection<String> ids) {
         return ids.isEmpty() ? List.of() : jpaRepository.findByIdIn(ids).stream().map(this::read).toList();
     }

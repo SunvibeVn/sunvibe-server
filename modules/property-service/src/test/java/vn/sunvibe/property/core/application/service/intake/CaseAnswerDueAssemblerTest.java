@@ -43,11 +43,11 @@ class CaseAnswerDueAssemblerTest {
     private static final class Rule extends IntakeEvaluator {
 
         private Rule() {
-            super(null, null, null, null, null, null, null, null, null, null);
+            super(null, null, null, null, null, null, null, null);
         }
 
         @Override
-        public boolean answerDue(DuplicateCase item) {
+        boolean answerDue(DuplicateCase item, CaseReads reads) {
             return !item.getId().equals("01SECOND");
         }
     }
@@ -59,7 +59,8 @@ class CaseAnswerDueAssemblerTest {
         logger.addAppender(log);
         try {
             List<DuplicateCase> read = new CaseAnswerDueAssembler(candidates(candidates.stream()
-                    .map(CaseAnswerDueAssemblerTest::item).toList()), new Rule()).due(LIMIT);
+                    .map(CaseAnswerDueAssemblerTest::item).toList()), new Rule(), new CaseListReads(null, null, null, null, null,
+                    null, null, null, null, null)).due(LIMIT);
             assertEquals(due, read.stream().map(DuplicateCase::getId).toList());
         } finally {
             logger.detachAppender(log);

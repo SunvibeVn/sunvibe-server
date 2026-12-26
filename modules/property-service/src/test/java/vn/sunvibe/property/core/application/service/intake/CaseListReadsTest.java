@@ -1,0 +1,40 @@
+package vn.sunvibe.property.core.application.service.intake;
+
+import org.junit.jupiter.api.Test;
+import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
+import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
+
+import java.time.Instant;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+/** A list is read in parts, so that the rows held at once do not grow with it. */
+class CaseListReadsTest {
+
+    private final CaseListReads lists = new CaseListReads(null, null, null, null, null, null, null, null, null, null);
+
+    private static DuplicateCase item(int number) {
+        String id = String.format("CASE%05d", number);
+        return DuplicateCase.open(id, "INTAKE", "HOME", null, "P:" + id, "scope", null, CaseSignal.ADDRESS,
+                Instant.parse("2026-12-24T02:00:00Z"));
+    }
+
+    @Test
+    void keep_longList_partsOfTheirOwnReads() {
+        List<DuplicateCase> items = IntStream.range(0, 2 * CaseListReads.CASES + 1).mapToObj(CaseListReadsTest::item).toList();
+        Map<CaseReads, Integer> casesByReads = new LinkedHashMap<>();
+
+        List<DuplicateCase> kept = lists.keep(items, (item, reads) -> {
+            casesByReads.merge(reads, 1, Integer::sum);
+            return !item.getId().endsWith("7");
+        });
+
+        assertEquals(items.stream().filter(item -> !item.getId().endsWith("7")).toList(), kept, "in their order");
+        assertEquals(List.of(250, 250, 1), List.copyOf(casesByReads.values()));
+        assertEquals(List.of(), lists.keep(List.of(), (item, reads) -> true));
+    }
+}

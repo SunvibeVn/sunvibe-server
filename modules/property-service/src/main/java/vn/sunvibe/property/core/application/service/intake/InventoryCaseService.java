@@ -6,7 +6,6 @@ import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
-import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseView;
@@ -30,7 +29,6 @@ import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -59,7 +57,6 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     private final LockWaitPort lockWaits;
     private final DuplicateCaseDomainRepository cases;
     private final InventoryIntakeDomainRepository intakes;
-    private final IntakeLeadPort leads;
     private final IntakeEvaluator evaluator;
     private final IntakeCommandSupport support;
     private final OwnerProofDomainRepository proofs;
@@ -68,6 +65,7 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     private final InventoryCaseAssembler views;
     private final CaseAnswerDueAssembler answersDue;
     private final IntakeTrailDomainRepository trail;
+    private final CaseListReads listReads;
 
     @Override
     @Transactional(readOnly = true)
@@ -77,20 +75,21 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         if (page < 0 || page > MAX_PAGE || size < 1 || size > MAX_SIZE) {
             throw refused("size");
         }
-        List<DuplicateCase> visible = new ArrayList<>();
-        Map<String, Boolean> workedByLead = new HashMap<>();
-        for (DuplicateCase item : answerDue ? answersDue.due(ANSWER_DUE_LIMIT) : cases.findByStatus(status)) {
-            boolean reads = status == CaseStatus.DECIDED || CasePolicy.read(evaluator.caseFacts(item)) == Reading.OPEN;
-            if (reads && !answerChecks.workedEitherSide(item, actor, workedByLead)) {
-                visible.add(item);
-            }
+        List<DuplicateCase> listed = answerDue ? answersDue.due(ANSWER_DUE_LIMIT) : cases.findByStatus(status);
+        if (status == CaseStatus.OPEN) {
+            listed = listReads.keep(listed, (item, reads) -> CasePolicy.read(evaluator.caseFacts(item, reads)) == Reading.OPEN);
         }
+        Map<String, Boolean> workedByLead = new HashMap<>();
+        List<DuplicateCase> visible = listReads.keep(listed,
+                (item, reads) -> !answerChecks.workedEitherSide(item, actor, reads, workedByLead));
         int from = Math.min(page * size, visible.size());
         int to = Math.min(from + size, visible.size());
-        List<CaseItem> items = visible.subList(from, to).stream().map(item -> {
-            IntakeLead lead = leadOf(item.getIntakeId());
+        List<DuplicateCase> ofPage = visible.subList(from, to);
+        CaseReads reads = listReads.of(ofPage);
+        List<CaseItem> items = ofPage.stream().map(item -> {
+            IntakeLead lead = reads.lead(reads.row(item.getIntakeId()).getLeadId());
             return new CaseItem(item.getId(), lead.leadCode(), lead.wardName(), item.getCreatedAt(),
-                    answerDue || evaluator.answerDue(item));
+                    answerDue || evaluator.answerDue(item, reads));
         }).toList();
         return new CasePage(items, page, size, visible.size());
     }
@@ -261,11 +260,6 @@ public class InventoryCaseService implements InventoryCaseUseCase {
 
     private InventoryIntake rowOf(String intakeId) {
         return intakes.findById(intakeId).orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
-    }
-
-    private IntakeLead leadOf(String intakeId) {
-        String leadId = rowOf(intakeId).getLeadId();
-        return leads.systemFacts(List.of(leadId)).get(leadId);
     }
 
     private static IntakeRefusedException refused(String field) {

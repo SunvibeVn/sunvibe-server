@@ -1,6 +1,8 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -10,26 +12,40 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.property.core.application.service.intake.IntakeEvaluator;
+import vn.sunvibe.property.core.application.shared.external.lead.IntakeViewer;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
+import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseUseCase.CasePage;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
+import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
+import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * The lists of duplicate cases (property-create intake spec 4.3, 7.2, paper-owner spec 7.3, PL-39): each one holds exactly the
- * cases that its reader could open one by one. Needs Docker.
+ * cases that its reader could open one by one, and costs the same statements for few cases and for many. Needs Docker.
  */
+@Import(StatementCounter.Config.class)
 class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 
 	private static final List<String> STATUSES = List.of("OPEN", "DECIDED", "ANSWER_DUE");
@@ -38,7 +54,19 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 	private DuplicateCaseDomainRepository cases;
 
 	@Autowired
+	private OwnerProofDomainRepository proofs;
+
+	@Autowired
+	private IntakeTrailDomainRepository trail;
+
+	@Autowired
 	private IntakeEvaluator evaluator;
+
+	@Autowired
+	private InventoryCaseUseCase useCase;
+
+	@Autowired
+	private StatementCounter counter;
 
 	/** The cases by what they are, in the order they were opened. */
 	private final Map<String, String> names = new LinkedHashMap<>();
@@ -243,5 +271,115 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 			assertEquals(List.of(), listed(everywhere, status));
 			assertEquals(0, page(everywhere, status, 20, 0).body().path("totalElements").asInt());
 		}
+	}
+
+	// ==================== the statements ====================
+
+	/** Three homes, each with cases of every kind that makes the lists read something. */
+	private void grow(String text, int cases) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Home home = home("Count Home " + text);
+		Home accountHome = homeOfAccount("Count Account Home " + text, owner());
+		for (int number = 0; number < cases; number++) {
+			String name = "Count " + text + " " + number;
+			askedAbout(name + " Open", home);
+			openCase(ofAccount(name + " Account", owner(), true).leadId(), accountHome);
+			decidedOn(ofRecord(name + " Due"), home);
+			decidedOn(ofRecord(name + " Account Home"), accountHome);
+			Passed answered = ofRecord(name + " Answered");
+			paper.answered(decidedOn(answered, home), proofInForce(answered.leadId()), home.owner(), OTHER);
+			Pair pair = pair(name + " Pair");
+			paper.ruledSame(pair.caseId(), intakeId(pair.winner().leadId()));
+		}
+	}
+
+	private long statements(TestUser reader, String status, AtomicReference<CasePage> answer) {
+		IntakeActor actor = new IntakeActor(new IntakeViewer(reader.userId(), true), false, true, true);
+		return counter.count(() -> answer.set(useCase.list(actor, status, 0, 50)));
+	}
+
+	/** The rows are read in parts of up to 250 cases, so both sizes stay below that. */
+	@Test
+	void list_fewCasesOrMany_sameStatements() throws Exception {
+		grow("Few", 1);
+		Map<String, Long> few = new LinkedHashMap<>();
+		Map<String, Long> totals = new LinkedHashMap<>();
+		AtomicReference<CasePage> answer = new AtomicReference<>();
+		for (String status : STATUSES) {
+			few.put(status, statements(manager, status, answer));
+			totals.put(status, answer.get().totalElements());
+		}
+
+		grow("Many", 6);
+
+		Map<String, Long> many = new LinkedHashMap<>();
+		for (String status : STATUSES) {
+			many.put(status, statements(manager, status, answer));
+			assertTrue(answer.get().totalElements() >= totals.get(status) + 12, status);
+			assertTrue(stored(status).size() < 250, status);
+		}
+		assertEquals(few, many);
+	}
+
+	// ==================== the two reads of many leads ====================
+
+	private List<String> leads() {
+		return jdbc.queryForList("select distinct lead_id from inventory_intakes order by lead_id", String.class);
+	}
+
+	private static List<String> unknown(int count) {
+		return IntStream.range(0, count).mapToObj(number -> String.format("01JN0LEAD%017d", number)).toList();
+	}
+
+	/** Fills up to the most leads that one call takes. */
+	private static List<String> withUnknown(List<String> known) {
+		List<String> all = new ArrayList<>(known);
+		all.addAll(unknown(250 - known.size()));
+		return all;
+	}
+
+	@Test
+	void proofs_findByLeadIds_asOneByOne() throws Exception {
+		arrange();
+		List<String> known = leads();
+		AtomicReference<List<OwnerProof>> answer = new AtomicReference<>();
+
+		assertEquals(1, counter.count(() -> answer.set(proofs.findByLeadIds(withUnknown(known)))));
+
+		Map<String, List<String>> together = new LinkedHashMap<>();
+		answer.get().forEach(proof -> together.computeIfAbsent(proof.getBinding().leadId(), lead -> new ArrayList<>()).add(proof.getId()));
+		Map<String, List<String>> alone = new LinkedHashMap<>();
+		for (String leadId : known) {
+			List<String> ofLead = proofs.findByLeadId(leadId).stream().map(OwnerProof::getId).toList();
+			if (!ofLead.isEmpty()) {
+				alone.put(leadId, ofLead);
+			}
+		}
+		assertEquals(alone, together);
+		assertTrue(alone.values().stream().anyMatch(ofLead -> ofLead.size() > 1), "a lead with an order to keep");
+	}
+
+	@Test
+	void trail_actorsOfLeads_asOneByOne() throws Exception {
+		arrange();
+		List<String> known = leads();
+		AtomicReference<Map<String, Set<String>>> answer = new AtomicReference<>();
+
+		assertEquals(1, counter.count(() -> answer.set(trail.actorsOfLeads(withUnknown(known)))));
+
+		Map<String, Set<String>> alone = known.stream().collect(Collectors.toMap(Function.identity(), trail::actorsOfLead));
+		alone.values().removeIf(Set::isEmpty);
+		assertEquals(alone, answer.get());
+		assertTrue(alone.values().stream().anyMatch(actors -> actors.contains(oneSide.userId()) && actors.size() > 1));
+	}
+
+	@Test
+	void readsOfManyLeads_noneOrTooMany_noStatement() {
+		assertEquals(0, counter.count(() -> {
+			assertEquals(List.of(), proofs.findByLeadIds(List.of()));
+			assertEquals(Map.of(), trail.actorsOfLeads(List.of()));
+			assertThrows(IllegalArgumentException.class, () -> proofs.findByLeadIds(unknown(251)));
+			assertThrows(IllegalArgumentException.class, () -> trail.actorsOfLeads(unknown(251)));
+		}));
 	}
 }

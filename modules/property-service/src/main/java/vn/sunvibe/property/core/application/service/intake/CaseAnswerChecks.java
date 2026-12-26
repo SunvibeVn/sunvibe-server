@@ -6,8 +6,6 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.exception.CaseAnswerDeniedException;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
-import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
-import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
@@ -16,16 +14,14 @@ import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
+import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
-import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
-import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeSet;
@@ -47,24 +43,26 @@ class CaseAnswerChecks {
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
-    private final InventoryReadRepository inventory;
-    private final IntakeLeadPort leads;
-    private final IntakeWork work;
+    private final SingleCaseReads single;
     private final LandlordCheckerChecks checkers;
     private final LandlordAttemptChecks attempts;
 
     /** property-create intake spec 4.3: either side's lead, a property candidate's origin intake included. */
-    boolean workedEitherSide(DuplicateCase item, IntakeActor actor, Map<String, Boolean> workedByLead) {
-        Stream<String> origin = item.onProperty() ? inventory.property(item.getCandidatePropertyId())
-                .map(PropertyFacts::intakeIdOrNull).stream() : Stream.empty();
+    boolean workedEitherSide(DuplicateCase item, IntakeActor actor) {
+        return workedEitherSide(item, actor, single, new HashMap<>());
+    }
+
+    /** @param workedByLead what was found out about the leads so far, for a list */
+    boolean workedEitherSide(DuplicateCase item, IntakeActor actor, CaseReads reads, Map<String, Boolean> workedByLead) {
+        Stream<String> origin = item.onProperty() ? reads.originOfHome(item.getCandidatePropertyId()).stream() : Stream.empty();
         Stream<String> sides = Stream.of(item.getIntakeId(), item.getCandidateIntakeId()).filter(Objects::nonNull);
-        return Stream.concat(sides, origin).map(this::leadOf).anyMatch(lead -> workedByLead
-                .computeIfAbsent(lead.leadId(), id -> work.hasWorked(actor.userId(), lead)));
+        return Stream.concat(sides, origin).map(intakeId -> reads.row(intakeId).getLeadId()).anyMatch(leadId -> workedByLead
+                .computeIfAbsent(leadId, id -> OwnerCheckerPolicy.hasWorked(actor.userId(), reads.work(reads.lead(id)))));
     }
 
     /** @param answering the caller sent an answer about the two owners, so a refusal is an attempt on somebody's evidence */
     void requireNotWorked(DuplicateCase item, IntakeActor actor, boolean answering) {
-        if (workedEitherSide(item, actor, new HashMap<>())) {
+        if (workedEitherSide(item, actor)) {
             throw answering ? denied(item, actor) : new IntakeRefusedException(IntakeError.CASE_NOT_ALLOWED);
         }
     }
@@ -123,10 +121,5 @@ class CaseAnswerChecks {
 
     private InventoryIntake rowOf(String intakeId) {
         return intakes.findById(intakeId).orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
-    }
-
-    private IntakeLead leadOf(String intakeId) {
-        String leadId = rowOf(intakeId).getLeadId();
-        return leads.systemFacts(List.of(leadId)).get(leadId);
     }
 }

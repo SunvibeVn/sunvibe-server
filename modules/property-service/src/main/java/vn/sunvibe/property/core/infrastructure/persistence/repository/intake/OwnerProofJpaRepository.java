@@ -60,6 +60,10 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
     @Query("select p from OwnerProofEntity p where p.leadId = :leadId order by coalesce(p.recordedAt, p.confirmedAt), p.id")
     List<OwnerProofEntity> findByLeadId(@Param("leadId") String leadId);
 
+    @Query("select p from OwnerProofEntity p where p.leadId in :leadIds"
+            + " order by p.leadId, coalesce(p.recordedAt, p.confirmedAt), p.id")
+    List<OwnerProofEntity> findByLeadIds(@Param("leadIds") Collection<String> leadIds);
+
     List<OwnerProofEntity> findByIdIn(Collection<String> ids);
 
     @Query("select p from OwnerProofEntity p where p.leadId in :leadIds"

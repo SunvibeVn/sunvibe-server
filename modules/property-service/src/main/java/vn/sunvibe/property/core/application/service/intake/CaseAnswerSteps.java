@@ -26,7 +26,6 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -89,7 +88,7 @@ class CaseAnswerSteps {
                 .flatMap(decided -> CaseOwnerAnswerPolicy.tiedToAnotherHome(decided, pairs)).map(CaseFacts::row)
                 .ifPresent(inTheWay -> {
                     throw new IntakeRefusedException(IntakeError.INTAKE_STATE,
-                            checks.workedEitherSide(inTheWay, actor, new HashMap<>()) ? List.of() : List.of(inTheWay.getId()));
+                            checks.workedEitherSide(inTheWay, actor) ? List.of() : List.of(inTheWay.getId()));
                 });
     }
 
