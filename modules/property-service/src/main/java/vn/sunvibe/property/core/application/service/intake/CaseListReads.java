@@ -40,9 +40,9 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The rows behind a list of cases (property-create intake spec 7.2, paper-owner spec PL-39): each kind is read for up to
- * {@link #CASES} cases at once, so within that number a longer list costs no more statements. Beyond it the list is read in
- * parts, and the rows of a part are let go with it. Inside the caller's transaction, as its ports ask.
+ * The rows behind a list of cases (property-create intake spec 7.2, paper-owner spec PL-39): each kind is read for many cases
+ * at once, up to {@link SetRead#LIMIT} ids in one call, so the statements do not grow case by case. More than {@link #CASES}
+ * cases are read in parts, and this class keeps no row longer than its part. Inside the caller's transaction, as its ports ask.
  */
 @Component
 @RequiredArgsConstructor
@@ -127,7 +127,7 @@ class CaseListReads {
 
         private Map<String, SourceStandingFacts> readSources(List<String> leadIds) {
             Map<String, Integer> cycles = new TreeMap<>();
-            leadIds.forEach(leadId -> cycles.put(leadId, leadsById.get(leadId).intentCycle()));
+            leadIds.forEach(leadId -> leadsById.find(leadId).ifPresent(lead -> cycles.put(leadId, lead.intentCycle())));
             Map<String, SourceStandingFacts> found = standings.standings(cycles);
             found.values().forEach(source -> visits.name(source.revisionIdOrNull()));
             return found;
@@ -144,11 +144,14 @@ class CaseListReads {
             return asked.stream().collect(Collectors.toMap(Function.identity(), found::counterOf));
         }
 
+        /** Of the cases around an intake the rules look further into those only that it waits in. */
         private Map<String, List<DuplicateCase>> readCases(List<String> intakeIds) {
             Map<String, List<DuplicateCase>> found = new HashMap<>();
             intakeIds.forEach(id -> found.put(id, new ArrayList<>()));
             for (DuplicateCase item : cases.findForIntakes(intakeIds)) {
-                nameSides(item);
+                if (item.decidedAs(CaseOutcome.SAME_ASSET) && found.containsKey(CasePolicy.waitingIntake(item))) {
+                    nameSides(item);
+                }
                 Stream.of(item.getIntakeId(), item.getCandidateIntakeId()).filter(found::containsKey)
                         .forEach(id -> found.get(id).add(item));
             }

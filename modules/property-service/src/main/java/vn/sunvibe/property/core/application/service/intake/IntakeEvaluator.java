@@ -218,11 +218,6 @@ public class IntakeEvaluator {
     }
 
     /** Whether a manager has to say something about the owners of this case now (property-create paper-owner spec 4.10). */
-    public boolean answerDue(DuplicateCase item) {
-        return answerDue(item, single);
-    }
-
-    /** The same on rows that were read for a list. */
     boolean answerDue(DuplicateCase item, CaseReads reads) {
         return item.decidedAs(CaseOutcome.SAME_ASSET) && !CaseOwnerAnswerPolicy.due(answerFacts(item, reads),
                 pairsHolding(reads.row(CasePolicy.waitingIntake(item)), reads)).isEmpty();

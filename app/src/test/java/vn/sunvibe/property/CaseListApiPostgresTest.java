@@ -111,15 +111,36 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 		Pair dead = pair("List Dead Pair");
 		close(dead.winner().leadId());
 		names.put(dead.caseId(), "OPEN_DEAD");
-		// The lead has a result with evidence of its own, on a survey that a manager took back
+		Asked lost = asked("List Photo Lost");
+		assertEquals(1, jdbc.update("update survey_media set content_missing_at = ? where id = ?", Timestamp.from(Instant.now()),
+				lost.waiting().photoIds().getFirst()));
+		names.put(lost.caseId(), "OPEN_PHOTO_LOST");
+		Asked back = asked("List Open Taken Back");
+		fixture.requalify(leader, back.waiting().checklistId(), "OTHER");
+		names.put(back.caseId(), "OPEN_TAKEN_BACK");
+		Asked again = asked("List Accepted Again");
+		acceptedNow(again.leadId(), paperOwners().record(recordPhone()));
+		names.put(again.caseId(), "OPEN_ACCEPTED_AGAIN");
+		// The record is in use again, so only its count tells that evidence from before the stop is over
+		Asked stopped = asked("List Before Stop");
+		stoppedOnce(stopped.record());
+		names.put(stopped.caseId(), "OPEN_BEFORE_STOP");
+		String record = paperOwners().record(recordPhone());
+		stoppedOnce(record);
+		names.put(openCase(waiting("List After Stop", record, 7200).leadId(), home("List After Stop Home")), "OPEN_AFTER_STOP");
+		// The lead has a result, and the evidence for it is older and in force as well
 		Passed earlier = house(unique("List Open Result"));
 		completedOnPaper(earlier, "Lê Văn Danh Sách", recordPhone());
 		Passed now = newSurvey(earlier, "List Open New Survey");
-		selected(now.leadId(), now.spaceIds());
-		acceptedNow(now.leadId(), paperOwners().record(recordPhone()));
+		acceptedEvidence(now, "Võ Thị Danh Sách", recordPhone());
 		names.put(openCase(now.leadId(), home("List Open Second Home")), "OPEN_NEW_SURVEY");
 		Home ofAccount = homeOfAccount("List Open Account Home", owner());
 		names.put(openCase(ofAccount("List Open Accounts", owner(), true).leadId(), ofAccount), "OPEN_ACCOUNTS");
+	}
+
+	private void stoppedOnce(String record) {
+		paperOwners().stopAll(record);
+		paperOwners().active(record);
 	}
 
 	private void arrangeDecided() throws Exception {
@@ -152,6 +173,25 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 				+ " decided_by_user_id = ?, decided_at = ? where id = ?", manager.userId(), Timestamp.from(Instant.now()), different.caseId());
 		visitOf(different.waiting(), "visit_recorded_by");
 		names.put(different.caseId(), "DIFFERENT");
+		// "Same person", and new evidence of that landlord is in force: it is asked again, but not beside a result of the lead
+		names.put(repeated(ofRecord("Repeat"), home), "REPEAT_DUE");
+		Passed before = house(unique("List Repeat Result"));
+		completedOnPaper(before, "Phạm Thị Danh Sách", recordPhone());
+		Passed after = newSurvey(before, "List Repeat After Result");
+		selected(after.leadId(), after.spaceIds());
+		acceptedNow(after.leadId(), paper.record(recordPhone()));
+		names.put(repeated(after, home), "REPEAT_BESIDE_RESULT");
+		// Nobody's visit counts any more once the survey was taken back
+		Passed back = ofRecord("Taken Back");
+		names.put(decidedOn(back, home), "TAKEN_BACK");
+		visitOf(back, "visit_performed_by");
+		fixture.requalify(leader, back.checklistId(), "OTHER");
+		// Two records own the home today, so nobody can say who its owner is
+		Home shared = home("List Shared Home");
+		assertEquals(1, jdbc.update("insert into property_ownerships (id, property_id, party_id, relation_type, verification_state,"
+				+ " valid_from, created_at) values (?, ?, ?, 'OWNER', 'VERIFIED', ?, ?)", ids.generateId(), shared.propertyId(),
+				paper.record(recordPhone()), LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).minusDays(3), Timestamp.from(Instant.now())));
+		names.put(decidedOn(ofRecord("Shared"), shared), "TWO_OWNERS");
 
 		// One intake waits in two cases, and its evidence names the landlord of the first home by now: only the second one asks
 		Asked first = asked("List Two Cases");
@@ -161,6 +201,13 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 		acceptedNow(first.leadId(), first.home().record());
 		names.put(first.caseId(), "FIRST_OF_TWO");
 		names.put(second, "SECOND_OF_TWO_DUE");
+	}
+
+	private String repeated(Passed waiting, Home home) throws Exception {
+		String caseId = decidedOn(waiting, home);
+		paperOwners().answered(caseId, proofInForce(waiting.leadId()), home.owner(), SAME);
+		acceptedNow(waiting.leadId(), partyOf(waiting.leadId()));
+		return caseId;
 	}
 
 	/** The visit behind this intake was made, or written down, by the one who worked a side. */
@@ -243,11 +290,13 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 	void list_whoWorkedNoSide_everyCaseOfTheStatus() throws Exception {
 		arrange();
 		for (TestUser reader : List.of(manager, teamLeader)) {
-			assertEquals(List.of("OPEN_HOME", "OPEN_PAIR", "OPEN_NEW_SURVEY", "OPEN_ACCOUNTS"), listed(reader, "OPEN"));
+			assertEquals(List.of("OPEN_HOME", "OPEN_PAIR", "OPEN_ACCEPTED_AGAIN", "OPEN_AFTER_STOP", "OPEN_NEW_SURVEY",
+					"OPEN_ACCOUNTS"), listed(reader, "OPEN"));
 			assertEquals(List.of("DUE_HOME", "DUE_ACCOUNT_HOME", "DUE_PAIR", "DUE_COMPLETED", "ANSWERED", "ACCOUNTS", "DIFFERENT",
-					"FIRST_OF_TWO", "SECOND_OF_TWO_DUE"), listed(reader, "DECIDED"));
-			assertEquals(List.of("DUE_HOME", "DUE_ACCOUNT_HOME", "DUE_PAIR", "DUE_COMPLETED", "SECOND_OF_TWO_DUE"),
-					listed(reader, "ANSWER_DUE"));
+					"REPEAT_DUE", "REPEAT_BESIDE_RESULT", "TAKEN_BACK", "TWO_OWNERS", "FIRST_OF_TWO",
+					"SECOND_OF_TWO_DUE"), listed(reader, "DECIDED"));
+			assertEquals(List.of("DUE_HOME", "DUE_ACCOUNT_HOME", "DUE_PAIR", "DUE_COMPLETED", "REPEAT_DUE", "TAKEN_BACK",
+					"SECOND_OF_TWO_DUE"), listed(reader, "ANSWER_DUE"));
 		}
 	}
 
@@ -255,9 +304,11 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 	void list_whoWorkedOneSide_withoutThoseCases() throws Exception {
 		arrange();
 
-		assertEquals(List.of("OPEN_NEW_SURVEY", "OPEN_ACCOUNTS"), listed(oneSide, "OPEN"));
-		assertEquals(List.of("DUE_HOME", "ANSWERED", "FIRST_OF_TWO", "SECOND_OF_TWO_DUE"), listed(oneSide, "DECIDED"));
-		assertEquals(List.of("DUE_HOME", "SECOND_OF_TWO_DUE"), listed(oneSide, "ANSWER_DUE"));
+		assertEquals(List.of("OPEN_ACCEPTED_AGAIN", "OPEN_AFTER_STOP", "OPEN_NEW_SURVEY", "OPEN_ACCOUNTS"),
+				listed(oneSide, "OPEN"));
+		assertEquals(List.of("DUE_HOME", "ANSWERED", "REPEAT_DUE", "REPEAT_BESIDE_RESULT", "TAKEN_BACK", "TWO_OWNERS", "FIRST_OF_TWO",
+				"SECOND_OF_TWO_DUE"), listed(oneSide, "DECIDED"));
+		assertEquals(List.of("DUE_HOME", "REPEAT_DUE", "TAKEN_BACK", "SECOND_OF_TWO_DUE"), listed(oneSide, "ANSWER_DUE"));
 	}
 
 	@Test
@@ -275,11 +326,12 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 
 	// ==================== the statements ====================
 
-	/** Three homes, each with cases of every kind that makes the lists read something. */
+	/** Homes with cases of every kind that makes the lists read something; one intake of each round waits in two cases. */
 	private void grow(String text, int cases) throws Exception {
 		PaperOwnerFixture paper = paperOwners();
 		Home home = home("Count Home " + text);
 		Home accountHome = homeOfAccount("Count Account Home " + text, owner());
+		Home second = home("Count Second Home " + text);
 		for (int number = 0; number < cases; number++) {
 			String name = "Count " + text + " " + number;
 			askedAbout(name + " Open", home);
@@ -290,6 +342,9 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 			paper.answered(decidedOn(answered, home), proofInForce(answered.leadId()), home.owner(), OTHER);
 			Pair pair = pair(name + " Pair");
 			paper.ruledSame(pair.caseId(), intakeId(pair.winner().leadId()));
+			Passed twice = ofRecord(name + " Twice");
+			decidedOn(twice, home);
+			decidedOn(twice, second);
 		}
 	}
 

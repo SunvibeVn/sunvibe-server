@@ -76,12 +76,10 @@ public class InventoryCaseService implements InventoryCaseUseCase {
             throw refused("size");
         }
         List<DuplicateCase> listed = answerDue ? answersDue.due(ANSWER_DUE_LIMIT) : cases.findByStatus(status);
-        if (status == CaseStatus.OPEN) {
-            listed = listReads.keep(listed, (item, reads) -> CasePolicy.read(evaluator.caseFacts(item, reads)) == Reading.OPEN);
-        }
         Map<String, Boolean> workedByLead = new HashMap<>();
-        List<DuplicateCase> visible = listReads.keep(listed,
-                (item, reads) -> !answerChecks.workedEitherSide(item, actor, reads, workedByLead));
+        List<DuplicateCase> visible = listReads.keep(listed, (item, reads) -> (status == CaseStatus.DECIDED
+                || CasePolicy.read(evaluator.caseFacts(item, reads)) == Reading.OPEN)
+                && !answerChecks.workedEitherSide(item, actor, reads, workedByLead));
         int from = Math.min(page * size, visible.size());
         int to = Math.min(from + size, visible.size());
         List<DuplicateCase> ofPage = visible.subList(from, to);
