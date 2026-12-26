@@ -43,13 +43,17 @@ public class PasswordReauthenticationService implements PasswordReauthentication
 
     /**
      * The row is locked after the hash, so it is not held through it, and before the answer to a right password too: a
-     * wait that ends early must look the same for both, or it would tell which one it was without a count.
+     * wait that ends early must look the same for both, or it would tell which one it was without a count. The same goes for
+     * a row that comes after the time of the transaction, which the limit set next refuses.
      */
     @Override
     public ReauthenticationResult checkForCommand(String userId, String password) {
         UserId id = UserId.from(userId);
         return commandTransaction.run("password check",
-                () -> checkInTransaction(id, password, () -> attempts.lockAccount(id)));
+                () -> checkInTransaction(id, password, () -> {
+                    attempts.lockAccount(id);
+                    lockWaits.boundWait();
+                }));
     }
 
     private ReauthenticationResult checkInTransaction(UserId userId, String password, Runnable beforeTheOutcome) {
