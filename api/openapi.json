@@ -26167,7 +26167,7 @@
           },
           "items" : {
             "type" : "array",
-            "description" : "At most 50 entries, newest first; the detail lists the same entries oldest first",
+            "description" : "At most 50 entries, newest first",
             "items" : {
               "$ref" : "#/components/schemas/LeadActivityResponse"
             }
