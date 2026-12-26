@@ -45,7 +45,8 @@ public class RevisionPhotos {
                 .flatMap(ofRevision -> RevisionSelection.selectedIds(ofRevision).stream()).distinct().toList());
         Map<String, List<SurveyMedia>> photos = new HashMap<>();
         for (String checklistId : checklistIds) {
-            Set<SurveyMediaId> ids = Set.copyOf(RevisionSelection.selectedIds(selected.getOrDefault(checklistId, List.of())));
+            Set<SurveyMediaId> ids = Set.copyOf(
+                    RevisionSelection.selectedIds(selected.getOrDefault(checklistId, List.of())));
             photos.put(checklistId, RevisionSelection.photos(own.getOrDefault(checklistId, List.of()),
                     carried.stream().filter(photo -> ids.contains(photo.getId())).toList()));
         }

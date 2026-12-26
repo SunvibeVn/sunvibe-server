@@ -12,8 +12,8 @@ import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaSetDomainReposi
 /**
  * The media tests' set repository: the real adapter behind a test-only hook that runs once, on the reading thread,
  * right after the next plain read of one checklist's set row, alone or among others (survey-media spec 4.6, 5.4; plan
- * Task A18). A test uses it to commit a photo from another thread inside a checklist or survey block read, or to look at that read's
- * transaction. Unarmed it only delegates.
+ * Task A18). A test uses it to commit a photo from another thread inside a checklist or survey block read, or to look
+ * at that read's transaction. Unarmed it only delegates.
  */
 public final class MediaTestSetReads implements SurveyMediaSetDomainRepository {
 

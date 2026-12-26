@@ -122,12 +122,7 @@ class ChecklistRevisionSetsApiPostgresTest extends MediaApiTestBase {
 		Visited visited = returned(2);
 		List<String> ids = visited.revisions();
 		assertEquals(List.of(ids.get(2) + "/0", ids.get(1) + "/0", ids.get(0) + "/0"), counts(sale, visited));
-		// it keeps its carried photos selected
-		for (String table : List.of("survey_media_jobs", "survey_media_variants")) {
-			jdbc.update("delete from " + table + " where media_id in (select id from survey_media where checklist_id = ?)",
-					visited.newest());
-		}
-		jdbc.update("delete from survey_media where checklist_id = ?", visited.newest());
+		// the newest has no photo of its own, only the carried ones it still selects
 		assertEquals(1, jdbc.update("delete from survey_media_sets where checklist_id = ?", visited.newest()));
 
 		assertEquals(List.of(ids.get(2) + "/4", ids.get(1) + "/0", ids.get(0) + "/0"), counts(sale, visited));

@@ -94,10 +94,15 @@ public class SurveyIntakeSourceService implements SurveyIntakeSourceUseCase {
     public List<IntakeSourceView.MarkedRevision> markedRevisions(String leadId) {
         List<SurveyChecklist> marked = checklists.findByLeadId(leadId).stream().filter(SurveyChecklist::isRequalified)
                 .toList();
-        Map<SurveyChecklistId, ChecklistRequalification> marks = sourceRows.findRequalificationsOf(marked.stream()
-                .map(SurveyChecklist::getId).toList());
-        return marked.stream().map(checklist -> new IntakeSourceView.MarkedRevision(checklist.getId().getValue(),
-                        Optional.ofNullable(marks.get(checklist.getId()))
+        return marks(marked, sourceRows.findRequalificationsOf(marked.stream().map(SurveyChecklist::getId).toList()));
+    }
+
+    /** The marked revisions among those of a lead, of any cycle, in their order. */
+    static List<IntakeSourceView.MarkedRevision> marks(List<SurveyChecklist> ofLead,
+                                                       Map<SurveyChecklistId, ChecklistRequalification> requalifications) {
+        return ofLead.stream().filter(SurveyChecklist::isRequalified)
+                .map(checklist -> new IntakeSourceView.MarkedRevision(checklist.getId().getValue(),
+                        Optional.ofNullable(requalifications.get(checklist.getId()))
                                 .map(ChecklistRequalification::kind).map(Enum::name).orElse(null),
                         checklist.getRequalifiedAt()))
                 .toList();

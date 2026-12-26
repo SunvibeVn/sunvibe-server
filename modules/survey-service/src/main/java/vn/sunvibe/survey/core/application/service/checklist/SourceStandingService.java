@@ -82,7 +82,8 @@ public class SourceStandingService implements SourceStandingUseCase {
                 .filter(SurveyChecklist::isRequalified).map(SurveyChecklist::getId).toList());
         Map<String, SourceStandingView> answered = new HashMap<>();
         cycles.forEach((leadId, cycle) -> {
-            List<IntakeSourceView.MarkedRevision> marks = marks(byLead.getOrDefault(leadId, List.of()), requalifications);
+            List<IntakeSourceView.MarkedRevision> marks = SurveyIntakeSourceService.marks(
+                    byLead.getOrDefault(leadId, List.of()), requalifications);
             SurveyChecklist passed = passedByLead.get(leadId);
             if (passed == null) {
                 answered.put(leadId, new SourceStandingView(null, false, null, marks));
@@ -95,16 +96,5 @@ public class SourceStandingService implements SourceStandingUseCase {
                     usability.reasonOrNull() == null ? null : usability.reasonOrNull().name(), marks));
         });
         return answered;
-    }
-
-    /** As {@link SurveyIntakeSourceService#markedRevisions}: the marked revisions of any cycle, by number. */
-    private static List<IntakeSourceView.MarkedRevision> marks(List<SurveyChecklist> ofLead,
-                                                              Map<SurveyChecklistId, ChecklistRequalification> requalifications) {
-        return ofLead.stream().filter(SurveyChecklist::isRequalified)
-                .map(checklist -> new IntakeSourceView.MarkedRevision(checklist.getId().getValue(),
-                        Optional.ofNullable(requalifications.get(checklist.getId()))
-                                .map(ChecklistRequalification::kind).map(Enum::name).orElse(null),
-                        checklist.getRequalifiedAt()))
-                .toList();
     }
 }
