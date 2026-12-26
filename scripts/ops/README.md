@@ -711,14 +711,14 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   against the client timeout. Read the deployed values with
   `docker exec <clamd container> clamconf | grep -E 'MaxScanTime|MaxThreads'` and the API's environment.
 - **clamd scans with the newest signatures** (both photo intakes pause with `SCANNER` when the ones clamd has loaded are
-  older than 48 hours). freshclam looks for new ones every 2 hours. clamd finds them on the volume by itself, at most 10
-  minutes later (`SelfCheck`), except those that arrive while it loads at its start; for these `start-clamd.sh` has clamd
+  older than 48 hours). freshclam looks for new ones every 2 hours. clamd finds them on the volume by itself, within 20
+  minutes (`SelfCheck`), except those that arrive while it loads at its start; for these `start-clamd.sh` has clamd
   load once more. The line `WARNING: Clamd was NOT notified` of freshclam is normal: it has no way to clamd (ADR-011
   decision 4). Compare what clamd has loaded with what is on the volume; the number after the first `/` and
   `Version` are the same:
   `docker exec <clamd container> clamdscan --config-file=/etc/clamav-sunvibe/clamd.conf --version`
   `docker exec <freshclam container> sh -c 'sigtool --info /var/lib/clamav/daily.c[lv]d' | grep -E 'Version|Build time'`
-  - The volume is newer for more than 10 minutes: clamd missed them, and its log goes on saying `SelfCheck: Database status
+  - The volume is newer for more than 20 minutes: clamd missed them, and its log goes on saying `SelfCheck: Database status
     OK`. Have it load them, without a restart:
     `docker exec <clamd container> clamdscan --config-file=/etc/clamav-sunvibe/clamd.conf --reload`
     Its log says `Database correctly reloaded` within a minute, and the next clean sweep opens the intakes.
@@ -860,7 +860,9 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 
   Nothing stops the mail of an activation, so activate nothing until the slice is deployed again. The 7 days of a version
   that waits run on meanwhile and staff cannot record its paper; when they are over, the Sale opens a new draft. After the
-  deploy take the line out of the Caddyfile and count the versions a landlord confirmed on the website all the same:
+  deploy take the line out of the Caddyfile, recreate the proxy and give `BROKERAGE_OWNER_SENDING_ENABLED` its former value:
+  while it is false no draft can be locked for signing. Then count the versions a landlord confirmed on the website all the
+  same:
   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
   status = 'OWNER_CONFIRMED' AND paper_outcome IS NULL;"`
   Such a version has no paper record and cannot be activated: a manager refuses the activation, and the Sale opens a new

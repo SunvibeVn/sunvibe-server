@@ -27,10 +27,10 @@ import com.github.dockerjava.api.model.Bind;
 import com.github.dockerjava.api.model.Capability;
 
 /**
- * clamd at its start, run as docker/clamav/compose.yaml says (its entrypoint, mounts, read-only root and dropped
- * capabilities), while freshclam writes the signatures volume. clamd opens its sockets and records the state of the
- * folder only after it has loaded the signatures, so what changes during the load reaches neither a notification nor its
- * SelfCheck, which then says "Database status OK" for good. Tagged {@code real-clamd}.
+ * clamd at its start, run as docker/clamav/compose.yaml says (its entrypoint, mounts, memory limit, read-only root and
+ * dropped capabilities), while freshclam writes the signatures volume. clamd opens its sockets and records the state of
+ * the folder only after it has loaded the signatures, so what changes during the load reaches neither a notification nor
+ * its SelfCheck, which then says "Database status OK" for good. Tagged {@code real-clamd}.
  */
 @Tag("real-clamd")
 class ClamdStartReloadTest {
@@ -113,10 +113,14 @@ class ClamdStartReloadTest {
 		for (String mount : (List<String>) service.get("tmpfs")) {
 			tmpfs.put(mount.substring(0, mount.indexOf(':')), mount.substring(mount.indexOf(':') + 1));
 		}
+		// Two sets of signatures are in memory while clamd loads again
+		String memory = (String) service.get("mem_limit");
+		assertTrue(memory.matches("\\d+g"), memory);
+		long memoryBytes = Long.parseLong(memory.replace("g", "")) << 30;
 		List<String> entrypoint = (List<String>) service.get("entrypoint");
 		return new GenericContainer<>(RealClamdScannerTest.CLAMAV).withCreateContainerCmdModifier(cmd -> {
 			cmd.withEntrypoint(entrypoint.toArray(String[]::new));
-			cmd.getHostConfig().withBinds(binds).withTmpFs(tmpfs).withReadonlyRootfs(true)
+			cmd.getHostConfig().withBinds(binds).withTmpFs(tmpfs).withReadonlyRootfs(true).withMemory(memoryBytes)
 					.withCapDrop(Capability.ALL).withSecurityOpts(List.of("no-new-privileges:true"));
 		});
 	}
