@@ -19,7 +19,8 @@ import java.util.function.LongSupplier;
  * <p>Each id is larger than the one before, whatever the clock does: when it is set back, the ids go on from the last
  * time used until the clock has passed it (SV-460). A new process goes on after the highest id the database holds, so a
  * restart while the clock is behind gives no stored id again. What it cannot know is an id that another process with the
- * same node id stores after that read: two instances that run at once need different node ids (SV-100).
+ * same node id stores after that read: two instances that run at once must have different node ids (SV-100), and nothing
+ * here or in the database is sure to notice when they do not.
  */
 @Slf4j
 @Component
@@ -43,7 +44,7 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
     private final AtomicLong lastUsed;
     private final AtomicBoolean aheadOfClock = new AtomicBoolean();
 
-    /** The template comes after Flyway, so the tables are there to be read. */
+    /** Spring Boot makes every {@code JdbcTemplate} wait for Flyway, so the tables are there to be read. */
     @Autowired
     public SnowflakeIdGenerator(@Value("${app.id-generator.node-id:1}") int nodeId, JdbcTemplate jdbcTemplate) {
         this(nodeId, highestStoredId(jdbcTemplate), System::currentTimeMillis);
@@ -64,16 +65,20 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
         long now = clock.getAsLong() - EPOCH;
         long used = lastUsed.updateAndGet(last -> Math.max(last + 1, now << COUNTER_BITS));
         long time = used >> COUNTER_BITS;
-        warnOnce(time - now);
+        warnOnce(time, now);
         return time << TIME_SHIFT | origin | used & COUNTER_MASK;
     }
 
-    private void warnOnce(long aheadMs) {
-        if (aheadMs < WORTH_A_WARNING_MS) {
+    private void warnOnce(long time, long now) {
+        if (time - now < WORTH_A_WARNING_MS) {
             if (aheadOfClock.get()) {
                 aheadOfClock.set(false);
             }
-        } else if (aheadOfClock.compareAndSet(false, true)) {
+            return;
+        }
+        // The thread may have stopped after its first look, while others drew ids: only a second look tells
+        long aheadMs = time - (clock.getAsLong() - EPOCH);
+        if (aheadMs >= WORTH_A_WARNING_MS && aheadOfClock.compareAndSet(false, true)) {
             log.warn("ID_CLOCK_BEHIND the clock is {} ms behind the last id; ids go on from there", aheadMs);
         }
     }

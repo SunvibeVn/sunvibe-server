@@ -31,8 +31,8 @@ q() { sudo docker compose -f <compose-file> --env-file <env-file> exec -T postgr
 A switch is a variable in the environment of the API, read once at start-up: set it, restart the instance, then check
 what the API answers. The file says what was asked for, not what runs; never read it back with `docker inspect` or
 `env`, which print the secrets too (section 10). **One API instance, always**: rate limits hold for one only (SV-017),
-and two instances with the same `ID_GENERATOR_NODE_ID` can draw the same id (SV-100), so a restart is a short outage, and
-an old and a new version never run together.
+and two instances must never share an `ID_GENERATOR_NODE_ID` (0 to 31, 1 when it is not set; SV-100): nothing is sure to
+notice when they do. So a restart is a short outage, and an old and a new version never run together.
 
 ### A1. Before the day
 
@@ -1363,10 +1363,12 @@ sudo docker compose $F exec -T api sh -c 'cd /proc/sys/net/ipv4 && cat tcp_keepa
 It does not cover a query that never reached the database: Linux repeats its packets for about 15 minutes first. Nor does it
 end a query on a database whose machine still answers, be it slow or hung: that needs a `socketTimeout` (SV-462, open).
 
-**The clock (SV-460).** The machine's time service must correct the clock slowly, not in steps, after its start: with chrony a
-`makestep` line that ends with a small count, such as `makestep 1 3`. The API survives a step back: the ids of new rows go on
-from the last one, also after a restart, and the log says `ID_CLOCK_BEHIND` once. Times, deadlines and token lifetimes
-follow the wrong clock all the same.
+**The clock (SV-460).** The machine's time service must correct the clock slowly, not in steps, once it runs.
+`systemctl is-active chrony systemd-timesyncd` shows which one does. With chrony, a `makestep` line in its configuration ends
+with a small count, such as `makestep 1 3`, and `chronyc tracking` shows the offset; look up what any other service does with a
+large offset. The API survives a step back: the ids of new rows go on from the last one, also after a restart, and the log says
+`ID_CLOCK_BEHIND` once for a step of 100 ms or more. After a clock that was ahead, new ids stay ahead until the real time has
+passed them, restarts included. Times, deadlines and token lifetimes follow the wrong clock all the same.
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.

@@ -1,10 +1,15 @@
 package vn.sunvibe.shared.generator.id;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -38,6 +43,48 @@ class SnowflakeIdGeneratorTest {
         assertEquals(List.of(FIRST_ID_AT_NOW, FIRST_ID_AT_NOW + 1), List.of(ids.generateId(), ids.generateId()));
         clock++;
         assertEquals(FIRST_ID_AT_NOW + (1L << 22), ids.generateId());
+    }
+
+    /** The line the runbook names: once while the clock is behind, and again only when it falls behind anew. */
+    @Test
+    void generateId_clockBehind_warnsOncePerStep() {
+        SnowflakeIdGenerator ids = generator(1, 0);
+        ids.generateId();
+
+        assertEquals(1, warnings(() -> {
+            clock = NOW - 1_200;
+            ids.generateId();
+            ids.generateId();
+        }));
+        assertEquals(1, warnings(() -> {
+            clock = NOW + 1;
+            ids.generateId();
+            clock = NOW - 1_200;
+            ids.generateId();
+        }));
+    }
+
+    /** A thread that stopped between its look at the clock and its id is late, not the clock. */
+    @Test
+    void generateId_oldLookAtTheClock_noWarning() {
+        Iterator<Long> looks = List.of(NOW, NOW - 1_200, NOW).iterator();
+        SnowflakeIdGenerator ids = new SnowflakeIdGenerator(1, 0, looks::next);
+        ids.generateId();
+
+        assertEquals(0, warnings(ids::generateId));
+    }
+
+    private static int warnings(Runnable calls) {
+        Logger logger = (Logger) LoggerFactory.getLogger(SnowflakeIdGenerator.class);
+        ListAppender<ILoggingEvent> lines = new ListAppender<>();
+        lines.start();
+        logger.addAppender(lines);
+        try {
+            calls.run();
+        } finally {
+            logger.detachAppender(lines);
+        }
+        return (int) lines.list.stream().filter(line -> line.getMessage().startsWith("ID_CLOCK_BEHIND")).count();
     }
 
     /** The clock back by a little and by a lot: every id is given, and each is larger than the one before. */
