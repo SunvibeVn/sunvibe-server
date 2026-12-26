@@ -131,8 +131,11 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 		// The lead has a result, and the evidence for it is older and in force as well
 		Passed earlier = house(unique("List Open Result"));
 		completedOnPaper(earlier, "Lê Văn Danh Sách", recordPhone());
+		assertEquals(1, jdbc.update("update inventory_owner_proofs set recorded_at = recorded_at - interval '1 day' where id = ?",
+				proofInForce(earlier.leadId())));
 		Passed now = newSurvey(earlier, "List Open New Survey");
-		acceptedEvidence(now, "Võ Thị Danh Sách", recordPhone());
+		selected(now.leadId(), now.spaceIds());
+		acceptedNow(now.leadId(), paperOwners().record(recordPhone()));
 		names.put(openCase(now.leadId(), home("List Open Second Home")), "OPEN_NEW_SURVEY");
 		Home ofAccount = homeOfAccount("List Open Account Home", owner());
 		names.put(openCase(ofAccount("List Open Accounts", owner(), true).leadId(), ofAccount), "OPEN_ACCOUNTS");
@@ -181,7 +184,7 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 		selected(after.leadId(), after.spaceIds());
 		acceptedNow(after.leadId(), paper.record(recordPhone()));
 		names.put(repeated(after, home), "REPEAT_BESIDE_RESULT");
-		// Nobody's visit counts any more once the survey was taken back
+		// Who sees a case goes by the current survey; an answer about the owners asks about the earlier ones too
 		Passed back = ofRecord("Taken Back");
 		names.put(decidedOn(back, home), "TAKEN_BACK");
 		visitOf(back, "visit_performed_by");
@@ -326,7 +329,10 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 
 	// ==================== the statements ====================
 
-	/** Homes with cases of every kind that makes the lists read something; one intake of each round waits in two cases. */
+	/**
+	 * Homes with cases of every kind that makes the lists read something; one intake of each round waits in two
+	 * cases, and only the second one is asked about.
+	 */
 	private void grow(String text, int cases) throws Exception {
 		PaperOwnerFixture paper = paperOwners();
 		Home home = home("Count Home " + text);
@@ -343,7 +349,7 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 			Pair pair = pair(name + " Pair");
 			paper.ruledSame(pair.caseId(), intakeId(pair.winner().leadId()));
 			Passed twice = ofRecord(name + " Twice");
-			decidedOn(twice, home);
+			paper.answered(decidedOn(twice, home), proofInForce(twice.leadId()), home.owner(), OTHER);
 			decidedOn(twice, second);
 		}
 	}
@@ -353,7 +359,7 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 		return counter.count(() -> answer.set(useCase.list(actor, status, 0, 50)));
 	}
 
-	/** The rows are read in parts of up to 250 cases, so both sizes stay below that. */
+	/** The rows are read in parts of up to 250 cases, and a page has rows of its own: both sizes stay in one part and one page. */
 	@Test
 	void list_fewCasesOrMany_sameStatements() throws Exception {
 		grow("Few", 1);
@@ -365,12 +371,13 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 			totals.put(status, answer.get().totalElements());
 		}
 
-		grow("Many", 6);
+		grow("Many", 4);
 
 		Map<String, Long> many = new LinkedHashMap<>();
 		for (String status : STATUSES) {
 			many.put(status, statements(manager, status, answer));
-			assertTrue(answer.get().totalElements() >= totals.get(status) + 12, status);
+			assertTrue(answer.get().totalElements() >= totals.get(status) + 8, status);
+			assertEquals(answer.get().totalElements(), answer.get().items().size(), status);
 			assertTrue(stored(status).size() < 250, status);
 		}
 		assertEquals(few, many);
