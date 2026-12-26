@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -118,14 +119,18 @@ public class SurveyMediaContentService implements SurveyMediaContentUseCase {
             }
             write(target, claim, spooled);
         }
+        AtomicBoolean deleted = new AtomicBoolean();
         try {
-            // Without a certain refusal the file stays: a stored photo needs it, and the orphan sweep deletes one that no
-            // photo names (survey-media spec A-17)
-            return commands.commitContent(viewer, viewerCanHold, target, claim, headers.length(),
-                    () -> deleteQuietly(target, claim.receiveKey()));
+            return commands.commitContent(viewer, viewerCanHold, target, claim, headers.length(), () -> {
+                deleted.set(true);
+                deleteQuietly(target, claim.receiveKey());
+            });
         } catch (RuntimeException failed) {
-            // Changes nothing on a photo that is stored: it no longer has this token
-            commands.releaseContentClaim(target, claim.token());
+            // Changes nothing on a photo that is stored: it no longer has this token. Only when neither the commit nor this
+            // says that the file is nobody's does it stay, for the orphan sweep (SV-488, survey-media spec A-17)
+            if (commands.releaseContentClaim(target, claim.token()) && !deleted.get()) {
+                deleteQuietly(target, claim.receiveKey());
+            }
             throw failed;
         }
     }
