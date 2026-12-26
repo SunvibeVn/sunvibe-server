@@ -21,6 +21,9 @@ public interface UserLoginAttemptRepository {
     /** Refuses password login for the user until {@code until}. */
     void lockLoginUntil(UserId userId, Instant until);
 
+    /** Waits for the account's row and keeps it locked until the transaction ends; it changes nothing. */
+    void lockAccount(UserId userId);
+
     /** Adds one wrong password at a reauthentication and returns the new count, as {@link #incrementFailedLoginAttempts}. */
     int incrementReauthFailures(UserId userId);
 

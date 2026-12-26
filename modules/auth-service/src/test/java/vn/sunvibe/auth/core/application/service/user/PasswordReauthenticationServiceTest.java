@@ -2,6 +2,8 @@ package vn.sunvibe.auth.core.application.service.user;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.auth.core.application.shared.LoginLockoutPolicy;
@@ -13,11 +15,15 @@ import vn.sunvibe.auth.core.domain.model.user.vo.ProfileImage;
 import vn.sunvibe.auth.core.domain.model.user.vo.UserId;
 import vn.sunvibe.auth.core.testsupport.AuthTestUsers;
 import vn.sunvibe.auth.core.testsupport.InMemoryUserRepository;
+import vn.sunvibe.auth.core.testsupport.LockWaitsOfAFake;
 import vn.sunvibe.auth.core.testsupport.NoDatabaseTransactions;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -37,10 +43,12 @@ class PasswordReauthenticationServiceTest {
         @Override
         public boolean matches(CharSequence rawPassword, String encodedPassword) {
             hashes++;
+            users.calls.add("hash");
             return encode(rawPassword).equals(encodedPassword);
         }
     };
 
+    private final LockWaitsOfAFake lockWaits = new LockWaitsOfAFake();
     private AppUser user;
     private InMemoryUserRepository users;
     private PasswordReauthenticationService service;
@@ -53,7 +61,8 @@ class PasswordReauthenticationServiceTest {
         users = new InMemoryUserRepository().with(user);
         service = new PasswordReauthenticationService(users, users, encoder,
                 new LoginLockoutPolicy(5, Duration.ofMinutes(15), Duration.ofHours(24)),
-                new TransactionTemplate(new NoDatabaseTransactions()));
+                new TransactionTemplate(new NoDatabaseTransactions()),
+                new CommandTransaction(lockWaits, new NoDatabaseTransactions()), lockWaits);
     }
 
     @Test
@@ -113,5 +122,66 @@ class PasswordReauthenticationServiceTest {
         user.setFailedLoginAttempts(5);
 
         assertEquals(Outcome.OK, service.check(USER_ID, PASSWORD).outcome());
+    }
+
+    // ==================== for a command of another module (SV-472) ====================
+
+    @Test
+    void forCommand_answersCountsAndLocksAsTheOther() {
+        assertEquals(Outcome.WRONG, service.checkForCommand("01UNKNOWN00000000000000000", PASSWORD).outcome());
+        for (int i = 0; i < 4; i++) {
+            assertEquals(Outcome.WRONG, service.checkForCommand(USER_ID, "wrong").outcome());
+        }
+        assertEquals(new ReauthenticationResult(Outcome.OK, 3, null), service.checkForCommand(USER_ID, PASSWORD));
+        assertEquals(0, user.getReauthFailedAttempts());
+
+        for (int i = 0; i < 4; i++) {
+            service.checkForCommand(USER_ID, "wrong");
+        }
+        assertEquals(ReauthenticationResult.locked(Duration.ofMinutes(15)), service.checkForCommand(USER_ID, "wrong"));
+        assertEquals(0, user.getFailedLoginAttempts());
+    }
+
+    /** The same refusal for both, or it would tell the right one from a wrong one that nobody counts. */
+    @ParameterizedTest
+    @ValueSource(strings = {PASSWORD, "wrong"})
+    void forCommand_accountHeld_saysNothingOfThePassword_andTouchesNoCount(String password) {
+        user.setReauthFailedAttempts(4);
+        users.accountHeld = true;
+
+        assertThrows(ChangeInProgressException.class, () -> service.checkForCommand(USER_ID, password));
+
+        assertEquals(4, user.getReauthFailedAttempts());
+        assertNull(user.getReauthLockedUntil());
+        assertEquals(List.of("hash", "lock-account"), users.calls, "the row is not held through the hash");
+    }
+
+    /** The row came at last, after the time of the transaction: one answer for both again. */
+    @ParameterizedTest
+    @ValueSource(strings = {PASSWORD, "wrong"})
+    void forCommand_timeOverWithTheRow_saysNothingOfThePassword_andTouchesNoCount(String password) {
+        lockWaits.timeOver = true;
+
+        assertThrows(ChangeInProgressException.class, () -> service.checkForCommand(USER_ID, password));
+
+        assertEquals(0, user.getReauthFailedAttempts());
+        assertEquals(List.of("hash", "lock-account"), users.calls);
+    }
+
+    @Test
+    void forCommand_whileLocked_refusedWithoutAWait() {
+        user.setReauthLockedUntil(Instant.now().plus(Duration.ofMinutes(10)));
+        users.accountHeld = true;
+
+        assertEquals(Outcome.LOCKED, service.checkForCommand(USER_ID, PASSWORD).outcome());
+        assertEquals(List.of(), users.calls);
+    }
+
+    @Test
+    void reauth_isNoCommand() {
+        service.check(USER_ID, PASSWORD);
+        service.check(USER_ID, "wrong");
+
+        assertEquals(List.of("hash", "hash", "count-wrong"), users.calls);
     }
 }
