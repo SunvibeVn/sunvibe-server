@@ -3,6 +3,8 @@
 --
 -- Needs the accounts of scripts/dev/seed-e2e-accounts.sql first (E2E Sale, E2E Trưởng nhóm, E2E Admin); it stops with
 -- a clear message when they are missing. It writes no password and no secret.
+-- It deletes the rows of the fixtures' photos and not their files: after a second run empty the API's local photo store
+-- (scripts/dev/run-e2e-media-api starts with a fresh one), or the clean-up finds unknown files and pauses the uploads.
 --
 -- Fifteen leads of Đà Nẵng (province 48), each with its consent record and its SUBMITTED history entry:
 --   no  lead id                      request code  status      who holds it / what it shows

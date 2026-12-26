@@ -447,6 +447,24 @@ public final class MediaApiTestSupport {
 		}
 	}
 
+	/**
+	 * Empties {@code media/} of the shared local test store. An object of another class whose rows are gone looks like a
+	 * lost photo when it is an hour old, and one of them keeps the clean-up from deleting any (SV-213).
+	 */
+	public static void deleteStoredMedia() {
+		java.nio.file.Path root = objectPath(MediaObjectStore.Bucket.MEDIA, "media");
+		if (!java.nio.file.Files.exists(root)) {
+			return;
+		}
+		try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.walk(root)) {
+			for (java.nio.file.Path file : files.filter(java.nio.file.Files::isRegularFile).toList()) {
+				java.nio.file.Files.deleteIfExists(file);
+			}
+		} catch (java.io.IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+	}
+
 	/** Whether the local test store holds the object. */
 	public static boolean objectExists(MediaObjectStore.Bucket bucket, String key) {
 		return java.nio.file.Files.exists(objectPath(bucket, key));

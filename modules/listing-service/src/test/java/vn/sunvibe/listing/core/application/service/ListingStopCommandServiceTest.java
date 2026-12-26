@@ -38,6 +38,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.policy.listing.FreshnessPolicy;
 import vn.sunvibe.listing.core.domain.repository.OpenStops;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RacingStopsRepository;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
@@ -50,6 +51,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -101,7 +103,8 @@ class ListingStopCommandServiceTest {
 
     private ListingStopCommandService service() {
         return new ListingStopCommandService(listings, rights, new DisplayConditionsAssembler(rights, units, listings),
-                events, () -> "01ID" + String.format("%022d", nextId.incrementAndGet()));
+                events, () -> "01ID" + String.format("%022d", nextId.incrementAndGet()),
+                NoLockWaits.transaction(), new NoLockWaits());
     }
 
     @Test
@@ -453,7 +456,7 @@ class ListingStopCommandServiceTest {
     @Test
     void archive_versionMovedBetweenReads_concurrent() {
         listings = new RacingStopsRepository(RacingStopsRepository.After.ROW,
-                () -> service().pause(pause(VERSION), MANAGER_VIEWER));
+                () -> byAnotherCaller(() -> service().pause(pause(VERSION), MANAGER_VIEWER)));
         rights = new StubAdvertisingRightPort();
         units = new StubUnitInventoryPort();
         events = new RecordingEventOutboxPort();
@@ -611,8 +614,13 @@ class ListingStopCommandServiceTest {
         }
     }
 
+    /** On a thread of its own and to its end: a command begins its own transaction and runs in no other. */
+    private static void byAnotherCaller(Runnable command) {
+        CompletableFuture.runAsync(command).join();
+    }
+
     private void raceWorld(Race race, RacingStopsRepository.After moment) {
-        listings = new RacingStopsRepository(moment, () -> race.race(this));
+        listings = new RacingStopsRepository(moment, () -> byAnotherCaller(() -> race.race(this)));
         rights = new StubAdvertisingRightPort();
         units = new StubUnitInventoryPort();
         events = new RecordingEventOutboxPort();

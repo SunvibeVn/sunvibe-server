@@ -3,7 +3,6 @@ package vn.sunvibe.property.core.application.service.intake;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeHistoryEntry;
@@ -44,6 +43,8 @@ import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.UnitFa
 import vn.sunvibe.property.core.domain.repository.PropertyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
 import vn.sunvibe.property.core.domain.repository.UnitDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -68,7 +69,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
 
     private static final String PHONE_FIELD = "phone";
 
-    private final TransactionTemplate transaction;
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
     private final IntakeCommandSupport support;
     private final IntakePreviewBuilder builder;
     private final IntakeLinkRules linkRules;
@@ -90,7 +92,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
     public CompletionResult complete(String leadId, IntakeActor actor, Long expectedVersion, String previewHash) {
         Outcome outcome;
         try {
-            outcome = transaction.execute(status -> completeLocked(leadId, actor, expectedVersion, previewHash));
+            outcome = commands.run("completion", () -> completeLocked(leadId, actor, expectedVersion, previewHash));
         } catch (PropertyAlreadyExistsException e) {
             // A rollback left the number behind; the retry takes the next one
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
@@ -176,8 +178,10 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
     /** The refusal goes out even when its row cannot be stored: one line then says so, without an id. */
     private void logRefusedPhone(String leadId, IntakeActor actor, OwnerProof evidence) {
         try {
-            transaction.executeWithoutResult(status -> attempts.logRefusedPhone(actor.userId(), leadId, evidence,
-                    IntakeCommandSupport.now()));
+            commands.run(LandlordAttemptChecks.LOG_ROW, () -> {
+                attempts.logRefusedPhone(actor.userId(), leadId, evidence, IntakeCommandSupport.now());
+                return null;
+            });
         } catch (RuntimeException e) {
             log.warn("The access log row {} was not stored: {}", LandlordAttemptChecks.PHONE_REFUSED,
                     e.getClass().getSimpleName());
@@ -259,8 +263,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         }
         ownerships.save(PropertyOwnership.createUnverifiedOwner(property.getId(), owner.id(),
                 property.getCreatedAt().toLocalDate()));
-        wardLock.boundOwnerRowWait();
-        if (!users.ensureOwnerRole(owner.id(), actor.userId())) {
+        lockWaits.boundWait();
+        if (!wardLock.withinOwnerRowWait(() -> users.ensureOwnerRole(owner.id(), actor.userId()))) {
             throw new IntakeRefusedException(IntakeError.OWNER_PROOF_REQUIRED);
         }
     }
@@ -281,6 +285,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
      */
     private Written linked(InventoryIntake row, IntakeTarget target, IntakeSource source, OwnerRef owner, LocalDate today) {
         if (owner.isParty()) {
+            lockWaits.boundWait();
             ownerships.verifyOwner(PropertyId.of(target.propertyIdOrNull()), LandlordPartyId.of(owner.id()), today);
         }
         Map<String, IntakeSource.Space> spaces = spaces(source);

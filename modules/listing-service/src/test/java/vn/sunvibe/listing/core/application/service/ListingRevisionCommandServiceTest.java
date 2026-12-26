@@ -37,6 +37,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TermsSource;
 import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.domain.model.listing.UnitSnapshot;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -91,7 +92,8 @@ class ListingRevisionCommandServiceTest {
     private final AtomicInteger nextId = new AtomicInteger();
     private final ListingCommandService service = new ListingCommandService(listings, rights, units,
             () -> "01ID" + nextId.incrementAndGet(), RandomGenerator.of("L64X128MixRandom"),
-            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), new RecordingEventOutboxPort());
+            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), new RecordingEventOutboxPort(),
+                NoLockWaits.transaction());
 
     @Test
     void commands_otherSaleUnknownOrMalformed_notFoundNothingWritten() {

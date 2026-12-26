@@ -2,7 +2,6 @@ package vn.sunvibe.listing.core.application.service;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.listing.core.application.command.PhotoArrangeCommand;
 import vn.sunvibe.listing.core.application.command.PhotoContentCommand;
 import vn.sunvibe.listing.core.application.command.PhotoCreateCommand;
@@ -53,6 +52,8 @@ import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.domain.repository.RevisionPhotoEntry;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -65,7 +66,7 @@ import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the commands on a Draft's photos (listing-publish US-3, BR-5; E06-S11 spec 4.2 to 4.4, 5.5;
- * E06-S12 spec 3.5, 5.5; E06-S13 spec 4.1, 4.5, 5.7). One short read-write transaction each, under READ COMMITTED; none is
+ * E06-S12 spec 3.5, 5.5; E06-S13 spec 4.1, 4.5, 5.7). One short {@link CommandTransaction} each, READ COMMITTED; none is
  * open while bytes come.
  *
  * <p>Lock order: the listing's row, then E05's agreement row, then the uploader (a create, a claim) or the content's hash
@@ -74,7 +75,6 @@ import java.util.regex.Pattern;
  * lock, and a create or a receipt that waited behind a submission finds the revision no longer a Draft.
  */
 @Service
-@Transactional
 @RequiredArgsConstructor
 public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
 
@@ -96,9 +96,15 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     private final IdGenerator<String> ids;
     private final ListingPhotoSettings settings;
     private final PhotoIntakeGate gate;
+    private final CommandTransaction transaction;
+    private final LockWaitPort lockWaits;
 
     @Override
     public PhotoCreateResult create(PhotoCreateCommand command, ListingViewer viewer) {
+        return transaction.run("listing photo record", () -> createInTransaction(command, viewer));
+    }
+
+    private PhotoCreateResult createInTransaction(PhotoCreateCommand command, ListingViewer viewer) {
         Instant now = now();
         if (!settings.uploadEnabled()) {
             throw refused(Reason.MEDIA_UPLOAD_DISABLED);
@@ -138,6 +144,13 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
 
     @Override
     public void remove(PhotoRemoveCommand command, ListingViewer viewer) {
+        transaction.run("listing photo removal", () -> {
+            removeInTransaction(command, viewer);
+            return null;
+        });
+    }
+
+    private void removeInTransaction(PhotoRemoveCommand command, ListingViewer viewer) {
         Instant now = now();
         requireWellFormed(command.listingId());
         requireWellFormed(command.photoId());
@@ -168,6 +181,13 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
 
     @Override
     public void arrange(PhotoArrangeCommand command, ListingViewer viewer) {
+        transaction.run("listing photo arrangement", () -> {
+            arrangeInTransaction(command, viewer);
+            return null;
+        });
+    }
+
+    private void arrangeInTransaction(PhotoArrangeCommand command, ListingViewer viewer) {
         Instant now = now();
         requireWellFormed(command.listingId());
         int revisionNo = requireNumber(command.revisionNoOrNull());
@@ -195,6 +215,12 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
 
     @Override
     public ContentClaim claimContent(PhotoContentCommand command, ContentHeaders declared, ListingViewer viewer) {
+        return transaction.run("listing photo upload start",
+                () -> claimContentInTransaction(command, declared, viewer));
+    }
+
+    private ContentClaim claimContentInTransaction(PhotoContentCommand command, ContentHeaders declared,
+                                                   ListingViewer viewer) {
         Instant now = now();
         UploadedPhoto uploaded = lockForUpload(command, viewer);
         ListingPhoto photo = uploaded.photo();
@@ -228,6 +254,13 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     @Override
     public PhotoContentResult commitContent(PhotoContentCommand command, String token, String quarantineKey,
                                             Instant receivedAt, ListingViewer viewer) {
+        return transaction.run("listing photo receipt",
+                () -> commitContentInTransaction(command, token, quarantineKey, receivedAt, viewer));
+    }
+
+    private PhotoContentResult commitContentInTransaction(PhotoContentCommand command, String token,
+                                                          String quarantineKey, Instant receivedAt,
+                                                          ListingViewer viewer) {
         UploadedPhoto uploaded = lockForUpload(command, viewer);
         ListingPhoto photo = uploaded.photo();
         // another upload replaced a claim that ended while these bytes came: the photo is that one's now
@@ -245,6 +278,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
             throw new PhotoDetailsException(violations);
         }
         // two receipts of one file for two properties take turns, and the second reads the first's photo
+        lockWaits.boundWait();
         photos.lockContent(photo.contentSha256());
         requireNoDuplicate(uploaded.listing().row(), photo.contentSha256());
         photo.receive(token, receivedAt, quarantineKey);
@@ -261,11 +295,24 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
 
     @Override
     public void releaseContentClaim(String photoId, String token) {
+        transaction.run("listing photo claim release", () -> {
+            releaseContentClaimInTransaction(photoId, token);
+            return null;
+        });
+    }
+
+    private void releaseContentClaimInTransaction(String photoId, String token) {
         photos.release(photoId, token);
     }
 
     @Override
     public boolean settleContentClaim(String listingId, String photoId, String token, String quarantineKey) {
+        return transaction.run("listing photo claim settlement",
+                () -> settleContentClaimInTransaction(listingId, photoId, token, quarantineKey));
+    }
+
+    private boolean settleContentClaimInTransaction(String listingId, String photoId, String token,
+                                                    String quarantineKey) {
         // a commit still on its way holds this lock, so the photo is read as that commit leaves it
         if (listings.lockRow(listingId).isEmpty()) {
             return false;
@@ -404,6 +451,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     }
 
     private void requireRecordLeft(String uploaderId, Instant now) {
+        lockWaits.boundWait();
         photos.lockUploader(uploaderId);
         Instant since = now.minus(HOUR);
         if (photos.countCreatedSince(uploaderId, since) >= RECORDS_PER_HOUR) {
@@ -413,6 +461,7 @@ public class ListingPhotoCommandService implements ListingPhotoCommandUseCase {
     }
 
     private void requireBodyLeft(String uploaderId, Instant now) {
+        lockWaits.boundWait();
         photos.lockUploader(uploaderId);
         if (photos.countLiveClaims(uploaderId, now) >= BODIES_PER_UPLOADER) {
             Instant end = photos.earliestClaimEnd(uploaderId, now).orElse(now);

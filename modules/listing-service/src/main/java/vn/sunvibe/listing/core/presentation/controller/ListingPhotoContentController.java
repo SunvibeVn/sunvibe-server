@@ -110,7 +110,8 @@ public class ListingPhotoContentController {
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "MEDIA_SERVER_BUSY, MEDIA_INTAKE_PAUSED (listing takes no"
-                    + " photo for the moment) or MEDIA_STORE_UNAVAILABLE: send the same request again later",
+                    + " photo for the moment), MEDIA_STORE_UNAVAILABLE or CHANGE_IN_PROGRESS (another change holds the"
+                    + " listing): the photo still waits for its bytes, send the same request again later",
                     headers = @Header(name = "Retry-After", description = "Seconds to wait",
                             schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))

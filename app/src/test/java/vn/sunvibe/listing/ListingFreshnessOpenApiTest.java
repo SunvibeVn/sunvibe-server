@@ -81,7 +81,7 @@ class ListingFreshnessOpenApiTest {
 					}));
 		}
 		assertEquals(Map.of(
-				"recordListingFreshness", List.of("201", "400", "401", "403", "404", "409", "413", "500"),
+				"recordListingFreshness", List.of("201", "400", "401", "403", "404", "409", "413", "500", "503"),
 				"getListingFreshness", List.of("200", "401", "403", "404", "500"),
 				"getListingReconfirmations", List.of("200", "401", "403", "500")), statuses);
 		assertEquals(Map.of(

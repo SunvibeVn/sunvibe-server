@@ -152,6 +152,11 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 		admin = survey.user("Pause Admin", "ADMIN");
 	}
 
+	@BeforeAll
+	void emptyStore() {
+		MediaApiTestSupport.deleteStoredMedia();
+	}
+
 	@BeforeEach
 	void openIntake() {
 		MediaIntakeFixture.open(jdbc);
@@ -298,7 +303,9 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 	@Test
 	void overdueOrphan_pausesCreateAndContentOnTwoInstances() throws Exception {
 		Pending pending = pending();
-		String orphan = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
+		String failed = media.insertPhoto(pending.draft().id(), sale.userId(), Row.FAILED,
+				Instant.now().minus(Duration.ofHours(26)), sha());
+		String orphan = "media/" + failed + "/1/FULL";
 		MediaApiTestSupport.storedObject(store, Bucket.MEDIA, orphan, Duration.ofHours(25));
 
 		sweeper.sweep();
@@ -375,7 +382,7 @@ class MediaIntakePausePostgresTest extends MediaApiTestBase {
 				Instant.now().minus(Duration.ofHours(26)), sha());
 		jdbc.update("update survey_media set content_delete_requested_at = ? where id = ?", ts(-25 * 3600), id);
 		MediaSweeper secondInstance = new MediaSweeper(mediaRepository, sets, jobs,
-				new MediaOrphanGuard(store, variants, false), store, counters, slots,
+				new MediaOrphanGuard(store, mediaRepository, variants, false), store, counters, slots,
 				health, incidentRecorder, mediaSwitches, probes, listingRuns, clock, transactionManager);
 
 		CompletableFuture<Boolean> first = CompletableFuture.supplyAsync(sweeper::sweep);

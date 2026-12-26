@@ -35,6 +35,7 @@ import vn.sunvibe.listing.core.domain.model.listing.TransactionType;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingAccessLogRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -95,7 +96,8 @@ class ListingReviewCommandServiceTest {
     private ListingReviewCommandService service() {
         return new ListingReviewCommandService(listings, photos, accessLogs, rights, units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> LOG_ID,
-                new DisplayConditionsAssembler(rights, units, listings), events);
+                new DisplayConditionsAssembler(rights, units, listings), events,
+                NoLockWaits.transaction());
     }
 
     @Test
@@ -456,7 +458,8 @@ class ListingReviewCommandServiceTest {
         ListingReviewCommandService service = new ListingReviewCommandService(listings, photos, failingLogs, rights,
                 units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> LOG_ID,
-                new DisplayConditionsAssembler(rights, units, listings), events);
+                new DisplayConditionsAssembler(rights, units, listings), events,
+                NoLockWaits.transaction());
 
         assertSame(thrown, assertThrows(RuntimeException.class,
                 () -> service.openUnitLocation(new UnitLocationOpenCommand(LISTING, 1), REVIEWER_VIEWER)));

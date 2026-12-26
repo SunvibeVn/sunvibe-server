@@ -23,6 +23,7 @@ import vn.sunvibe.listing.core.domain.repository.ListingRow;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingAccessLogRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingPhotoRepository;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.RevisionFixtures;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
@@ -97,7 +98,8 @@ class ListingTermsConversionParityTest {
         return new ListingReviewCommandService(listings, new InMemoryListingPhotoRepository(),
                 new InMemoryListingAccessLogRepository(), rights, units,
                 () -> "01ID" + String.format("%022d", nextId.incrementAndGet()), () -> 7L,
-                new DisplayConditionsAssembler(rights, units, listings), new RecordingEventOutboxPort())
+                new DisplayConditionsAssembler(rights, units, listings), new RecordingEventOutboxPort(),
+                NoLockWaits.transaction())
                 .decide(new RevisionDecisionCommand(LISTING, 1, 7L, ReviewOutcome.APPROVED, ReviewCheck.VERSION_2,
                         List.of(), null, null), REVIEWER_VIEWER);
     }

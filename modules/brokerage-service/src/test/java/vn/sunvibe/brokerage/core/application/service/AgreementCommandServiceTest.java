@@ -67,12 +67,14 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionReposito
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeBasisPort;
 import vn.sunvibe.brokerage.core.testsupport.NoDatabaseTransactions;
+import vn.sunvibe.brokerage.core.testsupport.NoLockWaits;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAgreementTrail;
 import vn.sunvibe.brokerage.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.brokerage.core.testsupport.RecordingOwnerAccountPort;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -121,10 +123,13 @@ class AgreementCommandServiceTest {
     private final RecordingEventOutboxPort outbox = new RecordingEventOutboxPort();
     private FixedAgreementSwitches switches = new FixedAgreementSwitches();
 
+    private final NoLockWaits lockWaits = new NoLockWaits();
+
     private AgreementCommandService service() {
         return new AgreementCommandService(leads, bases, accounts, agreements, trail, ids::next, switches,
                 passwords, new TransactionTemplate(new NoDatabaseTransactions()), outbox,
-                new InMemoryAgreementSuspensionRepository());
+                new InMemoryAgreementSuspensionRepository(),
+                NoLockWaits.transaction(), lockWaits);
     }
 
     @Test
@@ -197,7 +202,8 @@ class AgreementCommandServiceTest {
         InMemoryBasisLeadPort hidden = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, "M");
         AgreementCommandService service = new AgreementCommandService(hidden, bases, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                NoLockWaits.transaction(), new NoLockWaits());
 
         assertThrows(BrokerageNotFoundException.class, () -> service.create(command("U1"), VIEWER));
 
@@ -226,7 +232,8 @@ class AgreementCommandServiceTest {
         InMemoryIntakeBasisPort none = new InMemoryIntakeBasisPort(calls);
         AgreementCommandService service = new AgreementCommandService(leads, none, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                NoLockWaits.transaction(), new NoLockWaits());
 
         AgreementRefusedException refused = assertThrows(AgreementRefusedException.class,
                 () -> service.create(command("U1"), VIEWER));
@@ -281,7 +288,8 @@ class AgreementCommandServiceTest {
                 .store(stored("A8", "L9", AgreementStatus.CANCELLED, VersionStatus.CANCELLED));
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, cancelled, trail,
                 ids::next, switches, passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                NoLockWaits.transaction(), new NoLockWaits());
         assertEquals(new AgreementCreateResult("A1"), service.create(command("U1"), VIEWER));
         assertEquals(2, cancelled.all().size());
     }
@@ -436,7 +444,8 @@ class AgreementCommandServiceTest {
         assertEquals(List.of("reasonGroups.BASIS"), refusedDraftFields(
                 new AgreementCommandService(leads, none, accounts, agreements, trail, ids::next, switches,
                         passwords, new TransactionTemplate(new NoDatabaseTransactions()),
-                        new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository())));
+                        new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                        NoLockWaits.transaction(), new NoLockWaits())));
 
         calls.clear();
         bases.basis(LEAD, new IntakeBasisFacts("I2", "P1", "USABLE", BASIS.units(), OWNER, HOLDINGS));
@@ -868,7 +877,8 @@ class AgreementCommandServiceTest {
         NoDatabaseTransactions transactions = new NoDatabaseTransactions();
         AgreementCommandService service = new AgreementCommandService(leads, bases, accounts, agreements, trail,
                 ids::next, switches, passwords, new TransactionTemplate(transactions),
-                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository());
+                new RecordingEventOutboxPort(), new InMemoryAgreementSuspensionRepository(),
+                new CommandTransaction(new NoLockWaits(), transactions), new NoLockWaits());
 
         service.confirmByOwner(confirm(AGREEMENT), OWNER);
 
@@ -1194,6 +1204,7 @@ class AgreementCommandServiceTest {
         int stored = service().storeDueLapses();
 
         assertEquals(1, stored);
+        assertEquals(0, lockWaits.bounded, "a job has no limit of a command");
         BrokerageAgreement agreement = agreements.findById(AGREEMENT).orElseThrow();
         assertEquals(AgreementStatus.DRAFTING, agreement.getStatus());
         assertEquals(1L, agreement.getRowVersionOrNull());
@@ -1372,6 +1383,7 @@ class AgreementCommandServiceTest {
         int stored = service().storeDueStarts();
 
         assertEquals(1, stored);
+        assertEquals(0, lockWaits.bounded, "a job has no limit of a command");
         BrokerageAgreement agreement = agreements.findById(AGREEMENT).orElseThrow();
         assertEquals(AgreementStatus.ACTIVE, agreement.getStatus());
         assertEquals(1L, agreement.getRowVersionOrNull());

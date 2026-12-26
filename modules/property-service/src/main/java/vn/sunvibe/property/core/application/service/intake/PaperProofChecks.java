@@ -10,6 +10,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 /**
  * Whether the proof of an intake carries the steps after the check (property-create paper-owner spec 4.4): an account's
@@ -23,6 +24,7 @@ class PaperProofChecks {
     private final IntakeOwners owners;
     private final IntakeEvaluator evaluator;
     private final LandlordLockPort locks;
+    private final LockWaitPort lockWaits;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final LandlordStopChecks stops;
@@ -53,8 +55,9 @@ class PaperProofChecks {
      */
     LandlordParty requireUnderLock(IntakeState state, String homeOrNull) {
         OwnerProof read = state.proofOrNull();
-        locks.boundRecordWait();
-        LandlordParty party = parties.lockForShare(LandlordPartyId.of(read.owner().id())).orElseThrow(PaperProofChecks::refused);
+        lockWaits.boundWait();
+        LandlordParty party = locks.withinRecordWait(() -> parties.lockForShare(LandlordPartyId.of(read.owner().id())))
+                .orElseThrow(PaperProofChecks::refused);
         OwnerProof proof = proofs.findById(read.getId()).orElseThrow(PaperProofChecks::refused);
         boolean carries = proof.accepted() && evaluator.proofLive(proof, state.currentOrNull())
                 && owners.standingBesideThePhone(proof.owner()).usable() && laterThanTheStop(proof, homeOrNull);

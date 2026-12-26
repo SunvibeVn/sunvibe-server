@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -25,6 +26,7 @@ import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.logging.CorrelationId;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -127,6 +129,14 @@ public class BrokerageExceptionHandler {
     public ResponseEntity<ErrorResponse<ValidationError>> handleExists(AgreementExistsException e) {
         AgreementRefusedException.Reason reason = AgreementRefusedException.Reason.AGREEMENT_EXISTS;
         return ResponseEntity.status(reason.status()).body(ErrorResponse.of(reason.name(), reason.message(), List.of()));
+    }
+
+    /** A command that had to wait too long for a lock stored nothing; the caller may send it again. */
+    @ExceptionHandler(ChangeInProgressException.class)
+    public ResponseEntity<ErrorResponse<ValidationError>> handleChangeInProgress(ChangeInProgressException e) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(e.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(ErrorCode.CHANGE_IN_PROGRESS, e.getMessage(), List.of()));
     }
 
     /** A lock or serialization failure is a conflict the caller may retry, never a 500. */

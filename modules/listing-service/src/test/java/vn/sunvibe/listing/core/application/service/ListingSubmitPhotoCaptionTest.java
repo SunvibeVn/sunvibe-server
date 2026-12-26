@@ -19,6 +19,7 @@ import vn.sunvibe.listing.core.domain.model.listing.RevisionStatus;
 import vn.sunvibe.listing.core.domain.model.listing.RevisionViolation;
 import vn.sunvibe.listing.core.domain.model.photo.DraftPhotos;
 import vn.sunvibe.listing.core.testsupport.InMemoryListingRepository;
+import vn.sunvibe.listing.core.testsupport.NoLockWaits;
 import vn.sunvibe.listing.core.testsupport.RecordingEventOutboxPort;
 import vn.sunvibe.listing.core.testsupport.StubAdvertisingRightPort;
 import vn.sunvibe.listing.core.testsupport.StubUnitInventoryPort;
@@ -65,7 +66,8 @@ class ListingSubmitPhotoCaptionTest {
     private final AtomicInteger nextId = new AtomicInteger();
     private final ListingCommandService service = new ListingCommandService(listings, rights, units,
             () -> "01ID" + nextId.incrementAndGet(), RandomGenerator.of("L64X128MixRandom"),
-            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), new RecordingEventOutboxPort());
+            new DisplayConditionsAssembler(rights, new StubUnitInventoryPort(), listings), new RecordingEventOutboxPort(),
+                NoLockWaits.transaction());
     private final ListingQueryService queries = new ListingQueryService(listings, rights);
 
     @BeforeEach

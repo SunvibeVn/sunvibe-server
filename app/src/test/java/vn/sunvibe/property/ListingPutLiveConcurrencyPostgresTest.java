@@ -60,7 +60,8 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 		String agreementId = drafting.chain().agreementId();
 		long version = dataVersion(listingId);
 		Future<Result> suspension;
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
 			suspension = executor.submit(() -> suspendAgreement(manager, agreementId, "COMPLAINT",
 					"Tenant reported a different price."));
 			awaitWaiters(1);
@@ -127,7 +128,8 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 		String agreementId = drafting.chain().agreementId();
 		long version = dataVersion(listingId);
 		Future<Result> termination;
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
 			termination = executor.submit(() -> terminate(sale, agreementId, ownerWithdrew()));
 			awaitWaiters(1);
 			assertFalse(termination.isDone(), "the termination finished while the put live held E05's share lock");
@@ -153,7 +155,8 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 		String listingId = drafting.listingId();
 		Chain chain = drafting.chain();
 		long version = dataVersion(listingId);
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
 			executor.submit(() -> jdbc.update("update users set user_status = 'LOCK' where id = ?",
 					chain.owner().userId())).get(30, TimeUnit.SECONDS);
 
@@ -179,7 +182,8 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 		String listingId = waitingApproval().listingId();
 		long version = dataVersion(listingId);
 		Future<Result> putLive;
-		try (Hold hold = new Hold(() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
+		try (HeldCommand hold = new HeldCommand(
+				() -> listingCommands.recordFreshness(new FreshnessRecordCommand(listingId, version,
 				FreshnessChannel.CALL, FreshnessOutcome.NOT_AVAILABLE, null, null, null), saleViewer()))) {
 			putLive = executor.submit(() -> putLive(sale, listingId, "1", version));
 			awaitWaiters(1);
@@ -219,7 +223,8 @@ class ListingPutLiveConcurrencyPostgresTest extends ListingPublicationApiTestBas
 		long version = dataVersion(listingId);
 		List<String> records = freshnessRecords(listingId);
 		Future<Result> record;
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 1, version), saleViewer()))) {
 			record = executor.submit(() -> recordFreshness(sale, listingId, invalidRecord(version)));
 			awaitWaiters(1);
 			assertFalse(record.isDone(), "the record finished while the put live held the listing row");

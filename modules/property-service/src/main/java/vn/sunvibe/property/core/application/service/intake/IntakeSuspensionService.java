@@ -2,7 +2,6 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeHistoryEntry;
@@ -19,6 +18,7 @@ import vn.sunvibe.property.core.domain.repository.IntakeSuspensionDomainReposito
 import vn.sunvibe.property.core.domain.repository.IntakeUnitMappingDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.time.Instant;
 import java.util.List;
@@ -35,6 +35,7 @@ public class IntakeSuspensionService implements IntakeSuspensionUseCase {
     private static final String REASON_FIELD = "reason";
     private static final String RELEASE_REASON_FIELD = "releaseReason";
 
+    private final CommandTransaction commands;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final IntakeBlockAssembler assembler;
@@ -45,8 +46,12 @@ public class IntakeSuspensionService implements IntakeSuspensionUseCase {
     private final IdGenerator<String> ulidGenerator;
 
     @Override
-    @Transactional
     public IntakeBlockView suspend(String leadId, IntakeActor actor, String unitIdOrNull, String reason, Long expectedVersion) {
+        return commands.run("suspension", () -> suspendLocked(leadId, actor, unitIdOrNull, reason, expectedVersion));
+    }
+
+    private IntakeBlockView suspendLocked(String leadId, IntakeActor actor, String unitIdOrNull, String reason,
+                                          Long expectedVersion) {
         String text = IntakeText.require(REASON_FIELD, reason, IntakeText.MAX_REASON);
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
@@ -64,9 +69,14 @@ public class IntakeSuspensionService implements IntakeSuspensionUseCase {
     }
 
     @Override
-    @Transactional
     public IntakeBlockView release(String leadId, IntakeActor actor, String suspensionId, String releaseReason,
                                    Long expectedVersion) {
+        return commands.run("suspension release",
+                () -> releaseLocked(leadId, actor, suspensionId, releaseReason, expectedVersion));
+    }
+
+    private IntakeBlockView releaseLocked(String leadId, IntakeActor actor, String suspensionId, String releaseReason,
+                                          Long expectedVersion) {
         String text = IntakeText.require(RELEASE_REASON_FIELD, releaseReason, IntakeText.MAX_REASON);
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);

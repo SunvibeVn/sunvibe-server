@@ -1,5 +1,9 @@
 package vn.sunvibe.property.core.application.shared.lock;
 
+import vn.sunvibe.property.core.domain.exception.IntakeConflictException;
+
+import java.util.function.Supplier;
+
 /**
  * The locks of the landlord commands (property-create paper-owner spec 6.1, 7.6). A lock lives until the end of the current
  * transaction, so each method needs an active one and throws {@link IllegalStateException} without it.
@@ -15,10 +19,13 @@ public interface LandlordLockPort {
     boolean tryNumber(String phone);
 
     /**
-     * Bounds what the rest of the transaction waits for a row lock to 3 seconds. Called directly before a landlord record is
-     * locked, never earlier, where it would also cap the wait for the lead.
+     * Takes the lock of a landlord record and waits for it 3 seconds at most; the waits after it keep the limit that was in
+     * force before.
+     *
+     * @param lock locks one record and does nothing else that waits
+     * @throws IntakeConflictException the record was not free in time; the caller's transaction has to end
      */
-    void boundRecordWait();
+    <T> T withinRecordWait(Supplier<T> lock);
 
     /** Waits for the lock that orders the attempts of one user; the transaction that holds it is short and takes no other. */
     void lockAttemptsOf(String userId);

@@ -15,8 +15,16 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 
 import vn.sunvibe.media.common.ProbeResult;
 import vn.sunvibe.media.common.SourceFormat;
@@ -29,6 +37,12 @@ import vn.sunvibe.survey.core.domain.model.media.MediaIncidentKind;
 import vn.sunvibe.survey.core.domain.model.media.MediaVariant;
 import vn.sunvibe.survey.core.domain.model.media.PauseReason;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
+import vn.sunvibe.survey.core.domain.model.media.EvidenceCategory;
+import vn.sunvibe.survey.core.domain.model.media.SurveyMedia;
+import vn.sunvibe.survey.core.domain.model.media.RemovalKind;
+import vn.sunvibe.survey.core.domain.model.media.MediaStatusReason;
+import vn.sunvibe.survey.core.domain.model.media.MediaStatus;
+import vn.sunvibe.survey.core.domain.model.media.MediaPlacement;
 import vn.sunvibe.survey.core.testsupport.InMemoryIntakeHealth;
 import vn.sunvibe.survey.core.testsupport.InMemoryListingRuns;
 import vn.sunvibe.survey.core.testsupport.InMemoryMediaIncidents;
@@ -40,9 +54,9 @@ import vn.sunvibe.survey.core.testsupport.RecordingProbeRequests;
 import vn.sunvibe.survey.core.testsupport.TestTransactions;
 
 /**
- * SV-213: the sweep and the full listing delete nothing under {@code media/} when an abnormal share of the objects has
- * no stored row (an empty or wrongly restored database); they open the ORPHAN_OVERDUE incident and pause intake
- * instead. A normal share goes as before (survey-media spec 4.4 step 4, A-17).
+ * SV-213: the sweep and the full listing delete an object under {@code media/} only when the row of its photo proves it a
+ * left-over. While another object without a stored row is there (an empty or wrongly restored database) they delete
+ * none; they open the ORPHAN_OVERDUE incident and pause intake instead (survey-media spec 4.4 step 4, A-17).
  */
 class MediaOrphanStopTest {
 
@@ -99,7 +113,25 @@ class MediaOrphanStopTest {
         sources.forEach(key -> assertFalse(store.holds(Bucket.QUARANTINE, key), key));
     }
 
-    /** Two quiet days give the sweep too few objects to judge by: it looks further back until it can. */
+    /** Nobody repairs anything: what was kept at first is kept as long as the database does not know it. */
+    @Test
+    void sweep_stopReached_timePasses_keepsTheSameObjects() {
+        List<String> lost = new ArrayList<>(photos(5, Duration.ofMinutes(47 * 60 + 30), false));
+        lost.addAll(photos(5, Duration.ofHours(20), false));
+        photos(8, Duration.ofHours(5), true);
+        MediaSweeper sweeper = sweeper();
+        sweeper.sweep();
+        assertAllStored(lost);
+        assertEquals(PauseReason.DELETION_OVERDUE, health.row.pauseReason());
+
+        for (int hour = 1; hour <= 72; hour++) {
+            now.set(NOW.plus(Duration.ofHours(hour)));
+            sweeper.sweep();
+            assertAllStored(lost);
+            assertNotNull(health.row.intakePausedSince(), "after " + hour + " hours");
+        }
+    }
+
     @Test
     void sweep_emptyDatabase_quietWindow_deletesNothing() {
         List<String> old = photos(10, Duration.ofDays(20), false);
@@ -112,7 +144,7 @@ class MediaOrphanStopTest {
         assertNotNull(health.row.intakePausedSince());
     }
 
-    /** A database restored to ten days ago still knows the old photos: the most recent ones decide, not the oldest. */
+    /** A database restored to ten days ago still knows the old photos. */
     @Test
     void sweep_wronglyRestoredDatabase_quietWindow_deletesNothing() {
         photos(50, Duration.ofDays(30), true);
@@ -130,7 +162,7 @@ class MediaOrphanStopTest {
     void sweep_force_deletes() {
         List<String> orphans = photos(7, Duration.ofHours(3), false);
 
-        sweeper(true).sweep();
+        assertEquals(1, warningsOf(() -> sweeper(true).sweep()));
 
         assertAllGone(orphans);
         assertNull(health.row.intakePausedSince());
@@ -148,55 +180,204 @@ class MediaOrphanStopTest {
         assertEquals(110, incidents.open().get(0).count());
     }
 
-    /**
-     * The limit of the stop: a restore that lost half of the recent photos or fewer looks like left-overs, and they go.
-     * The runbook has the operator compare database and bucket before the first start (scripts/ops/README.md 4).
-     */
+    /** One photo that the database does not know is enough, however many it knows; the left-overs wait with it. */
     @Test
-    void sweep_restoredDatabase_atMostHalfWithoutRows_isNotRecognised() {
+    void sweep_oneUnknownPhotoAmongMany_nothingGoes() {
         photos(100, Duration.ofHours(40), true);
-        List<String> lost = photos(80, Duration.ofHours(3), false);
+        List<String> leftOvers = photosEnded(2, Duration.ofHours(14), MediaStatus.FAILED);
+        List<String> lost = photos(1, Duration.ofHours(3), false);
 
         sweeper().sweep();
 
-        assertAllGone(lost);
+        assertAllStored(lost);
+        assertAllStored(leftOvers);
+        assertEquals(3, incidents.open().get(0).count());
+
+        rows(lost);
+        sweeper().sweep();
+        assertAllStored(lost);
+        assertAllGone(leftOvers);
+        assertNull(health.row.intakePausedSince());
+    }
+
+    /** What the row of a photo proves (SV-213): the states that no photo leaves and that have no picture of their own. */
+    @ParameterizedTest
+    @EnumSource
+    void sweep_eachStateOfThePhoto(MediaStatus status) {
+        List<String> objects = photosEnded(1, Duration.ofHours(14), status);
+
+        sweeper().sweep();
+
+        if (Set.of(MediaStatus.READY, MediaStatus.REJECTED, MediaStatus.FAILED, MediaStatus.CANCELLED).contains(status)) {
+            assertAllGone(objects);
+            assertNull(health.row.intakePausedSince());
+        } else {
+            assertAllStored(objects);
+            assertEquals(status == MediaStatus.PROCESSING, health.row.intakePausedSince() == null,
+                    "a check that is not over says nothing yet; no other state explains these objects");
+        }
+    }
+
+    /** Behind an older backup the sweep itself ends a photo whose objects may be good: they wait half a day. */
+    @Test
+    void sweep_photoEndedLessThan12HoursAgo_objectsWait_intakeOpen() {
+        List<String> objects = photosEnded(1, Duration.ofHours(12).minusMillis(1), MediaStatus.FAILED);
+
+        sweeper().sweep();
+        assertAllStored(objects);
+        assertNull(health.row.intakePausedSince());
+
+        now.set(NOW.plusMillis(1));
+        sweeper().sweep();
+        assertAllGone(objects);
+    }
+
+    /** Removed while it was checked, so it was never ready in any later database either: its objects go at once. */
+    @Test
+    void sweep_removedPhotoEndedJustNow_objectsGo() {
+        List<String> objects = photosEnded(1, Duration.ofHours(1), MediaStatus.CANCELLED);
+
+        sweeper().sweep();
+
+        assertAllGone(objects);
+        assertNull(health.row.intakePausedSince());
+    }
+
+    /** After a long downtime a check can end long after its objects were written: over 24 hours is overdue as ever. */
+    @Test
+    void sweep_waitingObjectsOver24Hours_stayAndAreRecorded() {
+        SurveyMedia photo = photo(Duration.ofHours(1), MediaStatus.FAILED);
+        media.put(photo);
+        String key = "media/" + photo.getId() + "/0/" + VariantKind.FULL;
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofHours(25)));
+
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertEquals(MediaIncidentKind.ORPHAN_OVERDUE, incidents.open().get(0).kind());
+        assertNotNull(health.row.intakePausedSince());
+    }
+
+    /** A name of the right length that is no photo id stops the deletes like any other unknown object. */
+    @Test
+    void sweep_nameThatIsNoPhotoId_isHeld() {
+        String key = "media/" + "Z".repeat(26) + "/1/FULL";
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofHours(3)));
+
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertEquals(1, incidents.open().get(0).count());
+    }
+
+    /** The photo became ready between the two reads: its objects are its pictures. */
+    @Test
+    void sweep_photoReadyMeanwhile_itsObjectsStay() {
+        SurveyMedia photo = photo(Duration.ofHours(3), MediaStatus.READY);
+        List<String> objects = photo.getVariants().stream().map(MediaVariant::storageKey).toList();
+        objects.forEach(key -> store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofHours(3))));
+        media.put(photo);
+
+        sweeper().sweep();
+
+        assertAllStored(objects);
+        assertNull(health.row.intakePausedSince());
+    }
+
+    /** The unknown photo is the older one: while it is held, the objects of the photo ended after it stay as well. */
+    @Test
+    void sweep_unknownPhotoOlderThanAnEndedOne_bothStayWhileNothingIsRepaired() {
+        List<String> lost = photos(1, Duration.ofHours(3), false);
+        List<String> ended = photosEnded(1, Duration.ofHours(2), MediaStatus.FAILED);
+        MediaSweeper sweeper = sweeper();
+
+        for (int halfHour = 0; halfHour <= 144; halfHour++) {
+            now.set(NOW.plus(Duration.ofMinutes(30L * halfHour)));
+            sweeper.sweep();
+            assertAllStored(lost);
+            assertAllStored(ended);
+            assertNotNull(health.row.intakePausedSince(), "after " + halfHour + " half hours");
+        }
+
+        rows(lost);
+        sweeper.sweep();
+        sweeper.sweep();
+        assertAllStored(lost);
+        assertAllGone(ended);
+        assertNull(health.row.intakePausedSince());
+    }
+
+    /** The pause is written at the end of the sweep that found its reason, so the view begins an hour earlier. */
+    @Test
+    void recentStart_48HoursBack_and49BeforeThePauseWhileItRuns() {
+        Instant pausedSince = NOW.minus(Duration.ofDays(5));
+
+        assertEquals("media/" + MediaSweeper.ulidTime(NOW.minus(Duration.ofHours(48))),
+                MediaOrphanGuard.recentStart(NOW, null));
+        assertEquals("media/" + MediaSweeper.ulidTime(pausedSince.minus(Duration.ofHours(49))),
+                MediaOrphanGuard.recentStart(NOW, pausedSince));
+    }
+
+    /** A ready photo without any recorded variant explains no object. */
+    @Test
+    void sweep_readyPhotoWithoutVariantRows_objectsStay() {
+        SurveyMedia ready = photo(Duration.ofHours(14), MediaStatus.READY);
+        media.put(InMemoryMediaRepositories.withoutVariants(ready));
+        String key = "media/" + ready.getId() + "/1/" + VariantKind.FULL;
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofHours(14)));
+
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertNotNull(health.row.intakePausedSince());
+    }
+
+    /** A photo that ended just now is neither deleted nor counted, so the run blocks no resume. */
+    @Test
+    void listing_photoEndedLessThan12HoursAgo_objectsWait() {
+        List<String> objects = photosEnded(1, Duration.ofHours(11), MediaStatus.FAILED);
+
+        listing().runOnce();
+
+        assertAllStored(objects);
+        assertEquals(0, runs.run.undeletedCount());
+        assertFalse(runs.blocksResume());
+    }
+
+    /** Behind an older backup only the listing sees such a photo: the pause lasts until its next run, not one sweep. */
+    @Test
+    void listing_photoOlderThanTheSweepsWindow_endedJustNow_keepsThePause() {
+        SurveyMedia photo = photo(Duration.ofDays(3), MediaStatus.PROCESSING);
+        photo.fail(NOW.minus(Duration.ofHours(1)));
+        photo.markSourceDeleted(NOW.minus(Duration.ofHours(1)));
+        media.put(photo);
+        String key = "media/" + photo.getId() + "/0/" + VariantKind.FULL;
+        store.putAged(Bucket.MEDIA, key, NOW.minus(Duration.ofDays(3)));
+
+        listing().runOnce();
+        sweeper().sweep();
+        sweeper().sweep();
+
+        assertAllStored(List.of(key));
+        assertEquals(1, runs.run.undeletedCount());
+        assertNotNull(health.row.intakePausedSince());
+
+        now.set(NOW.plus(Duration.ofHours(25)));
+        listing().runOnce();
+        assertAllGone(List.of(key));
+        assertFalse(runs.blocksResume());
     }
 
     @Test
-    void sweep_normalShare_deletesTheOrphansAsBefore() {
+    void sweep_leftOversOfEndedPhotos_go() {
         List<String> stored = photos(10, Duration.ofHours(5), true);
-        List<String> orphans = photos(2, Duration.ofHours(3), false);
+        List<String> orphans = photosEnded(2, Duration.ofHours(14), MediaStatus.REJECTED);
 
         sweeper().sweep();
 
         assertAllStored(stored);
         assertAllGone(orphans);
         assertTrue(incidents.open().isEmpty(), "no orphan was over 24 hours");
-        assertNull(health.row.intakePausedSince());
-    }
-
-    /** The share of the restore reconciliation: more than half, so exactly half still goes. */
-    @Test
-    void sweep_exactlyHalf_deletes_oneMoreStops() {
-        photos(5, Duration.ofHours(5), true);
-        List<String> half = photos(5, Duration.ofHours(3), false);
-
-        sweeper().sweep();
-        assertAllGone(half);
-
-        List<String> more = photos(6, Duration.ofHours(3), false);
-        sweeper().sweep();
-        assertAllStored(more);
-    }
-
-    /** Below 20 objects no share is judged (the reconciliation's sample): a first photo's crash must not pause intake. */
-    @Test
-    void sweep_belowTheSample_deletes() {
-        List<String> orphans = photos(6, Duration.ofHours(3), false);
-
-        sweeper().sweep();
-
-        assertAllGone(orphans);
         assertNull(health.row.intakePausedSince());
     }
 
@@ -243,7 +424,7 @@ class MediaOrphanStopTest {
         assertNotNull(health.row.intakePausedSince());
     }
 
-    /** The rows end in the middle of the first page: its own share is small, and still nothing of it may go. */
+    /** The rows end in the middle of the first page. */
     @Test
     void listing_wronglyRestoredDatabase_judgedBeforeTheFirstDelete() {
         photos(300, Duration.ofDays(30), true);
@@ -255,9 +436,8 @@ class MediaOrphanStopTest {
         assertEquals(1200, runs.run.undeletedCount());
     }
 
-    /** The last two days are judged as the sweep judges them, so one loop never deletes what the other one holds. */
     @Test
-    void listing_recentRowsMissing_smallShareOfItsPage_deletesNothing() {
+    void listing_recentRowsMissing_deletesNothing() {
         photos(200, Duration.ofDays(30), true);
         List<String> lost = photos(8, Duration.ofHours(5), false);
 
@@ -267,9 +447,9 @@ class MediaOrphanStopTest {
     }
 
     @Test
-    void listing_normalShare_deletesTheOrphansAsBefore() {
+    void listing_leftOversOfEndedPhotos_go() {
         List<String> stored = photos(30, Duration.ofDays(20), true);
-        List<String> orphans = photos(3, Duration.ofDays(10), false);
+        List<String> orphans = photosEnded(3, Duration.ofDays(10), MediaStatus.FAILED);
 
         listing().runOnce();
 
@@ -284,13 +464,29 @@ class MediaOrphanStopTest {
     void listing_force_deletes() {
         List<String> orphans = photos(8, Duration.ofDays(20), false);
 
-        listing(true).runOnce();
+        assertEquals(1, warningsOf(() -> listing(true).runOnce()));
 
         assertAllGone(orphans);
         assertEquals(0, runs.run.undeletedCount());
     }
 
-    /** Old rows are lost and the recent ones are sound: the sweep's window alone would not show it. */
+    @Test
+    void listing_stopReached_nextDays_keepTheSameObjects() {
+        photos(40, Duration.ofDays(20), true);
+        List<String> lost = new ArrayList<>(photos(5, Duration.ofMinutes(47 * 60 + 30), false));
+        lost.addAll(photos(5, Duration.ofHours(20), false));
+        photos(8, Duration.ofHours(5), true);
+        MediaFullListingJob listing = listing();
+
+        for (int day = 0; day <= 3; day++) {
+            now.set(NOW.plus(Duration.ofHours(25L * day)));
+            listing.runOnce();
+            assertAllStored(lost);
+            assertTrue(runs.blocksResume(), "day " + day);
+        }
+    }
+
+    /** Old rows are lost and the recent ones are sound: the sweep's window does not show it. */
     @Test
     void listing_oldRowsMissing_recentOnesSound_deletesNothing() {
         List<String> lost = photos(40, Duration.ofDays(30), false);
@@ -319,12 +515,12 @@ class MediaOrphanStopTest {
     /** The rows vanish after a sound first page (a restore under the running API): the second page stops the run. */
     @Test
     void listing_rowsLostAfterJudging_laterPageDeletesNothing() {
-        photos(1, Duration.ofDays(40), false);
+        photosEnded(1, Duration.ofDays(40), MediaStatus.FAILED);
         photos(340, Duration.ofDays(30), true);
         List<String> later = photos(100, Duration.ofDays(20), true);
         photos(7, Duration.ofHours(5), true);
-        // the run's first page, two judging pages and the recent window come before its second page
-        onListing(5, () -> rowsLost = true);
+        // the run's first page and two judging pages come before its second page
+        onListing(4, () -> rowsLost = true);
 
         listing().runOnce();
 
@@ -337,8 +533,8 @@ class MediaOrphanStopTest {
     @Test
     void listing_rowsBackAfterJudging_orphansOfThePageReadAgain() {
         photos(30, Duration.ofDays(20), true);
-        List<String> late = photos(2, Duration.ofDays(10), false);
-        onListing(3, () -> rows(late));
+        List<String> late = photosEnded(2, Duration.ofDays(10), MediaStatus.FAILED);
+        onListing(2, () -> rows(late));
 
         listing().runOnce();
 
@@ -353,10 +549,10 @@ class MediaOrphanStopTest {
      */
     @Test
     void listing_laterPageFails_firstPageStaysRecorded() {
-        List<String> orphans = photos(1, Duration.ofDays(40), false);
+        List<String> orphans = photosEnded(1, Duration.ofDays(40), MediaStatus.FAILED);
         List<String> stored = photos(340, Duration.ofDays(30), true);
         photos(7, Duration.ofHours(5), true);
-        store.mediaPagesBeforeListFailure = 4;
+        store.mediaPagesBeforeListFailure = 3;
 
         listing().runOnce();
 
@@ -396,19 +592,6 @@ class MediaOrphanStopTest {
         assertNull(runs.run.finishedAtOrNull());
     }
 
-    /** Reading the recent window renews no lease on the way: it is checked once more before the first delete. */
-    @Test
-    void listing_leaseLostWhileReadingTheRecentWindow_deletesNothing() {
-        photos(30, Duration.ofDays(20), true);
-        List<String> orphans = photos(1, Duration.ofDays(10), false);
-        runs.progressBeforeLeaseLost = 1;
-
-        listing().runOnce();
-
-        assertAllStored(orphans);
-        assertEquals("ANOTHER", runs.run.leaseTokenOrNull());
-    }
-
     // ==================== helpers ====================
 
     private MediaSweeper sweeper() {
@@ -419,7 +602,7 @@ class MediaOrphanStopTest {
         MediaProbeRunner probes = new MediaProbeRunner(store, new PassingScanner(), new PassingNormalizer(), health,
                 now::get);
         return new MediaSweeper(media, new InMemoryMediaRepositories.Sets(journal),
-                new InMemoryMediaRepositories.Jobs(journal), new MediaOrphanGuard(store, variants, force), store,
+                new InMemoryMediaRepositories.Jobs(journal), new MediaOrphanGuard(store, media, variants, force), store,
                 new InMemoryMediaRepositories.Counters(journal, media), new InMemoryMediaRepositories.BodySlots(journal),
                 health, new MediaIncidentRecorder(incidents, transactions), new MutableMediaSwitches(), probes, runs,
                 now::get, transactions);
@@ -430,7 +613,7 @@ class MediaOrphanStopTest {
     }
 
     private MediaFullListingJob listing(boolean force) {
-        return new MediaFullListingJob(runs, new MediaOrphanGuard(store, variants, force), store,
+        return new MediaFullListingJob(runs, new MediaOrphanGuard(store, media, variants, force), store,
                 new MediaIncidentRecorder(incidents, transactions), health, now::get, () -> TOKEN, probeRequests);
     }
 
@@ -450,6 +633,76 @@ class MediaOrphanStopTest {
             rows(keys);
         }
         return keys;
+    }
+
+    /** How often a pass said how many objects only the override lets go. */
+    private static long warningsOf(Runnable pass) {
+        Logger logger = (Logger) LoggerFactory.getLogger(MediaOrphanGuard.class);
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            pass.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list.stream().map(ILoggingEvent::getFormattedMessage)
+                .filter(line -> line.matches(".*safety stop is off .*: [0-9]+ object.*")).count();
+    }
+
+    /** The objects of a first attempt of photos that ended in the state at that age, READY ones with a second attempt. */
+    private List<String> photosEnded(int count, Duration age, MediaStatus status) {
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            SurveyMedia photo = photo(age, status);
+            media.put(photo);
+            for (VariantKind kind : VariantKind.values()) {
+                String key = "media/" + photo.getId() + "/0/" + kind;
+                store.putAged(Bucket.MEDIA, key, NOW.minus(age));
+                keys.add(key);
+            }
+        }
+        return keys;
+    }
+
+    private SurveyMedia photo(Duration age, MediaStatus status) {
+        Instant at = NOW.minus(age);
+        String id = id(at);
+        SurveyMedia photo = SurveyMedia.create(SurveyMediaId.of(id), MediaFixture.CHECKLIST, "KEY" + id, photos,
+                MediaPlacement.asset(), EvidenceCategory.EXTERIOR_ACCESS, null, MediaFixture.SALE, 1000L,
+                MediaFixture.sha(photos), at);
+        if (status == MediaStatus.AWAITING_CONTENT) {
+            return photo;
+        }
+        photo.claim(TOKEN, "quarantine/" + id + "/1", at);
+        if (status == MediaStatus.RECEIVING) {
+            return photo;
+        }
+        if (status == MediaStatus.UPLOAD_EXPIRED) {
+            photo.expire(at);
+            return photo;
+        }
+        photo.commit("quarantine/" + id + "/1", 1000L,
+                status == MediaStatus.PROCESSING ? NOW.minus(Duration.ofMinutes(30)) : at);
+        switch (status) {
+            case READY -> photo.ready(variantsOf(id), SourceFormat.JPEG, at);
+            case REJECTED -> photo.reject(MediaStatusReason.UNREADABLE, at);
+            case FAILED -> photo.fail(at);
+            case CANCELLED -> {
+                photo.remove(RemovalKind.HOLDER, MediaFixture.SALE, null, null, at);
+                photo.cancel(at);
+            }
+            default -> {
+                return photo;
+            }
+        }
+        photo.markSourceDeleted(at);
+        return photo;
+    }
+
+    private static List<MediaVariant> variantsOf(String id) {
+        return Stream.of(VariantKind.values()).map(kind -> new MediaVariant(kind, 1, "media/" + id + "/1/" + kind,
+                MediaFixture.sha(1), 1L, 40, 30, "test-9", NOW)).toList();
     }
 
     private void rows(List<String> keys) {

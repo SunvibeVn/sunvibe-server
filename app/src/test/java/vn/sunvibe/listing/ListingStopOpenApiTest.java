@@ -105,7 +105,7 @@ class ListingStopOpenApiTest {
 					.path("schema").path("$ref").asString(""));
 		}
 		assertEquals(List.of(), wrong);
-		List<String> commandStatuses = List.of("200", "400", "401", "403", "404", "409", "413", "500");
+		List<String> commandStatuses = List.of("200", "400", "401", "403", "404", "409", "413", "500", "503");
 		assertEquals(Map.of("pauseListing", commandStatuses, "resumeListing", commandStatuses, "takeDownListing",
 				commandStatuses, "reinstateListing", commandStatuses, "getListingStops",
 				List.of("200", "401", "403", "404", "500")), statuses);

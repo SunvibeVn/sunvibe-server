@@ -2,7 +2,6 @@ package vn.sunvibe.listing.core.application.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.listing.core.application.command.FreshnessRecordCommand;
 import vn.sunvibe.listing.core.application.command.ListingCreateCommand;
 import vn.sunvibe.listing.core.application.command.RevisionCopyCommand;
@@ -62,6 +61,7 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.outbox.EventOutboxPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -75,7 +75,7 @@ import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the listing create (listing-publish E06-S1 spec 3.1) and the revision commands (E06-S2
- * spec 3.1 to 3.6). One read-write transaction each, with one {@code now}. The create reads E05's answer under its share
+ * spec 3.1 to 3.6). One {@link CommandTransaction} each, one {@code now}. The create reads E05's answer under its share
  * lock and writes the listing, its first revision and its history row. A revision command checks, in this order
  * (E06S2-D3): the listing exists and the agreement's standing names the caller as the assignee; the listing is not
  * archived; the data version; the revision; the status; and only then reads E05's terms or property's profile. A
@@ -86,7 +86,6 @@ import java.util.regex.Pattern;
  * revision goes live, the listing's state and the listing event.
  */
 @Service
-@Transactional
 public class ListingCommandService implements ListingCommandUseCase {
 
     /** listing-publish E06-S1 spec E06S1-D6: a taken code is skipped, five taken codes fail the command. */
@@ -101,18 +100,19 @@ public class ListingCommandService implements ListingCommandUseCase {
     private final RandomGenerator random;
     private final DisplayConditionsAssembler assembler;
     private final EventOutboxPort events;
+    private final CommandTransaction transaction;
 
     /** The code is drawn from one SecureRandom this service owns (listing-detail BR-15; security.md). */
     @Autowired
     public ListingCommandService(ListingDomainRepository listings, AdvertisingRightPort rights, UnitProfilePort units,
                                  IdGenerator<String> ids, DisplayConditionsAssembler assembler,
-                                 EventOutboxPort events) {
-        this(listings, rights, units, ids, new SecureRandom(), assembler, events);
+                                 EventOutboxPort events, CommandTransaction transaction) {
+        this(listings, rights, units, ids, new SecureRandom(), assembler, events, transaction);
     }
 
     ListingCommandService(ListingDomainRepository listings, AdvertisingRightPort rights, UnitProfilePort units,
                           IdGenerator<String> ids, RandomGenerator random, DisplayConditionsAssembler assembler,
-                          EventOutboxPort events) {
+                          EventOutboxPort events, CommandTransaction transaction) {
         this.listings = listings;
         this.rights = rights;
         this.units = units;
@@ -120,10 +120,15 @@ public class ListingCommandService implements ListingCommandUseCase {
         this.random = random;
         this.assembler = assembler;
         this.events = events;
+        this.transaction = transaction;
     }
 
     @Override
     public ListingCreateResult create(ListingCreateCommand command, ListingViewer viewer) {
+        return transaction.run("listing creation", () -> createInTransaction(command, viewer));
+    }
+
+    private ListingCreateResult createInTransaction(ListingCreateCommand command, ListingViewer viewer) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         String agreementId = command.agreementId();
         // listing BR-16, listing-publish US-1 AC-3: only a SALE or SALE_LEADER who holds the agreement's basis lead now
@@ -167,6 +172,10 @@ public class ListingCommandService implements ListingCommandUseCase {
 
     @Override
     public RevisionCommandResult startRevision(RevisionStartCommand command, ListingViewer viewer) {
+        return transaction.run("listing revision start", () -> startRevisionInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult startRevisionInTransaction(RevisionStartCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), null, command.dataVersion(), viewer);
         // listing-publish US-2 AC-6, BR-6: a new empty Draft only while no revision is open; created by the caller
@@ -176,6 +185,10 @@ public class ListingCommandService implements ListingCommandUseCase {
 
     @Override
     public RevisionCommandResult saveContent(RevisionSaveCommand command, ListingViewer viewer) {
+        return transaction.run("listing content save", () -> saveContentInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult saveContentInTransaction(RevisionSaveCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
                 viewer);
@@ -191,6 +204,10 @@ public class ListingCommandService implements ListingCommandUseCase {
 
     @Override
     public RevisionCommandResult captureTerms(TermsCaptureCommand command, ListingViewer viewer) {
+        return transaction.run("listing terms capture", () -> captureTermsInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult captureTermsInTransaction(TermsCaptureCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
                 viewer);
@@ -215,6 +232,10 @@ public class ListingCommandService implements ListingCommandUseCase {
 
     @Override
     public RevisionCommandResult submit(RevisionSubmitCommand command, ListingViewer viewer) {
+        return transaction.run("listing submission", () -> submitInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult submitInTransaction(RevisionSubmitCommand command, ListingViewer viewer) {
         Instant now = now();
         // listing-publish US-2 AC-5 (E06-S11 spec 5.5): a photo command does not move the data version, so the
         // submission takes the row lock those commands take and reads the photos after it: a photo either joined before
@@ -235,6 +256,10 @@ public class ListingCommandService implements ListingCommandUseCase {
 
     @Override
     public RevisionCommandResult withdraw(RevisionWithdrawCommand command, ListingViewer viewer) {
+        return transaction.run("listing withdrawal", () -> withdrawInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult withdrawInTransaction(RevisionWithdrawCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
                 viewer);
@@ -250,6 +275,10 @@ public class ListingCommandService implements ListingCommandUseCase {
      */
     @Override
     public RevisionCommandResult copyRevision(RevisionCopyCommand command, ListingViewer viewer) {
+        return transaction.run("listing revision copy", () -> copyRevisionInTransaction(command, viewer));
+    }
+
+    private RevisionCommandResult copyRevisionInTransaction(RevisionCopyCommand command, ListingViewer viewer) {
         Instant now = now();
         Listing listing = loadForDrafting(command.listingId(), command.revisionNoOrNull(), command.dataVersion(),
                 viewer);
@@ -270,6 +299,10 @@ public class ListingCommandService implements ListingCommandUseCase {
      */
     @Override
     public FreshnessRecordResult recordFreshness(FreshnessRecordCommand command, ListingViewer viewer) {
+        return transaction.run("listing freshness record", () -> recordFreshnessInTransaction(command, viewer));
+    }
+
+    private FreshnessRecordResult recordFreshnessInTransaction(FreshnessRecordCommand command, ListingViewer viewer) {
         Instant now = now();
         ListingRow row = loadForRecording(command.listingId(), viewer);
         // listing BR-3: a command acts on the version its caller read

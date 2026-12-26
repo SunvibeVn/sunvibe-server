@@ -80,8 +80,8 @@ class ListingPhotoOpenApiTest {
 				List.of("200", "201", "400", "401", "403", "404", "409", "413", "415", "422", "429", "503"),
 				"uploadListingPhotoContent",
 				List.of("202", "400", "401", "403", "404", "409", "413", "415", "422", "429", "503"),
-				"removeListingPhoto", List.of("204", "400", "401", "403", "404", "409"),
-				"arrangeListingPhotos", List.of("204", "400", "401", "403", "404", "409", "413"),
+				"removeListingPhoto", List.of("204", "400", "401", "403", "404", "409", "503"),
+				"arrangeListingPhotos", List.of("204", "400", "401", "403", "404", "409", "413", "503"),
 				"getListingRevisionPhotos", List.of("200", "401", "403", "404"),
 				"readListingPhotoContent", List.of("200", "400", "401", "403", "404", "409", "429", "503"),
 				"getListingPhotographers", List.of("200", "401", "403", "404"));

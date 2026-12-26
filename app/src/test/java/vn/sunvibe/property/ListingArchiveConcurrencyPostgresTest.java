@@ -45,7 +45,8 @@ class ListingArchiveConcurrencyPostgresTest extends ListingArchiveApiTestBase {
 		long version = versionOf(listingId);
 		clearListingEventRows(listingId);
 		Future<Result> archiving;
-		try (Hold hold = new Hold(() -> publications.putLive(putLiveCommand(listingId, 2, version), saleViewer()))) {
+		try (HeldCommand hold = new HeldCommand(
+				() -> publications.putLive(putLiveCommand(listingId, 2, version), saleViewer()))) {
 			archiving = executor.submit(() -> archive(sale, listingId, archiveBody(version, "OTHER", null)));
 			awaitWaiters(1);
 			assertFalse(archiving.isDone(), "the archive finished while the put live held the listing row");
