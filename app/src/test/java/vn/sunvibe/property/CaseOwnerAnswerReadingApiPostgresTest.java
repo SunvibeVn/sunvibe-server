@@ -4,114 +4,35 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 
-import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
-import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
-import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
-import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * What the answers of managers about two owners mean for an intake that waits, for a link and for a restoration
  * (property-create paper-owner spec 4.10), read through the API with the switch on. The rulings and the answers are written by
  * the fixture; the commands that write them have tests of their own. Needs Docker.
  */
-class CaseOwnerAnswerReadingApiPostgresTest extends LandlordApiTestBase {
+class CaseOwnerAnswerReadingApiPostgresTest extends CaseAnswerApiTestBase {
 
 	private static final String NAME = "Phạm Văn Trả Lời";
-	private static final String SAME = "SAME_PERSON";
-	private static final String OTHER = "OTHER_PERSON";
 
 	/** About 30 metres north of the next one. */
 	private static final BigDecimal STEP = new BigDecimal("0.0002700");
 	private static final BigDecimal LONGITUDE = new BigDecimal("108.1234567");
-
-	@Autowired
-	private InventoryIntakeReadinessUseCase readiness;
-
-	@Autowired
-	private UnitIntakeUseCase unitIntakes;
 
 	@Override
 	String phonePrefix() {
 		return "0826";
 	}
 
-	// ==================== who owns what ====================
-
-	/** A record's home, the result of a lead that was completed a day ago. */
-	private record Home(String propertyId, String record, String leadId) {
-
-		OwnerRef owner() {
-			return OwnerRef.party(record);
-		}
-	}
-
-	private Home homeOf(String record, String text) throws Exception {
-		Passed passed = house(unique(text));
-		onAccountPath(() -> createdHouse(passed, owner()));
-		paperOwners().paperResult(passed.leadId(), record, Instant.now().minusSeconds(86_400));
-		return new Home((String) intakeRow(passed.leadId()).get("result_property_id"), record, passed.leadId());
-	}
-
-	private Home home(String text) throws Exception {
-		return homeOf(paperOwners().record(recordPhone()), text);
-	}
-
-	/** Evidence of a record that has no home yet, accepted hours ago on the intake of this house. */
-	private Passed waiting(String text, String record, long secondsAgo) throws Exception {
-		Passed passed = selectedHouse(text);
-		paperOwners().accepted(intakeId(passed.leadId()), record, Instant.now().minusSeconds(secondsAgo));
-		return passed;
-	}
-
-	private String codeOf(String propertyId) {
-		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
-	}
-
-	private Result link(Passed passed, String propertyId) throws Exception {
-		return linkTarget(passed.leadId(), propertyId, passed.spaceIds(), List.of(unitOf(propertyId)));
-	}
-
 	private Result restore(String leadId) throws Exception {
 		return api.post(sale, base(leadId) + "/restoration", Map.of("expectedVersion", versionOf(sale, leadId)));
-	}
-
-	private void assertWaits(String leadId) throws Exception {
-		JsonNode block = blockOk(sale, leadId);
-		assertEquals("CASE_OPEN", block.path("status").asString(), block.toString());
-		assertEquals("WAITING", block.path("caseState").asString(), block.toString());
-	}
-
-	private void assertForcedTo(String leadId, String propertyId) throws Exception {
-		JsonNode block = blockOk(sale, leadId);
-		assertEquals("OWNER_CONFIRMED", block.path("status").asString(), block.toString());
-		assertEquals(codeOf(propertyId), block.path("forcedPropertyCode").asString(), block.toString());
-	}
-
-	/** The result of this lead is usable and its units carry exactly these reasons, read alone and in the set read. */
-	private void assertUnitReasons(String leadId, String reasons) throws Exception {
-		JsonNode read = blockOk(leader, leadId).path("readiness");
-		assertEquals("USABLE", read.path("state").asString(), read.toString());
-		assertEquals(1, read.path("units").size(), read.toString());
-		assertEquals(reasons, read.path("units").path(0).path("reasons").toString(), read.toString());
-		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(leadId);
-	}
-
-	private void assertNotDisputed(String leadId) throws Exception {
-		assertUnitReasons(leadId, "[]");
-	}
-
-	private void assertDisputed(String leadId) throws Exception {
-		assertUnitReasons(leadId, "[\"PROPERTY_STOP\"]");
 	}
 
 	// ==================== a link and a restoration ====================

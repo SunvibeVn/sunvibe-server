@@ -45,6 +45,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -172,23 +173,63 @@ public class IntakeEvaluator {
                 facts.add(sides(item));
             }
         }
-        return withAnswers(facts);
+        return withAnswers(facts, CaseOwnerAnswerPolicy::recordOnASide);
     }
 
     /** One case with both sides read as they stand now. */
     public CaseFacts caseFacts(DuplicateCase item) {
-        return withAnswers(List.of(sides(item))).getFirst();
+        return withAnswers(List.of(sides(item)), CaseOwnerAnswerPolicy::recordOnASide).getFirst();
     }
 
     /**
-     * What managers said about the two owners, and the proofs they spoke of, for each decided pair that is read by its answers
-     * (property-create paper-owner spec 4.10): an owner is a landlord record, or a home has an owner nobody knows. Two
-     * accounts cost no statement, and the owner of an open winner is not read here: such a pair waits or is over, whoever
-     * that owner is.
+     * One case as the question about its two owners reads it (property-create paper-owner spec 4.10): beside
+     * {@link #caseFacts(DuplicateCase)} it knows the owner of an open winner, for one read of the winner's lead.
      */
-    private List<CaseFacts> withAnswers(List<CaseFacts> cases) {
+    public CaseFacts answerFacts(DuplicateCase item) {
+        return withAnswers(List.of(openWinnerKnown(sides(item))), facts -> true).getFirst();
+    }
+
+    /** The decided pairs that hold this intake with its selection of now, read the same way. */
+    public List<CaseFacts> pairsHolding(InventoryIntake waiting) {
+        String scope = waiting.scopeHash();
+        List<CaseFacts> pairs = cases.findForIntake(waiting.getId()).stream()
+                .filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET) && CasePolicy.waitingIntake(item).equals(waiting.getId())
+                        && CasePolicy.waitingScope(item).equals(scope))
+                .map(item -> openWinnerKnown(sides(item))).toList();
+        return withAnswers(pairs, facts -> true);
+    }
+
+    private CaseFacts openWinnerKnown(CaseFacts facts) {
+        DuplicateCase row = facts.row();
+        if (!row.decidedAs(CaseOutcome.SAME_ASSET) || !CasePolicy.openWinnerLive(facts)) {
+            return facts;
+        }
+        return new CaseFacts(row, facts.side(), facts.candidateOrNull(), facts.propertyOwnerOrNull(),
+                ownerOfOpenWinner(rowOf(row.getProceedingIntakeId())), facts.waitingProofs(), facts.answers(), facts.canBind());
+    }
+
+    /**
+     * Whom the evidence in force of an open winner names: an account always, a landlord record once evidence of this intake
+     * for it was accepted and not cancelled. So a correction that waits for its check changes nothing.
+     */
+    private OwnerRef ownerOfOpenWinner(InventoryIntake winner) {
+        List<OwnerProof> ofIntake = proofs.findByLeadId(winner.getLeadId()).stream()
+                .filter(proof -> proof.getIntakeId().equals(winner.getId())).toList();
+        return ofIntake.stream().filter(OwnerProof::inForce).map(OwnerProof::owner)
+                .filter(owner -> !owner.isParty() || ofIntake.stream()
+                        .anyMatch(proof -> proof.accepted() && proof.owner().equals(owner)))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * What managers said about the two owners, and the proofs they spoke of, for each of these decided pairs that is asked for
+     * (property-create paper-owner spec 4.10). A reading asks where an owner is a landlord record, or a home has an owner
+     * nobody knows: two accounts cost no statement. It does without the owner of an open winner, because such a pair waits or
+     * is over, whoever that owner is.
+     */
+    private List<CaseFacts> withAnswers(List<CaseFacts> cases, Predicate<CaseFacts> readByAnswers) {
         List<String> asked = cases.stream().filter(facts -> facts.row().decidedAs(CaseOutcome.SAME_ASSET))
-                .filter(CaseOwnerAnswerPolicy::recordOnASide).map(facts -> facts.row().getId()).toList();
+                .filter(readByAnswers).map(facts -> facts.row().getId()).toList();
         if (asked.isEmpty()) {
             return List.copyOf(cases);
         }

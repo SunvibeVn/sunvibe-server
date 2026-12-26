@@ -161,6 +161,25 @@ public final class CaseOwnerAnswerPolicy {
     }
 
     /**
+     * The pair that stands in the way of a decision, because it ties the intake to another home than the decision names
+     * (PL-35). A decision names the home of its pair when the owners are equal, or when it says "same person" of two records
+     * and an answer can bind the intake; a pair with an open winner names none.
+     *
+     * @param decided the pair as it is with the decision and its answer, one of {@code ofTheIntake}
+     */
+    public static Optional<CaseFacts> tiedToAnotherHome(CaseFacts decided, List<CaseFacts> ofTheIntake) {
+        String home = CasePolicy.namedProperty(decided);
+        boolean samePerson = decided.canBind() && counting(decided, CasePolicy.presentOwner(decided))
+                .filter(CaseOwnerAnswer::samePersonOfTwoRecords).isPresent();
+        if (home == null || !samePerson && !tiesByEqualOwners(decided)) {
+            return Optional.empty();
+        }
+        return ofTheIntake.stream().filter(other -> ties(other, ofTheIntake))
+                .filter(other -> CasePolicy.namedProperty(other) != null && !CasePolicy.namedProperty(other).equals(home))
+                .findFirst();
+    }
+
+    /**
      * Whether the evidence in force of the intake is over because of its answers (PL-37): the intake is bound to a record and
      * the next evidence can bind to it, an answer that counts says of the landlord whom the evidence names that they are that
      * very person, and the landlord has no home of their own among the pairs. The rule is one for a new answer, for the

@@ -8,7 +8,6 @@ import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitor
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorPort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
-import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
@@ -21,7 +20,6 @@ import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.Eviden
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
-import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
@@ -73,28 +71,51 @@ class LandlordCheckerChecks {
      * for it would undo what that decision rests on. True when no such decision names the intake.
      */
     boolean independentOfBothSides(IntakeActor actor, String intakeId) {
-        return cases.findForIntake(intakeId).stream()
-                .filter(item -> item.getStatus() == CaseStatus.DECIDED && item.getOutcome() == CaseOutcome.SAME_ASSET)
-                .allMatch(item -> independentOfSide(actor, item.getIntakeId()) && independentOfCandidate(actor, item));
+        return cases.findForIntake(intakeId).stream().filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET))
+                .allMatch(item -> independentForAnswer(actor, item));
     }
 
-    /** A property stands for the intake it came from. One that came from none was worked by nobody; one that is gone is not known. */
-    private boolean independentOfCandidate(IntakeActor actor, DuplicateCase item) {
+    /**
+     * Whether somebody may say something about the two owners of this case, or undo it (spec 5.2): they had no part in either
+     * side, in any evidence there that was accepted and stands or that a side goes by now, or in the contacts it names.
+     */
+    boolean independentForAnswer(IntakeActor actor, DuplicateCase item) {
+        return actor.checkerRole() && sides(item).map(sides -> sides.stream().allMatch(row -> independentOfSide(actor, row)))
+                .orElse(false);
+    }
+
+    /** The landlord records that {@link #independentForAnswer} reads. */
+    Set<String> recordsOfSides(DuplicateCase item) {
+        return sides(item).orElse(List.of()).stream().flatMap(row -> evidenceOfSide(row).stream())
+                .map(proof -> proof.owner().id()).collect(Collectors.toSet());
+    }
+
+    /** A home stands for the intake it came from. One that came from none was worked by nobody; one that is gone is not known. */
+    private Optional<List<InventoryIntake>> sides(DuplicateCase item) {
         if (!item.onProperty()) {
-            return independentOfSide(actor, item.getCandidateIntakeId());
+            return Optional.of(List.of(rowOf(item.getIntakeId()), rowOf(item.getCandidateIntakeId())));
         }
-        PropertyFacts home = inventory.property(item.getCandidatePropertyId()).orElse(null);
-        return home != null && (home.intakeIdOrNull() == null || independentOfSide(actor, home.intakeIdOrNull()));
+        return inventory.property(item.getCandidatePropertyId()).map(home -> Stream.of(item.getIntakeId(), home.intakeIdOrNull())
+                .filter(Objects::nonNull).map(this::rowOf).toList());
     }
 
-    private boolean independentOfSide(IntakeActor actor, String intakeId) {
-        InventoryIntake row = intakes.findById(intakeId)
-                .orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
+    private boolean independentOfSide(IntakeActor actor, InventoryIntake row) {
         IntakeLead lead = leads.systemFacts(List.of(row.getLeadId())).get(row.getLeadId());
-        List<OwnerProof> paper = Stream.concat(Optional.ofNullable(row.getProofId()).flatMap(proofs::findById).stream(),
-                proofs.findInForce(intakeId).stream()).filter(OwnerProof::isPaper).toList();
+        List<OwnerProof> paper = evidenceOfSide(row);
         return paper.isEmpty() ? mayCheck(actor, lead, null)
                 : paper.stream().allMatch(proof -> mayCheck(actor, lead, proof));
+    }
+
+    /** The evidence on paper of an intake that was accepted and not cancelled, is in force, or is what its result names. */
+    private List<OwnerProof> evidenceOfSide(InventoryIntake row) {
+        return proofs.findByLeadId(row.getLeadId()).stream().filter(OwnerProof::isPaper)
+                .filter(proof -> proof.getId().equals(row.getProofId())
+                        || proof.getIntakeId().equals(row.getId()) && (proof.accepted() || proof.inForce())).toList();
+    }
+
+    private InventoryIntake rowOf(String intakeId) {
+        return intakes.findById(intakeId)
+                .orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
     }
 
     /** Who made or recorded each survey that an intake of the lead stood on; null when one of them has no answer. */

@@ -590,7 +590,7 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 				intakeId(lead), intakeId(rival), "I:" + id, evidenceInForce(lead).get("scope_hash"),
 				evidenceInForce(rival).get("scope_hash"));
 		Map<String, Object> decision = Map.of("outcome", "SAME_ASSET", "proceedingIntakeId", intakeId(rival), "basis",
-				"Checked both files", "expectedVersion", 0);
+				"Checked both files", "ownerAnswer", "OTHER_PERSON", "expectedVersion", 0);
 
 		Answers decidedFirst = inOrder(leadHeld(lead), () -> api.post(manager, CASES + "/" + id + "/decision", decision),
 				cancelling(worker, lead));

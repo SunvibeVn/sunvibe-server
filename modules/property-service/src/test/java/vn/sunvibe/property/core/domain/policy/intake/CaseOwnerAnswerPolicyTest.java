@@ -20,6 +20,7 @@ import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Side;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.stream.Stream;
 import java.util.Optional;
 import java.util.Set;
 
@@ -385,6 +386,51 @@ class CaseOwnerAnswerPolicyTest {
         List<OwnerProof> nowEqual = List.of(paper("p1", A, 1, at(12)), paper("p2", R, 13, null));
         CaseFacts otherPerson = home("c6", R, nowEqual, other(3, "c6", "p1", A, R, 11));
         assertFalse(ties(otherPerson, otherPerson), "equal owners after an other person that counts");
+    }
+
+    // ==================== one home per decision ====================
+
+    /** The case that stands in the way of a decision, or none. */
+    private static String inTheWay(CaseFacts decided, CaseFacts... others) {
+        List<CaseFacts> all = Stream.concat(Stream.of(others), Stream.of(decided)).toList();
+        return CaseOwnerAnswerPolicy.tiedToAnotherHome(decided, all).map(facts -> facts.row().getId()).orElse("none");
+    }
+
+    @Test
+    void anotherHome_eachPair() {
+        List<OwnerProof> ofA = List.of(paper("p1", A, 1, null));
+        CaseFacts bound = home("c1", R, ofA, same(1, "c1", "p1", A, R, 11));
+        CaseFacts own = home("c2", A, ofA);
+        CaseFacts samePerson = home("c3", Q, ofA, same(2, "c3", "p1", A, Q, 12));
+
+        assertEquals("c1", inTheWay(samePerson, bound));
+        assertEquals("c2", inTheWay(samePerson, own));
+        assertEquals("c2", inTheWay(home("c4", A, ofA), own), "two homes of the landlord themselves");
+        assertEquals("none", inTheWay(samePerson));
+        assertEquals("none", inTheWay(samePerson, home("c5", U, ofA)), "a pair that ties nothing");
+    }
+
+    @Test
+    void anotherHome_decisionThatNamesNone() {
+        List<OwnerProof> ofA = List.of(paper("p1", A, 1, null));
+        CaseFacts own = home("c1", A, ofA);
+
+        assertEquals("none", inTheWay(home("c2", Q, ofA, other(1, "c2", "p1", A, Q, 11)), own), "another person");
+        assertEquals("none", inTheWay(home("c3", U, ofA, same(2, "c3", "p1", A, U, 11)), own), "an account on a side");
+        assertEquals("none", inTheWay(openWinner("c4", Q, true, ofA, same(3, "c4", "p1", A, Q, 11)), own), "an open winner");
+        CaseFacts besideAResult = cannotBind(home("c5", Q, ofA, same(4, "c5", "p1", A, Q, 11)));
+        assertEquals("none", inTheWay(besideAResult, own), "nothing binds beside a result of the lead");
+        assertEquals("c1", inTheWay(cannotBind(home("c6", A, ofA)), own), "equal owners name the home all the same");
+    }
+
+    /** What ties the intake elsewhere has to be a home, and another one. */
+    @Test
+    void anotherHome_otherPairNamesNoneOrTheSame() {
+        List<OwnerProof> ofA = List.of(paper("p1", A, 1, null));
+        CaseFacts samePerson = completedWinner("c1", R, ofA, same(2, "c1", "p1", A, R, 12));
+
+        assertEquals("none", inTheWay(samePerson, openWinner("c2", Q, true, ofA, same(1, "c2", "p1", A, Q, 11))));
+        assertEquals("none", inTheWay(samePerson, completedWinner("c3", R, ofA, same(1, "c3", "p1", A, R, 11))));
     }
 
     @Test

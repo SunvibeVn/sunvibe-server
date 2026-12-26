@@ -4,7 +4,6 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -130,6 +129,28 @@ final class PaperOwnerFixture {
 		if (written != 1) {
 			throw new IllegalStateException("The intake has no evidence in force.");
 		}
+		return id;
+	}
+
+	/** An open case asks whether the intake, in the scope it has now, is this home. Answers the id of the case. */
+	String caseOpen(String intakeId, String propertyId, String signal) {
+		String id = ids.generateId();
+		String scope = scopeOf(intakeId);
+		jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_property_id, pair_key, scope_hash, signal, status,"
+						+ " created_at) values (?, ?, ?, ?, ?, ?, 'OPEN', ?)", id, intakeId, propertyId, "LINK_PLACE".equals(signal)
+						? PairKey.linkPlace(propertyId, intakeId, scope) : PairKey.property(propertyId, intakeId, scope), scope, signal,
+				Timestamp.from(Instant.now()));
+		return id;
+	}
+
+	/** An open case asks whether the two intakes, each in the scope it has now, are one home. Answers the id of the case. */
+	String pairOpen(String intakeId, String otherId) {
+		String id = ids.generateId();
+		String scope = scopeOf(intakeId);
+		String otherScope = scopeOf(otherId);
+		jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_intake_id, pair_key, scope_hash,"
+						+ " candidate_scope_hash, signal, status, created_at) values (?, ?, ?, ?, ?, ?, 'INTAKE', 'OPEN', ?)", id, intakeId,
+				otherId, PairKey.intakes(intakeId, scope, otherId, otherScope), scope, otherScope, Timestamp.from(Instant.now()));
 		return id;
 	}
 

@@ -78,7 +78,8 @@ public class StaffInventoryCaseController {
     @Operation(summary = "Rule on a case: DIFFERENT_ASSET or SAME_ASSET")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The case"),
-            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED or MALFORMED_REQUEST",
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED, MALFORMED_REQUEST"
+                    + "; OWNER_ANSWER_REQUIRED at ownerAnswer: two different owners meet, one of them a landlord on paper",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
@@ -86,7 +87,8 @@ public class StaffInventoryCaseController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "The case does not exist",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "409", description = "INTAKE_STATE or CONCURRENT_MODIFICATION",
+            @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION; INTAKE_STATE, with an "
+                    + "entry case.<id> when that case ties the intake to another home",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",
@@ -95,6 +97,6 @@ public class StaffInventoryCaseController {
     })
     public InventoryCaseView decide(@PathVariable("caseId") String caseId, @Valid @RequestBody CaseDecisionRequest request) {
         return cases.decide(caseId, actors.current(), request.outcome(), request.proceedingIntakeId(), request.basis(),
-                request.expectedVersion());
+                request.ownerAnswer(), request.expectedVersion());
     }
 }

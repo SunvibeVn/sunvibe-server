@@ -1,4 +1,5 @@
-package vn.sunvibe.property.core.presentation.dto.request.intake;
+package vn.sunvibe.property.core.presentation.dto.request.intake;import io.swagger.v3.oas.annotations.media.Schema;
+
 
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
@@ -9,7 +10,11 @@ import jakarta.validation.constraints.Size;
  */
 public record CaseDecisionRequest(@Size(max = 40) String outcome,
                                   @Pattern(regexp = "[0-9A-Za-z]*") @Size(max = 26) String proceedingIntakeId,
-                                  @Size(max = 4000) String basis, Long expectedVersion) {
+                                  @Size(max = 4000) String basis,
+                                  @Schema(allowableValues = {"SAME_PERSON", "OTHER_PERSON"}, description =
+                                          "Whether the two owners are one person; only where the decision needs it")
+                                  @Size(max = 40) String ownerAnswer,
+                                  Long expectedVersion) {
 
     @Override
     public String toString() {

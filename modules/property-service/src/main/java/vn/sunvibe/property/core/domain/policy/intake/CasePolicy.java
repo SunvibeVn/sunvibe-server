@@ -230,13 +230,18 @@ public final class CasePolicy {
     }
 
     /** Whom the live, accepted proof of the waiting intake names; null without one, and for a reader that gives no sides. */
-    static OwnerRef presentOwner(CaseFacts facts) {
+    public static OwnerRef presentOwner(CaseFacts facts) {
         Side waiting = facts.side() == null ? null : waiting(facts);
         return waiting == null ? null : waiting.checkedOwnerOrNull();
     }
 
     private static Side waiting(CaseFacts facts) {
         return waitingIntake(facts.row()).equals(facts.side().intakeId()) ? facts.side() : facts.candidateOrNull();
+    }
+
+    /** Whether the decided pair waits for another intake that is still open. */
+    public static boolean openWinnerLive(CaseFacts facts) {
+        return facts.row().getProceedingIntakeId() != null && !winner(facts).completed() && winner(facts).live();
     }
 
     /** The side that proceeds, for a decided pair of intakes only. */

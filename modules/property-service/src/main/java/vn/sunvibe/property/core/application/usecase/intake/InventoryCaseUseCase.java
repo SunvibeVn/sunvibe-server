@@ -12,8 +12,12 @@ public interface InventoryCaseUseCase {
 
     InventoryCaseView read(String caseId, IntakeActor actor);
 
+    /**
+     * @param ownerAnswerOrNull whether the two owners are one person; needed exactly where a SAME_ASSET decision meets two
+     *                          different owners of whom one is a landlord record (property-create paper-owner spec 4.10)
+     */
     InventoryCaseView decide(String caseId, IntakeActor actor, String outcome, String proceedingIntakeIdOrNull, String basis,
-                             Long expectedVersion);
+                             String ownerAnswerOrNull, Long expectedVersion);
 
     /** {@code totalElements} counts after the filter of who worked a side (property-create intake spec 4.3). */
     @Schema(name = "InventoryCasePage")
