@@ -14,6 +14,7 @@ import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 import vn.sunvibe.auth.core.domain.repository.user.UserLoginAttemptRepository;
 import vn.sunvibe.shared.time.AppClock;
 import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -33,6 +34,7 @@ public class PasswordReauthenticationService implements PasswordReauthentication
     private final LoginLockoutPolicy lockoutPolicy;
     private final TransactionTemplate transaction;
     private final CommandTransaction commandTransaction;
+    private final LockWaitPort lockWaits;
 
     @Override
     public ReauthenticationResult check(String userId, String password) {

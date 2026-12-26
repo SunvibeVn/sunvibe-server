@@ -48,6 +48,7 @@ class PasswordReauthenticationServiceTest {
         }
     };
 
+    private final LockWaitsOfAFake lockWaits = new LockWaitsOfAFake();
     private AppUser user;
     private InMemoryUserRepository users;
     private PasswordReauthenticationService service;
@@ -61,7 +62,7 @@ class PasswordReauthenticationServiceTest {
         service = new PasswordReauthenticationService(users, users, encoder,
                 new LoginLockoutPolicy(5, Duration.ofMinutes(15), Duration.ofHours(24)),
                 new TransactionTemplate(new NoDatabaseTransactions()),
-                new CommandTransaction(new LockWaitsOfAFake(), new NoDatabaseTransactions()));
+                new CommandTransaction(lockWaits, new NoDatabaseTransactions()), lockWaits);
     }
 
     @Test
@@ -155,6 +156,18 @@ class PasswordReauthenticationServiceTest {
         assertEquals(List.of("hash", "lock-account"), users.calls, "the row is not held through the hash");
     }
 
+    /** The row came at last, after the time of the transaction: one answer for both again. */
+    @ParameterizedTest
+    @ValueSource(strings = {PASSWORD, "wrong"})
+    void forCommand_timeOverWithTheRow_saysNothingOfThePassword_andTouchesNoCount(String password) {
+        lockWaits.timeOver = true;
+
+        assertThrows(ChangeInProgressException.class, () -> service.checkForCommand(USER_ID, password));
+
+        assertEquals(0, user.getReauthFailedAttempts());
+        assertEquals(List.of("hash", "lock-account"), users.calls);
+    }
+
     @Test
     void forCommand_whileLocked_refusedWithoutAWait() {
         user.setReauthLockedUntil(Instant.now().plus(Duration.ofMinutes(10)));
@@ -164,9 +177,8 @@ class PasswordReauthenticationServiceTest {
         assertEquals(List.of(), users.calls);
     }
 
-    /** The account's own screens wait as before. */
     @Test
-    void reauth_takesNoLockOfItsOwn() {
+    void reauth_isNoCommand() {
         service.check(USER_ID, PASSWORD);
         service.check(USER_ID, "wrong");
 

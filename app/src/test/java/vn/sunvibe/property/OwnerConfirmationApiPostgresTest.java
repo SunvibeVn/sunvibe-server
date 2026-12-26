@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -14,7 +15,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +45,9 @@ class OwnerConfirmationApiPostgresTest extends IntakeApiTestBase {
 	@Autowired
 	private PlatformTransactionManager transactionManager;
 
+	@Autowired
+	private DataSource dataSource;
+
 	@Override
 	String phonePrefix() {
 		return "0964";
@@ -48,6 +57,14 @@ class OwnerConfirmationApiPostgresTest extends IntakeApiTestBase {
 		Passed passed = house(unique("Bạch Đằng"));
 		selected(passed.leadId(), passed.spaceIds());
 		return passed;
+	}
+
+	private void awaitAWaiter() throws InterruptedException {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+		while (count("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()") == 0) {
+			assertTrue(System.nanoTime() < deadline, "the command never waited on a lock");
+			Thread.sleep(20);
+		}
 	}
 
 	private int failedAttempts(String requestId) {
@@ -562,22 +579,37 @@ class OwnerConfirmationApiPostgresTest extends IntakeApiTestBase {
 				passed.leadId()));
 	}
 
-	/** D5-10: a read before a loss stores the lower count, so the proof dies when the administrator commits. */
+	/**
+	 * D5-10: a read before a loss stores the lower count, so the proof dies when the administrator commits. The administrator
+	 * begins after the password check, which takes the account's row itself (SV-472): the confirmation then stands at the lead.
+	 */
 	@Test
 	void confirm_duringOpenAdminTransaction_proofDiesOnCommit() throws Exception {
 		Passed passed = draft();
 		TestUser owner = owner();
 		Issued issued = issued(passed.leadId(), address(owner));
 
-		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-			jdbc.update("update users set user_status = 'LOCK' where id = ?", owner.userId());
+		try (Connection lead = dataSource.getConnection(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+			lead.setAutoCommit(false);
+			lead.createStatement().execute("select id from owner_leads where id = '" + passed.leadId() + "' for no key update");
+			Future<Result> confirmation = executor.submit(
+					() -> confirm(owner, issued.requestId(), issued.code(), passwordOf(owner), STATEMENT));
 			try {
-				Result answer = confirm(owner, issued.requestId(), issued.code(), passwordOf(owner), STATEMENT);
-				assertEquals(204, answer.status(), answer.rawBody());
-			} catch (Exception e) {
-				throw new IllegalStateException(e);
+				awaitAWaiter();
+				new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+					jdbc.update("update users set user_status = 'LOCK' where id = ?", owner.userId());
+					try {
+						lead.rollback();
+						Result answer = confirmation.get(30, TimeUnit.SECONDS);
+						assertEquals(204, answer.status(), answer.rawBody());
+					} catch (Exception e) {
+						throw new IllegalStateException(e);
+					}
+				});
+			} finally {
+				lead.rollback();
 			}
-		});
+		}
 
 		assertEquals(0, count("select sign_in_losses from inventory_owner_proofs where lead_id = ?", passed.leadId()));
 		assertEquals(1, count("select sign_in_losses from users where id = ?", owner.userId()));

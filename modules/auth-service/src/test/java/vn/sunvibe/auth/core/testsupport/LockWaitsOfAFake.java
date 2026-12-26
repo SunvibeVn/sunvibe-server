@@ -1,12 +1,16 @@
 package vn.sunvibe.auth.core.testsupport;
 
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.transaction.TransactionTimedOutException;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Duration;
 
 /** Commands over in-memory repositories: a wait has ended when a fake throws {@link CannotAcquireLockException}. */
 public class LockWaitsOfAFake implements LockWaitPort {
+
+    /** The time of the transaction is over when the next limit is set. */
+    public boolean timeOver;
 
     @Override
     public int boundSeconds() {
@@ -20,7 +24,9 @@ public class LockWaitsOfAFake implements LockWaitPort {
 
     @Override
     public void boundWait() {
-        // nothing waits
+        if (timeOver) {
+            throw new TransactionTimedOutException("the time of the transaction is over");
+        }
     }
 
     @Override
@@ -35,6 +41,6 @@ public class LockWaitsOfAFake implements LockWaitPort {
 
     @Override
     public boolean isBoundReached(RuntimeException failure, Duration ran) {
-        return false;
+        return failure instanceof TransactionTimedOutException;
     }
 }
