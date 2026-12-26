@@ -8,7 +8,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
-import org.springframework.boot.flyway.autoconfigure.FlywayConnectionDetails;
 import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -53,31 +52,6 @@ public class PostgresContainerConfig {
 	@Bean
 	JdbcConnectionDetails postgresConnectionDetails(PostgresTestDatabase database) {
 		return new JdbcConnectionDetails() {
-
-			@Override
-			public String getUsername() {
-				return database.container().getUsername();
-			}
-
-			@Override
-			public String getPassword() {
-				return database.container().getPassword();
-			}
-
-			@Override
-			public String getJdbcUrl() {
-				return database.jdbcUrl();
-			}
-		};
-	}
-
-	/**
-	 * Flyway migrates on its own connection, outside the pool, as {@code @ServiceConnection} made it do: a context with a
-	 * pool of one (MediaCreatePoolOfOnePostgresTest) could not start otherwise.
-	 */
-	@Bean
-	FlywayConnectionDetails postgresFlywayConnectionDetails(PostgresTestDatabase database) {
-		return new FlywayConnectionDetails() {
 
 			@Override
 			public String getUsername() {

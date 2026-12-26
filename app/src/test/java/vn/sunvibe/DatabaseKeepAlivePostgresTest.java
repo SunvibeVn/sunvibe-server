@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -21,7 +20,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.yaml.snakeyaml.Yaml;
 
 /**
@@ -40,19 +38,18 @@ class DatabaseKeepAlivePostgresTest {
 	@Autowired
 	private DataSource dataSource;
 
-	/**
-	 * Read from the socket the driver opened: a misspelt name in application.yml is no error for the driver. By reflection,
-	 * because the driver is no dependency of the compile class path.
-	 */
 	@Test
 	void pooledConnection_asksForKeepAlive() throws Exception {
 		try (Connection connection = dataSource.getConnection()) {
-			Object driver = connection.unwrap(Class.forName("org.postgresql.jdbc.PgConnection"));
-			Object executor = ReflectionTestUtils.invokeMethod(driver, "getQueryExecutor");
-			Object stream = ReflectionTestUtils.getField(executor, "pgStream");
-			Socket socket = ReflectionTestUtils.invokeMethod(stream, "getSocket");
+			assertTrue(DriverSocket.of(connection).getKeepAlive(), "the socket to the database has no keep-alive");
+		}
+	}
 
-			assertTrue(socket.getKeepAlive(), "the socket to the database has no keep-alive");
+	/** No read limit unless DB_SOCKET_TIMEOUT_SECONDS is set: the longest statement of the application is not known yet. */
+	@Test
+	void pooledConnection_withoutTheSetting_hasNoReadLimit() throws Exception {
+		try (Connection connection = dataSource.getConnection()) {
+			assertEquals(0, DriverSocket.of(connection).getSoTimeout());
 		}
 	}
 

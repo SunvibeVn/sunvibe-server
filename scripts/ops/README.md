@@ -1360,7 +1360,9 @@ sudo docker compose $F exec -T api sh -c 'cd /proc/sys/net/ipv4 && cat tcp_keepa
 ```
 
 It does not cover a query that never reached the database: Linux repeats its packets for about 15 minutes first. Nor does it
-end a query on a database whose machine still answers, be it slow or hung: that needs a `socketTimeout` (SV-462, open).
+end a query on a database whose machine still answers, be it slow or hung: that needs a read limit (SV-462, open).
+`DB_SOCKET_TIMEOUT_SECONDS` sets one for the connections of the pool, not for Flyway. It is off (0) until staging has shown the
+longest statement of the requests and jobs: a limit below it breaks them off, and never at or below `app.command.bound`.
 
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.

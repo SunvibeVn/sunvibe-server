@@ -64,6 +64,10 @@ spring:
         # answer without end (SV-462). How soon is a setting of the container, or of the machine without one: 2 hours on a
         # plain Linux (scripts/ops/README.md section 10)
         tcpKeepAlive: true
+        # Seconds the driver waits for the next bytes of an answer before it gives the connection up; 0 is no limit. It has
+        # to be longer than the longest statement, app.command.bound included, which staging has to show first (SV-462;
+        # scripts/ops/README.md section 10). Flyway has none (FlywayConnectionConfig)
+        socketTimeout: ${DB_SOCKET_TIMEOUT_SECONDS:0}
 # One public answer, GET /actuator/health: UP or DOWN and nothing else (SV-098; what a host may conclude from it:
 # scripts/ops/README.md section 12). HealthEndpointApiTest holds that answer. No rate limit for now: security.md.
 management:
