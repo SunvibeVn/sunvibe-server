@@ -80,6 +80,8 @@ public class OwnerIntakeController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many requests from this client; "
                     + "see Retry-After",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: nothing was stored",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
