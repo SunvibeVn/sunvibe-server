@@ -65,12 +65,14 @@ class IntakeSwitchesApiTest {
 
 	private AcquisitionApiTestSupport api;
 	private TestUser sale;
+	private TestUser manager;
 	private TestUser customer;
 
 	@BeforeAll
 	void setUp() throws Exception {
 		api = new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ids);
 		sale = api.logIn(api.createUser("Switch Sale", UserStatus.ACTIVE, "SALE"));
+		manager = api.logIn(api.createUser("Switch Manager", UserStatus.ACTIVE, "SALES_MANAGER"));
 		customer = api.logIn(api.createUser("Switch Customer", UserStatus.ACTIVE, "CUSTOMER"));
 	}
 
@@ -93,6 +95,7 @@ class IntakeSwitchesApiTest {
 		Result write = api.post(sale, "/api/v1/staff/owner-leads/" + LEAD + "/inventory-intake/completion", Map.of());
 
 		assertEquals(404, write.status());
+		assertEquals(404, api.post(manager, "/api/v1/staff/inventory-cases/" + LEAD + "/owner-answers", Map.of()).status());
 	}
 
 	/** SV-217: an environment that sets nothing does not open the legacy create. */

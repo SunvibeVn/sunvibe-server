@@ -14,6 +14,7 @@ import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
+import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy.Rule;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Side;
 
@@ -540,6 +541,139 @@ class CaseOwnerAnswerPolicyTest {
         List<OwnerProof> waiting = List.of(paper("p1", A, 1, at(11)), unchecked("p2", A, 12));
 
         assertEquals(List.of(), due(home("c1", R, waiting, same(1, "c1", "p1", A, R, 11))));
+    }
+
+    // ==================== an answer after the decision ====================
+
+    private static final String MANAGER = "01MANAGER";
+    private static final String ANOTHER = "01ANOTHER";
+
+    private static void assertRule(Rule expected, OwnerAnswer answer, String userId, CaseFacts facts, OwnerProof about,
+                                   OwnerProof inForceOrNull) {
+        assertEquals(expected, CaseOwnerAnswerPolicy.ruleFor(answer, userId, facts, List.of(facts), about, inForceOrNull));
+    }
+
+    private static void assertNoQuestion(CaseFacts facts, OwnerProof about) {
+        for (OwnerAnswer answer : OwnerAnswer.values()) {
+            assertRule(Rule.NO_QUESTION, answer, ANOTHER, facts, about, about.inForce() ? about : null);
+        }
+    }
+
+    @Test
+    void rule_noQuestion_eachState() {
+        OwnerProof ofA = paper("p1", A, 1, null);
+        List<OwnerProof> proofs = List.of(ofA);
+
+        assertNoQuestion(facts(undecided("c1"), null, R, proofs, true), ofA);
+        assertNoQuestion(facts(ruled("c1", CaseOutcome.DIFFERENT_ASSET), null, R, proofs, true), ofA);
+        assertNoQuestion(home("c1", A, proofs), ofA);
+        assertNoQuestion(home("c1", V, List.of(account("p1", U, 1, null))), account("p1", U, 1, null));
+        assertNoQuestion(home("c1", null, proofs), ofA);
+        assertNoQuestion(openWinner("c1", null, true, proofs), ofA);
+        OwnerProof over = paper("p1", A, 1, at(9));
+        assertNoQuestion(home("c1", R, List.of(over)), over);
+    }
+
+    @Test
+    void rule_firstAnswer_bothOpen() {
+        OwnerProof ofA = paper("p1", A, 1, null);
+        for (OwnerAnswer answer : OwnerAnswer.values()) {
+            assertRule(Rule.ALLOWED, answer, MANAGER, home("c1", R, List.of(ofA)), ofA, ofA);
+            assertRule(Rule.ALLOWED, answer, MANAGER, home("c1", U, List.of(ofA)), ofA, ofA);
+            assertRule(Rule.ALLOWED, answer, MANAGER, home("c1", Q, List.of(ofA), same(1, "c1", "p1", A, R, 11)), ofA, ofA);
+        }
+    }
+
+    /** Only somebody else corrects it, and an earlier author may come back; that holds also while nobody knows the other owner. */
+    @Test
+    void rule_correction_notByItsAuthor() {
+        OwnerProof ended = paper("p1", A, 1, at(11));
+        for (CaseFacts facts : List.of(home("c1", R, List.of(ended), same(1, "c1", "p1", A, R, 11)),
+                openWinner("c1", null, false, List.of(ended), same(1, "c1", "p1", A, R, 11)))) {
+            assertRule(Rule.BY_ITS_AUTHOR, OwnerAnswer.OTHER_PERSON, MANAGER, facts, ended, null);
+            assertRule(Rule.ALLOWED, OwnerAnswer.OTHER_PERSON, ANOTHER, facts, ended, null);
+            assertRule(Rule.NO_QUESTION, OwnerAnswer.SAME_PERSON, ANOTHER, facts, ended, null);
+        }
+    }
+
+    @Test
+    void rule_sameAgain_onlyWhereItEndsAcceptedEvidence() {
+        OwnerProof first = paper("p1", A, 1, at(11));
+        OwnerProof again = paper("p2", A, 12, null);
+        CaseFacts facts = home("c1", R, List.of(first, again), same(1, "c1", "p1", A, R, 11));
+
+        assertRule(Rule.ALLOWED, OwnerAnswer.SAME_PERSON, MANAGER, facts, again, again);
+        assertRule(Rule.ALLOWED, OwnerAnswer.SAME_PERSON, ANOTHER, facts, again, again);
+        assertRule(Rule.NO_QUESTION, OwnerAnswer.SAME_PERSON, MANAGER, cannotBind(facts), again, again);
+        assertRule(Rule.NO_QUESTION, OwnerAnswer.SAME_PERSON, MANAGER, facts, again, null);
+        assertRule(Rule.NO_QUESTION, OwnerAnswer.SAME_PERSON, MANAGER, facts, first, unchecked("p2", A, 12));
+        assertRule(Rule.NO_QUESTION, OwnerAnswer.OTHER_PERSON, ANOTHER,
+                home("c1", R, List.of(first, again), other(1, "c1", "p1", A, R, 11)), again, again);
+        OwnerProof ofR = paper("p3", R, 12, null);
+        assertRule(Rule.NO_QUESTION, OwnerAnswer.SAME_PERSON, MANAGER,
+                home("c1", R, List.of(first, ofR), same(1, "c1", "p1", A, R, 11)), first, ofR);
+    }
+
+    /** The other owner is the one of now, else whom the answer that stands was given about. */
+    @Test
+    void otherOwner_nowOrStored() {
+        List<OwnerProof> ofA = List.of(paper("p1", A, 1, null));
+
+        assertEquals(Optional.of(Q), CaseOwnerAnswerPolicy.otherOwner(home("c1", Q, ofA, same(1, "c1", "p1", A, R, 11)), A));
+        assertEquals(Optional.of(R),
+                CaseOwnerAnswerPolicy.otherOwner(openWinner("c1", null, false, ofA, same(1, "c1", "p1", A, R, 11)), A));
+        assertEquals(Optional.empty(), CaseOwnerAnswerPolicy.otherOwner(openWinner("c1", null, false, ofA), A));
+    }
+
+    /** While nobody knows the other owner, an answer that is corrected names a record that no side names any more. */
+    @Test
+    void storedRecords_onlyWhileTheOtherIsUnknown() {
+        List<OwnerProof> both = List.of(paper("p1", A, 1, at(11)), paper("p2", B, 12, null));
+        CaseOwnerAnswer[] answers = {same(1, "c1", "p1", A, Q, 11), other(2, "c1", "p1", A, R, 12), same(3, "c1", "p2", B, U, 13)};
+
+        assertEquals(Set.of("01RECORDR"), CaseOwnerAnswerPolicy.storedRecords(openWinner("c1", null, false, both, answers)));
+        assertEquals(Set.of(), CaseOwnerAnswerPolicy.storedRecords(home("c1", Q, both, answers)));
+    }
+
+    private static boolean correctionEnds(OwnerProof inForce, CaseOwnerAnswer corrected, CaseOwnerAnswer correction, CaseFacts... pairs) {
+        return CaseOwnerAnswerPolicy.correctionEnds(correction, corrected, List.of(pairs), inForce);
+    }
+
+    @Test
+    void correction_endsEvidenceOfTheTarget() {
+        CaseOwnerAnswer said = same(1, "c1", "p1", A, R, 11);
+        CaseOwnerAnswer correction = other(2, "c1", "p1", A, R, 20);
+        OwnerProof bound = paper("p2", R, 12, null);
+        CaseFacts pair = home("c1", R, List.of(paper("p1", A, 1, at(11)), bound), said, correction);
+
+        assertTrue(correctionEnds(bound, said, correction, pair));
+        assertTrue(correctionEnds(unchecked("p2", R, 12), said, correction, pair), "also before anybody checked it");
+        assertFalse(correctionEnds(bound, null, correction, pair), "a first answer ends nothing");
+        assertFalse(correctionEnds(bound, other(1, "c1", "p1", A, R, 11), correction, pair));
+        assertFalse(correctionEnds(bound, correction, same(3, "c1", "p1", A, R, 21), pair));
+        assertFalse(correctionEnds(bound, said, same(3, "c1", "p1", A, R, 21), pair), "the same once more corrects nothing");
+        assertFalse(correctionEnds(paper("p2", R, 21, null), said, correction, pair), "recorded after it");
+        assertFalse(correctionEnds(paper("p2", B, 12, null), said, correction, pair), "it names a third landlord");
+        assertFalse(correctionEnds(account("p2", U, 12, null), same(1, "c1", "p1", A, U, 11), other(2, "c1", "p1", A, U, 20), pair),
+                "nothing led to an account");
+    }
+
+    /** What an answer led to from the target goes with it; what another correction had found out before does not. */
+    @Test
+    void correction_endsEvidenceOfTargetsBehindIt() {
+        CaseOwnerAnswer said = same(1, "c1", "p1", A, R, 11);
+        CaseOwnerAnswer correction = other(3, "c1", "p1", A, R, 20);
+        OwnerProof led = paper("p3", Q, 16, null);
+        List<OwnerProof> proofs = List.of(paper("p1", A, 1, at(11)), paper("p2", R, 12, at(15)), led);
+        CaseFacts pair = openWinner("c1", null, false, proofs, said, correction);
+
+        assertTrue(correctionEnds(led, said, correction, pair, home("c2", Q, proofs, same(2, "c2", "p2", R, Q, 15))));
+        assertFalse(correctionEnds(led, said, correction, pair, home("c2", Q, proofs)));
+
+        List<OwnerProof> others = List.of(paper("p1", A, 1, at(11)), paper("p2", B, 12, at(15)), led);
+        assertFalse(correctionEnds(led, said, correction, openWinner("c1", null, false, others, said, correction),
+                home("c2", Q, others, same(2, "c2", "p2", B, Q, 15)), home("c3", B, others, other(4, "c3", "p1", A, B, 14))),
+                "that one was about somebody else before");
     }
 
     // ==================== fixture ====================

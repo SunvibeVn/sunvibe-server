@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.domain.policy.intake;
 
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
+import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -100,27 +102,30 @@ public final class CaseOwnerAnswerPolicy {
      * goes on from it, always with the time of the "other person" it started from. Only what nobody has corrected counts.
      */
     static Set<Long> bindsNothing(List<CaseFacts> ofTheIntake) {
+        return ofTheIntake.stream().flatMap(CaseOwnerAnswerPolicy::uncorrected)
+                .filter(answer -> answer.answer() == OwnerAnswer.OTHER_PERSON)
+                .flatMap(start -> aboutSomebodyElse(start, ofTheIntake).stream())
+                .map(CaseOwnerAnswer::id).collect(Collectors.toSet());
+    }
+
+    /** What this one "other person" says of the answers of the other pairs. */
+    private static Set<CaseOwnerAnswer> aboutSomebodyElse(CaseOwnerAnswer start, List<CaseFacts> ofTheIntake) {
         Map<String, Instant> recordedAt = new HashMap<>();
         ofTheIntake.stream().flatMap(facts -> facts.waitingProofs().stream()).filter(OwnerProof::isPaper)
                 .forEach(proof -> recordedAt.put(proof.getId(), proof.evidenceOrNull().recordedAt()));
-        List<CaseOwnerAnswer> uncorrected = ofTheIntake.stream().flatMap(CaseOwnerAnswerPolicy::uncorrected).toList();
-        List<CaseOwnerAnswer> samePerson = uncorrected.stream().filter(CaseOwnerAnswer::samePersonOfTwoRecords).toList();
-        Set<Long> found = new HashSet<>();
-        for (CaseOwnerAnswer start : uncorrected) {
-            if (start.answer() != OwnerAnswer.OTHER_PERSON) {
-                continue;
-            }
-            Set<OwnerRef> somebodyElse = new HashSet<>(Set.of(start.otherOwner()));
-            boolean more = true;
-            while (more) {
-                more = false;
-                for (CaseOwnerAnswer answer : samePerson) {
-                    Instant recorded = recordedAt.get(answer.waitingProofId());
-                    if (!answer.caseId().equals(start.caseId()) && somebodyElse.contains(answer.waitingOwner())
-                            && recorded != null && recorded.isBefore(start.answeredAt())) {
-                        found.add(answer.id());
-                        more |= somebodyElse.add(answer.otherOwner());
-                    }
+        List<CaseOwnerAnswer> samePerson = ofTheIntake.stream().flatMap(CaseOwnerAnswerPolicy::uncorrected)
+                .filter(CaseOwnerAnswer::samePersonOfTwoRecords)
+                .filter(answer -> !answer.caseId().equals(start.caseId())).toList();
+        Set<CaseOwnerAnswer> found = new HashSet<>();
+        Set<OwnerRef> somebodyElse = new HashSet<>(Set.of(start.otherOwner()));
+        boolean more = true;
+        while (more) {
+            more = false;
+            for (CaseOwnerAnswer answer : samePerson) {
+                Instant recorded = recordedAt.get(answer.waitingProofId());
+                if (somebodyElse.contains(answer.waitingOwner()) && recorded != null && recorded.isBefore(start.answeredAt())) {
+                    found.add(answer);
+                    more |= somebodyElse.add(answer.otherOwner());
                 }
             }
         }
@@ -210,22 +215,97 @@ public final class CaseOwnerAnswerPolicy {
         }
         Set<OwnerRef> due = new LinkedHashSet<>();
         shown(facts).filter(owner -> askedAbout(owner, other) && counting(facts, owner).isEmpty()).forEach(due::add);
-        facts.waitingProofs().stream().filter(OwnerProof::inForce).filter(proof -> repeatEnds(facts, ofTheIntake, proof))
+        facts.waitingProofs().stream().filter(OwnerProof::inForce).filter(proof -> repeatEnds(facts, ofTheIntake, proof, proof))
                 .map(OwnerProof::owner).forEach(due::add);
         return List.copyOf(due);
     }
 
-    /** Whether the same "same person" once more, about this evidence in force, would end it. */
-    public static boolean repeatEnds(CaseFacts facts, List<CaseFacts> ofTheIntake, OwnerProof inForce) {
-        Optional<CaseOwnerAnswer> stands = counting(facts, inForce.owner()).filter(CaseOwnerAnswer::samePersonOfTwoRecords);
-        if (stands.isEmpty() || !inForce.isPaper()) {
+    /** Whether the same "same person" once more, spoken of this proof, would end the evidence in force. */
+    private static boolean repeatEnds(CaseFacts facts, List<CaseFacts> ofTheIntake, OwnerProof about, OwnerProof inForce) {
+        Optional<CaseOwnerAnswer> stands = counting(facts, about.owner()).filter(CaseOwnerAnswer::samePersonOfTwoRecords);
+        if (stands.isEmpty() || !inForce.isPaper() || ofTheIntake.stream().noneMatch(item -> sameCase(item, facts))) {
             return false;
         }
         CaseOwnerAnswer latest = stands.get();
-        CaseOwnerAnswer repeat = CaseOwnerAnswer.of(Long.MAX_VALUE, latest.caseId(), inForce.getId(), latest.waitingOwner(),
+        CaseOwnerAnswer repeat = CaseOwnerAnswer.of(Long.MAX_VALUE, latest.caseId(), about.getId(), latest.waitingOwner(),
                 latest.otherOwner(), latest.answer(), latest.basis(), latest.answeredByUserId(), latest.answeredAt());
         CaseFacts asked = facts.withAnswer(repeat);
         return endsEvidence(ofTheIntake.stream().map(item -> sameCase(item, facts) ? asked : item).toList(), inForce);
+    }
+
+    // ==================== an answer after the decision ====================
+
+    /** What somebody independent of both sides may do with an answer they want to give now (PL-36). */
+    public enum Rule {
+        /** A first answer, a correction by somebody else, or a repeat that ends accepted evidence. */
+        ALLOWED,
+        /** Nothing is asked about this owner, or the answer stands already and would change nothing. */
+        NO_QUESTION,
+        /** Only another manager corrects the answer that stands. */
+        BY_ITS_AUTHOR
+    }
+
+    /**
+     * Whether this answer about the owner whom the proof names may be given (PL-36).
+     *
+     * @param about         an accepted proof of the waiting intake that was not cancelled
+     * @param inForceOrNull the evidence that the waiting intake goes by now
+     */
+    public static Rule ruleFor(OwnerAnswer answer, String userId, CaseFacts facts, List<CaseFacts> ofTheIntake, OwnerProof about,
+                               OwnerProof inForceOrNull) {
+        DuplicateCase row = facts.row();
+        OwnerRef other = facts.otherOwnerOrNull();
+        if (!row.decidedAs(CaseOutcome.SAME_ASSET) || !CasePolicy.notOverBefore(about, row.getDecidedAt())
+                || other != null && !askedAbout(about.owner(), other)) {
+            return Rule.NO_QUESTION;
+        }
+        Optional<CaseOwnerAnswer> stands = standing(facts, about.owner());
+        if (stands.isEmpty()) {
+            return other == null ? Rule.NO_QUESTION : Rule.ALLOWED;
+        }
+        if (stands.get().answer() == answer) {
+            return inForceOrNull != null && inForceOrNull.accepted() && repeatEnds(facts, ofTheIntake, about, inForceOrNull)
+                    ? Rule.ALLOWED : Rule.NO_QUESTION;
+        }
+        return stands.get().answeredByUserId().equals(userId) ? Rule.BY_ITS_AUTHOR : Rule.ALLOWED;
+    }
+
+    /** The latest acceptance of the waiting intake for this owner that was not cancelled: what an answer about them speaks of. */
+    public static Optional<OwnerProof> latestAcceptance(CaseFacts facts, OwnerRef waitingOwner) {
+        return facts.waitingProofs().stream().filter(proof -> proof.owner().equals(waitingOwner))
+                .max(Comparator.comparing(OwnerProof::getOwnerCheckAt, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(OwnerProof::getId));
+    }
+
+    /** Whom an answer about this owner speaks of on the other side: the owner of now, else whom the one that stands was about. */
+    public static Optional<OwnerRef> otherOwner(CaseFacts facts, OwnerRef waitingOwner) {
+        return facts.otherOwnerOrNull() != null ? Optional.of(facts.otherOwnerOrNull())
+                : standing(facts, waitingOwner).map(CaseOwnerAnswer::otherOwner);
+    }
+
+    /** The landlord records that only an answer still names, because nobody knows the other side's owner now. */
+    public static Set<String> storedRecords(CaseFacts facts) {
+        return facts.otherOwnerOrNull() != null ? Set.of() : owners(facts).flatMap(owner -> standing(facts, owner).stream())
+                .map(CaseOwnerAnswer::otherOwner).filter(OwnerRef::isParty).map(OwnerRef::id).collect(Collectors.toSet());
+    }
+
+    /**
+     * Whether "other person" ends this evidence, because it corrects a "same person" about two records (PL-37): the evidence
+     * was recorded before and names the record that the corrected answer led to, or one that another answer led to from
+     * there.
+     *
+     * @param correctedOrNull the answer that stood until then
+     * @param ofTheIntake     the pairs that hold the waiting intake, with the correction among their answers
+     */
+    public static boolean correctionEnds(CaseOwnerAnswer correction, CaseOwnerAnswer correctedOrNull, List<CaseFacts> ofTheIntake,
+                                         OwnerProof inForce) {
+        if (correction.answer() != OwnerAnswer.OTHER_PERSON || correctedOrNull == null
+                || !correctedOrNull.samePersonOfTwoRecords()
+                || !inForce.isPaper() || !inForce.evidenceOrNull().recordedAt().isBefore(correction.answeredAt())) {
+            return false;
+        }
+        return inForce.owner().equals(correction.otherOwner()) || aboutSomebodyElse(correction, ofTheIntake).stream()
+                .anyMatch(answer -> answer.otherOwner().equals(inForce.owner()));
     }
 
     // ==================== parts ====================

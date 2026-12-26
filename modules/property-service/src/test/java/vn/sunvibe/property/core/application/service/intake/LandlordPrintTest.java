@@ -100,7 +100,7 @@ class LandlordPrintTest {
         List<Class<?>> records = new ArrayList<>();
         records.addAll(recordsBeside(LandlordEvidenceRequest.class, name -> true));
         records.addAll(recordsBeside(LandlordEvidenceCommand.class,
-                name -> name.startsWith("Landlord") || name.startsWith("Paper")));
+                name -> Stream.of("Landlord", "Paper", "CaseOwner").anyMatch(name::startsWith)));
         records.add(LandlordView.class);
         records.add(LandlordView.Managed.class);
         records.addAll(List.of(PaperCheckContext.class, PaperCheckContext.Signals.class, PaperCheckContext.Refusal.class));

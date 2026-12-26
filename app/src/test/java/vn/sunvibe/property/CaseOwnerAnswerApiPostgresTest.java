@@ -29,7 +29,7 @@ class CaseOwnerAnswerApiPostgresTest extends CaseAnswerApiTestBase {
 
 	@Override
 	String phonePrefix() {
-		return "0827";
+		return "0819";
 	}
 
 	private Map<String, Object> same(String caseId, String answerOrNull) {
@@ -38,23 +38,6 @@ class CaseOwnerAnswerApiPostgresTest extends CaseAnswerApiTestBase {
 
 	private void decidedSame(String caseId, String answerOrNull) throws Exception {
 		SurveyApiTestSupport.ok(decideSame(caseId, answerOrNull));
-	}
-
-	private void createdBy(String record, TestUser user) {
-		jdbc.update("update landlord_parties set created_by_user_id = ? where id = ?", user.userId(), record);
-	}
-
-	/** A house that this account confirmed; a manager has checked it when {@code done}. */
-	private Passed ofAccount(String text, TestUser owner, boolean done) throws Exception {
-		Passed passed = house(unique(text));
-		onAccountPath(() -> done ? checked(passed, owner) : proved(passed, owner));
-		return passed;
-	}
-
-	private Home homeOfAccount(String text, TestUser owner) throws Exception {
-		Passed passed = house(unique(text));
-		onAccountPath(() -> createdHouse(passed, owner));
-		return new Home((String) intakeRow(passed.leadId()).get("result_property_id"), null, passed.leadId());
 	}
 
 	// ==================== the question ====================

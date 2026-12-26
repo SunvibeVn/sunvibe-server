@@ -194,22 +194,9 @@ public class PaperCheckService implements PaperCheckUseCase {
         proof.refuseEvidence(command.reason(), command.leadSentBy(), actor.userId(), basis, now);
         proofs.save(proof);
         support.settle(opened.state(), now);
-        letGo(row, now);
+        support.letGo(row, now);
         recordSteps.discardUnused(Set.of(proof.owner().id()), leadId, actor.userId(), now);
         return Outcome.done(assembler.block(evaluator.read(opened.state().lead(), now), actor, now));
-    }
-
-    /** What the row was built on is gone. A dead row was abandoned with the rest of its lead's work, which is stored already. */
-    private void letGo(InventoryIntake row, Instant now) {
-        if (row.getStatus() == IntakeStatus.COMPLETED) {
-            row.recordChange(now);
-        } else if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
-            support.closeUndecidedCases(row.getId());
-            row.backToDraft(now);
-        } else {
-            return;
-        }
-        intakes.update(row);
     }
 
     private static InventoryIntake rowOf(IntakeState state, OwnerProof proof) {
@@ -248,7 +235,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         proofs.save(proof);
         if (stood) {
             support.settle(opened.state(), now);
-            letGo(row, now);
+            support.letGo(row, now);
         }
         recordSteps.afterCancellation(held.party(), proof, basis, actor.userId(), now);
         recordSteps.discardUnused(Set.of(proof.owner().id()), leadId, actor.userId(), now);

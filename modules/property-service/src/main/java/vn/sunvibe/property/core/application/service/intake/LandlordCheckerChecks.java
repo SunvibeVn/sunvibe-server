@@ -14,6 +14,7 @@ import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.EvidenceFacts;
@@ -49,6 +50,7 @@ class LandlordCheckerChecks {
     private final LandlordPartyDomainRepository parties;
     private final DuplicateCaseDomainRepository cases;
     private final InventoryReadRepository inventory;
+    private final IntakeEvaluator evaluator;
 
     /** @param proofOrNull the evidence to check; without any, or for an account's proof, the work on the lead alone decides */
     boolean mayCheck(IntakeActor actor, IntakeLead lead, OwnerProof proofOrNull) {
@@ -72,22 +74,35 @@ class LandlordCheckerChecks {
      */
     boolean independentOfBothSides(IntakeActor actor, String intakeId) {
         return cases.findForIntake(intakeId).stream().filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET))
-                .allMatch(item -> independentForAnswer(actor, item));
+                .allMatch(item -> actor.checkerRole() && independentOfSides(actor, item));
     }
 
     /**
      * Whether somebody may say something about the two owners of this case, or undo it (spec 5.2): they had no part in either
-     * side, in any evidence there that was accepted and stands or that a side goes by now, or in the contacts it names.
+     * side, in any evidence there that was accepted and stands or that a side goes by now, or in the contacts it names. While
+     * nobody knows the other side's owner, an answer that they would correct names a record of its own: they made it neither.
      */
     boolean independentForAnswer(IntakeActor actor, DuplicateCase item) {
-        return actor.checkerRole() && sides(item).map(sides -> sides.stream().allMatch(row -> independentOfSide(actor, row)))
-                .orElse(false);
+        return actor.checkerRole() && independentOfSides(actor, item) && storedRecords(item).stream()
+                .map(record -> parties.findById(LandlordPartyId.of(record)).orElseThrow())
+                .noneMatch(party -> LandlordCheckerPolicy.madeOrTyped(actor.userId(), party.getCreatedByUserId(),
+                        party.getCheckedAt() != null, party.getNameByUserId(), party.getPhoneByUserId()));
     }
 
     /** The landlord records that {@link #independentForAnswer} reads. */
-    Set<String> recordsOfSides(DuplicateCase item) {
-        return sides(item).orElse(List.of()).stream().flatMap(row -> evidenceOfSide(row).stream())
-                .map(proof -> proof.owner().id()).collect(Collectors.toSet());
+    Set<String> recordsForAnswer(DuplicateCase item) {
+        Stream<String> ofSides = sides(item).orElse(List.of()).stream().flatMap(row -> evidenceOfSide(row).stream())
+                .map(proof -> proof.owner().id());
+        return Stream.concat(ofSides, storedRecords(item).stream()).collect(Collectors.toSet());
+    }
+
+    private Set<String> storedRecords(DuplicateCase item) {
+        return item.decidedAs(CaseOutcome.SAME_ASSET) ? CaseOwnerAnswerPolicy.storedRecords(evaluator.answerFacts(item))
+                : Set.of();
+    }
+
+    private boolean independentOfSides(IntakeActor actor, DuplicateCase item) {
+        return sides(item).map(sides -> sides.stream().allMatch(row -> independentOfSide(actor, row))).orElse(false);
     }
 
     /** A home stands for the intake it came from. One that came from none was worked by nobody; one that is gone is not known. */

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
 
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -18,6 +19,7 @@ import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadin
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /** Homes of landlord records, intakes that meet them in a duplicate case, and what managers say about the two owners. */
 abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
@@ -58,6 +60,19 @@ abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
 		Passed passed = selectedHouse(text);
 		paperOwners().accepted(intakeId(passed.leadId()), record, Instant.now().minusSeconds(secondsAgo));
 		return passed;
+	}
+
+	/** A house that this account confirmed; a manager has checked it when {@code done}. */
+	Passed ofAccount(String text, TestUser owner, boolean done) throws Exception {
+		Passed passed = house(unique(text));
+		onAccountPath(() -> done ? checked(passed, owner) : proved(passed, owner));
+		return passed;
+	}
+
+	Home homeOfAccount(String text, TestUser owner) throws Exception {
+		Passed passed = house(unique(text));
+		onAccountPath(() -> createdHouse(passed, owner));
+		return new Home((String) intakeRow(passed.leadId()).get("result_property_id"), null, passed.leadId());
 	}
 
 	String codeOf(String propertyId) {
@@ -149,6 +164,16 @@ abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
 		return decide(manager, caseId, decision(caseId, "SAME_ASSET", null, answerOrNull));
 	}
 
+	/** The evidence in force of this lead, accepted a minute ago for this record. */
+	String acceptedNow(String leadId, String record) {
+		return paperOwners().accepted(intakeId(leadId), record, Instant.now().minusSeconds(60));
+	}
+
+	/** The manager rules that the intake is the home the case names, and gives this answer; it must be 200. */
+	void ruledSame(String caseId, String answer) throws Exception {
+		SurveyApiTestSupport.ok(decideSame(caseId, answer));
+	}
+
 	/** Everything a decision could change: the case, its answers, and the intakes and evidence of both sides. */
 	List<Object> storedOfCase(String caseId) {
 		Map<String, Object> row = caseRow(caseId);
@@ -163,14 +188,59 @@ abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
 	/** This decision is refused with the code at these fields, and nothing of it is stored. */
 	Result assertDecisionRefused(int status, String code, TestUser caller, String caseId, Map<String, Object> body, String... fields)
 			throws Exception {
+		return assertCaseUnchanged(status, code, caseId, () -> decide(caller, caseId, body), fields);
+	}
+
+	private Result assertCaseUnchanged(int status, String code, String caseId, Callable<Result> command, String... fields)
+			throws Exception {
 		List<Object> before = storedOfCase(caseId);
 
-		Result answer = decide(caller, caseId, body);
+		Result answer = command.call();
 
 		assertRefused(status, code, answer);
 		assertEquals(List.of(fields), fieldsOf(answer), answer.rawBody());
 		assertEquals(before, storedOfCase(caseId));
 		return answer;
+	}
+
+	// ==================== an answer on a decided case ====================
+
+	/** The body of an answer about this evidence of the waiting intake, with the version of the case as it is now. */
+	Map<String, Object> ownerAnswer(String caseId, String proofId, String otherProofIdOrNull, String answer) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("otherProofId", otherProofIdOrNull);
+		body.put("answer", answer);
+		body.put("basis", "Called both landlords");
+		body.put("expectedVersion", caseRow(caseId).get("version"));
+		return body;
+	}
+
+	Result answer(TestUser caller, String caseId, Map<String, Object> body) throws Exception {
+		return api.post(caller, CASES + "/" + caseId + "/owner-answers", body);
+	}
+
+	/** This manager answers about this evidence and the owner of the home the case names; the answer must be 200. */
+	void answered(TestUser caller, String caseId, String proofId, String answer) throws Exception {
+		answered(caller, caseId, proofId, null, answer);
+	}
+
+	void answered(TestUser caller, String caseId, String proofId, String otherProofIdOrNull, String answer) throws Exception {
+		SurveyApiTestSupport.ok(answer(caller, caseId, ownerAnswer(caseId, proofId, otherProofIdOrNull, answer)));
+	}
+
+	/** This answer is refused with the code at these fields, and nothing of it is stored. */
+	Result assertAnswerRefused(int status, String code, TestUser caller, String caseId, Map<String, Object> body, String... fields)
+			throws Exception {
+		return assertCaseUnchanged(status, code, caseId, () -> answer(caller, caseId, body), fields);
+	}
+
+	Map<String, Object> proofRow(String proofId) {
+		return jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", proofId);
+	}
+
+	void createdBy(String record, TestUser user) {
+		jdbc.update("update landlord_parties set created_by_user_id = ? where id = ?", user.userId(), record);
 	}
 
 	static List<String> fieldsOf(Result answer) {

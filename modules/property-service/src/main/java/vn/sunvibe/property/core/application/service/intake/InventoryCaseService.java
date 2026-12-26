@@ -7,13 +7,11 @@ import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
-import vn.sunvibe.property.core.application.shared.external.survey.IntakeSource;
-import vn.sunvibe.property.core.application.shared.external.survey.IntakeSourcePort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseView;
-import vn.sunvibe.property.core.application.usecase.intake.OwnerRequestSnapshot;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
@@ -27,8 +25,6 @@ import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
-import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
-import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
@@ -40,7 +36,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeSet;
 import java.util.stream.Stream;
 
 /**
@@ -61,13 +56,13 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     private final LockWaitPort lockWaits;
     private final DuplicateCaseDomainRepository cases;
     private final InventoryIntakeDomainRepository intakes;
-    private final InventoryReadRepository inventory;
     private final IntakeLeadPort leads;
-    private final IntakeSourcePort sources;
     private final IntakeEvaluator evaluator;
     private final IntakeCommandSupport support;
     private final OwnerProofDomainRepository proofs;
+    private final CaseAnswerChecks answerChecks;
     private final CaseAnswerSteps answerSteps;
+    private final InventoryCaseAssembler views;
     private final IntakeTrailDomainRepository trail;
 
     @Override
@@ -81,7 +76,7 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         Map<String, Boolean> workedByLead = new HashMap<>();
         for (DuplicateCase item : cases.findByStatus(status)) {
             boolean reads = status == CaseStatus.DECIDED || CasePolicy.read(evaluator.caseFacts(item)) == Reading.OPEN;
-            if (reads && !answerSteps.workedEitherSide(item, actor, workedByLead)) {
+            if (reads && !answerChecks.workedEitherSide(item, actor, workedByLead)) {
                 IntakeLead lead = leadOf(item.getIntakeId());
                 visible.add(new CaseItem(item.getId(), lead.leadCode(), lead.wardName(), item.getCreatedAt()));
             }
@@ -106,10 +101,10 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     @Transactional
     public InventoryCaseView read(String caseId, IntakeActor actor) {
         DuplicateCase item = found(caseId);
-        answerSteps.requireNotWorked(item, actor, false);
+        answerChecks.requireNotWorked(item, actor, false);
         trail.recordAccess(actor.userId(), rowOf(item.getIntakeId()).getLeadId(), item.getIntakeId(), caseId, CASE_READ,
                 IntakeCommandSupport.now());
-        return view(item);
+        return views.view(item);
     }
 
     @Override
@@ -119,21 +114,27 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         String text = ownerAnswerOrNull == null ? IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON)
                 : LandlordText.basis(basis);
         Ruling ruling = new Ruling(outcome(outcome), proceedingIntakeIdOrNull, text, answer(ownerAnswerOrNull), expectedVersion);
-        return answerSteps.loggingDenials(actor,
+        return answerChecks.loggingDenials(actor,
                 () -> commands.run("case decision", () -> decideLocked(caseId, actor, ruling)));
     }
 
     /** What a manager sent, its values read. */
     private record Ruling(CaseOutcome outcome, String proceedingOrNull, String basis, OwnerAnswer answerOrNull,
                           Long expectedVersion) {
+
+        /** The basis can be about the landlords. */
+        @Override
+        public String toString() {
+            return "Ruling[" + outcome + ", " + proceedingOrNull + ", " + expectedVersion + "]";
+        }
     }
 
     private InventoryCaseView decideLocked(String caseId, IntakeActor actor, Ruling ruling) {
         DuplicateCase scalar = found(caseId);
         // The leads load under their locks first: a read before them would stay in the persistence context, and the decision
         // would run on what the lead was before the command it waited for
-        List<IntakeLead> locked = lockSides(scalar, actor);
-        answerSteps.requireNotWorked(scalar, actor, ruling.answerOrNull() != null);
+        List<IntakeLead> locked = answerSteps.lockSides(scalar, actor);
+        answerChecks.requireNotWorked(scalar, actor, ruling.answerOrNull() != null);
         lockWaits.boundWait();
         DuplicateCase item = cases.lockById(caseId).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         // After the last wait: evidence that ended while this command waited was not in force at the ruling
@@ -153,20 +154,22 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         boolean asks = sameAsset.filter(CaseOwnerAnswerPolicy::asks).isPresent();
         requireAnswer(item, actor, asks, ruling.answerOrNull());
         cases.update(item);
-        if (asks) {
-            answerSteps.store(item, proofs.findInForce(CasePolicy.waitingIntake(item)).orElseThrow(),
-                    sameAsset.get().otherOwnerOrNull(), ruling.answerOrNull(), ruling.basis(), actor.userId(), now);
-        }
+        CaseOwnerAnswer given = !asks ? null : answerSteps.store(item,
+                proofs.findInForce(CasePolicy.waitingIntake(item)).orElseThrow(), sameAsset.get().otherOwnerOrNull(),
+                ruling.answerOrNull(), ruling.basis(), actor.userId(), now);
         if (sameAsset.map(CasePolicy::presentOwner).filter(OwnerRef::isParty).isPresent()) {
             answerSteps.requireOneHome(item, actor);
         } else {
             requireOneForcedProperty(item);
         }
+        if (given != null) {
+            answerSteps.endEvidence(item, given, null);
+        }
         if (ruling.outcome() == CaseOutcome.DIFFERENT_ASSET && item.getSignal() == CaseSignal.LINK_PLACE) {
             clearTarget(item.getIntakeId(), now);
         }
         locked.forEach(lead -> support.settle(evaluator.read(lead, now), now));
-        return view(item);
+        return views.view(item);
     }
 
     /**
@@ -180,12 +183,12 @@ public class InventoryCaseService implements InventoryCaseUseCase {
             }
             return;
         }
-        answerSteps.requireIndependent(item, actor);
+        answerChecks.requireIndependent(item, actor);
         if (answerOrNull == null) {
             throw new IntakeRefusedException(IntakeError.OWNER_ANSWER_REQUIRED, List.of(OWNER_ANSWER_FIELD));
         }
-        answerSteps.lockRecords(item);
-        answerSteps.requireIndependent(item, actor);
+        answerChecks.lockRecords(item);
+        answerChecks.requireIndependent(item, actor);
     }
 
     private static OwnerAnswer answer(String answerOrNull) {
@@ -233,64 +236,6 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         InventoryIntake row = rowOf(intakeId);
         row.clearTarget(now);
         intakes.update(row);
-    }
-
-    private List<IntakeLead> lockSides(DuplicateCase item, IntakeActor actor) {
-        TreeSet<String> intakeIds = new TreeSet<>(sides(item).toList());
-        TreeSet<String> leadIds = new TreeSet<>(intakeIds.stream().map(id -> rowOf(id).getLeadId()).toList());
-        List<IntakeLead> locked = new ArrayList<>();
-        for (String leadId : leadIds) {
-            lockWaits.boundWait();
-            locked.add(support.lockVisibleLead(leadId, actor));
-        }
-        for (String intakeId : intakeIds) {
-            lockWaits.boundWait();
-            intakes.lockById(intakeId);
-        }
-        return locked;
-    }
-
-    private static Stream<String> sides(DuplicateCase item) {
-        return Stream.of(item.getIntakeId(), item.getCandidateIntakeId()).filter(Objects::nonNull);
-    }
-
-    private InventoryCaseView view(DuplicateCase item) {
-        CaseFacts facts = evaluator.caseFacts(item);
-        InventoryIntake row = rowOf(item.getIntakeId());
-        IntakeLead lead = leadOf(row.getId());
-        return new InventoryCaseView(item.getId(), item.getStatus().name(), item.getSignal().name(),
-                item.getOutcome() == null ? null : item.getOutcome().name(), item.getBasis(), item.getDecidedAt(),
-                new InventoryCaseView.IntakeSide(row.getId(), lead.leadCode(), lead.wardName(), parts(row)),
-                item.onProperty() ? propertyCandidate(item, facts) : intakeCandidate(item, facts), item.getVersion());
-    }
-
-    private InventoryCaseView.Candidate propertyCandidate(DuplicateCase item, CaseFacts facts) {
-        PropertyFacts property = inventory.property(item.getCandidatePropertyId())
-                .orElseThrow(() -> new IllegalStateException("A case names a property that does not exist."));
-        List<OwnerRequestSnapshot.Part> units = inventory.unitsOf(property.id()).stream()
-                .map(unit -> new OwnerRequestSnapshot.Part(unit.code(), unit.locationLabelOrNull())).toList();
-        return new InventoryCaseView.Candidate("PROPERTY", null, property.code(),
-                new InventoryCaseView.Boundary(property.assetTypeOrNull(), property.layoutOrNull(), property.wardName(),
-                        property.street()), units, sameOwner(facts.side().checkedOwnerOrNull(), facts.propertyOwnerOrNull()));
-    }
-
-    private InventoryCaseView.Candidate intakeCandidate(DuplicateCase item, CaseFacts facts) {
-        InventoryIntake other = rowOf(item.getCandidateIntakeId());
-        IntakeLead lead = leadOf(other.getId());
-        Optional<IntakeSource> source = sources.currentSource(lead.leadId(), lead.intentCycle());
-        return new InventoryCaseView.Candidate("INTAKE", other.getId(), lead.leadCode(),
-                new InventoryCaseView.Boundary(other.getAssetType().name(), other.getRentalScope().name(), lead.wardName(),
-                        source.map(IntakeSource::addressText).orElse(null)), parts(other),
-                sameOwner(facts.side().checkedOwnerOrNull(), facts.candidateOrNull().checkedOwnerOrNull()));
-    }
-
-    /** Null when one of the two owners is not known. */
-    private static Boolean sameOwner(OwnerRef oneOrNull, OwnerRef otherOrNull) {
-        return oneOrNull == null || otherOrNull == null ? null : OwnerRef.same(oneOrNull, otherOrNull);
-    }
-
-    private static List<OwnerRequestSnapshot.Part> parts(InventoryIntake row) {
-        return row.getSelection().stream().map(space -> new OwnerRequestSnapshot.Part(space.code(), space.location())).toList();
     }
 
     private DuplicateCase found(String caseId) {

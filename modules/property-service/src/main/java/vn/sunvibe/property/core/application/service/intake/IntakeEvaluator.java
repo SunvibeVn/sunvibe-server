@@ -205,20 +205,35 @@ public class IntakeEvaluator {
             return facts;
         }
         return new CaseFacts(row, facts.side(), facts.candidateOrNull(), facts.propertyOwnerOrNull(),
-                ownerOfOpenWinner(rowOf(row.getProceedingIntakeId())), facts.waitingProofs(), facts.answers(), facts.canBind());
+                evidenceOfOpenSide(rowOf(row.getProceedingIntakeId())).map(OwnerProof::owner).orElse(null),
+                facts.waitingProofs(), facts.answers(), facts.canBind());
     }
 
     /**
-     * Whom the evidence in force of an open winner names: an account always, a landlord record once evidence of this intake
-     * for it was accepted and not cancelled. So a correction that waits for its check changes nothing.
+     * The evidence in force of an open intake when it tells who the owner is: an account always, a landlord record once evidence
+     * of this intake for it was accepted and not cancelled. So a correction that waits for its check changes nothing.
      */
-    private OwnerRef ownerOfOpenWinner(InventoryIntake winner) {
-        List<OwnerProof> ofIntake = proofs.findByLeadId(winner.getLeadId()).stream()
-                .filter(proof -> proof.getIntakeId().equals(winner.getId())).toList();
-        return ofIntake.stream().filter(OwnerProof::inForce).map(OwnerProof::owner)
-                .filter(owner -> !owner.isParty() || ofIntake.stream()
-                        .anyMatch(proof -> proof.accepted() && proof.owner().equals(owner)))
-                .findFirst().orElse(null);
+    private Optional<OwnerProof> evidenceOfOpenSide(InventoryIntake row) {
+        List<OwnerProof> ofIntake = proofs.findByLeadId(row.getLeadId()).stream()
+                .filter(proof -> proof.getIntakeId().equals(row.getId())).toList();
+        return ofIntake.stream().filter(OwnerProof::inForce).filter(inForce -> !inForce.isPaper() || ofIntake.stream()
+                .anyMatch(proof -> proof.accepted() && proof.owner().equals(inForce.owner()))).findFirst();
+    }
+
+    /**
+     * The id of the proof that the owner of a decided pair's other side is read from, as {@link #answerFacts} knows them: what
+     * the row of a completed winner names, or the evidence of an open one. None for a home that the case names itself, and
+     * while nobody knows that owner.
+     */
+    public Optional<String> otherProof(CaseFacts facts) {
+        if (facts.row().onProperty()) {
+            return Optional.empty();
+        }
+        InventoryIntake winner = rowOf(facts.row().getProceedingIntakeId());
+        if (winner.getStatus() == IntakeStatus.COMPLETED) {
+            return Optional.of(winner.getProofId());
+        }
+        return facts.otherOwnerOrNull() == null ? Optional.empty() : evidenceOfOpenSide(winner).map(OwnerProof::getId);
     }
 
     /**

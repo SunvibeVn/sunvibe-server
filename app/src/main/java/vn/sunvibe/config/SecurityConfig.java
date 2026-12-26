@@ -109,6 +109,7 @@ public class SecurityConfig {
     private static final String CHECKLIST_REQUALIFICATION_PATH = "/api/v1/staff/survey-checklists/*/requalification";
     private static final String LANDLORD_EVIDENCE_PATH = "/api/v1/staff/owner-leads/*/inventory-intake/landlord-evidence";
     private static final String PAPER_CHECK_PATH = "/api/v1/staff/owner-leads/*/inventory-intake/paper-check";
+    private static final String CASE_OWNER_ANSWERS_PATH = "/api/v1/staff/inventory-cases/*/owner-answers";
 
     // ── Beans ────────────────────────────────────────────────
 
@@ -214,7 +215,7 @@ public class SecurityConfig {
                                 RoleName.ADMIN.name())
                         // The same for what a checker says about a landlord; only these two roles check (its spec 5.1)
                         .requestMatchers(HttpMethod.POST, PAPER_CHECK_PATH, PAPER_CHECK_PATH + "/refusal",
-                                PAPER_CHECK_PATH + "/cancellation")
+                                PAPER_CHECK_PATH + "/cancellation", CASE_OWNER_ANSWERS_PATH)
                         .hasAnyRole(RoleName.SALES_MANAGER.name(), RoleName.ADMIN.name())
                         // The signed-in user's own account: every /api/v1/me operation needs a valid access token.
                         .requestMatchers("/api/v1/me/**").authenticated()

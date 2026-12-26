@@ -134,7 +134,7 @@ class ListingOpenApiTest {
 		// listing-publish E06-S3 spec section 4 adds /api/v1/staff/listings/reconfirmations, E06-S4 spec section 4
 		// adds /api/v1/staff/listings/review-queue, listing-detail E07-S15b spec 3.1 /api/v1/staff/listings/code-lookup)
 		List<String> paths = names(contract.path("paths")).stream().sorted().toList();
-		int before = paths.indexOf("/api/v1/staff/inventory-cases/{caseId}/decision");
+		int before = paths.indexOf("/api/v1/staff/inventory-cases/{caseId}/owner-answers");
 		assertEquals(List.of(COLLECTION, ITEM, BY_AGREEMENT, CODE_LOOKUP, RECONFIRMATIONS, REVIEW_QUEUE).stream().sorted()
 				.toList(), paths.subList(before + 1, before + 7));
 		assertTrue(before + 7 <= paths.indexOf("/api/v1/staff/owner-leads"), paths.toString());
