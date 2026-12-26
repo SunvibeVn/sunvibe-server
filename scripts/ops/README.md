@@ -864,9 +864,9 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
 
   Nothing stops the mail of an activation, so activate nothing until the slice is deployed again. The 7 days of a version
   that waits run on meanwhile and staff cannot record its paper; when they are over, the Sale opens a new draft. Once the
-  new API runs, take the line out of the Caddyfile, recreate the proxy the same way and give `BROKERAGE_OWNER_SENDING_ENABLED` its former value:
-  while it is false no draft can be locked for signing. Then count the versions a landlord confirmed on the website all the
-  same:
+  new API runs, take the line out of the Caddyfile, recreate the proxy the same way and give
+  `BROKERAGE_OWNER_SENDING_ENABLED` its former value: while it is false no draft can be locked for signing. Then count the
+  versions a landlord confirmed on the website all the same:
   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
   status = 'OWNER_CONFIRMED' AND paper_outcome IS NULL;"`
   Such a version has no paper record and cannot be activated: a manager refuses the activation, and the Sale opens a new
