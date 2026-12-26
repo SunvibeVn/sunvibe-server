@@ -30,8 +30,9 @@ q() { sudo docker compose -f <compose-file> --env-file <env-file> exec -T postgr
 
 A switch is a variable in the environment of the API, read once at start-up: set it, restart the instance, then check
 what the API answers. The file says what was asked for, not what runs; never read it back with `docker inspect` or
-`env`, which print the secrets too (section 10). **One API instance, always**: rate limits and id generation hold for
-one only (SV-017, SV-100), so a restart is a short outage, and an old and a new version never run together.
+`env`, which print the secrets too (section 10). **One API instance, always**: rate limits hold for one only (SV-017),
+and two instances must never share an `ID_GENERATOR_NODE_ID` (0 to 31, 1 when it is not set; SV-100): nothing is sure to
+notice when they do. So a restart is a short outage, and an old and a new version never run together.
 
 ### A1. Before the day
 
@@ -1364,6 +1365,13 @@ end a query on a database whose machine still answers, be it slow or hung: that 
 `DB_SOCKET_TIMEOUT_SECONDS` sets one for the connections of the pool, not for Flyway. It is off (0) until staging has shown the
 longest statement of the requests and jobs: a limit below it breaks them off, and never at or below `app.command.bound`.
 
+**The clock (SV-460).** The machine's time service must correct the clock slowly, not in steps, once it runs.
+`systemctl is-active chrony systemd-timesyncd` shows which one does. With chrony, a `makestep` line in its configuration ends
+with a small count, such as `makestep 1 3`, and `chronyc tracking` shows the offset; look up what any other service does with a
+large offset. The API survives a step back: the ids of new rows go on from the last one, also after a restart, and the log says
+`ID_CLOCK_BEHIND` once for a step of 100 ms or more. After a clock that was ahead, new ids stay ahead until the real time has
+passed them, restarts included. Times, deadlines and token lifetimes follow the wrong clock all the same.
+
 **Logs.** `cd /opt/sunvibe/server && sudo docker compose --env-file /opt/sunvibe/test.env -f docker/test-env/compose.yaml
 logs --since 1h api` (or `caddy`, `postgres`). Each service keeps at most five files of 10 MB.
 
@@ -1732,9 +1740,12 @@ save answers 429 instead. The log has a WARN line for each, without a stack trac
 beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A <command> was refused: a row it needs was held for too long (correlationId=...)`, or `... it did not end in time ...`.
 `A photo claim release was refused` after a photo upload means that the photo takes its file again only after the next sweep
-that finds it older than 15 minutes. `A listing photo claim release was refused` after the upload of a listing photo means
+that finds it older than 15 minutes, and that its received file may stay in the store until a sweep.
+`A listing photo claim release was refused` after the upload of a listing photo means
 that the photo takes its file again 15 minutes after that upload began. `A landlord log row was refused` follows a refusal
-that went out as usual; only its row in `inventory_access_logs` is missing.
+that went out as usual; only its row in `inventory_access_logs` is missing. `A password check was refused` belongs to a
+confirmation or withdrawal of an owner, which checks the password before the command begins: each of the two has these
+limits for itself. The answer does not say whether the password was right, and no wrong one is counted.
 An urgent take-down of a listing waits for the whole of `app.command.bound` and is refused only when others hold that
 listing for longer: send it again, and when it keeps coming back look for the transaction as below.
 A single line means that two people changed the same lead or listing at once. Many lines, or lines for many minutes, mean that a
@@ -1744,5 +1755,12 @@ A person has at most `app.survey.command.in-progress` of the survey commands in 
 one answers 429 `RATE_LIMITED` with `Retry-After: 2` and does not begin. The number belongs to the size of the connection pool:
 together with `app.survey.checklist.saves-in-progress` it stays at half of it. Photo records
 and the starts of photo uploads have a limit of their own, `app.survey.media.starts-in-progress`, and answer 503
-`MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Neither limit
+`MEDIA_SERVER_BUSY`. With the 3 upload bodies of a person all of these come to 16 of the 20 connections. Each of these three
+settings is 1 to 10; with another number the application does not start and names the setting. It checks each number alone,
+not their sum and not the size of the pool: keep the sum as above when one of them changes.
+`A survey command was refused: its user has 6 in progress, the most allowed (correlationId=...)` in the log is such a limit;
+the same for `A photo upload start` and `A checklist save`, and for the saves of a minute
+`A checklist save was refused: its user has none left of 60 a minute (correlationId=...)`. It does not name the person. A few
+lines are a page that sends much at once; lines for many minutes mean that one or more clients do not stop. A refused
+upload body leaves no line; every refusal by one of the three settings, or by the saves of a minute,
 writes a line to the log.

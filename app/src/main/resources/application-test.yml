@@ -55,14 +55,15 @@ app:
       enabled: true
   survey:
     command:
-      # The API tests send many commands at once; SurveyCommandLockWaitApiPostgresTest sets a limit of its own
-      in-progress: 100000
+      # The most that may be set, for the API tests that send several commands at once;
+      # SurveyCommandLockWaitApiPostgresTest sets a limit of its own
+      in-progress: 10
     checklist:
       # The API tests save faster than a person; SurveyChecklistSaveLimitApiPostgresTest sets a limit of its own
       saves-per-minute: 100000
     media:
       # As for the commands above
-      starts-in-progress: 100000
+      starts-in-progress: 10
   listing:
     # The anonymous listing read is on for the test suite (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7).
