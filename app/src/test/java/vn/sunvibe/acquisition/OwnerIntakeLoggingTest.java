@@ -106,11 +106,6 @@ class OwnerIntakeLoggingTest {
 				}
 
 				@Override
-				public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
-					return real.findByLeadIdOrderByOccurredAt(leadId);
-				}
-
-				@Override
 				public LeadActivitySlice findNewestFirst(OwnerLeadId leadId, Long beforeIdOrNull, int limit) {
 					return real.findNewestFirst(leadId, beforeIdOrNull, limit);
 				}

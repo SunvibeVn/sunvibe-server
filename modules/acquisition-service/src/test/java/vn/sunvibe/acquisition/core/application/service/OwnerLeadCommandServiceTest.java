@@ -1431,7 +1431,7 @@ class OwnerLeadCommandServiceTest {
 
     /**
      * HP-D8: PostgreSQL keeps microseconds. An answer with more digits would not equal the same row read later, in a
-     * replay, in the History or in the detail.
+     * replay or in the History.
      */
     @Test
     void addNote_timesBelowAMicrosecond_areCutInTheRowTheLeadAndTheAnswer() {

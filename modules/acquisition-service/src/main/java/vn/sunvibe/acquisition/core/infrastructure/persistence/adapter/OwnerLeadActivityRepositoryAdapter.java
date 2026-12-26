@@ -49,13 +49,6 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
     }
 
     @Override
-    public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
-        return jpaRepository.findByLeadIdOrderByOccurredAtAscIdAsc(leadId.getValue()).stream()
-                .map(mapper::toDomain)
-                .toList();
-    }
-
-    @Override
     public LeadActivitySlice findNewestFirst(OwnerLeadId leadId, Long beforeIdOrNull, int limit) {
         String lead = leadId.getValue();
         List<CountedActivity> rows = beforeIdOrNull == null

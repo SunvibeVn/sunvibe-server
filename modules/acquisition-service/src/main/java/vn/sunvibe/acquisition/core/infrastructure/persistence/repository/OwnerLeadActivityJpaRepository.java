@@ -31,9 +31,6 @@ public interface OwnerLeadActivityJpaRepository extends JpaRepository<OwnerLeadA
             + " and occurred_at > :after and occurred_at <= :upTo"
             + " order by occurred_at fetch first (:limit) rows with ties) w order by w.occurred_at, w.id";
 
-    // The Snowflake id grows with time, so it orders activities of the same instant
-    List<OwnerLeadActivityEntity> findByLeadIdOrderByOccurredAtAscIdAsc(String leadId);
-
     // The newest rows and the number of all rows in one statement: a row committed between two statements would be
     // counted and not shown, so every row number the page derives from the count would be off by one
     @Query("select a as activity, (select count(b) from OwnerLeadActivityEntity b where b.leadId = :leadId) as total"

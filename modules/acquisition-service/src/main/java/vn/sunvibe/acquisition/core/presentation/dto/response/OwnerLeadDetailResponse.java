@@ -16,10 +16,11 @@ import java.util.List;
  * DTO - OwnerLeadDetailResponse (Record)
  * <p>
  * One lead as a staff member who may see it opens it (acquisition-owner-lead-queue spec 6): the summary fields plus
- * the contact data and the rest of the form, the consent (no hashes), the possible duplicates the caller can see and
- * the history oldest first. Never the submission snapshot, a hash, an IP address or a user agent.
+ * the contact data and the rest of the form, the consent (no hashes) and the possible duplicates the caller can
+ * see; the History has a read of its own, in pages. Never the submission snapshot, a hash, an IP
+ * address or a user agent.
  */
-@Schema(description = "Owner lead with contact data, consent, possible duplicates and history")
+@Schema(description = "Owner lead with contact data, consent and possible duplicates; the history has a read of its own")
 public record OwnerLeadDetailResponse(
         String id,
         @Schema(example = "SV-7K3M-Q9TX") String requestCode,
@@ -57,7 +58,6 @@ public record OwnerLeadDetailResponse(
         ConsentResponse consent,
         @Schema(description = "Possible duplicates the caller can see, in either direction")
         List<DuplicateCandidateResponse> duplicateCandidates,
-        @Schema(description = "History, oldest first") List<LeadActivityResponse> activities,
         @Schema(description = "Requirement changes recorded by staff, oldest first (survey-schedule US-5)")
         List<IntentChangeResponse> intentChanges) {
 
@@ -94,7 +94,6 @@ public record OwnerLeadDetailResponse(
 
     public OwnerLeadDetailResponse {
         duplicateCandidates = List.copyOf(duplicateCandidates);
-        activities = List.copyOf(activities);
         intentChanges = List.copyOf(intentChanges);
     }
 

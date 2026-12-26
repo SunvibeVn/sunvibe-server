@@ -349,7 +349,7 @@ class AcquisitionPersistencePostgresTest {
 	// ==================== activity ====================
 
 	@Test
-	void save_activity_roundTripsEveryColumnAndListsOldestFirst() {
+	void save_activity_roundTripsEveryColumnAndListsNewestFirst() {
 		OwnerLead lead = saveLead(plainLead("0901234567", "a", OwnerLeadStatus.NEW, T0));
 		OwnerLeadActivity later = OwnerLeadActivity.load(202610160002L, lead.getId(),
 				OwnerLeadActivityType.REASSIGNED, OTHER_USER, OwnerLeadStatus.ASSIGNED, OwnerLeadStatus.CONTACTED,
@@ -360,7 +360,7 @@ class AcquisitionPersistencePostgresTest {
 
 		activities.save(later);
 		activities.save(earlier);
-		List<OwnerLeadActivity> stored = activities.findByLeadIdOrderByOccurredAt(lead.getId());
+		List<OwnerLeadActivity> stored = activities.findNewestFirst(lead.getId(), null, 10).items().reversed();
 
 		assertEquals(List.of(202610160001L, 202610160002L), stored.stream().map(OwnerLeadActivity::getId).toList());
 		OwnerLeadActivity first = stored.get(0);
@@ -379,7 +379,7 @@ class AcquisitionPersistencePostgresTest {
 		assertEquals("Called the owner", second.getNote());
 		assertEquals(T1, second.getNextActionAt());
 		assertEquals(T1, second.getOccurredAt());
-		assertTrue(activities.findByLeadIdOrderByOccurredAt(OwnerLeadId.generate()).isEmpty());
+		assertTrue(activities.findNewestFirst(OwnerLeadId.generate(), null, 10).items().isEmpty());
 	}
 
 	// ==================== duplicate candidates ====================

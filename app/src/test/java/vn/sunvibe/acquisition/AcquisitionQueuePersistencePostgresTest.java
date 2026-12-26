@@ -618,7 +618,7 @@ class AcquisitionQueuePersistencePostgresTest {
 		assertEquals(2, stored.getIntentCycle());
 		assertEquals("{}", stored.getSubmissionSnapshot());
 
-		OwnerLeadActivity activity = activities.findByLeadIdOrderByOccurredAt(lead.getId()).get(0);
+		OwnerLeadActivity activity = activities.findNewestFirst(lead.getId(), null, 10).items().getLast();
 		assertEquals(OwnerLeadActivityType.INTENT_CHANGED, activity.getType());
 		assertEquals("01APPOINTMENT0000000000000", activity.getReferenceId());
 		assertEquals(2, activity.getReferenceNo());
@@ -647,7 +647,7 @@ class AcquisitionQueuePersistencePostgresTest {
 		activities.save(statusMove(9202L, lead.getId(), OwnerLeadStatus.CONTACTED, OwnerLeadStatus.SURVEY_SCHEDULED,
 				T0));
 
-		List<OwnerLeadActivity> history = activities.findByLeadIdOrderByOccurredAt(lead.getId());
+		List<OwnerLeadActivity> history = activities.findNewestFirst(lead.getId(), null, 10).items().reversed();
 		assertEquals(2, history.size());
 		assertNull(history.get(0).getReferenceDetail());
 		OwnerLeadActivity saved = history.get(1);

@@ -13,6 +13,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -119,7 +120,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	// ==================== the History in pages ====================
 
 	/**
-	 * HP-1, HP-3: every row once, newest first, equal to the detail's. Rows 49 to 52 share one time, so the page border
+	 * HP-1, HP-3: every row once, newest first, equal to the table's. Rows 49 to 52 share one time, so the page border
 	 * falls inside them; the ids of rows 100 and 101 are in the other order than their times.
 	 */
 	@Test
@@ -152,7 +153,7 @@ class OwnerLeadHistoryApiPostgresTest {
 		} while (cursor != null && sizes.size() < 5);
 
 		assertEquals(List.of(50, 50, 20), sizes);
-		assertEquals(newestFirstOfDetail(lead), read);
+		assertEquals(newestFirstOfTable(lead), read);
 		assertEquals("note 72", read.get(48).path("note").asString());
 		assertEquals("note 69", read.get(51).path("note").asString());
 		assertEquals("note 21", read.get(99).path("note").asString());
@@ -164,7 +165,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	void history_rowAddedBetweenPages_doesNotShiftTheNextPage() throws Exception {
 		String lead = submit();
 		writeNotes(lead, 58);
-		List<JsonNode> before = newestFirstOfDetail(lead);
+		List<JsonNode> before = newestFirstOfTable(lead);
 		JsonNode first = okHistory(lead, null);
 
 		assertEquals(201, api.post(sale, LEADS + "/" + lead + "/activities", Map.of("note", "Mới")).status());
@@ -271,8 +272,8 @@ class OwnerLeadHistoryApiPostgresTest {
 	// ==================== an ended call-back ====================
 
 	/**
-	 * acquisition-owner-lead-queue-ui DS-7: a note that names the lead's call-back time ends it; the answer of the note,
-	 * the detail and the History page name the ended time. The same note sent again is answered with the first one (DS-9b).
+	 * acquisition-owner-lead-queue-ui DS-7: a note that names the lead's call-back time ends it; the answer of the note
+	 * and the History page name the ended time. The same note sent again is answered with the first one (DS-9b).
 	 */
 	@Test
 	void note_endedTime_clearsTheLeadAndNamesItInTheHistory() throws Exception {
@@ -291,7 +292,6 @@ class OwnerLeadHistoryApiPostgresTest {
 		assertTrue(ended.body().path("lead").path("nextActionAt").isNull());
 		assertEquals(2, ended.body().path("lead").path("version").asInt());
 		assertEquals(entry, okHistory(lead, null).path("items").get(0));
-		assertEquals(entry, newestFirstOfDetail(lead).get(0));
 		assertTrue(api.get(sale, LEADS + "/" + lead).body().path("nextActionAt").isNull());
 		assertEquals("true", replay.header("Idempotent-Replayed"));
 		assertEquals(ended.body(), replay.body());
@@ -317,7 +317,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	// ==================== the key of a note ====================
 
 	/**
-	 * HP-9: the second answer is the first note, equal in every field, also to the row the detail and the History read
+	 * HP-9: the second answer is the first note, equal in every field, also to the row the History reads
 	 * back. The next action has nine digits after the second; the database keeps six.
 	 */
 	@Test
@@ -337,7 +337,6 @@ class OwnerLeadHistoryApiPostgresTest {
 		assertEquals("2027-01-20T03:00:00.123456Z", first.body().path("activity").path("nextActionAt").asString());
 		assertEquals(1, notes(lead));
 		assertEquals(first.body().path("activity"), okHistory(lead, null).path("items").get(0));
-		assertEquals(first.body().path("activity"), newestFirstOfDetail(lead).get(0));
 	}
 
 	/** HP-11: nothing is saved, and the answer names neither the key nor the note. */
@@ -563,12 +562,40 @@ class OwnerLeadHistoryApiPostgresTest {
 		return result.body();
 	}
 
-	private List<JsonNode> newestFirstOfDetail(String leadId) throws Exception {
-		Result result = api.get(sale, LEADS + "/" + leadId);
-		assertEquals(200, result.status(), result.rawBody());
+	/** Every field of the answer, read from the rows and the names of their users, newest first. */
+	private List<JsonNode> newestFirstOfTable(String leadId) throws Exception {
 		List<JsonNode> rows = new ArrayList<>();
-		result.body().path("activities").forEach(rows::add);
-		return rows.reversed();
+		for (Map<String, Object> row : jdbc.queryForList("""
+				select a.*, actor.full_name as actor_name, old.full_name as from_name, holder.full_name as to_name
+				from owner_lead_activities a
+				left join users actor on actor.id = a.actor_user_id
+				left join users old on old.id = a.from_assignee_id
+				left join users holder on holder.id = a.to_assignee_id
+				where a.lead_id = ? order by a.occurred_at desc, a.id desc""", leadId)) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("type", row.get("type"));
+			entry.put("actorUserId", row.get("actor_user_id"));
+			entry.put("actorName", row.get("actor_name"));
+			entry.put("fromStatus", row.get("from_status"));
+			entry.put("toStatus", row.get("to_status"));
+			entry.put("fromAssigneeId", row.get("from_assignee_id"));
+			entry.put("fromAssigneeName", row.get("from_name"));
+			entry.put("toAssigneeId", row.get("to_assignee_id"));
+			entry.put("toAssigneeName", row.get("to_name"));
+			entry.put("note", row.get("note"));
+			entry.put("nextActionAt", instant(row.get("next_action_at")));
+			entry.put("completedNextActionAt", instant(row.get("completed_next_action_at")));
+			entry.put("occurredAt", instant(row.get("occurred_at")));
+			entry.put("referenceId", row.get("reference_id"));
+			entry.put("referenceNo", row.get("reference_no"));
+			entry.put("referenceDetail", row.get("reference_detail"));
+			rows.add(api.json().readTree(api.json().writeValueAsString(entry)));
+		}
+		return rows;
+	}
+
+	private static String instant(Object timestampOrNull) {
+		return timestampOrNull == null ? null : ((Timestamp) timestampOrNull).toInstant().toString();
 	}
 
 	private static List<JsonNode> items(JsonNode page) {

@@ -13,10 +13,11 @@ import java.util.List;
 
 /**
  * One lead as a staff member who may see it opens it (acquisition-owner-lead-queue spec 6): the summary fields plus
- * the contact data, address, position, price and the rest of the form, the consent (no hashes), the duplicate
- * candidates the viewer can see and the history oldest first. {@code duplicateOfLeadId} is null unless the viewer can
- * see that lead; position and price are null when the owner gave none; {@code assignedUserName} is null when
- * nobody holds the lead or the id has no user row. Never the submission snapshot or a hash.
+ * the contact data, address, position, price and the rest of the form, the consent (no hashes) and the duplicate
+ * candidates the viewer can see. The History is read in pages ({@link LeadActivityPageView}), never here (SV-055).
+ * {@code duplicateOfLeadId} is null unless the viewer can see that lead; position and price are null when the owner
+ * gave none; {@code assignedUserName} is null when nobody holds the lead or the id has no user row. Never the
+ * submission snapshot or a hash.
  */
 public record OwnerLeadDetail(String id, String requestCode, OwnerLeadStatus status, OwnerLeadIntent intent,
                               String contactName, String provinceCode, String wardCode, String wardName,
@@ -27,7 +28,7 @@ public record OwnerLeadDetail(String id, String requestCode, OwnerLeadStatus sta
                               LocalDate availableFrom, String notes, String preferredCallbackTime,
                               OwnerLeadSource source, String duplicateOfLeadId, String closeReason,
                               ConsentView consent,
-                              List<DuplicateCandidateView> duplicateCandidates, List<LeadActivityView> activities,
+                              List<DuplicateCandidateView> duplicateCandidates,
                               List<IntentChangeView> intentChanges) {
 
     /** The price the owner hopes to get, in whole VND per unit. */
@@ -36,7 +37,6 @@ public record OwnerLeadDetail(String id, String requestCode, OwnerLeadStatus sta
 
     public OwnerLeadDetail {
         duplicateCandidates = List.copyOf(duplicateCandidates);
-        activities = List.copyOf(activities);
         intentChanges = List.copyOf(intentChanges);
     }
 
