@@ -13,7 +13,7 @@ import java.util.Map;
  * The rows the source standing of a set of leads is read from (property-create intake spec 5.1), each one statement for
  * the whole set, beside the single reads of {@link SurveyChecklistDomainRepository},
  * {@link SurveyChecklistEvidenceDomainRepository} and {@link SurveyChecklistRequalificationDomainRepository}. An empty
- * input answers empty without a statement.
+ * input answers empty without a statement. The reads of one lead's revisions use its evidence and requalifications too.
  */
 public interface SourceStandingRepository {
 

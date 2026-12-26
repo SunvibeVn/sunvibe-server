@@ -31,6 +31,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.PartsContent;
 import vn.sunvibe.survey.core.domain.model.checklist.PartsSpace;
 import vn.sunvibe.survey.core.domain.model.checklist.SourcedField;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklist;
+import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklistId;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsContent;
 import vn.sunvibe.survey.core.domain.model.checklist.TermsSpace;
 import vn.sunvibe.survey.core.domain.model.checklist.YesNo;
@@ -39,9 +40,9 @@ import vn.sunvibe.survey.core.domain.model.checklist.unit.GroupState;
 import vn.sunvibe.survey.core.domain.policy.common.SurveyTimeRules;
 import vn.sunvibe.survey.core.domain.policy.checklist.Usability;
 import vn.sunvibe.survey.core.domain.repository.appointment.SurveyAppointmentDomainRepository;
+import vn.sunvibe.survey.core.domain.repository.checklist.SourceStandingRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistGroupDomainRepository;
-import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistRequalificationDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistSubmissionDomainRepository;
 
 import java.math.BigDecimal;
@@ -66,19 +67,19 @@ public class SurveyIntakeSourceService implements SurveyIntakeSourceUseCase {
     private final SurveyChecklistDomainRepository checklists;
     private final SurveyChecklistGroupDomainRepository groups;
     private final SurveyChecklistSubmissionDomainRepository submissions;
-    private final SurveyChecklistRequalificationDomainRepository requalifications;
+    private final SourceStandingRepository sourceRows;
 
     public SurveyIntakeSourceService(SurveyRecordReader records, SurveyAppointmentDomainRepository appointments,
                                      SurveyChecklistDomainRepository checklists,
                                      SurveyChecklistGroupDomainRepository groups,
                                      SurveyChecklistSubmissionDomainRepository submissions,
-                                     SurveyChecklistRequalificationDomainRepository requalifications) {
+                                     SourceStandingRepository sourceRows) {
         this.records = records;
         this.appointments = appointments;
         this.checklists = checklists;
         this.groups = groups;
         this.submissions = submissions;
-        this.requalifications = requalifications;
+        this.sourceRows = sourceRows;
     }
 
     @Override
@@ -91,9 +92,12 @@ public class SurveyIntakeSourceService implements SurveyIntakeSourceUseCase {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public List<IntakeSourceView.MarkedRevision> markedRevisions(String leadId) {
-        return checklists.findByLeadId(leadId).stream().filter(SurveyChecklist::isRequalified)
-                .map(checklist -> new IntakeSourceView.MarkedRevision(checklist.getId().getValue(),
-                        requalifications.findByChecklistId(checklist.getId())
+        List<SurveyChecklist> marked = checklists.findByLeadId(leadId).stream().filter(SurveyChecklist::isRequalified)
+                .toList();
+        Map<SurveyChecklistId, ChecklistRequalification> marks = sourceRows.findRequalificationsOf(marked.stream()
+                .map(SurveyChecklist::getId).toList());
+        return marked.stream().map(checklist -> new IntakeSourceView.MarkedRevision(checklist.getId().getValue(),
+                        Optional.ofNullable(marks.get(checklist.getId()))
                                 .map(ChecklistRequalification::kind).map(Enum::name).orElse(null),
                         checklist.getRequalifiedAt()))
                 .toList();
