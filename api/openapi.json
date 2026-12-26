@@ -30173,7 +30173,7 @@
           "district" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 1
+            "minLength" : 0
           },
           "images" : {
             "type" : "array",
@@ -30210,7 +30210,7 @@
             "type" : "string",
             "description" : "The owner's user id (required). The owner must be able to sign in and must not hold a staff or admin role; the owner gets the OWNER role if missing. The caller is never the owner by default.",
             "maxLength" : 36,
-            "minLength" : 1
+            "minLength" : 0
           },
           "postalCode" : {
             "type" : "string",
@@ -30220,12 +30220,12 @@
           "propertyCode" : {
             "type" : "string",
             "maxLength" : 50,
-            "minLength" : 1
+            "minLength" : 0
           },
           "propertyType" : {
             "type" : "string",
             "maxLength" : 50,
-            "minLength" : 1
+            "minLength" : 0
           },
           "ruleCategories" : {
             "type" : "array",
@@ -30245,17 +30245,17 @@
           "street" : {
             "type" : "string",
             "maxLength" : 255,
-            "minLength" : 1
+            "minLength" : 0
           },
           "title" : {
             "type" : "string",
             "maxLength" : 255,
-            "minLength" : 1
+            "minLength" : 0
           },
           "ward" : {
             "type" : "string",
             "maxLength" : 100,
-            "minLength" : 1
+            "minLength" : 0
           }
         },
         "required" : [ "bathrooms", "bedrooms", "depositPrice", "district", "minRentMonths", "monthlyPrice", "ownerId", "propertyCode", "propertyType", "squareMeters", "street", "title", "ward" ]
@@ -30369,7 +30369,7 @@
           "imageUrl" : {
             "type" : "string",
             "maxLength" : 2048,
-            "minLength" : 1
+            "minLength" : 0
           },
           "isPrimary" : {
             "type" : "boolean"
