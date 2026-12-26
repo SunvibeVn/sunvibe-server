@@ -119,6 +119,26 @@ class ListingLayerArchTest {
 	}
 
 	/**
+	 * listing-detail E07-S4 spec 5.2 (ADR-012 decision 1): the sitemap feed's anonymous controller reaches only its use case
+	 * and the view it answers, its response DTOs, its converter and shared or framework types.
+	 */
+	@Test
+	void sitemapController_dependsOnItsUseCaseDtosConverterAndSharedTypesOnly() {
+		String controller = ROOT + ".presentation.controller.ListingSitemapController";
+		assertThat(classes.contain(controller)).isTrue();
+
+		classes().that().haveFullyQualifiedName(controller)
+				.should().onlyDependOnClassesThat(resideInAnyPackage("java..", "org.springframework..", "io.swagger..",
+						"jakarta..", "lombok..", "vn.sunvibe.shared..")
+						.or(name(controller))
+						.or(name(ROOT + ".application.usecase.ListingSitemapQueryUseCase"))
+						.or(name(ROOT + ".application.query.ListingSitemapView"))
+						.or(name(ROOT + ".presentation.converter.ListingSitemapResponseConverter"))
+						.or(name(ROOT + ".presentation.dto.response.ListingSitemapEntriesResponse")))
+				.check(classes);
+	}
+
+	/**
 	 * listing-publish E06-S7 spec E06S7-D13, D6, PB-12: listing's answer to E05's event is called only by the
 	 * integration adapter (and implemented by its service), so no controller can reach it over HTTP.
 	 */

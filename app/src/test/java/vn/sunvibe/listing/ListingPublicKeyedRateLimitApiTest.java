@@ -19,9 +19,10 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The keyed rate rule of the public list over HTTP (listing-search E07-S13 spec E07S13-D12 to D14; criteria AC-11,
- * AC-13): a valid service key with a visitor IP spends that visitor's 60 a minute, so another visitor of the same key
- * still passes; a wrong key is an anonymous call, whose remote address's 60 a minute a forged {@code X-Forwarded-For}
+ * The keyed rate rules of the public reads over HTTP: the list's (listing-search E07-S13 spec E07S13-D12 to D14; criteria
+ * AC-11, AC-13), and those of the detail and the sitemap feed (listing-detail E07-S4 spec E07S4-D9). On the list a
+ * valid service key with a visitor IP spends that visitor's 60 a minute, so another visitor of the same key still
+ * passes; a wrong key is an anonymous call, whose remote address's 60 a minute a forged {@code X-Forwarded-For}
  * does not move. The switch is off, so the rate filter counts each GET before {@code ListingPublicReadFilter} answers
  * its 404 and no data is needed (plan E07S13-P7); the key's own 1,200 a minute is held by
  * {@code RateLimitFilterServiceKeyTest}. GETs sent back to back: the first 60 answer anything but 429, and a 429
@@ -36,6 +37,8 @@ class ListingPublicKeyedRateLimitApiTest {
 
 	static final String KEY = "test-key-0000000000000000000000000000000";
 	private static final String WRONG_KEY = "test-key-1111111111111111111111111111111";
+	private static final String DETAIL = "/api/v1/public/listings/TD-2345-6789";
+	private static final String FEED = "/api/v1/public/listings/sitemap-entries";
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	@Value("${local.server.port}")
@@ -74,6 +77,71 @@ class ListingPublicKeyedRateLimitApiTest {
 		}
 
 		assertRateLimitedWithinTen(KEY, "203.0.113.30", false, "?province=48&sort=RENT_ASC");
+	}
+
+	/**
+	 * listing-detail E07-S4 spec E07S4-D9: the web server's detail reads with its key and no visitor spend the key's budget
+	 * of the detail rule, not the 60 a minute of its one address.
+	 */
+	@Test
+	void detailGet_validKeyNoVisitor_moreThanSixtyPass() throws Exception {
+		for (int i = 0; i < 70; i++) {
+			assertNotEquals(429, getPath(DETAIL, KEY, null).statusCode(), "try " + i);
+		}
+	}
+
+	/**
+	 * E07S4-D9: the feed with the key has its own 240 a minute, so spending it leaves the detail and the list of the same
+	 * key as they were. The bucket refills four tokens a second: the 429 is looked for in the next 120 GETs, a bound that
+	 * holds while all of them take under 30 seconds (testing.md, a generous bound); the number itself is held by
+	 * {@code RateLimitRulesConfigTest}.
+	 */
+	@Test
+	void feedGet_validKey_keyBudgetApartFromDetailAndList() throws Exception {
+		for (int i = 0; i < 240; i++) {
+			assertNotEquals(429, getPath(FEED, KEY, null).statusCode(), "try " + i);
+		}
+
+		assertPathRateLimitedWithin(120, FEED, KEY);
+		assertEquals(404, getPath(DETAIL, KEY, null).statusCode(), "the detail with the key");
+		assertEquals(404, getPath("/api/v1/public/listings", KEY, "203.0.113.40").statusCode(), "the list with the key");
+	}
+
+	/** E07S4-D9: without the key an address reads the feed ten times a minute. */
+	@Test
+	void feedGet_noKey_tenPerMinutePerAddress() throws Exception {
+		for (int i = 0; i < 10; i++) {
+			assertNotEquals(429, getPath(FEED, null, null).statusCode(), "try " + i);
+		}
+
+		assertPathRateLimitedWithin(10, FEED, null);
+	}
+
+	private void assertPathRateLimitedWithin(int tries, String path, String keyOrNull) throws Exception {
+		HttpResponse<String> limited = null;
+		for (int i = 0; i < tries && limited == null; i++) {
+			HttpResponse<String> response = getPath(path, keyOrNull, null);
+			if (response.statusCode() == 429) {
+				limited = response;
+			}
+		}
+
+		assertNotNull(limited, "no 429 within " + tries + " GETs after the budget");
+		assertEquals("RATE_LIMITED", JSON.readTree(limited.body()).path("code").asString());
+		assertTrue(Long.parseLong(limited.headers().firstValue("Retry-After").orElse("0")) >= 1, "Retry-After");
+	}
+
+	private HttpResponse<String> getPath(String path, String keyOrNull, String visitorIpOrNull) throws Exception {
+		HttpRequest.Builder request = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+				.timeout(Duration.ofSeconds(30))
+				.GET();
+		if (keyOrNull != null) {
+			request.header("X-Sunvibe-Service-Key", keyOrNull);
+		}
+		if (visitorIpOrNull != null) {
+			request.header("X-Sunvibe-Visitor-Ip", visitorIpOrNull);
+		}
+		return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
 	}
 
 	private void assertRateLimitedWithinTen(String key, String visitorIp, boolean forwardedFor) throws Exception {
