@@ -114,20 +114,20 @@ class OpenApiDeclarationsTest {
 
 	/**
 	 * An answer that points to {@code Retry-After} declares the header, or a generated client does not know it (SV-490). The
-	 * public reads and reports of listings are not looked at here.
+	 * three operations of the public listing pages give it in their text alone; no other may.
 	 */
 	@Test
 	void retryAfter_namedInTheText_isADeclaredHeader() {
 		List<String> silent = new ArrayList<>();
 		List<String> declaring = new ArrayList<>();
-		contract.path("paths").properties().stream().filter(path -> !path.getKey().startsWith("/api/v1/public/listing"))
-				.forEach(path -> path.getValue().properties().forEach(operation -> operation.getValue().path("responses")
-						.properties().stream()
+		contract.path("paths").properties().forEach(path -> path.getValue().properties().forEach(operation ->
+				operation.getValue().path("responses").properties().stream()
 						.filter(answer -> answer.getValue().path("description").asString("").contains("Retry-After"))
 						.forEach(answer -> (answer.getValue().path("headers").has("Retry-After") ? declaring : silent)
 								.add(operation.getKey() + " " + path.getKey() + " " + answer.getKey()))));
 
-		assertThat(silent).isEmpty();
+		assertThat(silent).containsExactlyInAnyOrder("post /api/v1/public/listing-reports 429",
+				"get /api/v1/public/listings 429", "get /api/v1/public/listings/{code} 429");
 		assertThat(declaring).contains("post /api/v1/public/owner-intake-requests 429");
 	}
 

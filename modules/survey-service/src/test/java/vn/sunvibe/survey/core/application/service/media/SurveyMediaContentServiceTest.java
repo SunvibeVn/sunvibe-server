@@ -552,13 +552,27 @@ class SurveyMediaContentServiceTest {
     void commit_failsWithoutACertainRefusal_theClaimGivenBackProvesTheFileIsNobodys() {
         String id = created();
         SurveyMediaId photo = SurveyMediaId.of(id);
-        RuntimeException unknown = failTheCommitOf(photo);
+        RuntimeException unknown = failTheCommitOf(photo, () -> { });
 
         assertSame(unknown, assertThrows(RuntimeException.class, () -> upload(command(id), body(BYTES))));
 
         assertEquals(MediaStatus.AWAITING_CONTENT, h.media.stored(photo).orElseThrow().getStatus());
         assertTrue(h.store.objects.isEmpty(), "the attempt's object is deleted");
         assertEquals(1, h.journal.stream().filter("store:delete"::equals).count(), h.journal.toString());
+    }
+
+    /** SV-488: the release is not certain either, so the photo may be stored and its file stays for the sweep. */
+    @Test
+    void commit_andTheReleaseFailWithoutACertainRefusal_keepTheFile() {
+        String id = created();
+        SurveyMediaId photo = SurveyMediaId.of(id);
+        RuntimeException unknown = failTheCommitOf(photo, () -> {
+            throw new IllegalStateException("the answer to the release is lost");
+        });
+
+        assertSame(unknown, assertThrows(RuntimeException.class, () -> upload(command(id), body(BYTES))));
+
+        assertEquals(1, h.store.objects.size(), "nobody can say that the file is nobody's");
     }
 
     @Test
@@ -636,14 +650,18 @@ class SurveyMediaContentServiceTest {
 
     // ==================== helpers ====================
 
-    /** The database refuses the commit of the next upload after its last step: the claim is as it was, nothing is stored. */
-    private RuntimeException failTheCommitOf(SurveyMediaId photo) {
+    /**
+     * The database refuses the commit of the next upload after its last step: the claim is as it was, nothing is stored.
+     *
+     * @param afterEachLater asked at every later commit, the first of which is the one of the release
+     */
+    private RuntimeException failTheCommitOf(SurveyMediaId photo, Runnable afterEachLater) {
         RuntimeException unknown = new IllegalStateException("the commit failed");
         AtomicReference<SurveyMedia> claimed = new AtomicReference<>();
         h.spool.afterRead = () -> claimed.set(h.media.stored(photo).orElseThrow());
         h.transactions.afterCommit = () -> {
             if (h.media.stored(photo).orElseThrow().getStatus() == MediaStatus.PROCESSING) {
-                h.transactions.afterCommit = () -> { };
+                h.transactions.afterCommit = afterEachLater;
                 h.media.put(claimed.get());
                 throw unknown;
             }

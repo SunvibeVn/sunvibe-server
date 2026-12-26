@@ -209,8 +209,11 @@ public class MediaUploadSteps {
         return new ContentClaim(token, key, now, null);
     }
 
-    /** The claim's release, for {@link SurveyMediaCommandService#releaseContentClaim}. */
-    /** @return whether the photo had this claim */
+    /**
+     * The claim's release, for {@link SurveyMediaCommandService#releaseContentClaim}.
+     *
+     * @return whether the photo had this claim
+     */
     boolean releaseInTransaction(ContentTarget target, String token) {
         MediaSet set = sets.lockForUpdate(target.checklistId())
                 .orElseThrow(() -> new IllegalStateException("A photo's checklist has its media set."));

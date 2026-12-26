@@ -4,8 +4,9 @@ package vn.sunvibe.survey.core.application.shared.common;
 public record SurveyCommandSettings(int inProgress) {
 
     /**
-     * The most that any of the limits of one user may be set to (SV-488): half of the 20 connections of an instance
-     * ({@code spring.datasource.hikari.maximum-pool-size}), as a larger one would leave too few to the others.
+     * The most that this number, the checklist saves in progress or the photo starts in progress of one user may be set to
+     * (SV-488): half of the 20 connections of an instance ({@code spring.datasource.hikari.maximum-pool-size}). Each is
+     * checked on its own; that their sum leaves connections to the others is for the one who sets them.
      */
     public static final int MOST_IN_PROGRESS = 10;
 
