@@ -854,13 +854,17 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   The older code also has the landlord's online path that E05-S11 closed: it mails the landlord when an agreement is sent
   or activated, takes answers on the website, and has no `app.brokerage.owner-online-answers`. Before it starts:
   1. Set `BROKERAGE_OWNER_SENDING_ENABLED=false`, which stops the sending.
-  2. Close the landlord's path at the proxy, or a landlord can still answer a version that already waits: in the Caddyfile,
-     as the first line of the API host's block, `respond /api/v1/me/brokerage-agreements* 404`, then recreate the proxy.
-     `curl -o /dev/null -w '%{http_code}' https://<API host>/api/v1/me/brokerage-agreements` answers 404, not 401.
+  2. Close the landlord's path at the proxy, or a landlord can still answer a version that already waits: in the Caddyfile
+     (`docker/test-env/Caddyfile`, section 10), as the first line of the API host's block,
+     `respond /api/v1/me/brokerage-agreements* 404`; then recreate the proxy alone:
+     `sudo docker compose $F up -d --no-deps --force-recreate caddy`. Now, and again once the older API runs,
+     `curl -s -o /dev/null -w '%{http_code}' https://<API host>/api/v1/me/brokerage-agreements` answers 404, not 401.
+     Leave the line there as long as the older API runs: a restarted proxy reads the file again. `build-api-image.sh`
+     refuses a checkout with a changed file, so build the next image from a second, clean clone.
 
   Nothing stops the mail of an activation, so activate nothing until the slice is deployed again. The 7 days of a version
-  that waits run on meanwhile and staff cannot record its paper; when they are over, the Sale opens a new draft. After the
-  deploy take the line out of the Caddyfile, recreate the proxy and give `BROKERAGE_OWNER_SENDING_ENABLED` its former value:
+  that waits run on meanwhile and staff cannot record its paper; when they are over, the Sale opens a new draft. Once the
+  new API runs, take the line out of the Caddyfile, recreate the proxy the same way and give `BROKERAGE_OWNER_SENDING_ENABLED` its former value:
   while it is false no draft can be locked for signing. Then count the versions a landlord confirmed on the website all the
   same:
   `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM brokerage_agreement_versions WHERE
