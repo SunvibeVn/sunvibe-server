@@ -95,7 +95,7 @@ public class SecurityEventRecorder {
         DEFERRED.set(new ArrayList<>());
     }
 
-    /** The request's filter, after the request, when open-in-view has given its connection back. */
+    /** The request's filter, after the request, when its last transaction has given the connection back. */
     public void endRequest() {
         try {
             flushDeferred();
@@ -106,7 +106,7 @@ public class SecurityEventRecorder {
 
     /**
      * Writes the waiting refusal events, each throttled in its own short transaction (survey-media spec A-19). The photo
-     * content read, which runs without open-in-view, calls it as soon as its own transaction has ended.
+     * content read, which streams for a while after its transaction, calls it as soon as that transaction has ended.
      */
     public void flushDeferred() {
         List<SurveySecurityEvent> pending = DEFERRED.get();

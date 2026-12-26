@@ -30,10 +30,9 @@ Use `review-policy.md` for evidence/severity. The pagination/N+1/index rules abo
   explosion; use a projection, ID-page then fetch, or another verified strategy. To-one fetches are not all forbidden.
 - **Mandatory:** initialize needed lazy data/map results inside the intended persistence boundary. Do not read
   `open-in-view: false` in application.yml as "off": OpenInViewExceptMediaContentConfig keeps it on for every endpoint
-  except the path patterns it lists: the two survey photo content streams, the seven group saves of a survey checklist
-  (their body is checked before the transaction) and the endpoints of E05 to E07 (agreements and
-  their eligibility read, listings, the public listing paths). Scheduled jobs and workers never have it. So a lazy read that passes the API test
-  of one endpoint can fail in a job or on a listed path. A new endpoint of E05 to E07 must match a pattern of
+  except the path patterns it lists: every endpoint of survey-service (SurveyOpenInViewTest asks each one) and the
+  endpoints of E05 to E07 (agreements and their eligibility read, listings, the public listing paths). Scheduled jobs and workers never have it. So a lazy read that passes the API test
+  of one endpoint can fail in a job or on a listed path. A new endpoint of survey-service or of E05 to E07 must match a pattern of
   that list (add one if none does), with a test, in the change that adds it (ADR-012 decision 8); a path that matches
   none gets open-in-view. Under it the
   persistence context outlives each transaction, and a pooled connection stays bound until the request ends once acquired. Do

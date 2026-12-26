@@ -26,8 +26,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * Every group save of a checklist runs without open-in-view, so a connection is bound for its transaction only and not
- * while its body is checked; asked of the handler mapping of the running context. The annotations of
- * {@link SurveyOpenApiTest}, so no database is needed and its context is reused.
+ * while its body is checked; asked of the handler mapping of the running context. {@link SurveyOpenInViewTest} asks for
+ * the other operations of the survey. The annotations of {@link SurveyOpenApiTest}, so no database is needed and its
+ * context is reused.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
@@ -42,7 +43,7 @@ class SurveyChecklistOpenInViewTest {
 
 	/** Read from the controller, so a group added later is asked for as well. */
 	@Test
-	void handlerChain_everyGroupSave_noOpenInView_theReadKeepsIt() throws Exception {
+	void handlerChain_everyGroupSave_noOpenInView() throws Exception {
 		List<Method> saves = Arrays.stream(SurveyChecklistController.class.getDeclaredMethods())
 				.filter(method -> method.isAnnotationPresent(PutMapping.class)).toList();
 		assertEquals(7, saves.size(), saves.toString());
@@ -53,7 +54,6 @@ class SurveyChecklistOpenInViewTest {
 			assertEquals(save.getName(), assertInstanceOf(HandlerMethod.class, chain.getHandler()).getMethod().getName());
 			assertEquals(0, openInViewInterceptors(chain), path);
 		}
-		assertEquals(1, openInViewInterceptors(chain("GET", CHECKLIST)));
 	}
 
 	private HandlerExecutionChain chain(String method, String path) throws Exception {
