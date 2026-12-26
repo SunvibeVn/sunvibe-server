@@ -54,10 +54,11 @@ final class OutboxSql {
             """;
 
     /**
-     * Moves due rows of consumers this instance does not know to {@code DEAD} once they waited past the queue-age
-     * threshold (S5b-D7), at most 1,000 a run; the locking subquery in {@code ARRAY(...)} as in {@link #CLAIM_DUE}. An
-     * empty list of known names is valid: every such row is then unknown. Parameters: stale before, known names
-     * (varchar array), stale before, known names.
+     * Moves due rows of consumers this instance does not know to {@code DEAD} once they were due for 24 hours (S5b-D7;
+     * listing-detail E07-S4 spec E07S4-D6; the {@code OUTBOX_QUEUE_STALE} alert still comes after 5 minutes), at most
+     * 1,000 a run; the locking subquery in {@code ARRAY(...)} as in {@link #CLAIM_DUE}. An empty list of known names is
+     * valid: every such row is then unknown. Parameters: stale before, known names (varchar array), stale before, known
+     * names.
      */
     static final String DEAD_UNKNOWN_CONSUMERS = """
             UPDATE outbox_events SET status = 'DEAD', last_error_code = 'NO_CONSUMER', lease_token = NULL

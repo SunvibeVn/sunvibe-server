@@ -114,7 +114,7 @@ app:
       done-retention: 7d     # DONE rows kept this long
     status:
       interval: 5m           # how often the OUTBOX_STATUS line is logged
-      queue-age-alert: 5m    # OUTBOX_QUEUE_STALE past this; an unknown consumer's row goes DEAD past it
+      queue-age-alert: 5m    # OUTBOX_QUEUE_STALE past this; an unknown consumer's row goes DEAD after 24 hours
   command:
     # How long each wait of a command for a lock may last (SV-452, SV-461, SV-472), 100 ms to 30 s; then nothing is
     # stored, and the answer is 503 (429 for a checklist save). The commands of the leads, the territories, the public
