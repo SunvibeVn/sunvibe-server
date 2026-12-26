@@ -482,9 +482,11 @@ class ChecklistRequalificationApiPostgresTest extends MediaApiTestBase {
 		Result block = block(leader, ready.leadId());
 		Result lead = survey.api().get(leader, SurveyApiTestSupport.LEADS + "/" + ready.leadId());
 		Result history = survey.api().get(leader, SurveyApiTestSupport.LEADS + "/" + ready.leadId() + "/activities");
+		assertEquals(200, lead.status());
 		assertEquals(200, history.status());
 		assertTrue(history.rawBody().contains("REQUALIFICATION_MARKED"));
 		Result queue = survey.api().get(leader, SurveyApiTestSupport.LEADS);
+		assertEquals(200, queue.status());
 		for (String secret : List.of(SECRET_REASON, SECRET_SOURCE, SECRET_SCOPE)) {
 			assertEquals(0, jdbc.queryForObject("select count(*) from owner_lead_activities a where a.lead_id = ?"
 					+ " and a::text like ?", Integer.class, ready.leadId(), "%" + secret + "%"));

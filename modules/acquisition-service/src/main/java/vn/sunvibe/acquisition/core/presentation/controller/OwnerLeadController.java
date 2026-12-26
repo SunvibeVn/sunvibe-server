@@ -169,7 +169,7 @@ public class OwnerLeadController {
     /**
      * GET /api/v1/staff/owner-leads/{leadId}
      * <p>
-     * The full lead, and one access-log row for the caller (acquisition-owner-lead-queue BR-7).
+     * The lead without its History, and one access-log row for the caller (acquisition-owner-lead-queue BR-7).
      */
     @GetMapping("/{leadId}")
     @Operation(summary = "Open an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",

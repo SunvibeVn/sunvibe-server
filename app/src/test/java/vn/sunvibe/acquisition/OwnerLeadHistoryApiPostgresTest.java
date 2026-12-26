@@ -120,7 +120,7 @@ class OwnerLeadHistoryApiPostgresTest {
 	// ==================== the History in pages ====================
 
 	/**
-	 * HP-1, HP-3: every row once, newest first, equal to the detail's. Rows 49 to 52 share one time, so the page border
+	 * HP-1, HP-3: every row once, newest first, equal to the table's. Rows 49 to 52 share one time, so the page border
 	 * falls inside them; the ids of rows 100 and 101 are in the other order than their times.
 	 */
 	@Test
