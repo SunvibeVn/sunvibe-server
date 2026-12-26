@@ -497,6 +497,7 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 				Integer.class, accounts));
 	}
 
+	/** An unexpected failure answers its status as its code. */
 	@Test
 	void caseOwners_logFails_noNames() throws Exception {
 		Asked asked = askedByName("Row Fails");
@@ -505,11 +506,11 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 
 		whileLogFails(OWNERS_READ, () -> {
 			refused.add(read(manager, asked.caseId()));
-			return refused.add(assertDecisionRefused(500, "INTERNAL_ERROR", manager, asked.caseId(),
+			return refused.add(assertDecisionRefused(500, "500", manager, asked.caseId(),
 					decision(asked.caseId(), "SAME_ASSET", null, OTHER)));
 		});
 		ruledSame(asked.caseId(), OTHER);
-		whileLogFails(OWNERS_READ, () -> refused.add(assertAnswerRefused(500, "INTERNAL_ERROR", admin, asked.caseId(),
+		whileLogFails(OWNERS_READ, () -> refused.add(assertAnswerRefused(500, "500", admin, asked.caseId(),
 				ownerAnswer(asked.caseId(), proof, null, SAME))));
 
 		assertEquals(3, refused.size());

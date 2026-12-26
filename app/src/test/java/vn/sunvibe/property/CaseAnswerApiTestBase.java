@@ -105,13 +105,20 @@ abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
 		assertEquals(codeOf(propertyId), block.path("forcedPropertyCode").asString(), block.toString());
 	}
 
+	/** Every lead whose completed result is the home of this one: the set read names each of them on a unit. */
+	private String[] leadsOfTheHomeOf(String leadId) {
+		return jdbc.queryForList("select distinct lead_id from inventory_intakes where status = 'COMPLETED' and result_property_id in"
+				+ " (select result_property_id from inventory_intakes where lead_id = ? and status = 'COMPLETED')", String.class, leadId)
+				.toArray(String[]::new);
+	}
+
 	/** The result of this lead is usable and its units carry exactly these reasons, read alone and in the set read. */
 	void assertUnitReasons(String leadId, String reasons) throws Exception {
 		JsonNode read = blockOk(leader, leadId).path("readiness");
 		assertEquals("USABLE", read.path("state").asString(), read.toString());
 		assertEquals(1, read.path("units").size(), read.toString());
 		assertEquals(reasons, read.path("units").path(0).path("reasons").toString(), read.toString());
-		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(leadId);
+		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(leadsOfTheHomeOf(leadId));
 	}
 
 	void assertNotDisputed(String leadId) throws Exception {

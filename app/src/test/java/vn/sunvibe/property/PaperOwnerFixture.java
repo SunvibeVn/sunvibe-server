@@ -125,7 +125,7 @@ final class PaperOwnerFixture {
 		int written = jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_property_id, pair_key, scope_hash,"
 						+ " signal, status, outcome, decided_at, created_at) select ?, intake_id, ?, ?, scope_hash, 'ADDRESS', 'DECIDED',"
 						+ " 'SAME_ASSET', ?, ? from inventory_owner_proofs where intake_id = ? and withdrawn_at is null and voided_at is null",
-				id, propertyId, "P:" + propertyId, now, now, intakeId);
+				id, propertyId, "P:" + propertyId + ":" + intakeId, now, now, intakeId);
 		if (written != 1) {
 			throw new IllegalStateException("The intake has no evidence in force.");
 		}
