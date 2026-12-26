@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.sql.Timestamp;
@@ -91,6 +92,8 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 
 	/** The block of an account's intake with a decided case that names an account's home. */
 	private static final long BLOCK_WITH_DECIDED_CASE = 43;
+	/** The same once the account's proof is over; counted before anybody could answer. */
+	private static final long BLOCK_WITHOUT_PROOF = 38;
 
 	private static final String[] CODES = {"P101", "P102", "P103", "P104", "P105"};
 
@@ -428,6 +431,21 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		assertEquals("OWNER_CONFIRMED", answer.get().status());
 		assertEquals("DECIDED", answer.get().caseState());
 		assertEquals(BLOCK_WITH_DECIDED_CASE, statements);
+	}
+
+	/** What an account confirmed is over: nobody looks for an answer that could have ended it. */
+	@Test
+	void block_accountRow_sameStatements() throws Exception {
+		AccountHomeWithCase home = accountHomeWithCase();
+		jdbc.update("update inventory_owner_proofs set voided_at = ? where lead_id = ? and voided_at is null",
+				Timestamp.from(Instant.now()), home.rivalLeadId());
+		IntakeActor actor = new IntakeActor(new IntakeViewer(sale.userId(), false), true, false, false);
+		AtomicReference<IntakeBlockView> answer = new AtomicReference<>();
+
+		long statements = counted(() -> blocks.block(home.rivalLeadId(), actor), answer);
+
+		assertNull(answer.get().paperOwner());
+		assertEquals(BLOCK_WITHOUT_PROOF, statements);
 	}
 
 	@Test

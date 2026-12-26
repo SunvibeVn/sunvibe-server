@@ -174,7 +174,7 @@ final class PaperOwnerFixture {
 				winnerIdOrNull, checkerId, Timestamp.from(Instant.now()), caseId);
 	}
 
-	/** What a manager said just now about the owner whom this evidence names and the owner of the other side, as the command stores it. */
+	/** What a manager said just now about the owner of this evidence and that of the other side, as the command stores it. */
 	void answered(String caseId, String proofId, OwnerRef other, String answer) {
 		String otherParty = other.isParty() ? other.id() : null;
 		jdbc.update("insert into inventory_case_owner_answers (id, case_id, waiting_proof_id, waiting_user_id, waiting_party_id,"
