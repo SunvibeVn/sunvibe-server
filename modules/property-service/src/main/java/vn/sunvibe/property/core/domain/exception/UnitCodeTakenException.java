@@ -6,7 +6,7 @@ package vn.sunvibe.property.core.domain.exception;
  */
 public class UnitCodeTakenException extends RuntimeException {
 
-    public UnitCodeTakenException(Throwable cause) {
-        super("The unit code is already taken in this property.", cause);
+    public UnitCodeTakenException() {
+        super("The unit code is already taken in this property.");
     }
 }
