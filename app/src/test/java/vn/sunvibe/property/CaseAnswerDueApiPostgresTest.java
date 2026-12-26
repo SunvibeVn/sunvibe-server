@@ -122,6 +122,11 @@ class CaseAnswerDueApiPostgresTest extends CaseAnswerApiTestBase {
 		String unknownCase = caseOn(ofRecord("Unknown"), unknown);
 		jdbc.update("delete from property_ownerships where property_id = ? and relation_type = 'OWNER'", unknown.propertyId());
 		all.notDue("a home whose owner nobody knows", unknownCase);
+		Home twice = home("Due Two Rows Home");
+		jdbc.update("insert into property_ownerships (id, property_id, party_id, relation_type, verification_state, valid_from,"
+				+ " created_at) select ?, property_id, party_id, relation_type, verification_state, valid_from - 1, created_at"
+				+ " from property_ownerships where property_id = ? and relation_type = 'OWNER'", ids.generateId(), twice.propertyId());
+		all.notDue("a home that names its record in two rows, so nobody knows its owner", caseOn(ofRecord("Two Rows"), twice));
 	}
 
 	/** What became of the evidence before and after the decision, without any answer. */
@@ -174,6 +179,15 @@ class CaseAnswerDueApiPostgresTest extends CaseAnswerApiTestBase {
 		paper.answered(repeatCase, proofInForce(repeat.leadId()), home.owner(), SAME);
 		acceptedNow(repeat.leadId(), partyOf(repeat.leadId()));
 		all.due("the same person, and new evidence of them is in force", repeatCase);
+		Passed moved = fixture.parts(leader, sale, "WHOLE_BUILDING", unique("Due Other Rooms"), "P101", "P102");
+		String mover = paper.record(recordPhone());
+		selected(moved.leadId(), moved.spaceIds().subList(0, 1));
+		String movedProof = paper.accepted(intakeId(moved.leadId()), mover, Instant.now().minusSeconds(7200));
+		String movedCase = caseOn(moved, home);
+		paper.answered(movedCase, movedProof, home.owner(), SAME);
+		selected(moved.leadId(), moved.spaceIds().subList(1, 2));
+		acceptedNow(moved.leadId(), mover);
+		all.notDue("the same person, and new evidence of them for other rooms", movedCase);
 		Passed corrected = ofRecord("Corrected");
 		String correctedCase = caseOn(corrected, home);
 		paper.answered(correctedCase, proofInForce(corrected.leadId()), home.owner(), SAME);
