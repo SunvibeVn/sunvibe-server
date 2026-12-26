@@ -1732,7 +1732,9 @@ beside the lines `org.hibernate.orm.jdbc.error` writes about the statement:
 `A photo claim release was refused` after a photo upload means that the photo takes its file again only after the next sweep
 that finds it older than 15 minutes. `A listing photo claim release was refused` after the upload of a listing photo means
 that the photo takes its file again 15 minutes after that upload began. `A landlord log row was refused` follows a refusal
-that went out as usual; only its row in `inventory_access_logs` is missing.
+that went out as usual; only its row in `inventory_access_logs` is missing. `A password check was refused` belongs to a
+confirmation or withdrawal of an owner: another transaction held the row of that account. The answer does not say whether
+the password was right, and no wrong one is counted.
 An urgent take-down of a listing waits for the whole of `app.command.bound` and is refused only when others hold that
 listing for longer: send it again, and when it keeps coming back look for the transaction as below.
 A single line means that two people changed the same lead or listing at once. Many lines, or lines for many minutes, mean that a

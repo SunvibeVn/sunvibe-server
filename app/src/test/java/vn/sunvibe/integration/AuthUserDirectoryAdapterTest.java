@@ -16,7 +16,7 @@ import vn.sunvibe.auth.core.application.usecase.role.OwnerAccountUseCase;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerLookup;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerNoticeKind;
 import vn.sunvibe.auth.core.application.usecase.role.OwnerStanding;
-import vn.sunvibe.auth.core.application.usecase.user.PasswordReauthenticationUseCase;
+import vn.sunvibe.auth.core.application.usecase.user.CommandPasswordCheckUseCase;
 import vn.sunvibe.auth.core.application.usecase.user.ReauthenticationResult;
 import vn.sunvibe.property.core.application.shared.external.user.OwnerAccountFacts;
 import vn.sunvibe.property.core.application.shared.external.user.OwnerNotice;
@@ -71,9 +71,9 @@ class AuthUserDirectoryAdapterTest {
 		public void notifyOwner(String userId, OwnerNoticeKind kind) {
 			calls.add("notify:" + userId + " " + kind);
 		}
-	}, new PasswordReauthenticationUseCase() {
+	}, new CommandPasswordCheckUseCase() {
 		@Override
-		public ReauthenticationResult check(String userId, String password) {
+		public ReauthenticationResult checkForCommand(String userId, String password) {
 			calls.add("password:" + userId);
 			return reauthentication;
 		}
