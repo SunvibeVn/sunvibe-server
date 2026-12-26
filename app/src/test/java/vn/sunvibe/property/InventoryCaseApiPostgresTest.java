@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +14,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -812,5 +814,190 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 			assertRefused(400, "VALIDATION_FAILED", answer);
 			assertEquals("basis", answer.body().path("errors").path(0).path("field").asString());
 		}
+	}
+
+	// ==================== pins: the cases of two accounts (property-create paper-owner spec 7.3, 13.3) ====================
+
+	/** What property-create paper-owner adds to these answers. The pins hold everything else, so they stand before and after it. */
+	private static final Set<String> ADDED = Set.of("waitingIntakeId", "ownerSides", "ownerAnswers", "ownerAnswerDue");
+
+	/** An answer without the added fields, each id, code, address and time of this run replaced by its kind. */
+	private JsonNode pinned(JsonNode answer, Map<String, String> kinds) {
+		ObjectNode view = (ObjectNode) answer.deepCopy();
+		ADDED.forEach(view::remove);
+		String text = view.toString();
+		for (Map.Entry<String, String> kind : kinds.entrySet()) {
+			text = text.replace("\"" + kind.getKey() + "\"", "\"" + kind.getValue() + "\"");
+		}
+		return api.json().readTree(text.replaceAll("\"(decidedAt|createdAt)\":\"[^\"]+\"", "\"$1\":\"TIME\""));
+	}
+
+	private static final String FIRST_SIDE = """
+			"intake": {"intakeId": "FIRST_INTAKE", "leadCode": "FIRST_LEAD", "wardName": "Hải Châu",
+			  "parts": [{"code": "A1", "location": "Floor 1"}]}""";
+	/** The home of another account, as the manager compares it. */
+	private static final String HOME = """
+			"candidate": {"kind": "PROPERTY", "intakeId": null, "code": "HOME",
+			  "boundary": {"assetType": "HOUSE", "layout": null, "wardName": "Hải Châu", "addressText": "ADDRESS"},
+			  "units": [{"code": "U1", "location": null}], "ownerMatches": false}""";
+	/** The intake of another account. */
+	private static final String SECOND_SIDE = """
+			"candidate": {"kind": "INTAKE", "intakeId": "SECOND_INTAKE", "code": "SECOND_LEAD",
+			  "boundary": {"assetType": "HOUSE", "layout": "WHOLE", "wardName": "Hải Châu", "addressText": "ADDRESS"},
+			  "units": [{"code": "A1", "location": "Floor 1"}], "ownerMatches": false}""";
+
+	private JsonNode view(String signal, String candidate, String outcomeOrNull) {
+		String decision = outcomeOrNull == null
+				? "\"status\": \"OPEN\", \"outcome\": null, \"basis\": null, \"decidedAt\": null, \"version\": 0"
+				: "\"status\": \"DECIDED\", \"outcome\": \"" + outcomeOrNull
+						+ "\", \"basis\": \"Checked both files\", \"decidedAt\": \"TIME\", \"version\": 1";
+		return api.json().readTree("{\"caseId\": \"CASE\", \"signal\": \"" + signal + "\", " + decision + ", " + FIRST_SIDE + ", "
+				+ candidate + "}");
+	}
+
+	private JsonNode item(String caseKind, String leadKind) {
+		return api.json().readTree("{\"caseId\": \"" + caseKind + "\", \"leadCode\": \"" + leadKind
+				+ "\", \"wardName\": \"Hải Châu\", \"createdAt\": \"TIME\"}");
+	}
+
+	private String leadCodeOf(String leadId) {
+		return jdbc.queryForObject("select request_code from owner_leads where id = ?", String.class, leadId);
+	}
+
+	private Map<String, String> kindsOf(Ready ready, String caseId) {
+		Map<String, String> kinds = new LinkedHashMap<>();
+		kinds.put(caseId, "CASE");
+		kinds.put(intakeOf(ready.leadId()), "FIRST_INTAKE");
+		kinds.put(leadCodeOf(ready.leadId()), "FIRST_LEAD");
+		kinds.put(ready.address(), "ADDRESS");
+		return kinds;
+	}
+
+	private Map<String, String> kindsOf(Pair pair) {
+		Map<String, String> kinds = kindsOf(pair.first(), pair.caseId());
+		kinds.put(intakeOf(pair.second().leadId()), "SECOND_INTAKE");
+		kinds.put(leadCodeOf(pair.second().leadId()), "SECOND_LEAD");
+		return kinds;
+	}
+
+	/** One intake against the home of another account, the case open. */
+	private record OnHome(Ready ready, String propertyId, String caseId) {
+	}
+
+	private OnHome onHome(String text) throws Exception {
+		Ready ready = ready(unique(text));
+		String propertyId = seeded(ready.address(), owner().userId());
+		assertEquals("CASE_OPEN", createTarget(ready.leadId(), null).body().path("status").asString());
+		return new OnHome(ready, propertyId, caseOf(ready.leadId()));
+	}
+
+	private Map<String, String> kindsOf(OnHome home) {
+		Map<String, String> kinds = kindsOf(home.ready(), home.caseId());
+		kinds.put(jdbc.queryForObject("select property_code from properties where id = ?", String.class, home.propertyId()), "HOME");
+		return kinds;
+	}
+
+	private Map<String, Object> caseRow(String caseId) {
+		return new LinkedHashMap<>(jdbc.queryForMap("select * from inventory_duplicate_cases where id = ?", caseId));
+	}
+
+	/** Decides through the API and holds everything the decision leaves: the answer, the case row and the rows beside it. */
+	private void assertDecision(String caseId, Map<String, String> kinds, String outcome, String proceedingOrNull,
+			JsonNode view) throws Exception {
+		Map<String, Object> row = caseRow(caseId);
+
+		Result answer = decide(manager, caseId, outcome, proceedingOrNull, "Checked both files");
+
+		assertEquals(200, answer.status(), answer.rawBody());
+		assertEquals(view, pinned(answer.body(), kinds));
+		Map<String, Object> decided = caseRow(caseId);
+		assertTrue(decided.get("decided_at") instanceof java.sql.Timestamp, decided.toString());
+		row.put("status", "DECIDED");
+		row.put("outcome", outcome);
+		row.put("proceeding_intake_id", proceedingOrNull);
+		row.put("basis", "Checked both files");
+		row.put("decided_by_user_id", manager.userId());
+		row.put("decided_at", decided.get("decided_at"));
+		row.put("version", 1L);
+		assertEquals(row, decided);
+		assertEquals(List.of(), jdbc.queryForList("select action from inventory_access_logs where case_id = ?", String.class, caseId));
+		assertEquals(0, count("select count(*) from inventory_case_owner_answers where case_id = ?", caseId));
+	}
+
+	@Test
+	void decision_twoAccounts_sameAnswerAndRows() throws Exception {
+		OnHome other = onHome("Pin Home Other");
+		assertDecision(other.caseId(), kindsOf(other), "DIFFERENT_ASSET", null, view("ADDRESS", HOME, "DIFFERENT_ASSET"));
+		assertEquals("OWNER_CONFIRMED", status(other.ready().leadId()));
+
+		OnHome same = onHome("Pin Home Same");
+		assertDecision(same.caseId(), kindsOf(same), "SAME_ASSET", null, view("ADDRESS", HOME, "SAME_ASSET"));
+		assertEquals("CASE_OPEN", status(same.ready().leadId()));
+		assertEquals("WAITING", caseState(same.ready().leadId()));
+
+		Pair apart = competing("Pin Pair Other");
+		assertDecision(apart.caseId(), kindsOf(apart), "DIFFERENT_ASSET", null, view("INTAKE", SECOND_SIDE, "DIFFERENT_ASSET"));
+		assertEquals("OWNER_CONFIRMED", status(apart.first().leadId()));
+
+		Pair one = competing("Pin Pair Same");
+		assertDecision(one.caseId(), kindsOf(one), "SAME_ASSET", intakeOf(one.first().leadId()), view("INTAKE", SECOND_SIDE, "SAME_ASSET"));
+		assertEquals("OWNER_CONFIRMED", status(one.first().leadId()));
+		assertEquals("WAITING", caseState(one.second().leadId()));
+	}
+
+	@Test
+	void read_twoAccounts_sameView() throws Exception {
+		OnHome home = onHome("Pin Read Home");
+		Pair pair = competing("Pin Read Pair");
+
+		assertEquals(view("ADDRESS", HOME, null), pinned(api.get(manager, CASES + "/" + home.caseId()).body(), kindsOf(home)));
+		assertEquals(view("INTAKE", SECOND_SIDE, null), pinned(api.get(manager, CASES + "/" + pair.caseId()).body(), kindsOf(pair)));
+		decided(home.caseId(), "SAME_ASSET", null);
+		assertEquals(view("ADDRESS", HOME, "SAME_ASSET"), pinned(api.get(manager, CASES + "/" + home.caseId()).body(), kindsOf(home)));
+
+		assertEquals(List.of("CASE_READ", "CASE_READ"),
+				jdbc.queryForList("select action from inventory_access_logs where case_id = ?", String.class, home.caseId()));
+		assertEquals(List.of("CASE_READ"),
+				jdbc.queryForList("select action from inventory_access_logs where case_id = ?", String.class, pair.caseId()));
+	}
+
+	/** The items of these cases, in the order the list gives them over all its pages. */
+	private List<JsonNode> itemsOf(String query, Map<String, String> kinds) throws Exception {
+		List<JsonNode> items = new ArrayList<>();
+		for (int page = 0; ; page++) {
+			Result answer = api.get(manager, CASES + query + "size=50&page=" + page);
+			assertEquals(200, answer.status(), answer.rawBody());
+			if (answer.body().path("items").isEmpty()) {
+				return items;
+			}
+			for (JsonNode item : answer.body().path("items")) {
+				if (kinds.containsKey(item.path("caseId").asString())) {
+					items.add(pinned(item, kinds));
+				}
+			}
+		}
+	}
+
+	@Test
+	void list_openAndDecided_sameItems() throws Exception {
+		Pair firstOpen = competing("Pin List One");
+		Pair firstDone = competing("Pin List Two");
+		OnHome secondOpen = onHome("Pin List Three");
+		OnHome secondDone = onHome("Pin List Four");
+		decided(secondDone.caseId(), "DIFFERENT_ASSET", null);
+		decided(firstDone.caseId(), "SAME_ASSET", intakeOf(firstDone.second().leadId()));
+		Map<String, String> kinds = new LinkedHashMap<>();
+		kinds.put(firstOpen.caseId(), "OPEN_1");
+		kinds.put(leadCodeOf(firstOpen.first().leadId()), "LEAD_1");
+		kinds.put(firstDone.caseId(), "DONE_1");
+		kinds.put(leadCodeOf(firstDone.first().leadId()), "LEAD_2");
+		kinds.put(secondOpen.caseId(), "OPEN_2");
+		kinds.put(leadCodeOf(secondOpen.ready().leadId()), "LEAD_3");
+		kinds.put(secondDone.caseId(), "DONE_2");
+		kinds.put(leadCodeOf(secondDone.ready().leadId()), "LEAD_4");
+
+		assertEquals(List.of(item("OPEN_1", "LEAD_1"), item("OPEN_2", "LEAD_3")), itemsOf("?", kinds));
+		assertEquals(itemsOf("?", kinds), itemsOf("?status=OPEN&", kinds));
+		assertEquals(List.of(item("DONE_1", "LEAD_2"), item("DONE_2", "LEAD_4")), itemsOf("?status=DECIDED&", kinds));
 	}
 }
