@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.infrastructure.persistence.mapper.manual;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSourceRef;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
@@ -13,7 +14,10 @@ import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
 import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerType;
 import vn.sunvibe.property.core.domain.model.party.CheckNumber;
+import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.CaseOwnerAnswerEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.DuplicateCaseEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.IntakeSuspensionEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.IntakeUnitMappingEntity;
@@ -215,6 +219,39 @@ public class IntakeEntityMapper {
                 .version(domain.getVersion())
                 .createdAt(domain.getCreatedAt())
                 .build();
+    }
+
+    public CaseOwnerAnswer toDomain(CaseOwnerAnswerEntity entity) {
+        return new CaseOwnerAnswer(entity.getId(), entity.getCaseId(), entity.getWaitingProofId(),
+                owner(entity.getWaitingUserId(), entity.getWaitingPartyId()),
+                owner(entity.getOtherUserId(), entity.getOtherPartyId()), entity.getAnswer(), entity.getTargetPartyId(),
+                entity.getBasis(), entity.getAnsweredByUserId(), entity.getAnsweredAt());
+    }
+
+    public CaseOwnerAnswerEntity toEntity(CaseOwnerAnswer domain) {
+        return CaseOwnerAnswerEntity.builder()
+                .id(domain.id())
+                .caseId(domain.caseId())
+                .waitingProofId(domain.waitingProofId())
+                .waitingUserId(idOf(domain.waitingOwner(), OwnerType.USER))
+                .waitingPartyId(idOf(domain.waitingOwner(), OwnerType.PARTY))
+                .otherUserId(idOf(domain.otherOwner(), OwnerType.USER))
+                .otherPartyId(idOf(domain.otherOwner(), OwnerType.PARTY))
+                .answer(domain.answer())
+                .targetPartyId(domain.targetPartyIdOrNull())
+                .basis(domain.basis())
+                .answeredByUserId(domain.answeredByUserId())
+                .answeredAt(domain.answeredAt())
+                .build();
+    }
+
+    /** The table holds exactly one of the two ids. */
+    private static OwnerRef owner(String userIdOrNull, String partyIdOrNull) {
+        return userIdOrNull == null ? OwnerRef.party(partyIdOrNull) : OwnerRef.user(userIdOrNull);
+    }
+
+    private static String idOf(OwnerRef owner, OwnerType type) {
+        return owner.type() == type ? owner.id() : null;
     }
 
     public IntakeSuspension toDomain(IntakeSuspensionEntity entity) {

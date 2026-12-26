@@ -81,6 +81,11 @@ public final class DuplicateCase {
         version++;
     }
 
+    /** An answer about its two owners was stored beside it: whoever read the case before has to read it again. */
+    public void answered() {
+        version++;
+    }
+
     public boolean onProperty() {
         return candidatePropertyId != null;
     }
