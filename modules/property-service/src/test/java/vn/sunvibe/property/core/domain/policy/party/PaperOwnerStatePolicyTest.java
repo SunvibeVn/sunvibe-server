@@ -74,4 +74,23 @@ class PaperOwnerStatePolicyTest {
         assertState(PaperOwnerState.CHECKED, accepted, false, false, false, true);
         assertState(PaperOwnerState.CHECKED, accepted, false, false, true, true);
     }
+
+    private static void assertAfterAnAnswer(PaperOwnerState expected, OwnerProof proofOrNull) {
+        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, false, false, true, false, true)));
+    }
+
+    /** A manager's answer ended the evidence: whoever ended it another way, or refused or cancelled it, comes first. */
+    @Test
+    void caseAnswered_betweenWithdrawnAndNone() {
+        assertAfterAnAnswer(PaperOwnerState.CASE_ANSWERED, proof(REQUIRED, null, NOW, null));
+        assertAfterAnAnswer(PaperOwnerState.CASE_ANSWERED, proof(DONE, null, NOW, null));
+
+        assertAfterAnAnswer(PaperOwnerState.NONE, null);
+        assertAfterAnAnswer(PaperOwnerState.REFUSED, proof(REFUSED, null, NOW, null));
+        assertAfterAnAnswer(PaperOwnerState.WITHDRAWN, proof(REQUIRED, NOW, NOW, null));
+        assertAfterAnAnswer(PaperOwnerState.WITHDRAWN, proof(DONE, NOW, null, null));
+        assertAfterAnAnswer(PaperOwnerState.NONE, proof(DONE, null, NOW, NOW));
+        assertAfterAnAnswer(PaperOwnerState.CHECK_REQUIRED, proof(REQUIRED, null, null, null));
+        assertAfterAnAnswer(PaperOwnerState.CHECKED, proof(DONE, null, null, null));
+    }
 }
