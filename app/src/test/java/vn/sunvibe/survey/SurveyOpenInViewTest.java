@@ -73,7 +73,7 @@ class SurveyOpenInViewTest {
 				}
 			}
 		}
-		assertTrue(asked.size() >= 33, asked.toString());
+		assertTrue(asked.size() >= 34, asked.toString());
 		assertEquals(Set.of(), keepIt);
 	}
 

@@ -117,8 +117,8 @@ public class SurveyChecklistRequalificationCommandService implements SurveyCheck
     }
 
     private Marked markInTransaction(SurveyViewer viewer, RequalifyCommand command, MarkBody body) {
-        // submission plan PD-8: the lead's lock, then the checklist's first load under its own, so the row read here is
-        // the one a concurrent mark, decision or hold left
+        // survey-checklist submission plan PD-8: the lead's lock, then the checklist's first load under its own, so the
+        // row read here is the one a concurrent mark, decision or hold left
         ReadContext locked = loader.lockForDecision(viewer, command.checklistId());
         SurveyChecklist checklist = locked.checklist();
         LeadFacts lead = locked.lead();

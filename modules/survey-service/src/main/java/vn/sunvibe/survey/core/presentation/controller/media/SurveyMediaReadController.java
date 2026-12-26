@@ -61,7 +61,10 @@ public class SurveyMediaReadController {
     private final SurveyMediaReadUseCase readUseCase;
     private final SurveyViewerResolver viewerResolver;
     private final MediaClock clock;
-    /** Ends stalled and late streams; owned here and never a bean, so Boot's default scheduler stays (plan PD-4). */
+    /**
+     * Ends stalled and late streams; owned here and never a bean, so Boot's default scheduler stays (survey-media plan
+     * PD-4).
+     */
     private final ScheduledExecutorService watchdogs = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "media-read-watchdog");
         thread.setDaemon(true);

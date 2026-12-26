@@ -2,7 +2,9 @@ package vn.sunvibe.survey.core.domain.policy.checklist;
 
 /** Why the viewer cannot decide a revision now, in the order of the command (survey-checklist submission spec 4.2, 5.5). */
 public enum ReviewReason {
-    /** Not a SALE_LEADER, SALES_MANAGER or ADMIN, or the account cannot sign in (plan PD-6). */
+    /**
+     * Not a SALE_LEADER, SALES_MANAGER or ADMIN, or the account cannot sign in (survey-checklist submission plan PD-6).
+     */
     NOT_REVIEWER_ROLE,
     /** The revision is not waiting for a decision. */
     NOT_SUBMITTED,

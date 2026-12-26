@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * The groups of the long-term checklist template, in template order (survey-checklist BR-11, spec 4.6). Each stored
- * group is saved on its own; EVIDENCE has no content until survey photos exist (survey-checklist spec C-1).
+ * group is saved on its own; EVIDENCE has no content of its own (survey-checklist spec C-1).
  */
 public enum ChecklistGroup {
     /** G1: address, type, fit, rental scope and the observed spaces. */
