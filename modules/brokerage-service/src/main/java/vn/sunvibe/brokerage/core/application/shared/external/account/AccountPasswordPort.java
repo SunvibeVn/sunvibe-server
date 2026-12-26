@@ -10,6 +10,9 @@ public interface AccountPasswordPort {
     /**
      * Runs auth's own short transaction: call it outside any transaction of the caller, so a refused command keeps the
      * count and no row stays locked while the hash is computed. Never throws for a wrong password.
+     *
+     * @throws vn.sunvibe.shared.transaction.ChangeInProgressException when another transaction held the account for too
+     *         long; it says nothing of the password and counts nothing
      */
     PasswordCheck check(String userId, String password);
 }

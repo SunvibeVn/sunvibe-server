@@ -38,6 +38,9 @@ public interface UserDirectoryPort {
     /**
      * Asks a signed-in owner for the password again (property-create intake spec 4.6 step 4). It commits its own counter, so it runs before
      * any transaction of the caller and holds no row lock through bcrypt.
+     *
+     * @throws vn.sunvibe.shared.transaction.ChangeInProgressException when another transaction held the account for too
+     *         long; it says nothing of the password and counts nothing
      */
     PasswordCheck checkPassword(String userId, String password);
 }
