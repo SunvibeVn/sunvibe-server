@@ -1749,5 +1749,6 @@ not their sum and not the size of the pool: keep the sum as above when one of th
 `A survey command was refused: its user has 6 in progress, the most allowed (correlationId=...)` in the log is such a limit;
 the same for `A photo upload start` and `A checklist save`, and for the saves of a minute
 `A checklist save was refused: its user has none left of 60 a minute (correlationId=...)`. It does not name the person. A few
-lines are a page that sends much at once; lines for many minutes mean that one or more clients do not stop. Every refusal
+lines are a page that sends much at once; lines for many minutes mean that one or more clients do not stop. A refused
+upload body leaves no line; every refusal by one of the three settings, or by the saves of a minute,
 writes a line to the log.
