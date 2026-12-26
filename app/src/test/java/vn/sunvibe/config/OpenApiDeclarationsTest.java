@@ -15,6 +15,8 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -28,6 +30,7 @@ import org.springframework.test.context.ActiveProfiles;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * What the contract declares once for every operation (SV-249), read from {@code /v3/api-docs} on the H2 test profile
@@ -114,21 +117,64 @@ class OpenApiDeclarationsTest {
 
 	/**
 	 * An answer that points to {@code Retry-After} declares the header, or a generated client does not know it (SV-490). The
-	 * three operations of the public listing pages give it in their text alone; no other may.
+	 * operations of the public listing pages, {@code /api/v1/public/listings} and below and
+	 * {@code /api/v1/public/listing-reports}, may give it in their text alone; no other operation may.
 	 */
 	@Test
 	void retryAfter_namedInTheText_isADeclaredHeader() {
-		List<String> silent = new ArrayList<>();
-		List<String> declaring = new ArrayList<>();
-		contract.path("paths").properties().forEach(path -> path.getValue().properties().forEach(operation ->
-				operation.getValue().path("responses").properties().stream()
-						.filter(answer -> answer.getValue().path("description").asString("").contains("Retry-After"))
-						.forEach(answer -> (answer.getValue().path("headers").has("Retry-After") ? declaring : silent)
-								.add(operation.getKey() + " " + path.getKey() + " " + answer.getKey()))));
+		JsonNode ownerForm = contract.path("paths").path("/api/v1/public/owner-intake-requests").path("post")
+				.path("responses").path("429");
 
-		assertThat(silent).containsExactlyInAnyOrder("post /api/v1/public/listing-reports 429",
-				"get /api/v1/public/listings 429", "get /api/v1/public/listings/{code} 429");
-		assertThat(declaring).contains("post /api/v1/public/owner-intake-requests 429");
+		assertThat(retryAfterInTheTextAlone(contract)).isEmpty();
+		// The scan reads the text where this answer has it; without that it would find nothing anywhere
+		assertThat(ownerForm.path("description").asString("")).contains("Retry-After");
+		assertThat(ownerForm.path("headers").has("Retry-After")).isTrue();
+	}
+
+	/** Another listing page operation that names {@code Retry-After} only in its text is of the group too. */
+	@Test
+	void retryAfter_inTheTextAlone_ofAnotherListingPageOperation_isAllowed() {
+		JsonNode more = withAnswerNamingRetryAfter(contract, "/api/v1/public/listings/sitemap-entries", "get");
+
+		assertThat(retryAfterInTheTextAlone(more)).isEmpty();
+	}
+
+	/** The group is the paths of the listing pages, not every path that begins with the same letters. */
+	@ParameterizedTest
+	@ValueSource(strings = { "/api/v1/public/owner-intake-requests", "/api/v1/public/listings-archive",
+			"/api/v1/public/listing-reports/x", "/api/v1/staff/listings" })
+	void retryAfter_inTheTextAlone_outsideTheListingPages_isFound(String path) {
+		JsonNode more = withAnswerNamingRetryAfter(contract, path, "put");
+
+		assertThat(retryAfterInTheTextAlone(more)).contains("put " + path + " 429");
+	}
+
+	/** Each answer that names {@code Retry-After} in its text and declares no such header, outside the listing pages. */
+	private static List<String> retryAfterInTheTextAlone(JsonNode contract) {
+		List<String> silent = new ArrayList<>();
+		contract.path("paths").properties().stream().filter(path -> !isPublicListingPath(path.getKey()))
+				.forEach(path -> path.getValue().properties().forEach(operation ->
+						operation.getValue().path("responses").properties().stream()
+								.filter(answer -> answer.getValue().path("description").asString("").contains("Retry-After"))
+								.filter(answer -> !answer.getValue().path("headers").has("Retry-After"))
+								.forEach(answer -> silent.add(operation.getKey() + " " + path.getKey() + " "
+										+ answer.getKey()))));
+		return silent;
+	}
+
+	private static boolean isPublicListingPath(String path) {
+		return path.equals("/api/v1/public/listings") || path.startsWith("/api/v1/public/listings/")
+				|| path.equals("/api/v1/public/listing-reports");
+	}
+
+	/** A copy of the contract with one more operation whose 429 names the header in its text alone. */
+	private static JsonNode withAnswerNamingRetryAfter(JsonNode contract, String path, String verb) {
+		ObjectNode copy = ((ObjectNode) contract).deepCopy();
+		ObjectNode paths = (ObjectNode) copy.get("paths");
+		ObjectNode operations = paths.has(path) ? (ObjectNode) paths.get(path) : paths.putObject(path);
+		operations.putObject(verb).putObject("responses").putObject("429")
+				.put("description", "RATE_LIMITED: too many requests; the Retry-After header gives the seconds to wait");
+		return copy;
 	}
 
 	/**
