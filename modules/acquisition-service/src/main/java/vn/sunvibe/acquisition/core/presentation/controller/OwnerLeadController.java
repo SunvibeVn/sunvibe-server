@@ -173,8 +173,8 @@ public class OwnerLeadController {
      */
     @GetMapping("/{leadId}")
     @Operation(summary = "Open an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
-            description = "Contact data, consent, possible duplicates and history. Every call is recorded in the "
-                    + "access log. A lead the caller may not see answers 404 like a lead that does not exist.")
+            description = "Contact data, consent and possible duplicates; the history is read in pages with "
+                    + "getOwnerLeadHistory. Every call is recorded in the access log. A lead the caller may not see answers 404 like a lead that does not exist.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The lead",
                     content = @Content(schema = @Schema(implementation = OwnerLeadDetailResponse.class))),
