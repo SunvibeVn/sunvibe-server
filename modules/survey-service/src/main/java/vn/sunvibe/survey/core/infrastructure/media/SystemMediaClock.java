@@ -7,7 +7,7 @@ import vn.sunvibe.survey.core.application.shared.media.MediaClock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
-/** The media clock on {@link AppClock}, truncated to microseconds (plan Global Constraints). */
+/** The media clock on {@link AppClock}, truncated to microseconds (survey-media plan, Global Constraints). */
 @Component
 public class SystemMediaClock implements MediaClock {
 
