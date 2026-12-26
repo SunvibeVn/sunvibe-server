@@ -301,7 +301,7 @@ class OwnerIntakeRequestValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "-5", "1000000000000000", "1500.5", "1500.0"})
+    @ValueSource(strings = {"0", "-5", "1000000000000000", "1E+2147483647", "1500.5", "1500.0"})
     void validate_askingPriceAmountNotAWholeNumberFrom1To15Digits_reportsAskingPriceAmount(String amount) {
         assertViolationOn("askingPrice.amount", b -> b.with(x -> x.askingPrice =
                 new AskingPriceRequest(new BigDecimal(amount), "VND", PriceUnit.MONTH)));
