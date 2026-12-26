@@ -259,7 +259,7 @@ class AgreementPaperPersistencePostgresTest {
 	 */
 	@Test
 	void readme_rollbackStatement_countsOnlyWhatOlderCodeCannotRead() throws IOException {
-		String statement = rollbackStatement();
+		String statement = rollbackStatements().getFirst();
 		String refused = "status = 'ACTIVATION_REFUSED', activation_decision = 'REFUSED', " + DECIDED
 				+ ", activation_refusal_type = ";
 		String sent = "sent_at = now() - interval '2 days', ";
@@ -281,8 +281,33 @@ class AgreementPaperPersistencePostgresTest {
 		assertEquals(List.of(0L, 0L, 0L, 1L, 1L, 1L, 1L), added);
 	}
 
-	/** The one statement that the README gives under the heading, up to the next entry (whitespace as one space). */
-	private static String rollbackStatement() throws IOException {
+	/**
+	 * SV-366: the check of the same entry after the next deploy: it counts a version that a landlord confirmed on the
+	 * website while the older code ran, which has no paper record, and none that waits, has its paper or was decided.
+	 */
+	@Test
+	void readme_afterRollbackStatement_countsOnlyWhatWasConfirmedWithoutPaper() throws IOException {
+		String statement = rollbackStatements().get(1);
+		String sent = "sent_at = now() - interval '2 days', ";
+		List<Long> added = new ArrayList<>();
+
+		for (String assignments : List.of(sent + "status = 'AWAITING_OWNER'",
+				sent + "status = 'OWNER_CONFIRMED', " + signed(-1),
+				sent + OWNER_CONFIRMATION + ", " + OLD_ACTIVATION,
+				sent + "status = 'OWNER_CONFIRMED', " + OWNER_CONFIRMATION)) {
+			long before = jdbc.queryForObject(statement, Long.class);
+			String agreementId = AgreementFixture.insert(jdbc, ids, ids.generateId(), ids.generateId(), "ACTIVE",
+					"EFFECTIVE");
+			created.add(agreementId);
+			setVersion(versionIdOf(agreementId), assignments);
+			added.add(jdbc.queryForObject(statement, Long.class) - before);
+		}
+
+		assertEquals(List.of(0L, 0L, 0L, 1L), added);
+	}
+
+	/** The two statements that the README gives under the heading, up to the next entry (whitespace as one space). */
+	private static List<String> rollbackStatements() throws IOException {
 		Path fromModule = Path.of("..", "scripts", "ops", "README.md");
 		Path path = Files.exists(fromModule) ? fromModule : Path.of("scripts", "ops", "README.md");
 		String readme = Files.readString(path, StandardCharsets.UTF_8).replaceAll("\\s+", " ");
@@ -292,8 +317,8 @@ class AgreementPaperPersistencePostgresTest {
 		List<String> statements = Pattern.compile("psql \"\\$DATABASE_URL\" -v ON_ERROR_STOP=1 -c \"(SELECT [^\"]+)\"")
 				.matcher(readme.substring(start, next < 0 ? readme.length() : next)).results()
 				.map(match -> match.group(1)).toList();
-		assertEquals(1, statements.size(), statements.toString());
-		return statements.getFirst();
+		assertEquals(2, statements.size(), statements.toString());
+		return statements;
 	}
 
 	/** S11-D3, 5.3: the adapter writes each record and the paper activation, and reads them back equal. */

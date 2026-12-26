@@ -55,7 +55,7 @@ class ClamdIsolationProbeTest {
 				seed.copyFileFromContainer("/var/lib/clamav/" + file, signatures.resolve(file).toString());
 			}
 		}
-		// As docker/clamav/compose.yaml: clamd started directly with its config, signatures read-only
+		// clamd with the config and the read-only signatures of docker/clamav/compose.yaml, without its start script
 		java.nio.file.Path config = java.nio.file.Path.of(System.getProperty("user.dir")).resolveSibling("docker")
 				.resolve("clamav").resolve("clamd.conf");
 		clamd = new GenericContainer<>(RealClamdScannerTest.CLAMAV)
