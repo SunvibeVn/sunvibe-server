@@ -51,6 +51,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -625,6 +626,23 @@ class OwnerLeadQueryServiceTest {
         assertEquals(SALE_A, history.get(2).fromAssigneeId());
     }
 
+    /** survey-schedule BR-8: the newest 20 changes and the number of all; nobody of the others is looked up. */
+    @Test
+    void get_moreThanTwentyChanges_looksUpOnlyThePeopleOfThoseShown() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A, WARD_X);
+        changes(lead, 2, 2, SALE_B);
+        changes(lead, 3, 22, LEADER);
+
+        OwnerLeadDetail detail = service.get(ALL_LEADER, lead.getId().getValue());
+
+        assertEquals(IntStream.rangeClosed(3, 22).boxed().toList(),
+                detail.intentChanges().stream().map(IntentChangeView::newIntentCycle).toList());
+        assertEquals(21, detail.intentChangesTotal());
+        assertEquals(List.of(20), intentChanges.newestLimits());
+        assertEquals(1, directory.nameLookups());
+        assertEquals(Set.of(SALE_A, LEADER), directory.lastNameLookup());
+    }
+
     /** A hidden lead is still a 404 and looks nobody up. */
     @Test
     void get_invisibleLead_makesNoNameLookup() {
@@ -741,6 +759,18 @@ class OwnerLeadQueryServiceTest {
             activities.save(note(id, lead, T0.plusSeconds(id)));
         }
         return lead;
+    }
+
+    /** The changes that started these cycles of the lead, all by one person. */
+    private void changes(OwnerLead lead, int firstCycle, int lastCycle, String actor) {
+        for (int cycle = firstCycle; cycle <= lastCycle; cycle++) {
+            boolean toShort = cycle % 2 == 0;
+            intentChanges.save(OwnerLeadIntentChange.load(cycle, lead.getId(),
+                    toShort ? OwnerLeadIntent.LONG_TERM_RENT : OwnerLeadIntent.SHORT_TERM_RENT, Optional.empty(),
+                    toShort ? OwnerLeadIntent.SHORT_TERM_RENT : OwnerLeadIntent.LONG_TERM_RENT, Optional.empty(),
+                    "reason", new ConfirmationBasis(LocalDate.parse("2026-10-20"), "basis"), actor, cycle,
+                    T0.plusSeconds(cycle)));
+        }
     }
 
     /** A lead stored in the fake repository (version 0), one minute newer than the previous one. */

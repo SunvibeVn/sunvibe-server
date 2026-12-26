@@ -29,6 +29,7 @@ import vn.sunvibe.acquisition.core.domain.repository.ConsentRecordDomainReposito
 import vn.sunvibe.acquisition.core.domain.repository.DuplicateCandidateDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.LeadSearchCriteria;
 import vn.sunvibe.acquisition.core.domain.repository.LeadActivitySlice;
+import vn.sunvibe.acquisition.core.domain.repository.LeadIntentChangeSlice;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadAccessLogDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadDomainRepository;
@@ -59,6 +60,8 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
 
     /** Rows of one page of the History (history-pages spec HP-D2). */
     static final int HISTORY_PAGE_SIZE = 50;
+    /** Requirement changes the detail carries (intent-changes-limit spec IC-D1). */
+    static final int INTENT_CHANGES_SHOWN = 20;
     /** Names no row: generated ids are positive. */
     private static final long NO_ROW = -1;
 
@@ -148,15 +151,16 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                         .orElse(null);
         ConsentRecord consent = consents.findById(lead.getConsentRecordId())
                 .orElseThrow(() -> new IllegalStateException("The consent record of a lead is missing."));
-        List<OwnerLeadIntentChange> changes = intentChanges.findByLeadIdOrderByOccurredAt(lead.getId());
-        // One name lookup for the assignee and every requirement change
+        LeadIntentChangeSlice newest = intentChanges.findNewest(lead.getId(), INTENT_CHANGES_SHOWN);
+        List<OwnerLeadIntentChange> changes = newest.items().reversed();
+        // One name lookup for the assignee and the requirement changes the answer carries
         List<String> staffIds = new ArrayList<>();
         staffIds.add(lead.getAssignedUserId());
         changes.forEach(change -> staffIds.add(change.getActorUserId()));
         Map<String, String> names = staffNames.lookup(staffIds);
         List<IntentChangeView> changeViews = changes.stream().map(change -> IntentChangeView.of(change, names))
                 .toList();
-        return detail(lead, candidates, duplicateOf, consent, changeViews, names);
+        return detail(lead, candidates, duplicateOf, consent, changeViews, newest.totalElements(), names);
     }
 
     @Override
@@ -196,7 +200,8 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
 
     private static OwnerLeadDetail detail(OwnerLead lead, List<DuplicateCandidateView> candidates,
                                           String duplicateOf, ConsentRecord consent,
-                                          List<IntentChangeView> intentChanges, Map<String, String> names) {
+                                          List<IntentChangeView> intentChanges, long intentChangesTotal,
+                                          Map<String, String> names) {
         OwnerLeadDetail.AskingPriceView price = lead.getAskingPrice()
                 .map(p -> new OwnerLeadDetail.AskingPriceView(p.getAmount(), p.getCurrency(), p.getUnit()))
                 .orElse(null);
@@ -209,6 +214,6 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                 lead.getGeoPoint().map(GeoPoint::getLongitude).orElse(null), price, lead.getAvailableFrom(),
                 lead.getNotes(), lead.getPreferredCallbackTime(), lead.getSource(), duplicateOf,
                 lead.getCloseReason(), new ConsentView(consent.getNoticeVersion(), consent.getAcceptedAt()),
-                candidates, intentChanges);
+                candidates, intentChanges, intentChangesTotal);
     }
 }

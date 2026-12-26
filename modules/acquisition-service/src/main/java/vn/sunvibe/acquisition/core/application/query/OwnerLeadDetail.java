@@ -15,6 +15,7 @@ import java.util.List;
  * One lead as a staff member who may see it opens it (acquisition-owner-lead-queue spec 6): the summary fields plus
  * the contact data, address, position, price and the rest of the form, the consent (no hashes) and the duplicate
  * candidates the viewer can see. The History is read in pages ({@link LeadActivityPageView}), never here (SV-055).
+ * {@code intentChanges} holds the newest requirement changes, oldest first; the total counts all of them.
  * {@code duplicateOfLeadId} is null unless the viewer can see that lead; position and price are null when the owner
  * gave none; {@code assignedUserName} is null when nobody holds the lead or the id has no user row. Never the
  * submission snapshot or a hash.
@@ -29,7 +30,7 @@ public record OwnerLeadDetail(String id, String requestCode, OwnerLeadStatus sta
                               OwnerLeadSource source, String duplicateOfLeadId, String closeReason,
                               ConsentView consent,
                               List<DuplicateCandidateView> duplicateCandidates,
-                              List<IntentChangeView> intentChanges) {
+                              List<IntentChangeView> intentChanges, long intentChangesTotal) {
 
     /** The price the owner hopes to get, in whole VND per unit. */
     public record AskingPriceView(long amount, String currency, PriceUnit unit) {

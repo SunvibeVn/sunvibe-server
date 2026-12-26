@@ -1,6 +1,7 @@
 package vn.sunvibe.acquisition;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -33,8 +34,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
- * The requirement changes of a lead as staff read them (survey-schedule US-5, BR-8). The changes are rows written by
- * JDBC, one a minute. Needs Docker.
+ * The requirement changes of a lead as staff read them (survey-schedule US-5, BR-8): the newest 20 with their number in
+ * the detail. The changes are rows written by JDBC, one a minute. Needs Docker.
  */
 @SpringBootTest(
 		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
@@ -95,6 +96,33 @@ class OwnerLeadIntentChangesApiPostgresTest {
 
 			assertEquals(cycles(2, count + 1), items(okDetail(lead).path("intentChanges")), count + " changes");
 		}
+	}
+
+	@Test
+	void detail_upToTwentyChanges_totalIsTheLength() throws Exception {
+		for (int count : List.of(0, 1, 20)) {
+			JsonNode total = okDetail(leadWithChanges(count)).path("intentChangesTotal");
+
+			assertTrue(total.isIntegralNumber(), count + " changes: " + total);
+			assertEquals(count, total.asInt());
+		}
+	}
+
+	/** The newest 20 and the number of all. */
+	@Test
+	void detail_fiveHundredChanges_carriesTheNewestTwentyAndTheTotal() throws Exception {
+		String lead = leadWithChanges(500);
+
+		JsonNode detail = okDetail(lead);
+
+		assertEquals(cycles(482, 501), items(detail.path("intentChanges")));
+		assertEquals(500, detail.path("intentChangesTotal").asInt());
+
+		changes(lead, 502, 1001);
+		JsonNode later = okDetail(lead);
+
+		assertEquals(cycles(982, 1001), items(later.path("intentChanges")));
+		assertEquals(1000, later.path("intentChangesTotal").asInt());
 	}
 
 	// ==================== helpers ====================
