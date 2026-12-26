@@ -313,6 +313,14 @@ app:
       # 404 before any read. Turning it on in an environment is the owner's act, with LISTING_PUBLIC_READ_ENABLED=true
       # (staging-local needs that line too).
       enabled: ${LISTING_PUBLIC_READ_ENABLED:false}
+    page-signal:
+      # The signed call that drops the web app's stored pages of a listing that changed (listing-detail E07-S4 spec 4.3,
+      # 4.5). All three empty: off, and a stored page is renewed by its own expiry alone. Some empty or one malformed: the
+      # start-up stops. web-url is the web app's origin as the API reaches it, private-key an Ed25519 key (PKCS#8 DER in
+      # base64); how a pair is made and changed: scripts/ops/README.md section 17.
+      web-url: ${LISTING_PAGE_SIGNAL_WEB_URL:}
+      key-id: ${LISTING_PAGE_SIGNAL_KEY_ID:}
+      private-key: ${LISTING_PAGE_SIGNAL_PRIVATE_KEY:}
     evaluation:
       # The listing job (listing-publish E06-S7c spec E06S7c-D2): every listing with a publication row re-evaluated at
       # this fixed rate (10 to 30 seconds accepted, else the start-up stops), its signal appended when its public
