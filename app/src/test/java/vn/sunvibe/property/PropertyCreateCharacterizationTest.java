@@ -14,6 +14,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,6 +83,9 @@ class PropertyCreateCharacterizationTest {
 	private static final List<Integer> RULE_IDS = List.of(1, 2);
 	private static final List<Integer> AMENITY_IDS = List.of(10, 11);
 	private static final int UNKNOWN_MASTER_ID = 9999;
+	/** What the columns of properties hold; the description is TEXT, so its number is a technical ceiling. */
+	private static final Map<String, Integer> TEXT_BOUNDS = Map.of("title", 255, "description", 10_000, "street", 255,
+			"ward", 100, "district", 100, "city", 100, "postalCode", 20);
 	/** ADR-006: 26 characters, Crockford base32. */
 	private static final String ULID = "^[0-9A-HJKMNP-TV-Z]{26}$";
 
@@ -578,6 +582,94 @@ class PropertyCreateCharacterizationTest {
 				"monthlyPrice", "MonthlyPrice must be > 0",
 				"bedrooms", "Bedrooms must be > 0"), validationErrors(result.body()));
 		assertEquals(0, countPropertiesWithCode(code));
+	}
+
+	// ==================== Bounds of the request (SV-097) ====================
+
+	/** Every text at the length its column holds is stored: the bounds refuse nothing that fits. */
+	@Test
+	void create_everyValueAtItsBound_returns201() throws Exception {
+		String code = "WT-CRT-" + "0".repeat(37) + CODE_SEQUENCE.getAndIncrement();
+		assertEquals(50, code.length());
+		Map<String, Object> body = validBody(code, landlordA.userId());
+		TEXT_BOUNDS.forEach((field, longest) -> body.put(field, "ă".repeat(longest)));
+		body.put("monthlyPrice", new BigDecimal("999999999999999"));
+		body.put("depositPrice", 1);
+		body.put("squareMeters", new BigDecimal("99999.9"));
+		body.put("latitude", -90);
+		body.put("longitude", 180);
+		Map<String, Object> image = image("u".repeat(2048), false, 1);
+		image.put("imageKey", "k".repeat(500));
+		image.put("caption", "ă".repeat(255));
+		body.put("images", List.of(image));
+
+		Result result = post(admin, body);
+
+		assertEquals(201, result.status(), result.rawBody());
+		assertEquals(0, new BigDecimal("999999999999999").compareTo((BigDecimal) propertyRow(code).get("MONTHLY_PRICE")));
+	}
+
+	@Test
+	void create_textLongerThanItsBound_returns400OnThatField() throws Exception {
+		Map<String, Integer> bounds = new LinkedHashMap<>(TEXT_BOUNDS);
+		bounds.put("propertyCode", 50);
+		bounds.put("propertyType", 50);
+		bounds.put("ownerId", 36);
+
+		for (Map.Entry<String, Integer> bound : bounds.entrySet()) {
+			assertRefusedOn(bound.getKey(), bound.getKey(), "x".repeat(bound.getValue() + 1));
+		}
+	}
+
+	@Test
+	void create_numberOutOfItsBounds_returns400OnThatField() throws Exception {
+		for (String price : List.of("monthlyPrice", "depositPrice")) {
+			for (String value : List.of("1000000000000000", "5000000.5")) {
+				assertRefusedOn(price, price, new BigDecimal(value));
+			}
+		}
+		for (Object value : List.of(new BigDecimal("1E+400"), 100000, "NaN")) {
+			assertRefusedOn("squareMeters", "squareMeters", value);
+		}
+		for (Object value : List.of(90.1, -90.1, new BigDecimal("1E+400"), "NaN")) {
+			assertRefusedOn("latitude", "latitude", value);
+		}
+		for (Object value : List.of(180.1, -180.1, new BigDecimal("-1E+400"), "NaN")) {
+			assertRefusedOn("longitude", "longitude", value);
+		}
+	}
+
+	@Test
+	void create_listTooLongOrWithNull_returns400OnThatField() throws Exception {
+		for (String list : List.of("ruleCategories", "amenityTypes", "images")) {
+			assertRefusedOn(list, list, Collections.nCopies(101, null));
+			assertRefusedOn(list + "[0]", list, Collections.singletonList(null));
+		}
+	}
+
+	@Test
+	void create_imageTextLongerThanItsBound_returns400OnThatField() throws Exception {
+		for (Map.Entry<String, Integer> bound : Map.of("imageUrl", 2048, "imageKey", 500, "caption", 255).entrySet()) {
+			Map<String, Object> image = image("https://cdn.example.test/a.jpg", true, 0);
+			image.put(bound.getKey(), "x".repeat(bound.getValue() + 1));
+
+			assertRefusedOn("images[0]." + bound.getKey(), "images", List.of(image));
+		}
+	}
+
+	/** Refused by the request's own rules on {@code errorField}, and nothing is stored. */
+	private void assertRefusedOn(String errorField, String field, Object value) throws Exception {
+		Map<String, Object> body = validBody(uniqueCode(), landlordA.userId());
+		body.put(field, value);
+		int before = countRows("properties");
+
+		Result result = post(admin, body);
+
+		assertEquals(400, result.status(), field + ": " + result.rawBody());
+		assertEquals("Validation failed.", result.body().path("message").asString());
+		assertTrue(result.body().path("errors").valueStream()
+				.anyMatch(error -> errorField.equals(error.path("field").asString())), result.rawBody());
+		assertEquals(before, countRows("properties"), field);
 	}
 
 	@Test
