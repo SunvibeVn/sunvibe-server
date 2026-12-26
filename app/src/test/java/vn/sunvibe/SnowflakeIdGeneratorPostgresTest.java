@@ -1,6 +1,7 @@
 package vn.sunvibe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
@@ -23,7 +24,7 @@ import vn.sunvibe.shared.generator.id.SnowflakeIdGenerator;
 
 /**
  * What the id generator reads at the start: the highest id the database holds (SV-460: a restart while the clock is
- * behind) and its node id (SV-100). Needs Docker. No other class uses this context, so it leaves Spring's cache when done.
+ * behind; SV-501: one near the end of BIGINT) and its node id (SV-100). Needs Docker. No other class uses this context, so it leaves Spring's cache when done.
  */
 @SpringBootTest(classes = SnowflakeIdGeneratorPostgresTest.GeneratorOnly.class,
 		webEnvironment = SpringBootTest.WebEnvironment.NONE,
@@ -61,6 +62,22 @@ class SnowflakeIdGeneratorPostgresTest {
 		} finally {
 			jdbc.execute("drop table if exists \"Other rows\"");
 			jdbc.update("delete from auth_audit_events where id = ?", audit);
+		}
+	}
+
+	/** SV-501: an id the next one would overflow after stops the start, and the message names its table. */
+	@Test
+	void start_storedIdAtTheEndOfBigint_refusedWithTheTable() {
+		jdbc.execute("create table \"Other rows\" (id bigint primary key)");
+		try {
+			jdbc.update("insert into \"Other rows\" values (?)", Long.MAX_VALUE);
+
+			IllegalStateException refused = assertThrows(IllegalStateException.class,
+					() -> new SnowflakeIdGenerator(1, jdbc));
+
+			assertTrue(refused.getMessage().contains("[Other rows]"), refused.getMessage());
+		} finally {
+			jdbc.execute("drop table \"Other rows\"");
 		}
 	}
 

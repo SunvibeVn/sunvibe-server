@@ -7,7 +7,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.Objects;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -47,7 +48,7 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
     /** Spring Boot makes every {@code JdbcTemplate} wait for Flyway, so the tables are there to be read. */
     @Autowired
     public SnowflakeIdGenerator(@Value("${app.id-generator.node-id:1}") int nodeId, JdbcTemplate jdbcTemplate) {
-        this(nodeId, highestStoredId(jdbcTemplate), System::currentTimeMillis);
+        this(nodeId, highestStoredId(highestIds(jdbcTemplate), System.currentTimeMillis()), System::currentTimeMillis);
     }
 
     SnowflakeIdGenerator(int nodeId, long highestStoredId, LongSupplier clock) {
@@ -83,19 +84,29 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
         }
     }
 
-    /** The highest value of every {@code BIGINT} column {@code id}: Snowflakes, and smaller numbers the database counts. */
-    private static long highestStoredId(JdbcTemplate jdbcTemplate) {
-        return jdbcTemplate.queryForList("""
-                        select t.table_name from information_schema.tables t
-                        join information_schema.columns c
-                          on c.table_schema = t.table_schema and c.table_name = t.table_name
-                        where t.table_schema = current_schema and t.table_type = 'BASE TABLE'
-                          and lower(c.column_name) = 'id' and lower(c.data_type) = 'bigint'
-                        """, String.class).stream()
-                .map(table -> jdbcTemplate.queryForObject("select max(id) from \"" + table + "\"", Long.class))
-                .filter(Objects::nonNull)
-                .mapToLong(Long::longValue)
-                .max()
-                .orElse(0);
+    /** The id to go on after, from the highest one of each table. */
+    static long highestStoredId(Map<String, Long> highestIds, long clock) {
+        return highestIds.values().stream().mapToLong(Long::longValue).max().orElse(0);
+    }
+
+    /**
+     * The highest value of every {@code BIGINT} column {@code id}, by table; a table without a row is left out. They are
+     * Snowflakes, and smaller numbers the database counts.
+     */
+    private static Map<String, Long> highestIds(JdbcTemplate jdbcTemplate) {
+        Map<String, Long> highestIds = new TreeMap<>();
+        for (String table : jdbcTemplate.queryForList("""
+                select t.table_name from information_schema.tables t
+                join information_schema.columns c
+                  on c.table_schema = t.table_schema and c.table_name = t.table_name
+                where t.table_schema = current_schema and t.table_type = 'BASE TABLE'
+                  and lower(c.column_name) = 'id' and lower(c.data_type) = 'bigint'
+                """, String.class)) {
+            Long highest = jdbcTemplate.queryForObject("select max(id) from \"" + table + "\"", Long.class);
+            if (highest != null) {
+                highestIds.put(table, highest);
+            }
+        }
+        return highestIds;
     }
 }
