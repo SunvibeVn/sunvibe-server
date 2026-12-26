@@ -1,6 +1,7 @@
 package vn.sunvibe;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.util.Map;
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
@@ -45,6 +47,12 @@ class DatabaseKeepAlivePostgresTest {
 		try (Connection connection = dataSource.getConnection()) {
 			assertTrue(DriverSocket.of(connection).getKeepAlive(), "the socket to the database has no keep-alive");
 		}
+	}
+
+	/** The driver's warning of a URL it cannot read holds the whole URL. */
+	@Test
+	void driver_doesNotLogTheUrl() {
+		assertFalse(LoggerFactory.getLogger("org.postgresql.Driver").isWarnEnabled());
 	}
 
 	/** What it does: FlywayConnectionConfigTest. */

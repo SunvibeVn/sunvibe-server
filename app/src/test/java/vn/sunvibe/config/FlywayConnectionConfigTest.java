@@ -54,21 +54,43 @@ class FlywayConnectionConfigTest {
 		assertTrue(refused.getMessage().startsWith("DB_SOCKET_TIMEOUT_SECONDS"), refused.getMessage());
 	}
 
-	@Test
-	void url_notOfTheDriver_stopsTheStartWithoutTheValue() {
-		HikariDataSource pool = pool("postgresql://localhost:5432/not_shown");
+	@ParameterizedTest
+	@ValueSource(strings = { "postgresql://localhost:5432/not_shown", "jdbc:postgresql://localhost:5432?user=not_shown" })
+	void url_thatTheDriverCannotRead_stopsTheStartWithoutTheValue(String url) {
+		HikariDataSource pool = pool(url);
 
 		IllegalStateException refused = assertThrows(IllegalStateException.class, () -> flywaySource(pool));
 
 		assertTrue(refused.getMessage().startsWith("DB_URL"), refused.getMessage());
+		assertTrue(refused.getMessage().endsWith("jdbc:postgresql://host:port/database"), refused.getMessage());
 		assertFalse(refused.getMessage().contains("not_shown"), "the message holds the URL");
 	}
 
-	/** A server that takes the connection and never answers: the start ends instead of waiting. */
+	/** Before the driver sees it: the driver writes such a URL, or its host with the password, into the log. */
+	@ParameterizedTest
+	@ValueSource(strings = { "postgresql://nobody:not_shown@localhost:5432/unused",
+			"jdbc:postgresql://nobody:not_shown@localhost:5432/unused",
+			"jdbc:postgresql://nobody:not_shown@localhost/unused",
+			"jdbc:postgresql://localhost:5432?user=nobody&password=not_shown",
+			"jdbc:postgresql://localhost:5432/unused?user=nobody&Password=not_shown" })
+	void url_withAPassword_stopsTheStartWithoutTheValue(String url) {
+		HikariDataSource pool = pool(url);
+
+		IllegalStateException refused = assertThrows(IllegalStateException.class, () -> flywaySource(pool));
+
+		assertTrue(refused.getMessage().endsWith("DB_USERNAME and DB_PASSWORD."), refused.getMessage());
+		assertFalse(refused.getMessage().contains("not_shown"), "the message holds the URL");
+	}
+
+	/**
+	 * A server that takes the connection and never answers the sign-in: the start ends instead of waiting. Without TLS,
+	 * because the driver waits 5 seconds at most for the answer to its question about that.
+	 */
 	@Test
 	void connecting_toASilentServer_endsAtTheLoginLimitOfThePool() throws Exception {
 		try (ServerSocket silent = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
-			HikariDataSource pool = pool("jdbc:postgresql://127.0.0.1:" + silent.getLocalPort() + "/unused");
+			HikariDataSource pool = pool("jdbc:postgresql://127.0.0.1:" + silent.getLocalPort()
+					+ "/unused?sslmode=disable");
 			pool.addDataSourceProperty("loginTimeout", "1");
 			DataSource own = flywaySource(pool);
 

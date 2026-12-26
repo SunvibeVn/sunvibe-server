@@ -1087,7 +1087,8 @@ arrive. Turn on two-factor sign-in for that account as well.
 | `AUTH_MAIL_MAX_PER_HOUR` is not a number | `NumberFormatException` |
 | `MAIL_USERNAME` and `MAIL_FROM` both unset | `Could not resolve placeholder 'MAIL_USERNAME'` |
 | `DB_SOCKET_TIMEOUT_SECONDS` is empty, no whole number, or within `app.command.bound` (tests, not the bootJar) | `DB_SOCKET_TIMEOUT_SECONDS is 0 (no limit) or a whole number` |
-| `DB_URL` does not begin with `jdbc:postgresql://` (tests, not the bootJar) | `DB_URL (spring.datasource.url) is no URL of the database driver` |
+| `DB_URL` has not the form `jdbc:postgresql://host:port/database` (tests, not the bootJar) | `DB_URL (spring.datasource.url) is no URL the database driver can read` |
+| `DB_URL` holds a user or a password (tests, not the bootJar) | `DB_URL (spring.datasource.url) holds a user or a password` |
 
 It also stops, before it opens the database, on the following (`DeployConfigGuard`, not measured on the bootJar). One message
 names every variable at fault, never a value:
@@ -1371,11 +1372,15 @@ restart of the API. Before the limit is set:
 
 - Staging has shown the longest statement of the requests and the jobs over a full day, and the limit is above it. A lower one
   breaks valid work off.
-- It is above `app.command.bound` (the start-up checks that) and below `app.jwt.refreshReuseGraceSeconds`.
-- PostgreSQL ends a statement whose client is gone, by `client_connection_check_interval` or a `statement_timeout` below the
-  limit. By default it goes on, keeps its locks and may still store its change, so a 500 after the limit does not say whether the
-  change was stored.
+- It is above `app.command.bound`, 10 s (the start-up checks that), so that a command can still answer 503 itself, and below
+  `app.jwt.refreshReuseGraceSeconds`, 30 s: a session refresh whose answer was lost can then be repeated.
+- PostgreSQL ends a statement whose client is gone: `client_connection_check_interval` on the server. By default the statement
+  goes on, keeps its locks and may still store its change, so a 500 after the limit does not say whether the change was stored.
+  No `statement_timeout` for this on the server, the database, the role or in the driver settings: it would end migrations too.
 - It is set in this variable only. A `socketTimeout` in `DB_URL` wins over it and reaches Flyway too.
+
+Opening a connection has a limit of 30 s, on by default, for the pool and for Flyway. While a database hangs during the sign-in,
+each attempt of the pool that is given up leaves a thread and a socket until the database answers or the connection breaks.
 
 **The clock (SV-460).** The machine's time service must correct the clock slowly, not in steps, once it runs.
 `systemctl is-active chrony systemd-timesyncd` shows which one does. With chrony, a `makestep` line in its configuration ends

@@ -64,8 +64,8 @@ spring:
         # answer without end (SV-462). How soon is a setting of the container, or of the machine without one: 2 hours on a
         # plain Linux (scripts/ops/README.md section 10)
         tcpKeepAlive: true
-        # Seconds to open a connection, sign-in included: without it a database that takes the connection and then hangs
-        # holds a start-up without end
+        # Seconds to open a connection, sign-in included: without it a database that hangs during the sign-in holds a
+        # start-up without end
         loginTimeout: 30
         # Seconds the driver waits for the next bytes of an answer before it gives the connection up; 0 is no limit. It has
         # to be above app.command.bound (FlywayConnectionConfig checks it) and above the longest statement, which staging has
@@ -108,6 +108,8 @@ logging:
     # At INFO these two quote a request line, a header or a cookie the container cannot read
     org.apache.coyote.http11.Http11Processor: WARN
     org.apache.tomcat.util.http.parser.Cookie: WARN
+    # Its warning of a database URL it cannot read holds the whole URL; FlywayConnectionConfig stops the start and says so
+    org.postgresql.Driver: ERROR
     org.hibernate.SQL: WARN
 # ── App / Security ────────────────────────────────────────────
 app:

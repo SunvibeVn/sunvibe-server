@@ -2,6 +2,7 @@ package vn.sunvibe.config;
 
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Properties;
 
 import javax.sql.DataSource;
@@ -51,16 +52,24 @@ public class FlywayConnectionConfig {
 		Properties settings = new Properties();
 		settings.putAll(pool.getDataSourceProperties());
 		requireUsable((String) settings.remove(READ_LIMIT), commandBound);
+		requireNoPassword(pool.getJdbcUrl());
 		SimpleDriverDataSource own = DataSourceBuilder.create().type(SimpleDriverDataSource.class)
 				.url(pool.getJdbcUrl()).username(pool.getUsername()).password(pool.getPassword())
 				.driverClassName(pool.getDriverClassName()).build();
 		if (!own.getDriver().acceptsURL(pool.getJdbcUrl())) {
-			// Without the value: a URL can hold a password
-			throw new IllegalStateException("DB_URL (spring.datasource.url) is no URL of the database driver;"
-					+ " it begins with jdbc:postgresql://");
+			throw new IllegalStateException("DB_URL (spring.datasource.url) is no URL the database driver can read;"
+					+ " the form is jdbc:postgresql://host:port/database");
 		}
 		own.setConnectionProperties(settings);
 		return own;
+	}
+
+	/** Before the driver sees the URL: its log lines and errors can hold the URL, or the host with what stands before it. */
+	private static void requireNoPassword(String url) {
+		if (url.contains("@") || url.toLowerCase(Locale.ROOT).contains("password=")) {
+			throw new IllegalStateException("DB_URL (spring.datasource.url) holds a user or a password:"
+					+ " they belong in DB_USERNAME and DB_PASSWORD.");
+		}
 	}
 
 	/** A limit within the bound of a command would end a command before its own limit can answer 503. */
