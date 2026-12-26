@@ -7,8 +7,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
@@ -38,6 +39,10 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
     private static final int LARGEST_NODE_ID = 31;
     private static final long DATA_CENTRE_ID = 1;
     private static final long WORTH_A_WARNING_MS = 100;
+    /** The 41 bits full: a time after it would set the sign bit. */
+    private static final long LARGEST_TIME = Long.MAX_VALUE >> TIME_SHIFT;
+    private static final long ONE_DAY_MS = 86_400_000;
+    private static final String RUNBOOK = "scripts/ops/README.md, \"An id far ahead of the clock\"";
 
     private final long origin;
     private final LongSupplier clock;
@@ -84,9 +89,28 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
         }
     }
 
-    /** The id to go on after, from the highest one of each table. */
+    /**
+     * The id to go on after, from the highest one of each table (SV-501). One in the last day of what a {@code BIGINT}
+     * holds stops the start: the ids after it would soon be negative numbers, before every other one. One more than a day
+     * ahead of the clock is taken, and the log says so. Both name the tables and never a value of a row.
+     */
     static long highestStoredId(Map<String, Long> highestIds, long clock) {
+        List<String> atTheEnd = tablesAfter(highestIds, LARGEST_TIME - ONE_DAY_MS);
+        if (!atTheEnd.isEmpty()) {
+            throw new IllegalStateException("ID_STORED_AT_THE_END the highest id of " + atTheEnd + " is too near the end of"
+                    + " BIGINT: new ids would soon be negative. Correct the row first, see " + RUNBOOK);
+        }
+        List<String> ahead = tablesAfter(highestIds, clock - EPOCH + ONE_DAY_MS);
+        if (!ahead.isEmpty()) {
+            log.warn("ID_STORED_AHEAD the highest id of {} is more than a day ahead of the clock; new ids of every table go"
+                    + " on from the highest one. See {}", ahead, RUNBOOK);
+        }
         return highestIds.values().stream().mapToLong(Long::longValue).max().orElse(0);
+    }
+
+    private static List<String> tablesAfter(Map<String, Long> highestIds, long time) {
+        return highestIds.entrySet().stream().filter(highest -> highest.getValue() >> TIME_SHIFT > time)
+                .map(Map.Entry::getKey).sorted().toList();
     }
 
     /**
@@ -94,7 +118,7 @@ public class SnowflakeIdGenerator implements IdGenerator<Long> {
      * Snowflakes, and smaller numbers the database counts.
      */
     private static Map<String, Long> highestIds(JdbcTemplate jdbcTemplate) {
-        Map<String, Long> highestIds = new TreeMap<>();
+        Map<String, Long> highestIds = new HashMap<>();
         for (String table : jdbcTemplate.queryForList("""
                 select t.table_name from information_schema.tables t
                 join information_schema.columns c
