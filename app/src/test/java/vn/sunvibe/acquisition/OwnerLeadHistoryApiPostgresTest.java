@@ -13,6 +13,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -153,6 +154,7 @@ class OwnerLeadHistoryApiPostgresTest {
 
 		assertEquals(List.of(50, 50, 20), sizes);
 		assertEquals(newestFirstOfDetail(lead), read);
+		assertEquals(newestFirstOfTable(lead), read);
 		assertEquals("note 72", read.get(48).path("note").asString());
 		assertEquals("note 69", read.get(51).path("note").asString());
 		assertEquals("note 21", read.get(99).path("note").asString());
@@ -165,6 +167,7 @@ class OwnerLeadHistoryApiPostgresTest {
 		String lead = submit();
 		writeNotes(lead, 58);
 		List<JsonNode> before = newestFirstOfDetail(lead);
+		assertEquals(before, newestFirstOfTable(lead));
 		JsonNode first = okHistory(lead, null);
 
 		assertEquals(201, api.post(sale, LEADS + "/" + lead + "/activities", Map.of("note", "Mới")).status());
@@ -561,6 +564,42 @@ class OwnerLeadHistoryApiPostgresTest {
 				+ (cursorOrNull == null ? "" : "?cursor=" + cursorOrNull));
 		assertEquals(200, result.status(), result.rawBody());
 		return result.body();
+	}
+
+	/** Every field of the answer, read from the rows and the names of their users, newest first. */
+	private List<JsonNode> newestFirstOfTable(String leadId) throws Exception {
+		List<JsonNode> rows = new ArrayList<>();
+		for (Map<String, Object> row : jdbc.queryForList("""
+				select a.*, actor.full_name as actor_name, old.full_name as from_name, holder.full_name as to_name
+				from owner_lead_activities a
+				left join users actor on actor.id = a.actor_user_id
+				left join users old on old.id = a.from_assignee_id
+				left join users holder on holder.id = a.to_assignee_id
+				where a.lead_id = ? order by a.occurred_at desc, a.id desc""", leadId)) {
+			Map<String, Object> entry = new LinkedHashMap<>();
+			entry.put("type", row.get("type"));
+			entry.put("actorUserId", row.get("actor_user_id"));
+			entry.put("actorName", row.get("actor_name"));
+			entry.put("fromStatus", row.get("from_status"));
+			entry.put("toStatus", row.get("to_status"));
+			entry.put("fromAssigneeId", row.get("from_assignee_id"));
+			entry.put("fromAssigneeName", row.get("from_name"));
+			entry.put("toAssigneeId", row.get("to_assignee_id"));
+			entry.put("toAssigneeName", row.get("to_name"));
+			entry.put("note", row.get("note"));
+			entry.put("nextActionAt", instant(row.get("next_action_at")));
+			entry.put("completedNextActionAt", instant(row.get("completed_next_action_at")));
+			entry.put("occurredAt", instant(row.get("occurred_at")));
+			entry.put("referenceId", row.get("reference_id"));
+			entry.put("referenceNo", row.get("reference_no"));
+			entry.put("referenceDetail", row.get("reference_detail"));
+			rows.add(api.json().readTree(api.json().writeValueAsString(entry)));
+		}
+		return rows;
+	}
+
+	private static String instant(Object timestampOrNull) {
+		return timestampOrNull == null ? null : ((Timestamp) timestampOrNull).toInstant().toString();
 	}
 
 	private List<JsonNode> newestFirstOfDetail(String leadId) throws Exception {

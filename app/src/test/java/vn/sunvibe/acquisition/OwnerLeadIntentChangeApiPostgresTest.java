@@ -540,7 +540,7 @@ class OwnerLeadIntentChangeApiPostgresTest {
 	}
 
 	private JsonNode latestActivity(String leadId) throws Exception {
-		JsonNode activities = api.get(leader, LEADS + "/" + leadId).body().path("activities");
+		JsonNode activities = api.history(leader, leadId);
 		return activities.path(activities.size() - 1);
 	}
 }

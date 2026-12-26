@@ -380,12 +380,71 @@ class OwnerLeadApiPostgresTest {
 		String raw = result.rawBody().toLowerCase(java.util.Locale.ROOT);
 		assertFalse(raw.contains("snapshot") || raw.contains("hash"), result.rawBody());
 
-		JsonNode activities = detail.path("activities");
+		JsonNode activities = api.history(sale1, lead);
 		assertEquals(List.of("SUBMITTED", "AUTO_ASSIGNED"), types(activities));
 		assertTrue(activities.get(0).path("actorUserId").isNull());
 		assertEquals(sale1.userId(), activities.get(1).path("toAssigneeId").asString());
 		assertFalse(Instant.parse(activities.get(1).path("occurredAt").asString())
 				.isBefore(Instant.parse(activities.get(0).path("occurredAt").asString())));
+	}
+
+	/**
+	 * Every value of the detail and its exact keys, on a lead with every optional field. No lead has a close reason and a
+	 * call-back time through the API, so those columns are set here.
+	 */
+	@Test
+	void detail_leadWithEveryOptionalField_answersEachValueUnderItsOwnName() throws Exception {
+		String phone = nextPhone();
+		String original = submit(SON_TRA, phone, "1 Ngô Quyền");
+		String lead = submit(SON_TRA, phone, "2 Ngô Quyền");
+		assertEquals(1, jdbc.update("""
+				update owner_leads set created_at = timestamptz '2026-10-30 02:03:04Z',
+				    next_action_at = timestamptz '2026-11-20 03:00:00Z', close_reason = 'Chủ nhà đổi ý',
+				    duplicate_of_lead_id = ?, version = 7 where id = ?""", original, lead));
+
+		Map<String, Object> expected = new LinkedHashMap<>();
+		expected.put("id", lead);
+		expected.put("requestCode", requestCode(lead));
+		expected.put("status", "ASSIGNED");
+		expected.put("intent", "LONG_TERM_RENT");
+		expected.put("contactName", "Nguyễn Thị Lan");
+		expected.put("provinceCode", "48");
+		expected.put("wardCode", SON_TRA);
+		expected.put("wardName", "Sơn Trà");
+		expected.put("propertyType", "APARTMENT");
+		expected.put("assignedUserId", sale1.userId());
+		expected.put("assignedUserName", "W9 SALE");
+		expected.put("nextActionAt", "2026-11-20T03:00:00Z");
+		expected.put("possibleDuplicate", true);
+		expected.put("createdAt", "2026-10-30T02:03:04Z");
+		expected.put("version", 7);
+		expected.put("phone", "+84" + phone.replace(" ", "").substring(1));
+		expected.put("email", "lan@example.com");
+		expected.put("addressDetail", "2 Ngô Quyền");
+		expected.put("latitude", 16.0678);
+		expected.put("longitude", 108.2208);
+		expected.put("askingPrice", AcquisitionApiTestSupport.price(15_000_000, "MONTH"));
+		expected.put("availableFrom", "2026-11-01");
+		expected.put("notes", "Có nội thất");
+		expected.put("preferredCallbackTime", "Buổi tối");
+		expected.put("source", "WEB");
+		expected.put("duplicateOfLeadId", original);
+		expected.put("closeReason", "Chủ nhà đổi ý");
+		expected.put("consent", Map.of("noticeVersion", "owner-intake-2026-10-21", "acceptedAt",
+				instant("select accepted_at from consent_records where id = "
+						+ "(select consent_record_id from owner_leads where id = ?)", lead)));
+		expected.put("duplicateCandidates", List.of(Map.of("id", original, "requestCode", requestCode(original),
+				"status", "ASSIGNED", "createdAt", instant("select created_at from owner_leads where id = ?", original))));
+		expected.put("intentChanges", List.of());
+
+		ObjectNode detail = ((ObjectNode) okDetail(sale1, lead)).deepCopy();
+		detail.remove("activities");
+
+		assertEquals(api.json().readTree(api.json().writeValueAsString(expected)), detail);
+	}
+
+	private String instant(String sql, String leadId) {
+		return jdbc.queryForObject(sql, Timestamp.class, leadId).toInstant().toString();
 	}
 
 	/**
@@ -499,7 +558,7 @@ class OwnerLeadApiPostgresTest {
 		assertEquals("ASSIGNED", assigned.body().path("status").asString());
 		assertEquals(sale1.userId(), assigned.body().path("assignedUserId").asString());
 		assertEquals(v0 + 1, assigned.body().path("version").asLong());
-		JsonNode history = okDetail(saleLeader, lead).path("activities");
+		JsonNode history = api.history(saleLeader, lead);
 		assertEquals(List.of("SUBMITTED", "ASSIGNED"), types(history));
 		JsonNode assignment = history.get(1);
 		assertEquals("NEW", assignment.path("fromStatus").asString());
@@ -531,7 +590,7 @@ class OwnerLeadApiPostgresTest {
 
 		JsonNode forSale2 = okDetail(sale2, lead);
 		assertEquals(NEXT_ACTION, Instant.parse(forSale2.path("nextActionAt").asString()));
-		JsonNode activities = forSale2.path("activities");
+		JsonNode activities = api.history(sale2, lead);
 		assertEquals(List.of("SUBMITTED", "ASSIGNED", "NOTE_ADDED", "NOTE_ADDED", "REASSIGNED"), types(activities));
 		assertEquals("Hẹn gọi lại", activities.get(2).path("note").asString());
 		assertEquals("Chủ nhà đi vắng", activities.get(3).path("note").asString());
@@ -749,7 +808,7 @@ class OwnerLeadApiPostgresTest {
 			version = result.body().path("version").asLong();
 		}
 
-		JsonNode activities = okDetail(sale1, lead).path("activities");
+		JsonNode activities = api.history(sale1, lead);
 		assertEquals(List.of("SUBMITTED", "AUTO_ASSIGNED", "STATUS_CHANGED", "STATUS_CHANGED", "STATUS_CHANGED"),
 				types(activities));
 		List<String> moves = new ArrayList<>();
@@ -856,7 +915,8 @@ class OwnerLeadApiPostgresTest {
 		assertEquals(null, row.get("next_action_at"));
 		JsonNode detail = okDetail(sale1, lead);
 		assertEquals("Chủ nhà không muốn cho thuê", detail.path("closeReason").asString());
-		JsonNode last = detail.path("activities").get(detail.path("activities").size() - 1);
+		JsonNode history = api.history(sale1, lead);
+		JsonNode last = history.get(history.size() - 1);
 		assertEquals("STATUS_CHANGED", last.path("type").asString());
 		assertEquals("REJECTED", last.path("toStatus").asString());
 		assertTrue(last.path("nextActionAt").isNull());
@@ -1162,7 +1222,8 @@ class OwnerLeadApiPostgresTest {
 
 		assertEquals(200, closed.status(), closed.rawBody());
 		assertTrue(closed.body().path("nextActionAt").isNull());
-		JsonNode activities = okDetail(sale1, lead).path("activities");
+		JsonNode activities = api.history(sale1, lead);
+		assertEquals("STATUS_CHANGED", activities.get(activities.size() - 1).path("type").asString());
 		assertTrue(activities.get(activities.size() - 1).path("completedNextActionAt").isNull());
 	}
 
@@ -1299,7 +1360,7 @@ class OwnerLeadApiPostgresTest {
 		assignTo(leader, lead, a);
 		assignTo(leader, lead, b);
 
-		JsonNode history = okDetail(leader, lead).path("activities");
+		JsonNode history = api.history(leader, lead);
 
 		assertEquals(List.of("SUBMITTED", "ASSIGNED", "REASSIGNED"), types(history));
 		JsonNode first = history.get(1);
@@ -1386,7 +1447,7 @@ class OwnerLeadApiPostgresTest {
 		TestUser leader = namedLoggedIn("Lê Thị Trưởng Nhóm", UserStatus.ACTIVE, "SALE_LEADER");
 		String lead = submit(SON_TRA);
 
-		JsonNode history = okDetail(leader, lead).path("activities");
+		JsonNode history = api.history(leader, lead);
 
 		assertEquals(List.of("SUBMITTED", "AUTO_ASSIGNED"), types(history));
 		for (JsonNode activity : history) {
@@ -1497,7 +1558,7 @@ class OwnerLeadApiPostgresTest {
 		JsonNode detail = okDetail(leader, lead);
 		assertEquals(a.userId(), detail.path("assignedUserId").asString());
 		assertEquals("Nguyễn Văn Cũ", detail.path("assignedUserName").asString());
-		assertEquals("Nguyễn Văn Cũ", detail.path("activities").get(1).path("toAssigneeName").asString());
+		assertEquals("Nguyễn Văn Cũ", api.history(leader, lead).get(1).path("toAssigneeName").asString());
 		assertEquals("Nguyễn Văn Cũ",
 				item(okList(leader, "?scope=all&size=100"), lead).path("assignedUserName").asString());
 	}
