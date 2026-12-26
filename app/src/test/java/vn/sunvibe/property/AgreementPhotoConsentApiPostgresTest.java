@@ -361,6 +361,60 @@ class AgreementPhotoConsentApiPostgresTest extends AgreementStopApiTestBase {
 		}
 	}
 
+	/** PD-2: the staff detail answers each record with its five fields, the newest first, and the caller's hint. */
+	@Test
+	void detail_records_keysExactlyNewestFirst() throws Exception {
+		Chain chain = drafted(today().plusDays(10), today().plusMonths(6));
+		String id = chain.agreementId();
+		JsonNode none = detail(sale, id);
+		assertEquals("[]", none.path("photoConsentWithdrawals").toString());
+		assertFalse(none.path("morePhotoConsentWithdrawals").asBoolean(true), none.toString());
+		assertTrue(none.path("viewerMayRecordPhotoConsentWithdrawal").asBoolean(), none.toString());
+		assertEquals(204, withdraw(sale, id, withdrawal("EXTERIOR", today(), "EMAIL", "Zebra mail.")).status());
+		assertEquals(204, withdraw(manager, id, withdrawal("BOTH", today().minusDays(3), "OTHER", SOURCE)).status());
+
+		JsonNode detail = detail(sale, id);
+
+		JsonNode records = detail.path("photoConsentWithdrawals");
+		assertEquals(2, records.size(), detail.toString());
+		for (JsonNode record : records) {
+			assertEquals(List.of("channel", "recordedAt", "reportedOn", "source", "type"),
+					AcquisitionApiTestSupport.fieldNames(record).stream().sorted().toList());
+		}
+		JsonNode newest = records.path(0);
+		assertEquals("BOTH", newest.path("type").asString());
+		assertEquals(today().minusDays(3).toString(), newest.path("reportedOn").asString());
+		assertEquals("OTHER", newest.path("channel").asString());
+		assertEquals(SOURCE, newest.path("source").asString());
+		assertEquals(jdbc.queryForObject("select max(recorded_at) from brokerage_agreement_photo_consent_withdrawals where"
+				+ " agreement_id = ?", Timestamp.class, id).toInstant(), Instant.parse(newest.path("recordedAt").asString()));
+		assertEquals("Zebra mail.", records.path(1).path("source").asString());
+		assertFalse(detail.path("morePhotoConsentWithdrawals").asBoolean(true), detail.toString());
+
+		assertEquals(204, terminate(sale, id, ownerWithdrew()).status());
+		JsonNode ended = detail(sale, id);
+		assertEquals(2, ended.path("photoConsentWithdrawals").size(), ended.toString());
+		assertFalse(ended.path("viewerMayRecordPhotoConsentWithdrawal").asBoolean(true), ended.toString());
+	}
+
+	/** PW-8: the list, which every staff member who sees the lead reads, answers nothing of a record. */
+	@Test
+	void list_afterARecord_holdsNoRecordValue() throws Exception {
+		Chain chain = drafted(today().plusDays(10), today().plusMonths(6));
+		LocalDate reportedOn = today().minusDays(40);
+		assertEquals(204, withdraw(sale, chain.agreementId(), withdrawal("INTERIOR", reportedOn, "IN_PERSON", SOURCE))
+				.status());
+
+		Result answer = api.get(sale, AGREEMENTS);
+
+		assertEquals(200, answer.status(), answer.rawBody());
+		assertTrue(answer.rawBody().contains(chain.agreementId()), answer.rawBody());
+		for (String value : List.of("Zebra", "IN_PERSON", "INTERIOR", reportedOn.toString(), "photoConsent",
+				"PhotoConsent")) {
+			assertFalse(answer.rawBody().contains(value), value + " in " + answer.rawBody());
+		}
+	}
+
 	// ==================== the request ====================
 
 	private Result withdraw(TestUser caller, String agreementId, Map<String, Object> body) throws Exception {

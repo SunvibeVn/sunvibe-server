@@ -18492,6 +18492,7 @@
       },
       "BrokerageAgreementAdvertisingPhotoConsent" : {
         "type" : "object",
+        "description" : "Which photos of the unit may be public now. Each item is answered on its own: after a withdrawal the exterior may be on while the interior is off",
         "properties" : {
           "exterior" : {
             "type" : "boolean",
@@ -18691,6 +18692,10 @@
             "format" : "date-time",
             "description" : "When the agreement ended: the end of its version for an expiry, the moment of a termination or a cancellation; null while it has not ended"
           },
+          "morePhotoConsentWithdrawals" : {
+            "type" : "boolean",
+            "description" : "Whether older withdrawals of the photo permission exist; their events stay in the paged history"
+          },
           "moreSuspensions" : {
             "type" : "boolean",
             "description" : "Whether older suspension records exist; their events stay in the paged history"
@@ -18702,6 +18707,13 @@
               "type" : "null"
             } ],
             "description" : "The statement the basis lead's assigned Sale makes to record the signed paper of the latest version, while that version is locked for signing within its 7 days; null otherwise. Sent to every reader: the text is not private"
+          },
+          "photoConsentWithdrawals" : {
+            "type" : "array",
+            "description" : "The recorded withdrawals of the photo permission, newest first, at most 20; kept after the agreement ended; an absent list reads as none",
+            "items" : {
+              "$ref" : "#/components/schemas/BrokerageAgreementPhotoConsentWithdrawal"
+            }
           },
           "status" : {
             "type" : "string",
@@ -18747,6 +18759,10 @@
           "viewerMayDecideActivation" : {
             "type" : "boolean",
             "description" : "Whether the caller holds SALE_LEADER, SALES_MANAGER or ADMIN and is neither the basis lead's assignee nor an author of the version awaiting activation; a hint, the server decides; always sent"
+          },
+          "viewerMayRecordPhotoConsentWithdrawal" : {
+            "type" : "boolean",
+            "description" : "Whether the caller may record a withdrawal of the photo permission now: the basis lead's assigned Sale or a caller holding SALE_LEADER, SALES_MANAGER or ADMIN, while the agreement has not ended; a hint, the server decides"
           },
           "viewerStopActions" : {
             "type" : "array",
@@ -19508,6 +19524,35 @@
           }
         },
         "required" : [ "document", "statementVersion", "versions" ]
+      },
+      "BrokerageAgreementPhotoConsentWithdrawal" : {
+        "type" : "object",
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "description" : "How the owner said it",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff recorded it"
+          },
+          "reportedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date the owner said it, a calendar date in Vietnam"
+          },
+          "source" : {
+            "type" : "string",
+            "description" : "Who said it and how it was checked; private"
+          },
+          "type" : {
+            "type" : "string",
+            "description" : "What the owner no longer allows. INTERIOR: photos of the interior and common areas; EXTERIOR: photos of the exterior; BOTH: neither",
+            "enum" : [ "INTERIOR", "EXTERIOR", "BOTH" ]
+          }
+        }
       },
       "BrokerageAgreementPhotoConsentWithdrawalRequest" : {
         "type" : "object",

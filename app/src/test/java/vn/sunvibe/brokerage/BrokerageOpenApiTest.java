@@ -1200,6 +1200,40 @@ class BrokerageOpenApiTest {
 		assertEquals(500, properties.path("source").path("maxLength").asInt());
 	}
 
+	/**
+	 * E05-S9b spec 4.2, S9b-D4, S9b-D8, API-1: the detail's three new properties are in no required list, the record's
+	 * schema lists its closed values and no user id, and the photo answer says that each item is answered on its own.
+	 */
+	@Test
+	void openApi_detailPhotoConsent_fieldsAndSchemas() {
+		JsonNode schemas = contract.path("components").path("schemas");
+		JsonNode detail = schemas.path("BrokerageAgreementDetail");
+		assertTrue(detail.path("required").isMissingNode(), detail.toString());
+		JsonNode properties = detail.path("properties");
+		assertEquals("array", properties.path("photoConsentWithdrawals").path("type").asString());
+		assertEquals("#/components/schemas/BrokerageAgreementPhotoConsentWithdrawal",
+				properties.path("photoConsentWithdrawals").path("items").path("$ref").asString());
+		assertEquals("boolean", properties.path("morePhotoConsentWithdrawals").path("type").asString());
+		assertEquals("boolean", properties.path("viewerMayRecordPhotoConsentWithdrawal").path("type").asString());
+
+		JsonNode record = schemas.path("BrokerageAgreementPhotoConsentWithdrawal");
+		assertTrue(record.isObject(), schemas.toString());
+		assertTrue(record.path("required").isMissingNode(), record.toString());
+		JsonNode fields = record.path("properties");
+		assertEquals(List.of("channel", "recordedAt", "reportedOn", "source", "type"),
+				names(fields).stream().sorted().toList());
+		assertEquals("[\"INTERIOR\",\"EXTERIOR\",\"BOTH\"]", fields.path("type").path("enum").toString());
+		assertEquals("[\"PHONE_CALL\",\"IN_PERSON\",\"MESSAGE\",\"EMAIL\",\"OTHER\"]",
+				fields.path("channel").path("enum").toString());
+		assertEquals("date", fields.path("reportedOn").path("format").asString());
+		assertEquals("date-time", fields.path("recordedAt").path("format").asString());
+		assertEquals("string", fields.path("source").path("type").asString());
+
+		String photo = schemas.path("BrokerageAgreementAdvertisingPhotoConsent").path("description").asString("");
+		assertTrue(photo.contains("Each item is answered on its own: after a withdrawal the exterior may be on while the"
+				+ " interior is off"), photo);
+	}
+
 	/** A staff command operation: its one method, id, tag, bearerAuth, request schema and seven answers. */
 	private JsonNode commandOperation(String path, String operationId, String requestSchema) {
 		assertEquals(List.of("post"), names(contract.path("paths").path(path)), path);
