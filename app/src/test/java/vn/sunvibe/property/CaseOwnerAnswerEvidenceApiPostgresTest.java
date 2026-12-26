@@ -109,7 +109,10 @@ class CaseOwnerAnswerEvidenceApiPostgresTest extends CaseAnswerApiTestBase {
 			switch (kind) {
 				case "stopped" -> paper.stopAll(record);
 				case "in recheck" -> paper.recheck(record, Instant.now());
-				default -> paper.phone(record, null);
+				default -> {
+					paper.recheck(record, Instant.now());
+					paper.phone(record, null);
+				}
 			}
 			String proofId = proofInForce(asked.leadId());
 
@@ -200,7 +203,7 @@ class CaseOwnerAnswerEvidenceApiPostgresTest extends CaseAnswerApiTestBase {
 	private String completedOnTheHome(Asked asked) throws Exception {
 		String bound = acceptedNow(asked.leadId(), asked.home().record());
 		assertForcedTo(asked.leadId(), asked.home().propertyId());
-		readyToLink(asked.waiting(), asked.home().propertyId());
+		readyToLinkThere(asked.waiting(), asked.home().propertyId());
 		completed(asked.leadId());
 		assertInForce(bound, asked.leadId());
 		return bound;
@@ -480,7 +483,7 @@ class CaseOwnerAnswerEvidenceApiPostgresTest extends CaseAnswerApiTestBase {
 		Pair done = samePersons("Led On Completed");
 		Home home = home("Led On Completed Home");
 		String result = ledOn(done, home);
-		readyToLink(done.waiting(), home.propertyId());
+		readyToLinkThere(done.waiting(), home.propertyId());
 		completed(done.waiting().leadId());
 
 		answered(admin, done.caseId(), done.proofId(), OTHER);

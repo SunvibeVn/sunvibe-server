@@ -344,16 +344,20 @@ class CaseOwnerAnswerApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(1, answersOf(pair).size());
 	}
 
+	/** "Same person" binds the intake to this home, while evidence of its first landlord is in force again. */
+	private Asked boundTo(String text) throws Exception {
+		Asked asked = asked(text);
+		paperOwners().ruledSame(asked.caseId(), null);
+		paperOwners().answered(asked.caseId(), proofInForce(asked.leadId()), asked.home().owner(), SAME);
+		return asked;
+	}
+
 	@Test
 	void decision_otherPerson_besideABoundHome_ok() throws Exception {
-		PaperOwnerFixture paper = paperOwners();
-		Asked asked = asked("Bound Then Other");
-		paper.ruledSame(asked.caseId(), null);
-		paper.answered(asked.caseId(), proofInForce(asked.leadId()), asked.home().owner(), SAME);
+		decidedSame(openCase(boundTo("Bound Then Other").leadId(), home("Bound Other Home")), OTHER);
 
-		decidedSame(openCase(asked.leadId(), home("Bound Other Home")), OTHER);
-
-		String sameHome = paper.caseOpen(intakeId(asked.leadId()), asked.home().propertyId(), "LINK_PLACE");
+		Asked bound = boundTo("Bound Then Same Home");
+		String sameHome = paperOwners().caseOpen(intakeId(bound.leadId()), bound.home().propertyId(), "LINK_PLACE");
 		decidedSame(sameHome, OTHER);
 		assertEquals(OTHER, answersOf(sameHome).getFirst().get("answer"));
 	}

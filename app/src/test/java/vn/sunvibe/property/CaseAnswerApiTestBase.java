@@ -83,6 +83,16 @@ abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
 		return linkTarget(passed.leadId(), propertyId, passed.spaceIds(), List.of(unitOf(propertyId)));
 	}
 
+	/**
+	 * The home stands where this intake was surveyed, as when an equal address opened their case, so the link asks nobody whether
+	 * the two places are one. Then what a preview and a completion need.
+	 */
+	void readyToLinkThere(Passed passed, String propertyId) throws Exception {
+		assertEquals(1, jdbc.update("update properties p set address_norm = i.address_norm, latitude = i.latitude,"
+				+ " longitude = i.longitude from inventory_intakes i where i.id = ? and p.id = ?", intakeId(passed.leadId()), propertyId));
+		readyToLink(passed, propertyId);
+	}
+
 	void assertWaits(String leadId) throws Exception {
 		JsonNode block = blockOk(sale, leadId);
 		assertEquals("CASE_OPEN", block.path("status").asString(), block.toString());

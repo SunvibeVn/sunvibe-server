@@ -330,9 +330,9 @@ class CaseOwnerAnswerCommandApiPostgresTest extends CaseAnswerApiTestBase {
 		String proofId = proofInForce(waiting.leadId());
 		String caseId = paper.pairOpen(intakeId(waiting.leadId()), intakeId(winner.leadId()));
 		SurveyApiTestSupport.ok(decide(manager, caseId, decision(caseId, "SAME_ASSET", intakeId(winner.leadId()), SAME)));
-		paper.withdraw(proofInForce(winner.leadId()), Instant.now());
+		paperCancelled(admin, winner.leadId());
 		recorded(winner.leadId(), NAME, phone);
-		accepted(manager, winner.leadId());
+		accepted(admin, winner.leadId());
 		readyToComplete(winner);
 		completed(winner.leadId());
 

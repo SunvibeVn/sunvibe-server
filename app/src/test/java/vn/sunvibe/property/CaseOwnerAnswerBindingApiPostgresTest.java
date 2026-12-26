@@ -134,7 +134,7 @@ class CaseOwnerAnswerBindingApiPostgresTest extends CaseAnswerApiTestBase {
 
 	private void linkedAndCompleted(Asked asked) throws Exception {
 		assertForcedTo(asked.leadId(), asked.home().propertyId());
-		readyToLink(asked.waiting(), asked.home().propertyId());
+		readyToLinkThere(asked.waiting(), asked.home().propertyId());
 		completed(asked.leadId());
 		assertEquals(asked.home().propertyId(), intakeRow(asked.leadId()).get("result_property_id"));
 		assertNotDisputed(asked.home().leadId());
