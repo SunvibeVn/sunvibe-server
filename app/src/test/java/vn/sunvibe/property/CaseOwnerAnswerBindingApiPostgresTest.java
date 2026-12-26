@@ -127,7 +127,8 @@ class CaseOwnerAnswerBindingApiPostgresTest extends CaseAnswerApiTestBase {
 
 	/** Each lead has its own evidence, recorded at its own time. */
 	private static String withoutTimes(List<Object> answer) {
-		return answer.toString().replaceAll("\"\\d{4}-\\d\\d-\\d\\dT[^\"]+\"", "TIME").replaceAll("\"proofId\":\"[0-9A-Z]{26}\"", "PROOF");
+		return answer.toString().replaceAll("\"\\d{4}-\\d\\d-\\d\\dT[^\"]+\"", "TIME")
+				.replaceAll("\"proofId\":\"[0-9A-Z]{26}\"", "PROOF");
 	}
 
 	// ==================== the check ====================
@@ -313,7 +314,8 @@ class CaseOwnerAnswerBindingApiPostgresTest extends CaseAnswerApiTestBase {
 		recorded(asked.leadId(), NAME, typed);
 		accepted(admin, asked.leadId());
 		linkedAndCompleted(asked);
-		paper.withdraw(proofInForce(asked.leadId()), Instant.now());
+		// Ended, not withdrawn: a checker accepts nothing behind a withdrawal
+		voided(proofInForce(asked.leadId()));
 
 		assertRecordedFor(asked.home().record(), asked.leadId(), typed);
 		assertTrue(boundByAnswer(asked.leadId()));

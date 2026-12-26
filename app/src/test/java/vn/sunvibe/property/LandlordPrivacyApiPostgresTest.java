@@ -266,6 +266,7 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		answer.put("basis", NOTE);
 		answer.put("expectedVersion", api.get(third, path).body().path("version").asLong());
 		refusedOf("an answer", path + "/owner-answers", answer, "answer", worker, phone);
+		refused("an answer with an unknown field", 400, api.post(third, path + "/owner-answers", with(answer, "note", NOTE + phone)));
 		refused("an answer by its author", 403, api.post(manager, path + "/owner-answers", answer));
 		refused("an answer about other evidence", 409,
 				api.post(third, path + "/owner-answers", with(answer, "otherProofId", proof)));
@@ -288,7 +289,6 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		refused(what + " by somebody who worked there", 403, api.post(worker, path, body));
 		refused(what + " by a team leader", 403, api.post(leader, path, body));
 		refused(what + " with a stale version", 409, api.post(admin, path, with(body, "expectedVersion", 99L)));
-		refused(what + " with an unknown field", 400, api.post(admin, path, with(body, "note", NOTE + phone)));
 		refused(what + " with a number as a value", 400, api.post(admin, path, with(body, answerField, phone)));
 		refused(what + " with too long a basis", 400, api.post(admin, path, with(body, "basis", NOTE.repeat(200))));
 	}
