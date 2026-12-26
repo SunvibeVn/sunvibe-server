@@ -22,6 +22,8 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.yaml.snakeyaml.Yaml;
 
+import com.zaxxer.hikari.HikariDataSource;
+
 /**
  * SV-462: a connection of the pool asks the system to look for a database that went away without a word, and the API
  * container of the test environment does so after a minute, not after the two hours Linux waits by itself. Needs Docker. No other class uses this context, so it
@@ -43,6 +45,12 @@ class DatabaseKeepAlivePostgresTest {
 		try (Connection connection = dataSource.getConnection()) {
 			assertTrue(DriverSocket.of(connection).getKeepAlive(), "the socket to the database has no keep-alive");
 		}
+	}
+
+	/** What it does: FlywayConnectionConfigTest. */
+	@Test
+	void pool_hasALimitToOpenAConnection() throws Exception {
+		assertEquals("30", dataSource.unwrap(HikariDataSource.class).getDataSourceProperties().getProperty("loginTimeout"));
 	}
 
 	/** No read limit unless DB_SOCKET_TIMEOUT_SECONDS is set: the longest statement of the application is not known yet. */

@@ -1086,6 +1086,8 @@ arrive. Turn on two-factor sign-in for that account as well.
 | Base URL outside the allow-list: a staging host without `APP_CORS_ALLOWED_ORIGINS`, a staging URL in the production template, or the staging template with its two frontend lines left as written | `app.auth.frontend-base-url is not in app.cors.allowed-origins` |
 | `AUTH_MAIL_MAX_PER_HOUR` is not a number | `NumberFormatException` |
 | `MAIL_USERNAME` and `MAIL_FROM` both unset | `Could not resolve placeholder 'MAIL_USERNAME'` |
+| `DB_SOCKET_TIMEOUT_SECONDS` is empty, no whole number, or within `app.command.bound` (tests, not the bootJar) | `DB_SOCKET_TIMEOUT_SECONDS is 0 (no limit) or a whole number` |
+| `DB_URL` does not begin with `jdbc:postgresql://` (tests, not the bootJar) | `DB_URL (spring.datasource.url) is no URL of the database driver` |
 
 It also stops, before it opens the database, on the following (`DeployConfigGuard`, not measured on the bootJar). One message
 names every variable at fault, never a value:
@@ -1362,8 +1364,18 @@ sudo docker compose $F exec -T api sh -c 'cd /proc/sys/net/ipv4 && cat tcp_keepa
 
 It does not cover a query that never reached the database: Linux repeats its packets for about 15 minutes first. Nor does it
 end a query on a database whose machine still answers, be it slow or hung: that needs a read limit (SV-462, open).
-`DB_SOCKET_TIMEOUT_SECONDS` sets one for the connections of the pool, not for Flyway. It is off (0) until staging has shown the
-longest statement of the requests and jobs: a limit below it breaks them off, and never at or below `app.command.bound`.
+
+**The read limit, `DB_SOCKET_TIMEOUT_SECONDS`, is off (0).** It ends a wait for the database on the connections of the pool, not
+on those of Flyway: a migration may take its time, and a start-up that hangs in one needs a look at `pg_stat_activity` and a
+restart of the API. Before the limit is set:
+
+- Staging has shown the longest statement of the requests and the jobs over a full day, and the limit is above it. A lower one
+  breaks valid work off.
+- It is above `app.command.bound` (the start-up checks that) and below `app.jwt.refreshReuseGraceSeconds`.
+- PostgreSQL ends a statement whose client is gone, by `client_connection_check_interval` or a `statement_timeout` below the
+  limit. By default it goes on, keeps its locks and may still store its change, so a 500 after the limit does not say whether the
+  change was stored.
+- It is set in this variable only. A `socketTimeout` in `DB_URL` wins over it and reaches Flyway too.
 
 **The clock (SV-460).** The machine's time service must correct the clock slowly, not in steps, once it runs.
 `systemctl is-active chrony systemd-timesyncd` shows which one does. With chrony, a `makestep` line in its configuration ends

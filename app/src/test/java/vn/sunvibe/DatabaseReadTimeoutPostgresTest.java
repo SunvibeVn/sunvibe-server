@@ -35,7 +35,7 @@ import vn.sunvibe.config.FlywayConnectionConfig;
  */
 @SpringBootTest(classes = DatabaseReadTimeoutPostgresTest.PoolAndFlyway.class,
 		webEnvironment = SpringBootTest.WebEnvironment.NONE,
-		properties = {"spring.flyway.enabled=true", "DB_SOCKET_TIMEOUT_SECONDS=2",
+		properties = {"spring.flyway.enabled=true", "DB_SOCKET_TIMEOUT_SECONDS=2", "app.command.bound=1s",
 				"spring.datasource.hikari.maximum-pool-size=1", "spring.datasource.hikari.minimum-idle=1"})
 @ActiveProfiles("test")
 @DirtiesContext
