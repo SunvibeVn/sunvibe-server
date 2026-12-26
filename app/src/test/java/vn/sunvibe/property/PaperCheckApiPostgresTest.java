@@ -23,6 +23,8 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
+import vn.sunvibe.HibernateStatementCounter;
+import vn.sunvibe.HibernateStatementCounter.Measured;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -252,6 +254,36 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		recordedBy(sameIntake, otherSale);
 		jdbc.update(sameFile, proofInForce(lead), sameIntake);
 		moved(now, lead);
+	}
+
+	/** The signals of a record named by one other intake and by three, and of one lead of the phone and of three. */
+	@Test
+	void context_signals_sameStatementsForOneAndForThree() throws Exception {
+		String small = signalled(1);
+		String large = signalled(3);
+
+		assertEquals(List.of(2L, 1L), List.of(signals(small).get("recordProofs"), signals(small).get("otherOwnersOnPhone")));
+		assertEquals(List.of(4L, 3L), List.of(signals(large).get("recordProofs"), signals(large).get("otherOwnersOnPhone")));
+		Measured ofSmall = HibernateStatementCounter.ofRequests(() -> checkContextOk(manager, small));
+		Measured ofLarge = HibernateStatementCounter.ofRequests(() -> checkContextOk(manager, large));
+		assertTrue(ofSmall.statements() > 0, "the request's statements are counted");
+		assertEquals(ofSmall.statements(), ofLarge.statements());
+	}
+
+	/** A lead with evidence under check, whose record and phone this many other leads name, the phone's for other landlords. */
+	private String signalled(int size) throws Exception {
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		String lead = selectedHouse("Counted Signals").leadId();
+		recorded(lead, NAME, phone);
+		for (int i = 0; i < size; i++) {
+			elsewhere(record, sale);
+			String samePhone = selectedHouse("Counted Phone").leadId();
+			paperOwners().waiting(intakeId(samePhone), paperOwners().record(recordPhone()));
+			jdbc.update("update owner_leads set phone_normalized = (select phone_normalized from owner_leads where id = ?)"
+					+ " where id = ?", lead, samePhone);
+		}
+		return lead;
 	}
 
 	/** Every earlier refusal of the lead, an account's confirmation included, for the next checker. */
