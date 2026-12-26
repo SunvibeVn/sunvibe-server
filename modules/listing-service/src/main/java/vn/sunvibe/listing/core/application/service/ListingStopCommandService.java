@@ -2,7 +2,6 @@ package vn.sunvibe.listing.core.application.service;
 
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.listing.core.application.command.ListingArchiveCommand;
 import vn.sunvibe.listing.core.application.command.ListingPauseCommand;
 import vn.sunvibe.listing.core.application.command.ListingReinstateCommand;
@@ -39,6 +38,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.outbox.EventOutboxPort;
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -49,7 +50,7 @@ import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - the stop commands (listing-publish US-8 AC-1 to AC-5, BR-12; E06-S8 spec E06S8-D2, D5, D6,
- * D8, D9, D12). One read-write transaction each (READ COMMITTED) with one {@code now}. The steps, in this order, the
+ * D8, D9, D12). One {@link CommandTransaction} each (READ COMMITTED) with one {@code now}. The steps, in this order, the
  * first failing one answering (the body and the role were checked at the edge): (3) the id's form; (4) the open stop
  * records, read first so that a row and a working set on the caller's version prove they belong to it; (5) the row and
  * E05's standing of its agreement, the caller in the command's scope (a standing E05 no longer returns reads as ended
@@ -63,7 +64,6 @@ import java.util.regex.Pattern;
  * checks the reviewer role first, step (2), before any statement (E06S9-D15).
  */
 @Service
-@Transactional
 public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     private static final Pattern ID = Pattern.compile("^[0-9A-Z]{26}$");
@@ -73,19 +73,28 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
     private final DisplayConditionsAssembler assembler;
     private final EventOutboxPort events;
     private final IdGenerator<String> ids;
+    private final CommandTransaction transaction;
+    private final LockWaitPort lockWaits;
 
     public ListingStopCommandService(ListingDomainRepository listings, AdvertisingRightPort rights,
                                      DisplayConditionsAssembler assembler, EventOutboxPort events,
-                                     IdGenerator<String> ids) {
+                                     IdGenerator<String> ids, CommandTransaction transaction,
+                                     LockWaitPort lockWaits) {
         this.listings = listings;
         this.rights = rights;
         this.assembler = assembler;
         this.events = events;
         this.ids = ids;
+        this.transaction = transaction;
+        this.lockWaits = lockWaits;
     }
 
     @Override
     public ListingStateChangeResult pause(ListingPauseCommand command, ListingViewer viewer) {
+        return transaction.run("listing pause", () -> pauseInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult pauseInTransaction(ListingPauseCommand command, ListingViewer viewer) {
         Instant now = now();
         PauseReasonGroup group = PauseReasonGroup.valueOf(command.reasonGroup());
         StopNote note = StopNote.of(command.note());
@@ -97,6 +106,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     @Override
     public ListingStateChangeResult resume(ListingResumeCommand command, ListingViewer viewer) {
+        return transaction.run("listing resumption", () -> resumeInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult resumeInTransaction(ListingResumeCommand command, ListingViewer viewer) {
         Instant now = now();
         Loaded loaded = load(command.listingId(), command.dataVersion(), viewer, Scope.PAUSE);
         // step (10), listing-publish US-8 AC-2: a Paused listing only, no reason, no review
@@ -108,6 +121,12 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     @Override
     public ListingStateChangeResult takeDown(ListingTakedownCommand command, ListingViewer viewer) {
+        return transaction.run("listing takedown", () -> takeDownInTransaction(command, viewer));
+    }
+
+    /** Urgent, and it needs the listing's row alone: it waits behind others for as long as a command may last (SV-472). */
+    private ListingStateChangeResult takeDownInTransaction(ListingTakedownCommand command, ListingViewer viewer) {
+        lockWaits.waitToTheBound();
         Instant now = now();
         TakedownReasonGroup group = TakedownReasonGroup.valueOf(command.reasonGroup());
         StopNote note = StopNote.of(command.note());
@@ -119,6 +138,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
 
     @Override
     public ListingStateChangeResult reinstate(ListingReinstateCommand command, ListingViewer viewer) {
+        return transaction.run("listing reinstatement", () -> reinstateInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult reinstateInTransaction(ListingReinstateCommand command, ListingViewer viewer) {
         // step (2), listing-publish E06-S9 spec E06S9-D15: the reviewer role, before any statement; the chain answers 403
         if (!ListingAccessPolicy.holdsReviewerRole(viewer.expandedAuthorities())) {
             throw new AccessDeniedException("A reinstatement is for a listing reviewer.");
@@ -151,6 +174,10 @@ public class ListingStopCommandService implements ListingStopCommandUseCase {
      */
     @Override
     public ListingStateChangeResult archive(ListingArchiveCommand command, ListingViewer viewer) {
+        return transaction.run("listing archive", () -> archiveInTransaction(command, viewer));
+    }
+
+    private ListingStateChangeResult archiveInTransaction(ListingArchiveCommand command, ListingViewer viewer) {
         Instant now = now();
         ArchiveReasonGroup group = ArchiveReasonGroup.valueOf(command.reasonGroup());
         StopNote noteOrNull = StopNote.ofOrNull(command.noteOrNull());

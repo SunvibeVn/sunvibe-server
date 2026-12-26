@@ -372,7 +372,7 @@ class MediaSchedulingStartupTest {
                 new MediaWorkCounters(h.counters, h.transactions, h.clock), h.recorder, h.clock,
                 () -> com.github.f4b6a3.ulid.UlidCreator.getMonotonicUlid().toString(), h.transactions);
         MediaIncidentRecorder incidents = new MediaIncidentRecorder(new InMemoryMediaIncidents(h.health), h.transactions);
-        MediaOrphanGuard orphanGuard = new MediaOrphanGuard(h.store, h.variants, false);
+        MediaOrphanGuard orphanGuard = new MediaOrphanGuard(h.store, h.media, h.variants, false);
         MediaSweeper sweeper = new MediaSweeper(h.media, h.sets, h.jobs, orphanGuard, h.store, h.counters, h.slots,
                 h.health, incidents, h.switches, probes, new NoListingRuns(), h.clock, h.transactions);
         MediaFullListingJob listing = new MediaFullListingJob(new NoListingRuns(), orphanGuard, h.store, incidents,

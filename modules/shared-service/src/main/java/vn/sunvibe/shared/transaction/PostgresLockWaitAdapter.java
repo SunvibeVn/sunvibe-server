@@ -70,10 +70,20 @@ public class PostgresLockWaitAdapter implements LockWaitPort {
 
     @Override
     public void boundWait() {
+        limit(boundWaitSql);
+    }
+
+    /** Without a limit of the lock's own, the wait is a part of its statement, which ends with the bound. */
+    @Override
+    public void waitToTheBound() {
+        limit("set local lock_timeout = 0");
+    }
+
+    private void limit(String lockWaitSql) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("The limit of a lock wait needs an active transaction.");
         }
-        jdbcTemplate.execute(boundWaitSql + "; set local statement_timeout = " + millisLeft());
+        jdbcTemplate.execute(lockWaitSql + "; set local statement_timeout = " + millisLeft());
     }
 
     /** What the transaction has left; without a timeout of its own, the whole bound. */

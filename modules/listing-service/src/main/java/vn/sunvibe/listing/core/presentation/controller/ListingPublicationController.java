@@ -1,6 +1,7 @@
 package vn.sunvibe.listing.core.presentation.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -85,6 +86,10 @@ public class ListingPublicationController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR (also for an E05 group, an availability"
                     + " code or terms this server does not know or that break the contract; nothing is written)",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingRevisionChangeResponse putLive(@PathVariable("listingId") String listingId,

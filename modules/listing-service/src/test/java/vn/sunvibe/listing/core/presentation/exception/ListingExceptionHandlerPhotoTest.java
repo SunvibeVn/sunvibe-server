@@ -1,6 +1,7 @@
 package vn.sunvibe.listing.core.presentation.exception;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.http.ResponseEntity;
 import vn.sunvibe.listing.core.application.exception.ListingPhotoRefusedException;
 import vn.sunvibe.listing.core.application.exception.ListingPhotoRefusedException.Reason;
@@ -19,6 +20,7 @@ import vn.sunvibe.listing.core.domain.model.photo.PhotoRule;
 import vn.sunvibe.listing.core.domain.model.photo.PhotoViolation;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
+import vn.sunvibe.shared.transaction.ChangeInProgressException;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -146,6 +148,17 @@ class ListingExceptionHandlerPhotoTest {
             assertAnswer(answer, 429, "RATE_LIMITED", message, List.of(ValidationError.of(field, message)));
             assertEquals("754", answer.getHeaders().getFirst("Retry-After"));
         }
+    }
+
+    /** SV-472: no entry names a field, for the same request may be sent again; the lock's own error stays out of it. */
+    @Test
+    void changeInProgress_503RetryAfter() {
+        ResponseEntity<ErrorResponse<ValidationError>> answer = handler.handleChangeInProgress(
+                new ChangeInProgressException(new CannotAcquireLockException("held")));
+
+        assertAnswer(answer, 503, "CHANGE_IN_PROGRESS",
+                "Somebody is changing this right now. Nothing was stored. Try again.", List.of());
+        assertEquals("2", answer.getHeaders().getFirst("Retry-After"));
     }
 
     @Test

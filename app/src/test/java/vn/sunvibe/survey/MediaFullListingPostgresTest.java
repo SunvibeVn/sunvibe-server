@@ -14,14 +14,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
 
 import com.github.f4b6a3.ulid.UlidCreator;
 
@@ -36,6 +43,7 @@ import vn.sunvibe.survey.core.application.service.media.MediaSweeper;
 import vn.sunvibe.media.store.MediaObjectStore.Bucket;
 import vn.sunvibe.survey.core.domain.model.media.ListingRun;
 import vn.sunvibe.survey.core.domain.model.media.PauseReason;
+import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaListingRunDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.SurveyMediaVariantDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.media.IntakeHealthRepository;
@@ -83,7 +91,41 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	@Qualifier("Ulid")
 	private IdGenerator<String> ulids;
 
+	@Autowired
+	private SurveyMediaDomainRepository mediaRepository;
+
+	@Value("${local.server.port}")
+	private int port;
+
+	@Autowired
+	private UserDomainRepository userRepository;
+
+	@Autowired
+	private BCryptPasswordEncoder passwordEncoder;
+
 	private final List<String> created = new ArrayList<>();
+	private SurveyApiTestSupport survey;
+	private MediaApiTestSupport media;
+	private TestUser sale;
+	private String checklistId;
+
+	@BeforeAll
+	void setUp() throws Exception {
+		MediaApiTestSupport.deleteStoredMedia();
+		survey = new SurveyApiTestSupport(new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ulids),
+				jdbc, "0829");
+		ChecklistApiTestSupport checklists = new ChecklistApiTestSupport(survey, jdbc, ulids::generateId);
+		media = new MediaApiTestSupport(checklists, jdbc);
+		sale = survey.user("Listing Sale", "SALE");
+		checklistId = checklists.started(sale, checklists.visited(survey.user("Listing Leader", "SALE_LEADER"), sale)
+				.appointmentId());
+	}
+
+	@AfterAll
+	void tearDown() {
+		MediaIntakeFixture.reset(jdbc);
+		survey.cleanUp();
+	}
 
 	@BeforeEach
 	void clean() {
@@ -94,7 +136,7 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	@AfterEach
 	void reset() {
 		store.reset();
-		// a kept orphan must not weigh on the share the next sweep of the shared store judges (SV-213)
+		// a kept object of an unknown photo would stop the next sweep of the shared store (SV-213)
 		created.forEach(key -> store.delete(Bucket.MEDIA, key));
 		created.clear();
 		jdbc.update("delete from survey_media_listing_runs");
@@ -237,7 +279,8 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 		appender.start();
 		logger.addAppender(appender);
 		try {
-			// SV-213: 23 orphans and few stored photos would stop the deletes; the operator's override lets them run
+			// SV-213: the hand-placed file belongs to no photo and would stop the deletes; the operator's override lets
+			// them run
 			assertTrue(job(new RecordingProbeRequests(), true).runOnce());
 		} finally {
 			logger.detachAppender(appender);
@@ -259,12 +302,12 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	}
 
 	/**
-	 * SV-213: with most objects unknown to the database (an empty or wrongly restored one) the run deletes nothing, opens
+	 * SV-213: with objects unknown to the database (an empty or wrongly restored one) the run deletes nothing, opens
 	 * the incident, pauses intake and keeps a clean sweep from opening it again. The orphans are older than the sweep's
 	 * 48 hours, as after a restore nobody looked at for days.
 	 */
 	@Test
-	void mostObjectsWithoutRows_nothingDeleted_incidentPauseAndBlockedResume() {
+	void objectsOfUnknownPhotos_nothingDeleted_incidentPauseAndBlockedResume() {
 		List<String> photos = new ArrayList<>();
 		for (int i = 0; i < 1500; i++) {
 			photos.add(orphanCreated(Duration.ofDays(20)));
@@ -384,7 +427,7 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 	}
 
 	private MediaFullListingJob job(MediaProbeRequests probes, boolean force) {
-		return new MediaFullListingJob(runs, new MediaOrphanGuard(store, variants, force), store, incidents, health,
+		return new MediaFullListingJob(runs, new MediaOrphanGuard(store, mediaRepository, variants, force), store, incidents, health,
 				clock, ulids, probes);
 	}
 
@@ -401,9 +444,10 @@ class MediaFullListingPostgresTest extends MediaApiTestBase {
 		}
 	}
 
-	/** An object under media/ that no variant row references, its age set. */
+	/** An object of that age under media/ that no variant row references, of a photo whose check failed long ago. */
 	private String orphan(Duration age) {
-		String key = "media/" + UlidCreator.getMonotonicUlid() + "/1/FULL";
+		String key = "media/" + media.insertPhoto(checklistId, sale.userId(), MediaApiTestSupport.Row.FAILED,
+				Instant.now().minus(Duration.ofHours(13)), MediaApiTestSupport.sha(ulids.generateId())) + "/1/FULL";
 		MediaApiTestSupport.storedObject(store, Bucket.MEDIA, key, age);
 		created.add(key);
 		return key;

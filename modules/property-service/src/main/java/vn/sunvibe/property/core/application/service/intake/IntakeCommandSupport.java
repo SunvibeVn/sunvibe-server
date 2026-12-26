@@ -25,6 +25,7 @@ import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepositor
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -45,6 +46,7 @@ public class IntakeCommandSupport {
 
     private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 
+    private final LockWaitPort lockWaits;
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
@@ -101,6 +103,7 @@ public class IntakeCommandSupport {
     public IntakeState lockedState(IntakeLead lead, Instant now) {
         for (InventoryIntake row : intakes.findByLeadId(lead.leadId())) {
             if (row.getStatus().isOpen() || row.getStatus() == IntakeStatus.COMPLETED) {
+                lockWaits.boundWait();
                 intakes.lockById(row.getId());
             }
         }
@@ -150,6 +153,7 @@ public class IntakeCommandSupport {
      * @return the current row as stored now; null with none
      */
     public InventoryIntake settle(IntakeState state, Instant now) {
+        lockWaits.boundWait();
         for (InventoryIntake dead : evaluator.deadOpenRows(state)) {
             voidWork(dead.getId(), now);
             closeUndecidedCases(dead.getId());
@@ -204,6 +208,7 @@ public class IntakeCommandSupport {
 
     /** Voids every open request and the proof in force of a row; the snapshots go with them (property-create intake spec 4.6 step 1). */
     public void voidWork(String intakeId, Instant now) {
+        lockWaits.boundWait();
         for (OwnerRequest request : requests.findByIntakeId(intakeId)) {
             if (!request.isClosed()) {
                 request.voidNow(now);

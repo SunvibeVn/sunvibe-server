@@ -85,21 +85,36 @@ public final class PhotoHealthProbes {
         this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     }
 
+    /** A count of failures that no row holds: a sweep that closes with it ends no pause. */
+    public static final long OPENS_NOTHING = -1L;
+
     /** What the probes of a sweep said, and the first of them that is a reason to pause. */
     public record ProbeRun(boolean allPassed, PhotoPauseReason pausedByOrNull) {
     }
 
     /**
-     * What a sweep tells when it closes: the failures counted when it began ({@link #failuresSoFar}), whether every step
+     * What a sweep tells when it closes: the failures counted when it began ({@link #beginSweep}), whether every step
      * came to its end, its probes, and how many objects of the quarantine and of the media bucket should be gone by now.
      */
     public record SweepOutcome(long failureSeqAtStart, boolean finished, ProbeRun probes, int sourcesOverdue,
                                int copiesOverdue) {
     }
 
-    /** The failures counted so far; -1, which no row holds, when it cannot be read, so that nothing opens on it. */
-    public long failuresSoFar() {
-        return inTransaction(() -> health.read().failureSeq()).orElse(-1L);
+    /** What a sweep finds when it begins: the failures counted so far, and since when and why the intake is paused. */
+    public record SweepStart(long failureSeq, Instant pausedSinceOrNull, PhotoPauseReason pauseReasonOrNull) {
+
+        /** False when the row gave no answer, so that a pause may run that this does not name. */
+        public boolean isKnown() {
+            return failureSeq != OPENS_NOTHING;
+        }
+    }
+
+    /** With {@link #OPENS_NOTHING} failures when it cannot be read, so that nothing opens on it. */
+    public SweepStart beginSweep() {
+        return inTransaction(health::read)
+                .map(row -> new SweepStart(row.failureSeq(), row.intakePausedSinceOrNull(),
+                        row.pauseReasonOrNull()))
+                .orElse(new SweepStart(OPENS_NOTHING, null, null));
     }
 
     /** The probes of a sweep, one after another. A pause is written at once; its ERROR line is {@link #finishSweep}'s. */

@@ -6,6 +6,9 @@ import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
+import vn.sunvibe.property.core.infrastructure.persistence.support.ShortRowWait;
+
+import java.util.function.Supplier;
 
 /**
  * PostgreSQL implementation of {@link LandlordLockPort}: transaction-level advisory locks on (namespace, hash of the text), so
@@ -21,9 +24,9 @@ public class PostgresLandlordLockAdapter implements LandlordLockPort {
     private static final int ATTEMPT_NAMESPACE = 0x4C4C5452;
     private static final String TRY_LOCK_SQL = "select pg_try_advisory_xact_lock(?, hashtext(?))";
     private static final String LOCK_SQL = "select pg_advisory_xact_lock(?, hashtext(?))";
-    private static final String BOUND_WAIT_SQL = "set local lock_timeout = '3s'";
 
     private final JdbcTemplate jdbcTemplate;
+    private final ShortRowWait rowWait;
 
     @Override
     public boolean tryNumber(String phone) {
@@ -32,9 +35,9 @@ public class PostgresLandlordLockAdapter implements LandlordLockPort {
     }
 
     @Override
-    public void boundRecordWait() {
+    public <T> T withinRecordWait(Supplier<T> lock) {
         requireTransaction();
-        jdbcTemplate.execute(BOUND_WAIT_SQL);
+        return rowWait.within(lock);
     }
 
     @Override

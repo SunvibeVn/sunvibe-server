@@ -46,7 +46,8 @@ class ListingRevisionConcurrencyPostgresTest extends ListingRevisionApiTestBase 
 		long version = dataVersion(listingId);
 		RevisionRows before = revisionRows(listingId);
 		Future<Result> later;
-		try (Hold hold = new Hold(() -> listingCommands.startRevision(new RevisionStartCommand(listingId, version),
+		try (HeldCommand hold = new HeldCommand(
+				() -> listingCommands.startRevision(new RevisionStartCommand(listingId, version),
 				new ListingViewer(sale.userId(), Set.of("ROLE_SALE"))))) {
 			later = executor.submit(() -> startRevision(sale, listingId, version));
 			awaitWaiters(1);

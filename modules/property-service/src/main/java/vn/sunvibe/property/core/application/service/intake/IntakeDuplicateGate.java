@@ -22,6 +22,7 @@ import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.UnitFacts;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.Arrays;
@@ -46,6 +47,7 @@ public class IntakeDuplicateGate {
     private final IntakeUnitMappingDomainRepository mappings;
     private final IntakeEvaluator evaluator;
     private final IdGenerator<String> ulidGenerator;
+    private final LockWaitPort lockWaits;
 
     /**
      * A create target or completion.
@@ -96,6 +98,8 @@ public class IntakeDuplicateGate {
 
     /** property-create intake spec 4.10: no row is no hit, because the other side may have just left; a stored row answers by how it reads now. */
     private boolean answer(String intakeId, DuplicateCase fresh) {
+        // Waits for a command that is storing the same pair
+        lockWaits.boundWait();
         cases.insertIfAbsent(fresh);
         return cases.findLiveByPairKey(fresh.getPairKey()).map(stored -> holds(intakeId, stored)).orElse(false);
     }

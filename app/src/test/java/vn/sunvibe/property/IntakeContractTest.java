@@ -220,6 +220,26 @@ class IntakeContractTest {
 		}
 	}
 
+	/** Every body can fail to be read, and its answer then has a code of its own. */
+	@Test
+	void bodies_unreadable_isDocumented() throws IOException {
+		int bodies = 0;
+		for (Map.Entry<String, JsonNode> path : contract().path("paths").properties()) {
+			if (!path.getKey().contains("/inventory-") && !path.getKey().contains("/property-confirmations")) {
+				continue;
+			}
+			for (Map.Entry<String, JsonNode> operation : path.getValue().properties()) {
+				if (operation.getValue().path("requestBody").isMissingNode()) {
+					continue;
+				}
+				bodies++;
+				String refusal = operation.getValue().path("responses").path("400").path("description").asString("");
+				assertTrue(refusal.contains("MALFORMED_REQUEST"), operation.getKey() + " " + path.getKey() + ": " + refusal);
+			}
+		}
+		assertEquals(20, bodies);
+	}
+
 	/** An example of a person is the invented number, or none. */
 	@Test
 	void landlordExamples_areInvented() throws IOException {

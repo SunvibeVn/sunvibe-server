@@ -4,7 +4,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.brokerage.core.application.command.AgreementActivateCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementCancelCommand;
@@ -67,6 +66,8 @@ import vn.sunvibe.shared.outbox.EventOutboxPort;
 import vn.sunvibe.shared.outbox.OutboxEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 import vn.sunvibe.shared.time.AppClock;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -119,7 +120,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     private final IdGenerator<String> ids;
     private final AgreementSwitches switches;
     private final AccountPasswordPort passwords;
-    /** The owner's writes, and each agreement of the lapse job, in a transaction of their own (plan E05S5-P4). */
+    /** Each agreement of the jobs in a transaction of its own (plan E05S5-P4). */
     private final TransactionTemplate transactions;
     /** The owner's bound check, read-only, over the same transaction manager. */
     private final TransactionTemplate reads;
@@ -127,12 +128,16 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     private final EventOutboxPort outbox;
     /** The suspension records beside the aggregate, in the agreement's transaction (E05-S8 spec S8-D6). */
     private final AgreementSuspensionDomainRepository suspensions;
+    /** The transaction of a command that somebody waits for, with a limit for each lock wait and for the whole (SV-472). */
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
 
     public AgreementCommandService(BasisLeadPort leads, IntakeBasisPort bases, OwnerAccountPort accounts,
                                    AgreementDomainRepository agreements, AgreementTrailDomainRepository trail,
                                    IdGenerator<String> ids, AgreementSwitches switches,
                                    AccountPasswordPort passwords, TransactionTemplate transactions,
-                                   EventOutboxPort outbox, AgreementSuspensionDomainRepository suspensions) {
+                                   EventOutboxPort outbox, AgreementSuspensionDomainRepository suspensions,
+                                   CommandTransaction commands, LockWaitPort lockWaits) {
         this.leads = leads;
         this.bases = bases;
         this.accounts = accounts;
@@ -146,11 +151,29 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         this.reads.setReadOnly(true);
         this.outbox = outbox;
         this.suspensions = suspensions;
+        this.commands = commands;
+        this.lockWaits = lockWaits;
+    }
+
+    private void run(String command, Runnable work) {
+        commands.run(command, () -> {
+            work.run();
+            return null;
+        });
+    }
+
+    /** The guarded update of a command, whose wait for the agreement's row gets a limit of its own. */
+    private void update(BrokerageAgreement agreement) {
+        lockWaits.boundWait();
+        agreements.update(agreement);
     }
 
     @Override
-    @Transactional
     public AgreementCreateResult create(AgreementCreateCommand command, StaffViewer actor) {
+        return commands.run("draft creation", () -> createLocked(command, actor));
+    }
+
+    private AgreementCreateResult createLocked(AgreementCreateCommand command, StaffViewer actor) {
         // brokerage-agreement BR-1: only long-term rental now; any other type is a request error, before any read.
         TransactionType type = TransactionType.of(command.transactionType())
                 .orElseThrow(() -> AgreementRefusedException.invalid("transactionType", TRANSACTION_TYPES));
@@ -186,6 +209,8 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         BrokerageAgreement agreement = BrokerageAgreement.create(ids.generateId(), command.unitId(), unitCodeOrNull,
                 basis.propertyId(), type, basis.declaredOwnerIdOrNull(), lead.leadId(), basis.intakeId(),
                 ids.generateId(), period, actor.userId(), now);
+        // Waits for a command that is storing another agreement of the same unit
+        lockWaits.boundWait();
         agreements.create(agreement);
         trail.recordEvent(agreement.getId(), 1, AgreementEventType.CREATED, actor.userId(), now);
         return new AgreementCreateResult(agreement.getId());
@@ -198,6 +223,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * its expiry is stored with its rows, so the slot is free; stored final or gone, nothing is written for it.
      */
     private void freeSlotOrRefuse(String agreementId, Instant now) {
+        lockWaits.boundWait();
         BrokerageAgreement locked = agreements.findByIdForUpdate(agreementId).orElse(null);
         if (locked == null) {
             return;
@@ -219,8 +245,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * guarded update (E05-S3 spec S3-D3, S3-D4).
      */
     @Override
-    @Transactional
     public void editDraft(AgreementDraftCommand command, StaffViewer actor) {
+        run("draft edit", () -> editDraftLocked(command, actor));
+    }
+
+    private void editDraftLocked(AgreementDraftCommand command, StaffViewer actor) {
         // brokerage-agreement BR-1: only long-term rental; the type of an agreement cannot change while one type exists.
         TransactionType.of(command.transactionType())
                 .orElseThrow(() -> AgreementRefusedException.invalid("transactionType", TRANSACTION_TYPES));
@@ -249,7 +278,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
             throw AgreementRefusedException.notEligible(groups);
         }
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
-        agreements.update(agreement.editDraft(period, command.photoConsent(), command.terms(), command.fee(), now));
+        update(agreement.editDraft(period, command.photoConsent(), command.terms(), command.fee(), now));
         trail.recordEvent(agreement.getId(), draft.getVersionNo(), AgreementEventType.DRAFT_EDITED, actor.userId(), now);
     }
 
@@ -263,8 +292,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * serialize on the lead's row lock.
      */
     @Override
-    @Transactional
     public void sendDraft(AgreementSendCommand command, StaffViewer actor) {
+        run("draft submission", () -> sendDraftLocked(command, actor));
+    }
+
+    private void sendDraftLocked(AgreementSendCommand command, StaffViewer actor) {
         if (!AgreementQueryService.AGREEMENT_ID.matcher(command.agreementId()).matches()) {
             throw new BrokerageNotFoundException();
         }
@@ -300,7 +332,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
             throw AgreementRefusedException.sendingNotAvailable();
         }
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
-        agreements.update(agreement.sendDraft(now));
+        update(agreement.sendDraft(now));
         trail.recordEvent(agreement.getId(), draft.getVersionNo(), AgreementEventType.VERSION_SENT, actor.userId(), now);
     }
 
@@ -335,7 +367,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         if (check.outcome() == PasswordCheck.Outcome.LOCKED) {
             throw AgreementRefusedException.accountLocked();
         }
-        transactions.executeWithoutResult(status -> confirmItems(command.versions(), ownerUserId));
+        run("landlord confirmation", () -> confirmItems(command.versions(), ownerUserId));
     }
 
     /**
@@ -376,7 +408,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         // brokerage-agreement US-2 AC-4: each version is recorded on its own, with its own history row.
         read.forEach((index, agreement) -> {
             int versionNo = items.get(index).versionNo();
-            agreements.update(agreement.confirmByOwner(versionNo, ownerUserId, AgreementStatement.VERSION, now));
+            update(agreement.confirmByOwner(versionNo, ownerUserId, AgreementStatement.VERSION, now));
             trail.recordEvent(agreement.getId(), versionNo, AgreementEventType.OWNER_CONFIRMED, ownerUserId, now);
         });
     }
@@ -387,8 +419,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * no E05-S1 recheck (refusing a "no" would keep the version pending for nothing), no notice.
      */
     @Override
-    @Transactional
     public void rejectByOwner(AgreementRejectCommand command, String ownerUserId) {
+        run("landlord rejection", () -> rejectByOwnerLocked(command, ownerUserId));
+    }
+
+    private void rejectByOwnerLocked(AgreementRejectCommand command, String ownerUserId) {
         // brokerage-agreement US-2 AC-3 (E05-S11 spec S11-D16): where the landlord's online answers are off, the operation
         // is not found for anyone, before the reason's rule and any read.
         if (!switches.ownerOnlineAnswersEnabled()) {
@@ -404,7 +439,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
             throw AgreementRefusedException.notAwaitingOwner(List.of());
         }
         // brokerage-agreement US-2 AC-3, E-6: the agreement is drafting again and the Sale may open a new draft.
-        agreements.update(agreement.rejectByOwner(command.versionNo(), ownerUserId, command.reasonOrNull(), now));
+        update(agreement.rejectByOwner(command.versionNo(), ownerUserId, command.reasonOrNull(), now));
         trail.recordEvent(agreement.getId(), command.versionNo(), AgreementEventType.OWNER_REJECTED, ownerUserId, now);
     }
 
@@ -419,8 +454,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * change committed between an item's read and its update fails that guarded update and rolls the whole batch back.
      */
     @Override
-    @Transactional
     public void recordPaper(AgreementPaperRecordCommand command, StaffViewer actor) {
+        run("paper record", () -> recordPaperLocked(command, actor));
+    }
+
+    private void recordPaperLocked(AgreementPaperRecordCommand command, StaffViewer actor) {
         // Step 1, brokerage-agreement BR-10 (spec S11-D3): the document's values, a request error, before any read; a
         // document is not signed after today in Vietnam.
         PaperDocument document = PaperDocument.of(command.documentType(), command.documentNumber(), command.signedOn(),
@@ -447,6 +485,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         List<String> leadIds = read.values().stream().map(BrokerageAgreement::getBasisLeadId).distinct().sorted()
                 .toList();
         for (String leadId : leadIds) {
+            lockWaits.boundWait();
             lockedLeads.put(leadId, leads.findVisibleForUpdate(leadId, actor.userId(), actor.expandedAuthorities())
                     .orElseThrow(BrokerageNotFoundException::new));
         }
@@ -507,7 +546,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         PaperRecord record = PaperRecord.signed(actor.userId(), now, RecordingStatement.VERSION, document);
         read.forEach((index, agreement) -> {
             int versionNo = items.get(index).versionNo();
-            agreements.update(agreement.recordSignedPaper(versionNo, record, now));
+            update(agreement.recordSignedPaper(versionNo, record, now));
             trail.recordEvent(agreement.getId(), versionNo, AgreementEventType.PAPER_RECORDED, actor.userId(), now);
         });
     }
@@ -519,8 +558,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * spec S6-D4 decided), no outbox event, no notice, no access row, no lead change (brokerage-agreement BR-17, BR-18).
      */
     @Override
-    @Transactional
     public void recordNotSigned(AgreementNotSignedCommand command, StaffViewer actor) {
+        run("signing refusal", () -> recordNotSignedLocked(command, actor));
+    }
+
+    private void recordNotSignedLocked(AgreementNotSignedCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         // brokerage-agreement BR-17 (spec S11-D3, S11-D5): the reason's rule is part of the body's shape, so it answers
         // first, before any read.
@@ -547,7 +589,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         // brokerage-agreement BR-5: the change checks the data version the caller read.
         requireDataVersion(agreement, command.expectedDataVersion());
         // brokerage-agreement US-2 AC-3, E-6: the agreement is drafting again and the Sale opens a new draft.
-        agreements.update(agreement.recordNotSigned(command.versionNo(), record, now));
+        update(agreement.recordNotSigned(command.versionNo(), record, now));
         trail.recordEvent(agreement.getId(), command.versionNo(), AgreementEventType.OWNER_NOT_SIGNED, actor.userId(),
                 now);
     }
@@ -559,8 +601,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * draft version and one history row.
      */
     @Override
-    @Transactional
     public void openDraft(AgreementOpenDraftCommand command, StaffViewer actor) {
+        run("new draft", () -> openDraftLocked(command, actor));
+    }
+
+    private void openDraftLocked(AgreementOpenDraftCommand command, StaffViewer actor) {
         if (!AgreementQueryService.AGREEMENT_ID.matcher(command.agreementId()).matches()) {
             throw new BrokerageNotFoundException();
         }
@@ -597,14 +642,14 @@ public class AgreementCommandService implements AgreementCommandUseCase {
             // E05-S5 spec S5-D8: the job's backstop. The lapse is stored first, in its own flush, and the agreement read
             // again: one flush would insert the new DRAFT row before updating the old one and meet
             // uq_brokerage_agreement_versions_pending, which is not deferrable.
-            agreements.update(effective);
+            update(effective);
             // E05-S6 spec S6-D5: the row is dated by the deadline of the lapse that fell due (7 or 14 days)
             trail.recordEvent(agreement.getId(), due.getVersionNo(), AgreementEventType.VERSION_LAPSED, null,
                     due.lapseDeadlineOrNull());
             drafting = agreements.findById(agreement.getId()).orElseThrow(BrokerageNotFoundException::new);
         }
         BrokerageAgreement opened = drafting.openDraft(ids.generateId(), actor.userId(), now);
-        agreements.update(opened);
+        update(opened);
         trail.recordEvent(agreement.getId(), opened.getVersions().getLast().getVersionNo(),
                 AgreementEventType.DRAFT_OPENED, actor.userId(), now);
     }
@@ -620,8 +665,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * (brokerage-agreement BR-17, BR-18).
      */
     @Override
-    @Transactional
     public void activate(AgreementActivateCommand command, StaffViewer actor) {
+        run("version activation", () -> activateLocked(command, actor));
+    }
+
+    private void activateLocked(AgreementActivateCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         Instant ownerCalledAt = command.ownerCalledAtOrNull();
         SignedDocument document = null;
@@ -682,7 +730,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
                 ? ActivationDecision.activatedOnPaper(actor.userId(), now, PaperActivationStatement.VERSION,
                         ownerCalledAt.truncatedTo(ChronoUnit.MICROS))
                 : ActivationDecision.activated(actor.userId(), now, ActivationStatement.VERSION, document);
-        agreements.update(agreement.activate(version.getVersionNo(), decision, now));
+        update(agreement.activate(version.getVersionNo(), decision, now));
         trail.recordEvent(agreement.getId(), version.getVersionNo(), AgreementEventType.ACTIVATED, actor.userId(), now);
         // brokerage-agreement BR-12 (ADR-012 decision 6, ADR-014 decision 2): the unit's answer changes now, at the
         // version's start when it lies ahead, and at the end of its end date.
@@ -698,8 +746,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * change) and no notice (brokerage-agreement BR-17 names none).
      */
     @Override
-    @Transactional
     public void refuseActivation(AgreementRefuseActivationCommand command, StaffViewer actor) {
+        run("refused activation", () -> refuseActivationLocked(command, actor));
+    }
+
+    private void refuseActivationLocked(AgreementRefuseActivationCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         // brokerage-agreement BR-17 (spec S6-D4): the note's rule is part of the body's shape, so it answers first.
         ActivationDecision decision = ActivationDecision.refused(actor.userId(), now, command.refusalType(),
@@ -710,7 +761,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         // new draft with the new-draft command.
         BrokerageAgreement agreement = awaiting.agreement();
         int versionNo = awaiting.version().getVersionNo();
-        agreements.update(agreement.refuseActivation(versionNo, decision, now));
+        update(agreement.refuseActivation(versionNo, decision, now));
         trail.recordEvent(agreement.getId(), versionNo, AgreementEventType.ACTIVATION_REFUSED, actor.userId(), now);
     }
 
@@ -891,8 +942,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
      * own, the record's insert and one outbox append, in this order.
      */
     @Override
-    @Transactional
     public void suspend(AgreementSuspendCommand command, StaffViewer actor) {
+        run("suspension", () -> suspendLocked(command, actor));
+    }
+
+    private void suspendLocked(AgreementSuspendCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         // brokerage-agreement BR-15, BR-17 (E05-S8 spec 3.1): the note's rule is part of the body, so it answers first
         AgreementSuspension record = AgreementSuspension.open(ids.generateId(), command.agreementId(),
@@ -921,8 +975,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     /** The statements of {@link #suspend}, the record's guarded close in place of its insert. */
     @Override
-    @Transactional
     public void releaseSuspension(AgreementReleaseSuspensionCommand command, StaffViewer actor) {
+        run("suspension release", () -> releaseSuspensionLocked(command, actor));
+    }
+
+    private void releaseSuspensionLocked(AgreementReleaseSuspensionCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         // brokerage-agreement BR-15 "Gỡ tạm ngưng cần lý do": the reason's rule is part of the body
         String reason = AgreementSuspension.releaseReason(command.reason());
@@ -952,8 +1009,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     /** The statements of {@link #suspend}, without a record. */
     @Override
-    @Transactional
     public void terminate(AgreementTerminateCommand command, StaffViewer actor) {
+        run("termination", () -> terminateLocked(command, actor));
+    }
+
+    private void terminateLocked(AgreementTerminateCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         // brokerage-agreement BR-14, BR-17 (E05-S8 spec S8-D5): the fields of the type are the body, checked first
         AgreementTermination termination = AgreementTermination.of(command.type(), command.reportedOnOrNull(),
@@ -983,8 +1043,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
 
     /** The statements of {@link #suspend}, without a record. */
     @Override
-    @Transactional
     public void cancel(AgreementCancelCommand command, StaffViewer actor) {
+        run("cancellation", () -> cancelLocked(command, actor));
+    }
+
+    private void cancelLocked(AgreementCancelCommand command, StaffViewer actor) {
         Instant now = AppClock.currentUTC().truncatedTo(ChronoUnit.MICROS);
         StopTarget target = lockedForStop(command.agreementId(), actor);
         // brokerage-agreement BR-16: cancelling an agreement that never took effect is the assignee's
@@ -1024,6 +1087,7 @@ public class AgreementCommandService implements AgreementCommandUseCase {
         BrokerageAgreement first = agreements.findById(agreementId).orElseThrow(BrokerageNotFoundException::new);
         BasisLeadFacts lead = leads.findVisibleForUpdate(first.getBasisLeadId(), actor.userId(),
                 actor.expandedAuthorities()).orElseThrow(BrokerageNotFoundException::new);
+        lockWaits.boundWait();
         BrokerageAgreement locked = agreements.findByIdForUpdate(agreementId)
                 .orElseThrow(BrokerageNotFoundException::new);
         if (!locked.getBasisLeadId().equals(first.getBasisLeadId())) {

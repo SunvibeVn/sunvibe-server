@@ -194,7 +194,7 @@ class LandlordAttemptPostgresTest {
 	@Test
 	void locks_withoutTransaction_throw() {
 		assertThrows(IllegalStateException.class, () -> locks.tryNumber("+84990000001"));
-		assertThrows(IllegalStateException.class, locks::boundRecordWait);
+		assertThrows(IllegalStateException.class, () -> locks.withinRecordWait(() -> ""));
 		assertThrows(IllegalStateException.class, () -> locks.lockAttemptsOf("user"));
 	}
 
@@ -227,11 +227,12 @@ class LandlordAttemptPostgresTest {
 		}
 	}
 
+	/** The limit is that of the one wait (SV-472); before, it held for the rest of the transaction. */
 	@Test
-	void recordWait_boundsTheTransactionOnly() {
+	void recordWait_boundsTheOneWaitOnly() {
 		inTransaction(() -> {
-			locks.boundRecordWait();
-			assertEquals("3s", jdbc.queryForObject("show lock_timeout", String.class));
+			assertEquals("3s", locks.withinRecordWait(() -> jdbc.queryForObject("show lock_timeout", String.class)));
+			assertEquals("0", jdbc.queryForObject("show lock_timeout", String.class));
 		});
 		inTransaction(() -> assertEquals("0", jdbc.queryForObject("show lock_timeout", String.class)));
 	}

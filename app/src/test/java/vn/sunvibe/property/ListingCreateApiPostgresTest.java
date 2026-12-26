@@ -295,7 +295,7 @@ class ListingCreateApiPostgresTest extends ListingApiTestBase {
 		Chain chain = inEffect();
 		String id = chain.agreementId();
 		Future<Result> suspension;
-		try (Hold hold = new Hold(() -> listingCommands.create(new ListingCreateCommand(id),
+		try (HeldCommand hold = new HeldCommand(() -> listingCommands.create(new ListingCreateCommand(id),
 				new ListingViewer(sale.userId(), Set.of("ROLE_SALE"))))) {
 			suspension = executor.submit(() -> suspendAgreement(admin, id, "COMPLAINT", "Tenant reported a different price."));
 			awaitWaiters(1);

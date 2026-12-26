@@ -1,6 +1,7 @@
 package vn.sunvibe.listing.core.presentation.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -87,6 +88,10 @@ public class ListingStopController {
             @ApiResponse(responseCode = "409", description = REFUSED,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = SERVER_ERROR,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingStateChangeResponse pause(@PathVariable("listingId") String listingId,
@@ -115,6 +120,10 @@ public class ListingStopController {
             @ApiResponse(responseCode = "409", description = REFUSED,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = TRY_SERVER_ERROR,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingStateChangeResponse resume(@PathVariable("listingId") String listingId,
@@ -145,6 +154,10 @@ public class ListingStopController {
             @ApiResponse(responseCode = "409", description = REFUSED,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = SERVER_ERROR,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingStateChangeResponse takeDown(@PathVariable("listingId") String listingId,
@@ -179,6 +192,10 @@ public class ListingStopController {
             @ApiResponse(responseCode = "409", description = REFUSED,
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = TRY_SERVER_ERROR,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingStateChangeResponse reinstate(@PathVariable("listingId") String listingId,
@@ -212,6 +229,10 @@ public class ListingStopController {
                     + " moved it between the command's reads); nothing is written",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = SERVER_ERROR,
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = ListingController.CHANGE_IN_PROGRESS,
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ListingStateChangeResponse archive(@PathVariable("listingId") String listingId,
