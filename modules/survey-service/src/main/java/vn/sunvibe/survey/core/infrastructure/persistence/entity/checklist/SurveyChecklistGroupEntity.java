@@ -21,7 +21,7 @@ public class SurveyChecklistGroupEntity {
     @EmbeddedId
     private SurveyChecklistGroupKey id;
 
-    /** The group document as JSON (PD-1); TEXT in PostgreSQL. */
+    /** The group document as JSON (survey-checklist plan PD-1); TEXT in PostgreSQL. */
     @Column(name = "content", nullable = false, length = 10_000_000)
     private String content;
 

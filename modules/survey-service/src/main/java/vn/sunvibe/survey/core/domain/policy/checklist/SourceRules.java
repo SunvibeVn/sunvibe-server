@@ -26,7 +26,7 @@ import java.util.Set;
  */
 public final class SourceRules {
 
-    /** spec A-25: one message for an unknown id and for a staff id with no trace on the lead. */
+    /** survey-checklist spec A-25: one message for an unknown id and for a staff id with no trace on the lead. */
     public static final String RECEIVER_MESSAGE = "Choose who heard it from the lead's staff.";
     private static final Set<ChangeKind> CHECKED = EnumSet.of(ChangeKind.FIRST_FILL, ChangeKind.ADDED_ENTRY,
             ChangeKind.REPLACED);

@@ -147,7 +147,10 @@ public class SurveyMediaReadService implements SurveyMediaReadUseCase {
         }
     }
 
-    /** The photo, visible and servable to this viewer, in one short read transaction (5.4 content GET (2), (3)). */
+    /**
+     * The photo, visible and servable to this viewer, in one short read transaction (survey-media spec 5.4, content GET
+     * (2), (3)).
+     */
     private Target servable(SurveyViewer viewer, boolean viewerCanHold, SurveyMediaId id) {
         String checklistId = media.findChecklistIdById(id).orElseThrow(MediaNotFoundException::new);
         LeadFacts lead;

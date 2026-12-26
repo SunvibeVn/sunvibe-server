@@ -1081,7 +1081,7 @@ class ChecklistSaveApiPostgresTest {
 
 	/**
 	 * The save of each group answers the whole checklist, as a read right after it does: here one with a takeover,
-	 * corrections, a hazard and two editors. The saves run without open-in-view, the read with it.
+	 * corrections, a hazard and two editors. Neither runs with open-in-view.
 	 */
 	@Test
 	void save_ofEachGroup_answersTheWholeChecklistAsTheReadDoes() throws Exception {

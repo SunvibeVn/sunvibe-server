@@ -333,7 +333,7 @@ public final class SurveyMedia {
         return contentDeletedAt == null && contentMissingAt == null;
     }
 
-    /** READY, content present, not removed, not held (BR-1, BR-8, A-23); also usable for coverage. */
+    /** READY, content present, not removed, not held (survey-media BR-1, BR-8, spec A-23); also usable for coverage. */
     public boolean isServable() {
         return status == MediaStatus.READY && isContentPresent() && !isRemoved() && !isHeld();
     }

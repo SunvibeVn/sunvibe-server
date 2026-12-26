@@ -12,7 +12,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.unit.GroupDocument;
 
 /**
  * The stored content of a group as GET shows it and a save compares it, without metadata or server fields
- * (survey-checklist spec PD-4, PD-5): canonical against the G1 content, and in PARTS a stored null shared wet area as
+ * (survey-checklist plan PD-4, PD-5): canonical against the G1 content, and in PARTS a stored null shared wet area as
  * UNKNOWN and a stored null {@code chargeOverrides} as five nulls.
  */
 public final class InputForm {
