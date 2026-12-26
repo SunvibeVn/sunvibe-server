@@ -8,8 +8,9 @@ import java.util.List;
 
 /**
  * One duplicate case for a manager (property-create intake spec 7.2). It holds an address and the manager's basis, so it stays out
- * of every log. Whether the owners match is read each time; no user id shows. Who the owners are shows only to whoever may say
- * whether they are one person (property-create paper-owner spec 7.3).
+ * of every log. Whether the owners match is read each time; no user id shows. Who the owners are shows while the case asks whether
+ * they are one person, or an answer about that can be corrected, and only to somebody independent of both sides (property-create
+ * paper-owner spec 7.3).
  *
  * @param outcome null until a decision
  * @param basis   null until a decision; once an answer about the owners is stored, null for whoever may not read them,

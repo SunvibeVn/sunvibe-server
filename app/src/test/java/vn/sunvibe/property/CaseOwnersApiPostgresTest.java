@@ -174,9 +174,9 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		Passed another = ofAccount("Shape Two Accounts", owner(), true);
 		String anotherProof = (String) evidenceInForce(another.leadId()).get("id");
 		String accounts = openCase(another.leadId(), accountHome);
-		assertEquals(List.of(side(another.leadId(), anotherProof + " ACCOUNT"), "home - ACCOUNT"), sides(readOk(manager, accounts)));
+		assertEquals(List.of(side(another.leadId(), anotherProof + " nobody"), "home - nobody"), sides(readOk(manager, accounts)));
 		paper.ruledSame(accounts, null);
-		assertEquals(List.of(anotherProof + " - ACCOUNT / nobody"), answers(readOk(manager, accounts)));
+		assertEquals(List.of(anotherProof + " - nobody / nobody"), answers(readOk(manager, accounts)));
 	}
 
 	/** Nobody is asked whether a landlord is themselves. */
@@ -186,15 +186,14 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		Passed own = waiting("Shape Own", home.record(), 7200);
 		String proof = proofInForce(own.leadId());
 		String caseId = openCase(own.leadId(), home);
-		String owner = "PAPER Record Holder" + PAPER;
 
 		JsonNode open = readOk(manager, caseId);
-		assertEquals(List.of(side(own.leadId(), proof + " " + owner), "home - " + owner), sides(open));
+		assertEquals(List.of(side(own.leadId(), proof + " nobody"), "home - nobody"), sides(open));
 		assertTrue(open.path("candidate").path("ownerMatches").asBoolean());
-		assertEquals(1, ownerRows(caseId).size(), "one record, one row");
 
 		ruledSame(caseId, null);
-		assertEquals(List.of(proof + " - " + owner + " / nobody"), answers(readOk(manager, caseId)));
+		assertEquals(List.of(proof + " - nobody / nobody"), answers(readOk(manager, caseId)));
+		assertEquals(List.of(), ownerRows(caseId));
 	}
 
 	/** Two intakes: either one can wait for the other, and the one that went on shows the evidence that its result names. */
@@ -250,6 +249,7 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		String side = sides(view).get(place);
 		assertTrue(side.endsWith(" - nobody"), side);
 		for (JsonNode each : view.path("ownerSides")) {
+			assertTrue(each.path("owner").isNull(), view.toString());
 			assertFalse(each.path("answerNeeded").asBoolean(true), view.toString());
 		}
 		assertTrue(view.path("candidate").path("ownerMatches").isNull(), view.toString());
@@ -310,6 +310,7 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 
 	/** What every reader sees, and no name: neither in the fields nor anywhere else in the answer. */
 	private void assertNamesNobody(TestUser reader, String caseId, String... hidden) throws Exception {
+		List<Map<String, Object>> before = rowsOf(reader, caseId);
 		Result answer = read(reader, caseId);
 		SurveyApiTestSupport.ok(answer);
 		assertFalse(answer.body().path("ownerSides").isEmpty(), answer.rawBody());
@@ -323,7 +324,7 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 		for (String text : hidden) {
 			assertFalse(answer.rawBody().contains(text), answer.rawBody());
 		}
-		assertEquals(List.of(), rowsOf(reader, caseId));
+		assertEquals(before, rowsOf(reader, caseId));
 	}
 
 	private interface Part {
@@ -397,6 +398,112 @@ class CaseOwnersApiPostgresTest extends CaseAnswerApiTestBase {
 				Set.copyOf(answers(readOk(admin, second))));
 		assertEquals(Set.of(own + " SAME_PERSON may" + owner + " / PAPER Record Holder", bound + " -" + owner + " / nobody"),
 				Set.copyOf(answers(readOk(admin, first.caseId()))));
+	}
+
+	// ==================== in which state of the case ====================
+
+	/** Nobody can say anything about the owners now, so nobody reads them; whether they match is no name. */
+	private void assertNothingIsAsked(TestUser reader, String caseId) throws Exception {
+		assertNamesNobody(reader, caseId, WAITS, HOLDS, "TITLE_CERTIFICATE", "SALE_CONTRACT");
+		for (JsonNode side : readOk(reader, caseId).path("ownerSides")) {
+			assertFalse(side.path("answerNeeded").asBoolean(true), side.toString());
+		}
+	}
+
+	@Test
+	void caseOwners_openWithAnUnknownOwner_namesNobody() throws Exception {
+		Asked asked = askedByName("State Unknown");
+		assertTrue(sides(readOk(manager, asked.caseId())).getLast().contains(HOLDS));
+
+		paperOwners().cancel(proofInForce(asked.leadId()), Instant.now());
+
+		assertNothingIsAsked(manager, asked.caseId());
+	}
+
+	/** Open in its row only: it takes no decision any more, because a side is over or has its result. */
+	@Test
+	void caseOwners_openButOver_namesNobody() throws Exception {
+		Pair pair = pairByName("State Over");
+		close(pair.winner().leadId());
+		Home home = home("State Over Home");
+		named(home.record(), HOLDS);
+		String record = paperOwners().record(recordPhone());
+		named(record, WAITS);
+		Passed waiting = waiting("State Over Waiting", record, 7200);
+		String completed = paperOwners().pairOpen(intakeId(waiting.leadId()), intakeId(home.leadId()));
+
+		assertNothingIsAsked(manager, pair.caseId());
+		assertNothingIsAsked(manager, completed);
+		assertDecisionRefused(409, "INTAKE_STATE", manager, completed,
+				decision(completed, "SAME_ASSET", intakeId(home.leadId()), OTHER));
+	}
+
+	@Test
+	void caseOwners_closed_namesNobody() throws Exception {
+		Asked asked = askedByName("State Closed");
+		jdbc.update("update inventory_duplicate_cases set status = 'CLOSED' where id = ?", asked.caseId());
+
+		assertNothingIsAsked(manager, asked.caseId());
+	}
+
+	@Test
+	void caseOwners_differentAsset_namesNobody() throws Exception {
+		Asked asked = askedByName("State Different");
+
+		Result decision = decide(manager, asked.caseId(), decision(asked.caseId(), "DIFFERENT_ASSET", null, null));
+
+		SurveyApiTestSupport.ok(decision);
+		assertFalse(decision.rawBody().contains(WAITS) || decision.rawBody().contains(HOLDS), decision.rawBody());
+		assertEquals(List.of(), ownerRows(asked.caseId()));
+		assertNothingIsAsked(manager, asked.caseId());
+		assertNothingIsAsked(admin, asked.caseId());
+	}
+
+	/** Ruled to be one home, and no answer can be given: the winner is gone, or the evidence spoken of was cancelled. */
+	@Test
+	void caseOwners_decidedWithoutAQuestion_namesNobody() throws Exception {
+		Pair pair = pairByName("State Winner Gone");
+		paperOwners().ruledSame(pair.caseId(), intakeId(pair.winner().leadId()));
+		assertTrue(answers(readOk(manager, pair.caseId())).getFirst().contains(" due may PAPER " + WAITS));
+		close(pair.winner().leadId());
+		assertNothingIsAsked(manager, pair.caseId());
+		assertEquals("Checked both files", readOk(manager, pair.caseId()).path("basis").asString(), "no answer is stored with it");
+
+		Asked asked = askedByName("State Cancelled");
+		String proof = proofInForce(asked.leadId());
+		ruledSame(asked.caseId(), OTHER);
+		assertEquals("Compared both files", readOk(manager, asked.caseId()).path("basis").asString());
+		paperOwners().cancel(proof, Instant.now());
+		for (TestUser reader : List.of(manager, admin)) {
+			assertNothingIsAsked(reader, asked.caseId());
+			JsonNode view = readOk(reader, asked.caseId());
+			assertTrue(view.has("basis") && view.path("basis").isNull(), view.toString());
+		}
+	}
+
+	/** Somebody else can correct the answer that stands, so whoever gave it still reads about whom, and what they noted. */
+	@Test
+	void caseOwners_answered_alsoForItsAuthor() throws Exception {
+		Asked asked = askedByName("State Author");
+		String proof = proofInForce(asked.leadId());
+		String said = " PAPER " + WAITS + PAPER + " / PAPER " + HOLDS;
+
+		Result decision = decideSame(asked.caseId(), OTHER);
+
+		SurveyApiTestSupport.ok(decision);
+		for (JsonNode view : List.of(decision.body(), readOk(manager, asked.caseId()))) {
+			assertEquals(List.of(proof + " OTHER_PERSON" + said), answers(view));
+			assertEquals("Compared both files", view.path("basis").asString());
+		}
+		assertEquals(4, rowsOf(manager, asked.caseId()).size());
+
+		Result answer = answer(admin, asked.caseId(), ownerAnswer(asked.caseId(), proof, null, SAME));
+
+		SurveyApiTestSupport.ok(answer);
+		for (JsonNode view : List.of(answer.body(), readOk(admin, asked.caseId()))) {
+			assertEquals(List.of(proof + " SAME_PERSON" + said), answers(view));
+		}
+		assertEquals(4, rowsOf(admin, asked.caseId()).size());
 	}
 
 	// ==================== the basis ====================
