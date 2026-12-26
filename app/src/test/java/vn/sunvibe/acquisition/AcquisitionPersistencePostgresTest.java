@@ -69,7 +69,7 @@ import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryDomainReposito
  * SQL, the lookups of the duplicate check, the optimistic lock, the idempotency cleanup and the advisory locks. The
  * schema comes from Flyway only and Hibernate validates it; the annotations are those of
  * {@code ChecklistPersistencePostgresTest} (Flyway on, {@code ddl-auto=validate},
- * {@link vn.sunvibe.PostgresContainerConfig} and {@link HibernateStatementCounter.Config}), so the two share one
+ * {@link vn.sunvibe.PostgresContainerConfig} and {@link HibernateStatementCounter.Config}), so they share one
  * context;
  * {@link vn.sunvibe.FlywayPostgresMigrationTest} has its own, on an empty database (SV-322). Needs Docker.
  */

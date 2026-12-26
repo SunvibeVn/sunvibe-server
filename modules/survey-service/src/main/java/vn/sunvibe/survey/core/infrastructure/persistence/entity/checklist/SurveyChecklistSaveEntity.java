@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Immutable;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistGroup;
+import vn.sunvibe.survey.core.infrastructure.persistence.entity.common.InsertOnlyEntity;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -22,7 +23,7 @@ import java.time.LocalDate;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class SurveyChecklistSaveEntity {
+public class SurveyChecklistSaveEntity extends InsertOnlyEntity {
 
     @Id
     @Column(name = "id")
