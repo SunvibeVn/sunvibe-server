@@ -47,7 +47,7 @@ public class LandlordReadService implements LandlordReadUseCase {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         OwnerProof ofRow = paperOwners.latest(state);
         PaperOwnerState paperState = paperOwners.state(state, ofRow);
         OwnerProof latest = proofs.latestPaperOnLead(leadId).orElse(null);

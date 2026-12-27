@@ -65,7 +65,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         requireNotWorked(state, actor);
         ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED, OwnerCheckState.DONE));
