@@ -16,8 +16,8 @@ import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 /**
- * The check that refuses an old English fee name (brokerage-agreement BR-8, E-16) has no switch in any shipped profile
- * (SV-522): the local API and the end-to-end runs refuse the names a deployed server refuses.
+ * No shipped profile sets the removed switch of the fee-name check (brokerage-agreement BR-8, E-16; SV-522). That the
+ * check refuses an old English name is held by {@code AgreementFeeNameApiPostgresTest}.
  */
 class AgreementFeeNameCheckConfigTest {
 

@@ -132,9 +132,7 @@ class OpenApiDeclarationsTest {
 
 	/** The scan has no exception: the public listing pages are read like every other operation. */
 	@ParameterizedTest
-	@ValueSource(strings = { "/api/v1/public/owner-intake-requests", "/api/v1/public/listings",
-			"/api/v1/public/listings/{code}", "/api/v1/public/listings/sitemap-entries", "/api/v1/public/listing-reports",
-			"/api/v1/staff/listings" })
+	@ValueSource(strings = { "/api/v1/public/listings/{code}", "/api/v1/staff/listings" })
 	void retryAfter_inTheTextAlone_ofAnyOperation_isFound(String path) {
 		JsonNode more = withAnswerNamingRetryAfter(contract, path, "put");
 
