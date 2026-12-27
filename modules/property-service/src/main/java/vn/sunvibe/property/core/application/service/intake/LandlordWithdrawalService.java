@@ -18,11 +18,14 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerWithdrawal;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalReport;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalScope;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerWithdrawalDomainRepository;
+import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
 import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
@@ -31,14 +34,16 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
- * Use Case Implementation - staff record that a landlord withdrew the home of a lead (property-create paper-owner spec 4.7,
- * BR-30). It asks nobody whether the landlord may be worked with, and looks at no path, gate or limit, so nothing of that kind
+ * Use Case Implementation - staff record that a landlord withdrew the home of a lead, or stopped all of them (property-create
+ * paper-owner spec 4.7, BR-30). It asks nobody whether the landlord may be worked with, and looks at no path, gate or limit, so nothing of that kind
  * keeps the landlord's word from being stored. The locks are taken in the order lead, intakes, evidence, undecided cases,
  * landlord records; the time of the command is taken after the last one, so whatever came before it ended earlier.
  */
@@ -58,6 +63,7 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
     private final OwnerWithdrawalDomainRepository withdrawals;
+    private final PropertyOwnershipDomainRepository ownerships;
     private final LeadVisibilityPort visibility;
     private final IntakeLeadPort leads;
     private final UserDirectoryPort users;
@@ -65,25 +71,23 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
 
     @Override
     public LandlordWithdrawalResult withdraw(String leadId, IntakeActor actor, LandlordWithdrawalCommand command) {
-        if (command.scope() != WithdrawalScope.PROPERTY) {
-            throw new IntakeRefusedException(IntakeError.VALIDATION_FAILED, List.of("scope"));
-        }
         LocalDate toldOn = command.report().toldOn();
         if (toldOn.isBefore(EARLIEST_DAY) || toldOn.isAfter(IntakeCommandSupport.today(IntakeCommandSupport.now()))) {
             throw new IntakeRefusedException(IntakeError.VALIDATION_FAILED, List.of(TOLD_ON_FIELD));
         }
-        return commands.run("landlord withdrawal", () -> withdrawHome(leadId, actor, command));
+        return command.scope() == WithdrawalScope.LANDLORD
+                ? commands.run("landlord stop", () -> stopEveryHome(leadId, actor, command))
+                : commands.run("landlord withdrawal", () -> withdrawHome(leadId, actor, command));
     }
 
     private LandlordWithdrawalResult withdrawHome(String leadId, IntakeActor actor, LandlordWithdrawalCommand command) {
-        IntakeState state = lockedState(leadId, actor);
+        IntakeState state = lockedState(leadId, actor, command.scope());
         support.requireVersion(state, command.expectedVersionOrNull());
         List<OwnerProof> ofLead = proofs.findByLeadId(leadId);
         List<InventoryIntake> results = results(state);
         // What the caller could read before: only that is told, so a request that was declined answers as one that waits
         boolean workStopped = workRan(state, results, ofLead);
-        boolean resultStopped = results.stream().anyMatch(row -> named(row, ofLead).filter(proof -> evaluator.proofLive(proof, row))
-                .isPresent());
+        boolean resultStopped = !liveResults(results, ofLead).isEmpty();
 
         List<OwnerProof> ending = ofLead.stream()
                 .filter(proof -> proof.inForce() || results.stream().anyMatch(namesProof(proof)))
@@ -100,14 +104,42 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
     }
 
     /**
+     * Only the landlord's record is written: its counter ends the evidence of every lead, so no other lead is locked and nothing
+     * on an intake, on evidence or on an account's request changes.
+     */
+    private LandlordWithdrawalResult stopEveryHome(String leadId, IntakeActor actor, LandlordWithdrawalCommand command) {
+        IntakeState state = lockedState(leadId, actor, command.scope());
+        OwnerProof evidence = proofs.findOnLead(leadId, command.proofIdOrNull()).filter(OwnerProof::isPaper)
+                .filter(OwnerProof::accepted).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
+        support.requireVersion(state, command.expectedVersionOrNull());
+        LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
+        if (!Objects.equals(party.getVersion(), command.landlordVersionOrNull())) {
+            throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
+        }
+        long homes = ownerships.countHomesOf(party.getId(), IntakeCommandSupport.today(IntakeCommandSupport.now()));
+        if (command.affectedPropertiesOrNull() == null || command.affectedPropertiesOrNull() != homes) {
+            throw new IntakeRefusedException(IntakeError.AFFECTED_PROPERTIES_CHANGED);
+        }
+        // Read under the record's lock: a stop that came before this one had ended them already
+        List<OwnerProof> ofRecord = proofs.findByLeadId(leadId).stream().filter(proof -> proof.owner().equals(evidence.owner())).toList();
+        List<InventoryIntake> results = results(state);
+        boolean workStopped = workOf(state, ofRecord).findAny().isPresent();
+        List<InventoryIntake> stopping = liveResults(results, ofRecord);
+        Instant now = IntakeCommandSupport.now();
+        recordSteps.stop(party, command.report(), leadId, actor.userId(), now);
+        suspended(leadId, stopping, actor, now);
+        return new LandlordWithdrawalResult(workStopped, !stopping.isEmpty(), homes > 0, Math.toIntExact(homes));
+    }
+
+    /**
      * The lead and its intakes under their locks. The caller's part in the lead is asked before them, as a scalar, and again
      * once nobody can change it.
      */
-    private IntakeState lockedState(String leadId, IntakeActor actor) {
+    private IntakeState lockedState(String leadId, IntakeActor actor, WithdrawalScope scope) {
         requirePart(visibility.facts(leadId, actor.viewer())
-                .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND)).assignedUserIdOrNull(), actor);
+                .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND)).assignedUserIdOrNull(), actor, scope);
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
-        requirePart(lead.assigneeOrNull(), actor);
+        requirePart(lead.assigneeOrNull(), actor, scope);
         IntakeState state = support.lockedState(lead, IntakeCommandSupport.now());
         // Nobody was ever named as the landlord of such a lead, so there is nobody whose word this could be
         if (!proofs.anyPaperOnLead(leadId) && !support.anyOwnerRequest(state)) {
@@ -116,11 +148,15 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
         return state;
     }
 
-    /** The assignee, or a manager who sees the lead. */
-    private void requirePart(String assigneeOrNull, IntakeActor actor) {
-        if (!actor.manager()) {
-            support.requireAssignee(assigneeOrNull, actor);
+    /** A manager who sees the lead, and for the home of the lead also its assignee. */
+    private void requirePart(String assigneeOrNull, IntakeActor actor, WithdrawalScope scope) {
+        if (actor.manager()) {
+            return;
         }
+        if (scope == WithdrawalScope.LANDLORD) {
+            throw new IntakeRefusedException(IntakeError.OWNER_CHECK_NOT_ALLOWED);
+        }
+        support.requireAssignee(assigneeOrNull, actor);
     }
 
     private static List<InventoryIntake> results(IntakeState state) {
@@ -132,21 +168,30 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
         return row -> proof.getId().equals(row.getProofId());
     }
 
-    private static Optional<OwnerProof> named(InventoryIntake result, List<OwnerProof> ofLead) {
-        return ofLead.stream().filter(proof -> namesProof(proof).test(result)).findFirst();
+    /** The results that rest on one of these proofs, as long as it is good. */
+    private List<InventoryIntake> liveResults(List<InventoryIntake> results, List<OwnerProof> among) {
+        return results.stream().filter(row -> among.stream().filter(proof -> namesProof(proof).test(row))
+                .anyMatch(proof -> evaluator.proofLive(proof, row))).toList();
     }
 
     /**
      * The block showed work: an intake past its draft, a request that reads as waiting, or evidence on a result that the result
-     * was not completed or restored with, be it waiting or good to restore with.
+     * was not completed or restored with. Evidence that waits reads the same when a stop has ended it, so it counts here.
      */
     private boolean workRan(IntakeState state, List<InventoryIntake> results, List<OwnerProof> ofLead) {
         InventoryIntake current = state.currentOrNull();
         boolean openRow = current != null && current.getStatus().isOpen() && state.effectiveOrNull() != IntakeStatus.DRAFT;
         return openRow || IntakeBlockAssembler.requestReadsWaiting(state, IntakeCommandSupport.now())
-                || results.stream().anyMatch(row -> ofLead.stream().filter(OwnerProof::inForce)
-                .filter(proof -> proof.getIntakeId().equals(row.getId()) && !namesProof(proof).test(row))
-                .anyMatch(proof -> proof.waitsForCheck() || evaluator.proofLive(proof, row)));
+                || workOf(state, ofLead).findAny().isPresent()
+                || results.stream().anyMatch(row -> ofLead.stream().filter(OwnerProof::waitsForCheck)
+                .anyMatch(proof -> proof.getIntakeId().equals(row.getId())));
+    }
+
+    /** Good evidence that no result rests on: on the open intake, or newer than what a result was completed or restored with. */
+    private Stream<OwnerProof> workOf(IntakeState state, List<OwnerProof> among) {
+        return state.rows().stream().filter(row -> row.getStatus().isOpen() || row.getStatus() == IntakeStatus.COMPLETED)
+                .flatMap(row -> among.stream().filter(proof -> proof.getIntakeId().equals(row.getId()) && !namesProof(proof).test(row)
+                        && evaluator.proofLive(proof, row)));
     }
 
     /** The evidence that ends, the undecided cases, then the landlord records it names, whose ids are answered. */
@@ -207,10 +252,18 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
      * account hears that staff recorded it, never that it withdrew by itself.
      */
     private void tell(String leadId, List<InventoryIntake> results, List<OwnerProof> firstTime, IntakeActor actor, Instant now) {
-        results.stream().filter(row -> firstTime.stream().anyMatch(proof -> proof.getIntakeId().equals(row.getId())))
-                .reduce((earlier, later) -> later).ifPresent(row -> leads.recordActivity(leadId, new IntakeHistoryEntry(
-                        IntakeHistoryEntry.Type.INVENTORY_INTAKE_SUSPENDED, actor.userId(), row.getId(), row.getIntakeNo(), now)));
+        suspended(leadId, results.stream().filter(row -> firstTime.stream()
+                .anyMatch(proof -> proof.getIntakeId().equals(row.getId()))).toList(), actor, now);
         firstTime.stream().filter(proof -> !proof.isPaper()).map(OwnerProof::getUserId).distinct()
                 .forEach(userId -> users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWAL_RECORDED));
+    }
+
+    /** One entry of the lead, about the latest of these results; none when nothing stopped. */
+    private void suspended(String leadId, List<InventoryIntake> stopping, IntakeActor actor, Instant now) {
+        if (!stopping.isEmpty()) {
+            InventoryIntake row = stopping.getLast();
+            leads.recordActivity(leadId, new IntakeHistoryEntry(IntakeHistoryEntry.Type.INVENTORY_INTAKE_SUSPENDED, actor.userId(),
+                    row.getId(), row.getIntakeNo(), now));
+        }
     }
 }

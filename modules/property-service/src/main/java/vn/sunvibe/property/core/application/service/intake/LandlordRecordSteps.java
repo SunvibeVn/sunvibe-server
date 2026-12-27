@@ -13,6 +13,8 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyState;
+import vn.sunvibe.property.core.domain.model.party.WithdrawalReport;
 import vn.sunvibe.property.core.domain.repository.CaseOwnerAnswerDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
@@ -134,12 +136,26 @@ public class LandlordRecordSteps {
         recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTED, waiting, basis, check, userId, now);
     }
 
-    /** An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now. */
+    /** The landlord of this locked record stops every home. Each entry counts one step of the counter. */
+    void stop(LandlordParty party, WithdrawalReport report, String leadId, String userId, Instant now) {
+        parties.update(party.stopped(now));
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), party.getId(),
+                LandlordPartyHistoryType.STOPPED, userId, leadId, null, null, null, report, now));
+    }
+
+    /**
+     * An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now, and a
+     * stop that only this acceptance had ended goes on.
+     */
     void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
         Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         String id = party.getId().getValue();
-        store(party, party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null), proofs.acceptanceCounts(id), now));
+        LandlordParty after = party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null),
+                proofs.acceptanceCounts(id), now);
+        boolean stopGoesOn = after.getState() == LandlordPartyState.ACTIVE && after.getStops() > 0 && proofs.findByPartyId(id).stream()
+                .noneMatch(proof -> proof.accepted() && proof.sameCounter(after.getStops()));
+        store(party, stopGoesOn ? after.stoppedAgain(now) : after);
         recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTANCE_CANCELLED, cancelled, basis, null, userId, now);
     }
 

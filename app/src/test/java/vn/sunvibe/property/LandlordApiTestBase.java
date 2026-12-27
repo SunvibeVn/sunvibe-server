@@ -313,6 +313,43 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return answer.body();
 	}
 
+	/** The landlord of this accepted evidence stops everything, as a whole body with the record and its homes as they are now. */
+	Map<String, Object> landlordStop(String proofId, Long expectedVersion) {
+		Object party = proofRow(proofId).get("party_id");
+		Map<String, Object> body = withdrawal(expectedVersion);
+		body.put("scope", "LANDLORD");
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(party).get("version"));
+		body.put("affectedProperties", count("select count(*) from property_ownerships where party_id = ? and relation_type ="
+				+ " 'OWNER'", party));
+		return body;
+	}
+
+	/** This caller records the stop on the lead, by its accepted evidence; the answer must be 200. */
+	JsonNode everyHomeStopped(TestUser caller, String leadId, String proofId) throws Exception {
+		Result answer = withdrawLandlord(caller, leadId, landlordStop(proofId, versionOf(caller, leadId)));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** This checker meets the landlord right now, after whatever the landlord said before; the answer must be 200. */
+	JsonNode acceptedRightNow(TestUser caller, String leadId) throws Exception {
+		Result answer = accept(caller, leadId, with(meeting(checkContextOk(caller, leadId)), "contactedAt", Instant.now().toString()));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** New evidence of this landlord on the result of the lead, checked now, and the result restored with it. */
+	void returned(String leadId, String fullName, String phone) throws Exception {
+		recorded(leadId, fullName, phone);
+		acceptedRightNow(manager, leadId);
+		SurveyApiTestSupport.ok(sendRestoration(leadId));
+	}
+
+	void assertPaperState(String state, String leadId) throws Exception {
+		assertEquals(state, blockOk(sale, leadId).path("paperOwner").path("state").asString(), leadId);
+	}
+
 	/** The withdrawals that staff recorded on this lead, the oldest first. */
 	List<Map<String, Object>> withdrawalsOf(String leadId) {
 		return jdbc.queryForList("select * from inventory_owner_withdrawals where lead_id = ? order by recorded_at, id", leadId);

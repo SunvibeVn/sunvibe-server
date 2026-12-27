@@ -252,6 +252,28 @@ class CaseOwnerAnswerBindingApiPostgresTest extends CaseAnswerApiTestBase {
 	}
 
 	/** The acceptance that the answer speaks of reached the wrong person, so the answer says nothing. */
+	/** An "other person" answer outlives the evidence it was given about, but not the acceptance (property-create BR-28). */
+	@Test
+	void cancel_deadProof_answerStopsCounting() throws Exception {
+		for (String end : List.of("withdrawal", "stop")) {
+			Asked asked = asked("Answer Of A Dead One");
+			ruledSame(asked.caseId(), OTHER);
+			assertDisputed(asked.home().leadId());
+			String proof = proofInForce(asked.leadId());
+			if ("withdrawal".equals(end)) {
+				homeWithdrawn(leader, asked.leadId());
+			} else {
+				everyHomeStopped(leader, asked.leadId(), proof);
+			}
+			assertDisputed(asked.home().leadId());
+
+			SurveyApiTestSupport.ok(cancelPaper(admin, asked.leadId(), cancellation(proof,
+					(Long) party(asked.record()).get("version"), versionOf(admin, asked.leadId()))));
+
+			assertNotDisputed(asked.home().leadId());
+		}
+	}
+
 	@Test
 	void cancel_answerStopsCounting() throws Exception {
 		Asked asked = led("Answer Of A Cancelled One");

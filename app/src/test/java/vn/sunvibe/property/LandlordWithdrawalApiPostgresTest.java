@@ -15,10 +15,13 @@ import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -29,6 +32,13 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 
 	private static final String NAME = "Nguyễn Thị Dừng";
+	private static final List<String> STOPPED = List.of("OWNER_NOT_CONFIRMED", "OWNER_NOT_ELIGIBLE");
+
+	@Autowired
+	private InventoryIntakeReadinessUseCase readiness;
+
+	@Autowired
+	private UnitIntakeUseCase unitIntakes;
 
 	@Override
 	String phonePrefix() {
@@ -482,5 +492,247 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 		SurveyApiTestSupport.ok(accept(manager, passed.leadId(), met));
 
 		assertEquals("CHECKED", blockOk(sale, passed.leadId()).path("paperOwner").path("state").asString());
+	}
+
+	// ==================== every home ====================
+
+	/** Each lead's result reads these reasons, and so do the reads of its units. */
+	private void assertReasons(List<String> expected, String... leads) throws Exception {
+		for (String lead : leads) {
+			assertEquals(Set.copyOf(expected), readinessReasons(blockOk(leader, lead)), lead);
+		}
+		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(leads);
+	}
+
+	/** Two leads on one home, a third on another, and one whose evidence waits, all of one landlord. */
+	private record Everywhere(TwoLeads home, String third, String waiting) {
+
+		String[] results() {
+			return new String[] {home.first().leadId(), home.second().leadId(), third};
+		}
+	}
+
+	private Everywhere everywhere(String text) throws Exception {
+		Instant called = Instant.now().minusSeconds(7200);
+		TwoLeads home = twoLeadsOneHome(text, called);
+		Passed third = house(unique(text + " Third"));
+		onAccountPath(() -> createdHouse(third, owner()));
+		paperOwners().paperResult(third.leadId(), home.party(), called);
+		String waiting = selectedHouse(text + " Waiting").leadId();
+		recorded(waiting, NAME, home.phone());
+		return new Everywhere(home, third.leadId(), waiting);
+	}
+
+	private Everywhere stoppedEverywhere(String text) throws Exception {
+		Everywhere all = everywhere(text);
+		assertStopped(false, true, 2, everyHomeStopped(leader, all.home().first().leadId(), all.home().firstProof()));
+		return all;
+	}
+
+	@Test
+	void stopAll_everyLead() throws Exception {
+		Everywhere all = everywhere("Stop Every Lead");
+		TwoLeads home = all.home();
+		String here = home.first().leadId();
+		Map<String, Object> before = party(home.party());
+		String rows = "select * from inventory_intakes where lead_id in (?, ?, ?, ?) order by id";
+		String evidence = "select * from inventory_owner_proofs where lead_id in (?, ?, ?, ?) order by id";
+		Object[] leads = {here, home.second().leadId(), all.third(), all.waiting()};
+		List<Map<String, Object>> rowsBefore = jdbc.queryForList(rows, leads);
+		List<Map<String, Object>> evidenceBefore = jdbc.queryForList(evidence, leads);
+
+		assertStopped(false, true, 2, everyHomeStopped(leader, here, home.firstProof()));
+
+		assertReasons(STOPPED, all.results());
+		for (String lead : all.results()) {
+			assertPaperState("STOPPED", lead);
+			assertEquals(lead.equals(here) ? 1 : 0, suspensionsInHistory(lead).size(), lead);
+		}
+		assertPaperState("CHECK_REQUIRED", all.waiting());
+		assertEquals(leader.userId(), suspensionsInHistory(here).getFirst().get("actor_user_id"));
+		assertEquals(rowsBefore, jdbc.queryForList(rows, leads), "no lead's intake is written");
+		assertEquals(evidenceBefore, jdbc.queryForList(evidence, leads), "the counter alone ends the evidence");
+		assertEquals(List.of(), withdrawalsOf(here));
+		Map<String, Object> after = party(home.party());
+		assertEquals("STOPPED", after.get("state"));
+		assertEquals(1, after.get("stops"));
+		assertEquals((Long) before.get("version") + 1, after.get("version"));
+		assertEquals(before.get("checked_at"), after.get("checked_at"));
+		Map<String, Object> entry = jdbc.queryForMap("select * from landlord_party_history where party_id = ? and type = 'STOPPED'",
+				home.party());
+		assertEquals(here, entry.get("lead_id"));
+		assertEquals(leader.userId(), entry.get("actor_user_id"));
+		assertEquals(today().minusDays(1).toString(), entry.get("told_on").toString());
+		assertEquals("PHONE_CALL", entry.get("channel"));
+		assertEquals("LANDLORD", entry.get("informant"));
+		assertEquals(after.get("updated_at"), entry.get("occurred_at"));
+	}
+
+	/** Evidence that was recorded after the first stop is as dead as the rest after the second one. */
+	@Test
+	void stopAll_twice() throws Exception {
+		Passed passed = house(unique("Stop Twice"));
+		String phone = recordPhone();
+		completedOnPaper(passed, NAME, phone);
+		String lead = passed.leadId();
+		String named = (String) intakeRow(lead).get("proof_id");
+		String party = partyOf(lead);
+		assertStopped(false, true, 1, everyHomeStopped(leader, lead, named));
+		recorded(lead, NAME, phone);
+		String between = proofInForce(lead);
+		assertNotEquals(named, between);
+
+		assertStopped(true, false, 1, everyHomeStopped(leader, lead, named));
+
+		assertEquals(2, party(party).get("stops"));
+		assertEquals(1, suspensionsInHistory(lead).size());
+		Map<String, Object> met = with(meeting(between, (Long) party(party).get("version"), versionOf(manager, lead)), "contactedAt",
+				Instant.now().toString());
+		assertNothingStored(409, "INTAKE_STATE", lead, () -> accept(manager, lead, met));
+		returned(lead, NAME, phone);
+		assertReasons(List.of(), lead);
+	}
+
+	@Test
+	void stopAll_firstAcceptRevivesOne() throws Exception {
+		Everywhere all = stoppedEverywhere("Stop First Accept");
+		String here = all.home().first().leadId();
+
+		returned(here, NAME, all.home().phone());
+
+		assertEquals("ACTIVE", party(all.home().party()).get("state"));
+		assertPaperState("CHECKED", here);
+		assertReasons(List.of(), here);
+		for (String other : List.of(all.home().second().leadId(), all.third())) {
+			assertPaperState("PROPERTY_PAUSED", other);
+			assertEquals(Set.of("OWNER_NOT_CONFIRMED"), readinessReasons(blockOk(leader, other)), other);
+		}
+	}
+
+	@Test
+	void stopAll_firstAcceptRevivesOne_forUnitsMatches() throws Exception {
+		Everywhere all = stoppedEverywhere("Stop First Accept Set");
+		returned(all.home().first().leadId(), NAME, all.home().phone());
+
+		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(all.results());
+	}
+
+	/** The check on one lead of the home says nothing about the evidence of the other (PL-20). */
+	@Test
+	void stopAll_twoLeadsOneHome_eachChecked() throws Exception {
+		TwoLeads home = stoppedEverywhere("Stop Each Checked").home();
+		String second = home.second().leadId();
+		returned(home.first().leadId(), NAME, home.phone());
+
+		assertRefused(409, "OWNER_PROOF_REQUIRED", sendRestoration(second));
+		assertEquals(Set.of("OWNER_NOT_CONFIRMED"), readinessReasons(blockOk(leader, second)));
+		returned(second, NAME, home.phone());
+
+		assertReasons(List.of(), home.first().leadId(), second);
+	}
+
+	/** The lead goes on by evidence of its own; what was accepted and not completed yet is work, not a result. */
+	@Test
+	void stopAll_openIntake_answersWork() throws Exception {
+		Passed passed = house(unique("Stop Open Intake"));
+		String phone = recordPhone();
+		acceptedEvidence(passed, NAME, phone);
+		String lead = passed.leadId();
+		String proof = proofInForce(lead);
+
+		assertStopped(true, false, 0, everyHomeStopped(manager, lead, proof));
+
+		assertPaperState("STOPPED", lead);
+		assertStepsRefused("OWNER_PROOF_REQUIRED", passed);
+		assertEquals(List.of(), suspensionsInHistory(lead));
+		recorded(lead, NAME, phone);
+		acceptedRightNow(manager, lead);
+		readyToComplete(passed);
+		completed(lead);
+		assertReasons(List.of(), lead);
+	}
+
+	@Test
+	void stopAll_sale_403() throws Exception {
+		String lead = result("Stop By A Sale").leadId();
+		Map<String, Object> body = landlordStop((String) intakeRow(lead).get("proof_id"), versionOf(sale, lead));
+
+		assertNothingStored(403, "OWNER_CHECK_NOT_ALLOWED", lead, () -> withdrawLandlord(sale, lead, body));
+		assertNothingStored(404, "NOT_FOUND", lead, () -> withdrawLandlord(otherSale, lead, body));
+	}
+
+	/** As the assignee they read no name and no phone, and as a manager they stop everything (spec 5.1). */
+	@Test
+	void stopAll_leaderWhoIsAssignee_ok() throws Exception {
+		String lead = result("Stop By Its Leader").leadId();
+		fixture.checklists().reassign(manager, lead, leader);
+
+		assertStopped(false, true, 1, everyHomeStopped(leader, lead, (String) intakeRow(lead).get("proof_id")));
+	}
+
+	/** Whoever confirms a stop has read how many homes it takes, and which record it is about. */
+	@Test
+	void stopAll_countDiffers_409() throws Exception {
+		String lead = result("Stop Count").leadId();
+		Map<String, Object> body = landlordStop((String) intakeRow(lead).get("proof_id"), versionOf(leader, lead));
+
+		for (int other : List.of(0, 2)) {
+			assertNothingStored(409, "AFFECTED_PROPERTIES_CHANGED", lead,
+					() -> withdrawLandlord(leader, lead, with(body, "affectedProperties", other)));
+		}
+		for (String version : List.of("landlordVersion", "expectedVersion")) {
+			for (int step : List.of(-1, 1)) {
+				assertNothingStored(409, "CONCURRENT_MODIFICATION", lead,
+						() -> withdrawLandlord(leader, lead, with(body, version, (Long) body.get(version) + step)));
+			}
+		}
+		SurveyApiTestSupport.ok(withdrawLandlord(leader, lead, body));
+	}
+
+	@Test
+	void stopAll_unacceptedProof_404() throws Exception {
+		String waiting = waiting("Stop Waiting");
+		assertProofNotFound(waiting, proofInForce(waiting));
+
+		String refused = waiting("Stop Refused");
+		String ofRefused = proofInForce(refused);
+		paperRefused(manager, refused, "OUT_OF_SCOPE");
+		assertProofNotFound(refused, ofRefused);
+
+		String cancelled = waiting("Stop Cancelled");
+		accepted(manager, cancelled);
+		String ofCancelled = proofInForce(cancelled);
+		paperCancelled(manager, cancelled);
+		assertProofNotFound(cancelled, ofCancelled);
+	}
+
+	@Test
+	void stopAll_foreignProof_404() throws Exception {
+		String elsewhere = (String) intakeRow(result("Stop Elsewhere").leadId()).get("proof_id");
+		String lead = result("Stop Foreign").leadId();
+		assertProofNotFound(lead, elsewhere);
+		assertProofNotFound(lead, UNKNOWN_ID);
+
+		TestUser account = owner();
+		String ofAccount = accountResult("Stop Account Proof", account).leadId();
+		Map<String, Object> body = landlordStop(elsewhere, versionOf(leader, ofAccount));
+		assertRefused(404, "NOT_FOUND", withdrawLandlord(leader, ofAccount, with(body, "proofId", intakeRow(ofAccount).get("proof_id"))));
+	}
+
+	private void assertProofNotFound(String leadId, String proofId) throws Exception {
+		Map<String, Object> body = landlordStop(proofId, versionOf(leader, leadId));
+		assertNothingStored(404, "NOT_FOUND", leadId, () -> withdrawLandlord(leader, leadId, body));
+	}
+
+	@Test
+	void stopAll_twoLeadsOneHome_countsOnce() throws Exception {
+		TwoLeads home = twoLeadsOneHome("Stop Counts Once", Instant.now().minusSeconds(7200));
+		String lead = home.second().leadId();
+		Map<String, Object> body = landlordStop(home.secondProof(), versionOf(leader, lead));
+
+		Result answer = withdrawLandlord(leader, lead, with(body, "affectedProperties", 1));
+
+		SurveyApiTestSupport.ok(answer);
+		assertStopped(false, true, 1, answer.body());
 	}
 }
