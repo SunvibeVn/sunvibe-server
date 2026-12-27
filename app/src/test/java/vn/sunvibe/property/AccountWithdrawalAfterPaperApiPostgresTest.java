@@ -234,6 +234,35 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** The same after the intake was completed: the result stays and stands still, and the History tells it without a name. */
+	@Test
+	void withdraw_confirmationOfTheResult_endsWhole() throws Exception {
+		Passed before = selectedHouse("Word On A Result Before");
+		recorded(before.leadId(), NAME, recordPhone());
+		TestUser account = owner();
+		Passed passed = newSurvey(before, "Word On A Result");
+		onAccountPath(() -> createdHouse(passed, account));
+		String leadId = passed.leadId();
+		Map<String, Object> completed = intakeRow(leadId);
+		String proof = (String) completed.get("proof_id");
+		String request = (String) proofRow(proof).get("request_id");
+		jdbc.update("update inventory_owner_proofs set sign_in_losses = sign_in_losses + 1 where id = ?", proof);
+
+		withdrew(new OnPaper(passed, account, request, proof, null));
+
+		assertNotNull(proofRow(proof).get("withdrawn_at"));
+		assertNull(snapshotOf(request));
+		Map<String, Object> after = intakeRow(leadId);
+		assertEquals("COMPLETED", after.get("status"));
+		assertEquals(proof, after.get("proof_id"));
+		assertEquals(((Number) completed.get("version")).longValue() + 1, ((Number) after.get("version")).longValue());
+		List<Map<String, Object>> entries = suspensionsInHistory(leadId);
+		assertEquals(1, entries.size());
+		assertNull(entries.getFirst().get("actor_user_id"));
+		assertEquals(1, eventsOf(leadId).size());
+		assertEquals(1, notices(account, "OWNER_WITHDRAWN"));
+	}
+
 	private String snapshotOf(String requestId) {
 		return jdbc.queryForObject("select display_snapshot from inventory_owner_requests where id = ?", String.class, requestId);
 	}
