@@ -2,13 +2,17 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,7 +57,7 @@ class IntakeDuplicateGatePostgresTest extends IntakeApiTestBase {
 
 	@Override
 	String phonePrefix() {
-		return "0917";
+		return "0372";
 	}
 
 	private InventoryIntake intakeOf(String assetType, String address) throws Exception {
@@ -148,38 +152,42 @@ class IntakeDuplicateGatePostgresTest extends IntakeApiTestBase {
 		unit(inOrder.getFirst(), CODE, "AVAILABLE");
 		unit(inOrder.getLast(), "A2", "AVAILABLE");
 
-		CompletableFuture<Boolean> waiting = new TransactionTemplate(transactionManager).execute(status -> {
-			jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_property_id, pair_key, scope_hash, signal,"
-							+ " status, created_at) values (?, ?, ?, ?, ?, 'ADDRESS', 'OPEN', now())", ids.generateId(), row.getId(),
-					inOrder.getFirst(), PairKey.property(inOrder.getFirst(), row.getId(), row.scopeHash()), row.scopeHash());
-			CompletableFuture<Boolean> gateRun = CompletableFuture.supplyAsync(() -> holdsCreate(row));
-			CompletableFuture.runAsync(() -> {
-				awaitAWaitingLock();
-				unit(inOrder.getLast(), CODE, "AVAILABLE");
-			}).orTimeout(20, TimeUnit.SECONDS).join();
-			status.setRollbackOnly();
-			return gateRun;
-		});
-
-		waiting.get(20, TimeUnit.SECONDS);
+		try (ExecutorService others = Executors.newFixedThreadPool(2)) {
+			Future<Boolean> gateRun = new TransactionTemplate(transactionManager).execute(status -> {
+				status.setRollbackOnly();
+				jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_property_id, pair_key, scope_hash,"
+								+ " signal, status, created_at) values (?, ?, ?, ?, ?, 'ADDRESS', 'OPEN', now())", ids.generateId(),
+						row.getId(), inOrder.getFirst(), PairKey.property(inOrder.getFirst(), row.getId(), row.scopeHash()),
+						row.scopeHash());
+				Future<Boolean> run = others.submit(() -> holdsCreate(row));
+				awaitWaiterOnThisTransaction(run);
+				finished(others.submit(() -> unit(inOrder.getLast(), CODE, "AVAILABLE")));
+				return run;
+			});
+			finished(gateRun);
+		}
 
 		assertEquals(byAddress(inOrder.getFirst(), inOrder.getLast()), casesOf(row));
 	}
 
-	private void awaitAWaitingLock() {
-		for (int attempt = 0; attempt < 250; attempt++) {
-			if (jdbc.queryForObject("select count(*) from pg_locks where not granted", Integer.class) > 0) {
-				return;
-			}
-			try {
-				Thread.sleep(10);
-			}
-			catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				throw new IllegalStateException(e);
-			}
+	private static <T> T finished(Future<T> task) {
+		try {
+			return task.get(20, TimeUnit.SECONDS);
 		}
-		throw new IllegalStateException("The gate did not wait for the pair.");
+		catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	/** Until the gate waits for the row that this transaction has inserted and not committed. */
+	private void awaitWaiterOnThisTransaction(Future<?> gateRun) {
+		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+		while (jdbc.queryForObject("select count(*) from pg_locks where locktype = 'transactionid' and not granted"
+				+ " and transactionid = pg_current_xact_id()::xid", Integer.class) == 0) {
+			assertFalse(gateRun.isDone(), "the gate ended without waiting for the pair");
+			assertTrue(System.nanoTime() < deadline, "the gate never waited for the pair");
+			LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+		}
 	}
 
 	private long statements(InventoryIntake row) {
