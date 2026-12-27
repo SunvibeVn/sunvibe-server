@@ -17,9 +17,9 @@ import vn.sunvibe.listing.core.application.usecase.ListingPublicationQueryUseCas
 
 /**
  * The statements of the staff reads that evaluate a listing, on PostgreSQL (listing-publish E06-S16a, E06S6-D11;
- * listing-detail E07-S15b; ADR-012 decision 2: a number that does not grow with the data; SV-362): counted by {@link StatementCounter} around the use case alone on the test thread, asked by the
- * assigned Sale. Its imports and properties are those of {@link ListingPublicReadStatementsPostgresTest}, so the classes
- * share one context. Needs Docker.
+ * listing-detail E07-S15b; ADR-012 decision 2: a number that does not grow with the data; SV-362): counted by
+ * {@link StatementCounter} around the use case alone on the test thread, asked by the assigned Sale. Its imports and
+ * properties are those of {@link ListingPublicReadStatementsPostgresTest}, so the classes share one context. Needs Docker.
  */
 @Import(StatementCounter.Config.class)
 class ListingStaffReadStatementsPostgresTest extends ListingPublicationApiTestBase {

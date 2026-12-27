@@ -125,12 +125,12 @@ class DisplayConditionsAssemblerTest {
     }
 
     @Test
-    void withoutLock_readsBothHalvesOnce_noShareLock() {
+    void fromOneRead_oneListing_readsBothHalvesOnceNoShareLock() {
         holdingWorld();
         rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, false, List.of("SUSPENDED", "OWNER"), null,
                 true, true, snapshotTerms(), null, null));
 
-        DisplayConditions conditions = assembler().withoutLock(ROW, ListingState.PUBLISHED, NOW);
+        DisplayConditions conditions = assembler().fromOneRead(ROW, ListingState.PUBLISHED, NOW);
 
         assertEquals(List.of("displayFacts", "findFreshnessSummary"), log);
         assertAll(
@@ -209,22 +209,22 @@ class DisplayConditionsAssemblerTest {
     }
 
     @Test
-    void withoutLock_unknownE05Group_illegalState() {
+    void fromOneRead_oneListingUnknownE05Group_illegalState() {
         holdingWorld();
         rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, false, List.of("SOMETHING_NEW"), null, true,
                 true, snapshotTerms(), null, null));
 
-        assertThrows(IllegalStateException.class, () -> assembler().withoutLock(ROW, ListingState.UNPUBLISHED, NOW));
+        assertThrows(IllegalStateException.class, () -> assembler().fromOneRead(ROW, ListingState.UNPUBLISHED, NOW));
     }
 
     @Test
-    void withoutLock_unknownAvailability_illegalState() {
+    void fromOneRead_oneListingUnknownAvailability_illegalState() {
         holdingWorld();
         rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, true, List.of(), null, true, true,
                 snapshotTerms(), null, null));
         units.availability(new UnitAvailabilityFacts(UNIT, "P101", "RESERVED", false));
 
-        assertThrows(IllegalStateException.class, () -> assembler().withoutLock(ROW, ListingState.UNPUBLISHED, NOW));
+        assertThrows(IllegalStateException.class, () -> assembler().fromOneRead(ROW, ListingState.UNPUBLISHED, NOW));
     }
 
     /**
@@ -514,16 +514,16 @@ class DisplayConditionsAssemblerTest {
                 () -> assertEquals(List.of(), log, "no read"));
     }
 
-    /** E07S3-D5: the facts {@code withoutLock} answers for the row, with the unit's usable sources beside them. */
+    /** E07S3-D5: the facts {@code fromOneRead} answers for the row, with the unit's usable sources beside them. */
     @Test
-    void withoutLockAndSources_sameFactsAsWithoutLock_plusUsableIds() {
+    void withoutLockAndSources_sameFactsAsFromOneRead_plusUsableIds() {
         holdingWorld();
         allowedReview();
         units.availability(new UnitAvailabilityFacts(UNIT, "P101", "AVAILABLE", false, List.of("01REV1", "01REV2")));
 
         ListingConditions entry = assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW);
 
-        assertEquals(new ListingConditions(LISTING, assembler().withoutLock(ROW, ListingState.PUBLISHED, NOW),
+        assertEquals(new ListingConditions(LISTING, assembler().fromOneRead(ROW, ListingState.PUBLISHED, NOW),
                 List.of("01REV1", "01REV2")), entry);
     }
 
@@ -605,7 +605,7 @@ class DisplayConditionsAssemblerTest {
     /** What the single read form answers for each row with its stored state. */
     private List<ListingConditions> singleForms(List<ListingRow> rows) {
         return rows.stream().map(row -> new ListingConditions(row.listingId(),
-                assembler().withoutLock(row, row.storedState(), NOW))).toList();
+                assembler().fromOneRead(row, row.storedState(), NOW))).toList();
     }
 
     /** DisplayConditions names no fact in its text: each entry's facts as a comparable list. */
