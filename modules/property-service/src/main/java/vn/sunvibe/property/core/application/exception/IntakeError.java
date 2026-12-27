@@ -29,6 +29,8 @@ public enum IntakeError {
     LANDLORD_PHONE_DIFFERS(409, "The phone on this evidence is not the phone of the landlord's record."),
     LANDLORD_RECHECK_PENDING(409, "The landlord's contact waits for a new check."),
     PAPER_CHECK_INCOMPLETE(400, "This check is not enough to accept the evidence."),
+    NOTHING_TO_WITHDRAW(409, "No landlord was ever named on this lead."),
+    AFFECTED_PROPERTIES_CHANGED(409, "The number of affected homes changed. Reload and confirm it again."),
     OWNER_ANSWER_REQUIRED(400, "This decision needs an answer about the two owners."),
     INTAKE_SELECTION_INVALID(400, "The selection does not fit the source."),
     LINK_MAPPING_INVALID(400, "The link is not valid."),

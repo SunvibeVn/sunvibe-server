@@ -10,7 +10,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -285,6 +287,69 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		paths.put("paper-check/refusal", (caller, leadId, proofId) -> refusePaper(caller, leadId, refusal(proofId, "OTHER", 99)));
 		paths.put("paper-check/cancellation", (caller, leadId, proofId) -> cancelPaper(caller, leadId, cancellation(proofId, 99, 99)));
 		return paths;
+	}
+
+	// ==================== a withdrawal ====================
+
+	/** The landlord withdraws the home of a lead, as a whole body: they said so on the phone yesterday. */
+	static Map<String, Object> withdrawal(Long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("scope", "PROPERTY");
+		body.put("toldOn", today().minusDays(1).toString());
+		body.put("channel", "PHONE_CALL");
+		body.put("informant", "LANDLORD");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	Result withdrawLandlord(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord-withdrawals", body);
+	}
+
+	/** This caller records it on the block as it is now; the answer must be 200. */
+	JsonNode homeWithdrawn(TestUser caller, String leadId) throws Exception {
+		Result answer = withdrawLandlord(caller, leadId, withdrawal(versionOf(caller, leadId)));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** The withdrawals that staff recorded on this lead, the oldest first. */
+	List<Map<String, Object>> withdrawalsOf(String leadId) {
+		return jdbc.queryForList("select * from inventory_owner_withdrawals where lead_id = ? order by recorded_at, id", leadId);
+	}
+
+	/** The History entries that say this lead's result was suspended, the oldest first. */
+	List<Map<String, Object>> suspensionsInHistory(String leadId) {
+		return jdbc.queryForList("select * from owner_lead_activities where lead_id = ? and type = 'INVENTORY_INTAKE_SUSPENDED'"
+				+ " order by occurred_at, id", leadId);
+	}
+
+	int notices(TestUser account, String kind) {
+		return count("select count(*) from auth_email_notifications where user_id = ? and kind = ?", account.userId(), kind);
+	}
+
+	/** Why the lead's result as a whole does not go on; what holds single units is not in it. */
+	static Set<String> readinessReasons(JsonNode block) {
+		Set<String> reasons = new TreeSet<>();
+		block.path("readiness").path("reasons").forEach(reason -> reasons.add(reason.asString()));
+		return reasons;
+	}
+
+	Map<String, Object> proofRow(Object id) {
+		return jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", id);
+	}
+
+	Result sendRestoration(String leadId) throws Exception {
+		return api.post(sale, base(leadId) + "/restoration", Map.of("expectedVersion", versionOf(sale, leadId)));
+	}
+
+	/** A manager closes the lead. */
+	void closed(String leadId) throws Exception {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("toStatus", "WITHDRAWN");
+		body.put("expectedVersion", survey.version(leadId));
+		body.put("reason", "Told by the owner");
+		SurveyApiTestSupport.ok(api.post(leader, LEADS + "/" + leadId + "/status-changes", body));
 	}
 
 	// ==================== the steps after an acceptance ====================

@@ -80,22 +80,25 @@ public class IntakeBlockAssembler {
                 term.text()) : null, term.source(), term.date());
     }
 
+    /** Both owner fields tell of an account's confirmation, so a row on paper shows none. */
+    private static String ownerState(IntakeState state, Instant now) {
+        if (state.accountProofLive()) {
+            return "CONFIRMED";
+        }
+        return requestReadsWaiting(state, now) ? "WAITING" : "NONE";
+    }
+
     /**
      * property-create intake spec 4.2: a decline or a void reads WAITING until the end of the request, so staff cannot read it.
-     * Both owner fields tell of an account's confirmation, so a row on paper shows none.
      */
-    private static String ownerState(IntakeState state, Instant now) {
-        if (state.onPaper()) {
-            return "NONE";
-        }
-        if (state.proofLive()) {
-            return "CONFIRMED";
+    static boolean requestReadsWaiting(IntakeState state, Instant now) {
+        if (state.onPaper() || state.proofLive()) {
+            return false;
         }
         OwnerRequest request = state.latestRequestOrNull();
         boolean pending = request != null && request.getConsumedAt() == null && now.isBefore(request.getExpiresAt());
-        boolean waiting = state.effectiveOrNull() == IntakeStatus.AWAITING_OWNER
+        return state.effectiveOrNull() == IntakeStatus.AWAITING_OWNER
                 || (state.effectiveOrNull() == IntakeStatus.COMPLETED && pending);
-        return waiting ? "WAITING" : "NONE";
     }
 
     private static String ownerCheck(IntakeState state) {

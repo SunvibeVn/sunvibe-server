@@ -208,6 +208,11 @@ public class IntakeCommandSupport {
 
     /** Voids every open request and the proof in force of a row; the snapshots go with them (property-create intake spec 4.6 step 1). */
     public void voidWork(String intakeId, Instant now) {
+        voidOpenRequests(intakeId, now);
+        proofs.findInForce(intakeId).ifPresent(proof -> voidProof(proof, now));
+    }
+
+    void voidOpenRequests(String intakeId, Instant now) {
         lockWaits.boundWait();
         for (OwnerRequest request : requests.findByIntakeId(intakeId)) {
             if (!request.isClosed()) {
@@ -215,13 +220,22 @@ public class IntakeCommandSupport {
                 requests.save(request);
             }
         }
-        proofs.findInForce(intakeId).ifPresent(proof -> voidProof(proof, now));
     }
 
-    /** The snapshot of the proof's request goes with it; evidence on paper has no request. */
+    /** Whether an account was ever asked on one of the lead's intakes. */
+    boolean anyOwnerRequest(IntakeState state) {
+        return state.rowIds().stream().anyMatch(id -> !requests.findByIntakeId(id).isEmpty());
+    }
+
+    /** The snapshot of the proof's request goes with it. */
     public void voidProof(OwnerProof proof, Instant now) {
         proof.voidNow(now);
         proofs.save(proof);
+        clearRequestSnapshot(proof);
+    }
+
+    /** A request keeps no address once its proof has ended; evidence on paper has no request. */
+    void clearRequestSnapshot(OwnerProof proof) {
         if (proof.isPaper()) {
             return;
         }

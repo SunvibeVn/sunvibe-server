@@ -334,6 +334,20 @@ class OwnerProofTest {
         assertEquals(NOW.plusSeconds(60), proof.getOwnerCheckAt());
     }
 
+    /** A withdrawal is stored on evidence that had ended already, and a later one moves its time (property-create paper-owner spec 4.7). */
+    @Test
+    void withdraw_voidedProof_keepsBothTimes() {
+        OwnerProof proof = proof();
+        proof.voidNow(NOW);
+
+        proof.withdraw(NOW.plusSeconds(60));
+        proof.withdraw(NOW.plusSeconds(120));
+
+        assertEquals(NOW, proof.getVoidedAt());
+        assertEquals(NOW.plusSeconds(120), proof.getWithdrawnAt());
+        assertFalse(proof.inForce());
+    }
+
     /** spec 4.6 step 6: REFUSED, or no longer live after a start without DONE, counts as refused in the signals. */
     @Test
     void countsAsRefused_rules() {

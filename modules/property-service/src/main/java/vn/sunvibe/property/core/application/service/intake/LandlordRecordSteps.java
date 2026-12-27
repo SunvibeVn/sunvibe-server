@@ -114,6 +114,11 @@ public class LandlordRecordSteps {
         }
     }
 
+    /** Holds these records until the end of the transaction, in the order of their ids. */
+    void lockAll(Collection<String> partyIds) {
+        lock(partyIds, null);
+    }
+
     /** The record under its lock, as it is then. */
     Optional<LandlordParty> lock(LandlordPartyId id) {
         return lock(Set.of(), id).values().stream().findFirst();
