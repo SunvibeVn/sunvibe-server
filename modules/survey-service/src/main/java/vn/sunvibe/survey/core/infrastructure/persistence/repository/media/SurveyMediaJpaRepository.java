@@ -22,6 +22,8 @@ public interface SurveyMediaJpaRepository extends JpaRepository<SurveyMediaEntit
 
     List<SurveyMediaEntity> findByChecklistIdOrderByMediaNoAsc(String checklistId);
 
+    List<SurveyMediaEntity> findByChecklistIdInOrderByChecklistIdAscMediaNoAsc(Collection<String> checklistIds);
+
     List<SurveyMediaEntity> findByIdInOrderByIdAsc(Collection<String> ids);
 
     @Query("select distinct new vn.sunvibe.survey.core.domain.model.checklist.ChecklistPerson(m.checklistId,"

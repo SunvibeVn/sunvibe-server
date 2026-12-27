@@ -58,6 +58,9 @@ public interface InventoryReadRepository {
 
     List<UnitFacts> unitsOf(String propertyId);
 
+    /** {@link #unitsOf} of each property in one statement, by property id; one without units is absent. */
+    Map<String, List<UnitFacts>> unitsOfEach(Collection<String> propertyIds);
+
     List<UnitFacts> units(Collection<String> unitIds);
 
     /** Every property of a ward, whoever owns it: by {@code ward_code}, or by normalized name on a legacy row (property-create intake spec 4.10). */

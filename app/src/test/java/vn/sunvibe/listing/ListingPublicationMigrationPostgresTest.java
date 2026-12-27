@@ -48,6 +48,9 @@ class ListingPublicationMigrationPostgresTest {
 	/** The last version before the free-hours feature (listing-search E07-S9 spec 5.5). */
 	private static final String BEFORE_FLEXIBLE_HOURS = "202612222350";
 
+	/** The last version before the time of the last public change (listing-detail E07-S4 spec E07S4-D7). */
+	private static final String BEFORE_PUBLIC_CHANGED_AT = "202612241032";
+
 	private static final List<String> MIGRATIONS = List.of("V202611271000__create_listing_publications.sql",
 			"V202611271001__create_listing_publication_fees.sql",
 			"V202611271002__add_listing_revision_fee_names_checked.sql");
@@ -59,7 +62,7 @@ class ListingPublicationMigrationPostgresTest {
 			"feature_furnishing", "feature_air_conditioner", "feature_water_heater", "feature_fridge",
 			"feature_washing_machine", "feature_kitchen", "feature_balcony", "feature_elevator",
 			"feature_motorbike_parking", "feature_car_parking", "feature_internet", "feature_pets",
-			"feature_no_shared_landlord", "feature_flexible_hours", "went_live_at");
+			"feature_no_shared_landlord", "feature_flexible_hours", "went_live_at", "public_changed_at");
 	/** E06S7-D2: the internal columns, never in an answer. */
 	private static final List<String> INTERNAL_COLUMNS = List.of("listing_id", "unit_id", "agreement_id",
 			"terms_digest", "row_version");
@@ -77,6 +80,7 @@ class ListingPublicationMigrationPostgresTest {
 	private JdbcTemplate jdbc;
 	private String earlierRevision;
 	private String earlierPublication;
+	private String publicationWithoutChangeTime;
 
 	@BeforeAll
 	void migrateAListingAndItsRevisionThenThePublication() {
@@ -97,6 +101,11 @@ class ListingPublicationMigrationPostgresTest {
 				.load().migrate();
 		earlierPublication = insertListing();
 		insertPublication(earlierPublication, Map.of());
+
+		Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").target(BEFORE_PUBLIC_CHANGED_AT)
+				.load().migrate();
+		publicationWithoutChangeTime = insertListing();
+		insertPublication(publicationWithoutChangeTime, Map.of());
 		// the earlier listings stay for the whole class
 		created.clear();
 
@@ -288,6 +297,33 @@ class ListingPublicationMigrationPostgresTest {
 		assertEquals("SET LOCAL lock_timeout = '5s';", feature.getFirst());
 		assertEquals(List.of("SET LOCAL lock_timeout = '5s';",
 				"CREATE INDEX ix_listing_publications_monthly_rent ON listing_publications (monthly_rent);"), index);
+	}
+
+	/**
+	 * listing-detail E07-S4 spec E07S4-D7: the time of the last public change is optional and has no default, so a
+	 * publication stored before the migration reads empty, as one a release before it writes.
+	 */
+	@Test
+	void publicationWrittenBeforeTheMigration_publicChangedAtEmpty() {
+		Map<String, Object> column = jdbc.queryForMap("SELECT data_type, is_nullable, column_default IS NULL AS no_default"
+				+ " FROM information_schema.columns WHERE table_schema = current_schema()"
+				+ " AND table_name = 'listing_publications' AND column_name = 'public_changed_at'");
+
+		assertEquals(List.of("timestamp with time zone", "YES", true),
+				List.of(column.get("data_type"), column.get("is_nullable"), column.get("no_default")));
+		assertEquals(1, count("SELECT count(*) FROM listing_publications WHERE listing_id = ?"
+				+ " AND public_changed_at IS NULL", publicationWithoutChangeTime));
+	}
+
+	/** E07S4-D7 (flyway.md "Locks and populated tables"): the file waits at most 5 s, then adds the column, nothing else. */
+	@Test
+	void publicChangedAtMigration_lockTimeoutFirst() throws IOException {
+		List<String> lines = statementLinesOf("V202612261000__add_listing_publication_public_changed_at.sql");
+
+		assertEquals(List.of("SET LOCAL lock_timeout = '5s';",
+				"ALTER TABLE listing_publications ADD COLUMN public_changed_at TIMESTAMPTZ;"), lines.subList(0, 2));
+		assertEquals("COMMENT ON TABLE listing_publications IS", lines.get(2));
+		assertEquals(3, lines.stream().filter(line -> line.endsWith(";")).count());
 	}
 
 	/** The lines of a migration that are neither empty nor a comment. */

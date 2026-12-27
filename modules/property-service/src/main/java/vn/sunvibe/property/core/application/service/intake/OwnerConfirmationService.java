@@ -34,8 +34,12 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Use Case Implementation - the owner's verbs (property-create intake spec 4.6, 5.4, 7.3). There is no surrounding transaction on
@@ -58,6 +62,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     private final IntakeLeadPort leads;
     private final UserDirectoryPort users;
     private final IntakeEvaluator evaluator;
+    private final LiveProofs liveProofs;
     private final IntakeCommandSupport support;
     private final OwnerSnapshotCodec snapshots;
     private final IdGenerator<String> ulidGenerator;
@@ -75,17 +80,43 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         if (!users.ownerStanding(userId).eligible()) {
             return List.of();
         }
+        List<OwnerRequest> ofAccount = requests.findByTargetUser(userId);
+        Map<String, OwnerProof> live = liveProofsOf(ofAccount.stream()
+                .filter(request -> !request.isOpen(now) && isConfirmed(request)).toList());
         List<OwnerConfirmationItem> items = new ArrayList<>();
-        for (OwnerRequest request : requests.findByTargetUser(userId)) {
+        for (OwnerRequest request : ofAccount) {
             if (request.isOpen(now)) {
                 items.add(OwnerConfirmationItem.pending(request.getId(), request.getExpiresAt()));
-            } else if (request.getConsumedAt() != null && request.getDisplaySnapshot() != null) {
-                IntakeState state = stateOf(request, now);
-                liveProof(state, request).ifPresent(proof -> items.add(OwnerConfirmationItem.confirmed(request.getId(),
-                        request.getExpiresAt(), snapshots.read(request.getDisplaySnapshot()), proof.phraseOpen(now))));
+            } else if (live.containsKey(request.getId())) {
+                items.add(OwnerConfirmationItem.confirmed(request.getId(), request.getExpiresAt(),
+                        snapshots.read(request.getDisplaySnapshot()), live.get(request.getId()).phraseOpen(now)));
             }
         }
         return items;
+    }
+
+    private static boolean isConfirmed(OwnerRequest request) {
+        return request.getConsumedAt() != null && request.getDisplaySnapshot() != null;
+    }
+
+    /** {@link #liveProof} of each of these requests, by request id; one without a live proof is absent. */
+    private Map<String, OwnerProof> liveProofsOf(List<OwnerRequest> confirmed) {
+        if (confirmed.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> leadByIntake = intakes.findByIds(confirmed.stream().map(OwnerRequest::getIntakeId).distinct()
+                .toList()).stream().collect(Collectors.toMap(InventoryIntake::getId, InventoryIntake::getLeadId));
+        Map<String, LiveProofs.OfLead> leadsNow = liveProofs.ofLeads(Set.copyOf(leadByIntake.values()));
+        Map<String, OwnerProof> live = new HashMap<>();
+        for (OwnerRequest request : confirmed) {
+            LiveProofs.OfLead ofLead = leadsNow.get(leadByIntake.get(request.getIntakeId()));
+            OwnerProof proof = ofLead.liveProofOrNull();
+            if (proof != null && !proof.isPaper() && proof.getIntakeId().equals(request.getIntakeId())
+                    && request.getId().equals(proof.getRequestId())) {
+                live.put(request.getId(), proof);
+            }
+        }
+        return live;
     }
 
     /** property-create intake spec 4.6 step 3: no lock, because it changes nothing and confirm checks again under the lock. */
@@ -160,7 +191,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     public void withdraw(String userId, String requestId, String password) {
         OwnerRequest bound = bound(userId, requestId);
         // A proof withdrawn or voided answers before the password counter can move; one that died another way answers under the
-        // lock. Only the proof row is read here: a lead would stay in the persistence context and hide what the lock must see
+        // lock, which reads the lead for the first time
         if (proofs.findByRequestId(requestId).filter(OwnerProof::inForce).isEmpty()) {
             throw notFound();
         }

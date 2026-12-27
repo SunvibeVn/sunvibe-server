@@ -64,6 +64,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Builds what a checklist answer shows, after the writes and outside the share lock's critical work (survey-checklist
@@ -185,11 +187,14 @@ public class ChecklistViewAssembler {
         if (checklist.getPreviousChecklistIdOrNull() == null) {
             return own;
         }
-        List<ChecklistSave> all = new ArrayList<>();
-        checklists.findByLeadId(checklist.getLeadId()).stream()
+        List<SurveyChecklistId> earlier = checklists.findByLeadId(checklist.getLeadId()).stream()
                 .filter(other -> other.getVisitAppointmentId().equals(checklist.getVisitAppointmentId())
                         && other.getChecklistNo() < checklist.getChecklistNo())
-                .forEach(other -> all.addAll(saves.findByChecklistId(other.getId())));
+                .map(SurveyChecklist::getId).toList();
+        Map<SurveyChecklistId, List<ChecklistSave>> byRevision = saves.findByChecklistIds(earlier).stream()
+                .collect(Collectors.groupingBy(ChecklistSave::checklistId));
+        List<ChecklistSave> all = new ArrayList<>();
+        earlier.forEach(id -> all.addAll(byRevision.getOrDefault(id, List.of())));
         all.addAll(own);
         return all;
     }
@@ -222,6 +227,8 @@ public class ChecklistViewAssembler {
         }
         Map<SurveyChecklistId, Map<ChecklistGroup, GroupState>> allGroups = groups.findAllOf(
                 ofLeadChecklists.stream().map(SurveyChecklist::getId).toList());
+        Map<String, Evidence> evidenceById = evidenceOfEach(ofLeadChecklists.stream()
+                .map(checklist -> checklist.getId().getValue()).toList());
         Map<String, List<ChecklistSummaryView>> byVisit = new LinkedHashMap<>();
         ofLeadChecklists.stream().sorted(Comparator.comparingInt(SurveyChecklist::getChecklistNo).reversed())
                 .forEach(checklist -> {
@@ -229,7 +236,7 @@ public class ChecklistViewAssembler {
                     SurveyAppointment visit = ChecklistContextLoader.visitOf(checklist, ofLead);
                     Readiness readiness = ReadinessCalculator.of(documents(states),
                             difference(identification(states), visit), List.of(),
-                            evidence(checklist.getId()).photosOrNull());
+                            evidenceById.get(checklist.getId().getValue()).photosOrNull());
                     GroupState latest = states.values().stream().filter(state -> state.updatedAt() != null)
                             .max(Comparator.comparing(GroupState::updatedAt)).orElse(null);
                     byVisit.computeIfAbsent(checklist.getVisitAppointmentId().getValue(), id -> new ArrayList<>())
@@ -256,6 +263,15 @@ public class ChecklistViewAssembler {
         }
         List<SurveyMedia> photos = set.isEmpty() ? List.of() : revisionPhotos.of(checklistId.getValue());
         return new Evidence(photos, set.map(MediaSet::getSetVersion).orElse(0L));
+    }
+
+    /** {@link #evidence} of each of these revisions: every set row first, then the photos of those that have one. */
+    private Map<String, Evidence> evidenceOfEach(List<String> checklistIds) {
+        Map<String, MediaSet> sets = mediaSets.findAllForRead(checklistIds);
+        Map<String, List<SurveyMedia>> photos = revisionPhotos.ofEach(sets.keySet());
+        Evidence withoutSet = new Evidence(switches.uploadsOn() ? List.of() : null, 0L);
+        return checklistIds.stream().collect(Collectors.toMap(Function.identity(), id -> sets.containsKey(id)
+                ? new Evidence(photos.get(id), sets.get(id).getSetVersion()) : withoutSet));
     }
 
     private record Evidence(List<SurveyMedia> photosOrNull, long setVersion) {

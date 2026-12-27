@@ -10,6 +10,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.RequestPath;
@@ -284,15 +285,24 @@ public class RateLimitFilter extends OncePerRequestFilter {
      * request's character encoding comes from the client, so it is never used.
      * Duplicate slashes are merged first, so {@code /api//auth/login} is counted too
      * (the firewall refuses it anyway; counting more is the safe side).
+     * <p>
+     * A HEAD is counted by the rule of the GET, in the same bucket: unless something refuses it first, Spring MVC answers
+     * it with the handler of the GET.
+     * Every other method needs a rule of its own, so OPTIONS stays free.
      */
     private Optional<RateLimitProperties.Rule> matchingRule(HttpServletRequest request) {
         RequestPath path = RequestPath.parse(DUPLICATE_SLASHES.matcher(request.getRequestURI()).replaceAll("/"),
                 request.getContextPath());
         return rules.stream()
-                .filter(matched -> matched.rule().method().equalsIgnoreCase(request.getMethod())
+                .filter(matched -> countsFor(matched.rule(), request.getMethod())
                         && matched.pattern().matches(path.pathWithinApplication()))
                 .map(MatchedRule::rule)
                 .findFirst();
+    }
+
+    private static boolean countsFor(RateLimitProperties.Rule rule, String method) {
+        return rule.method().equalsIgnoreCase(method)
+                || (HttpMethod.HEAD.matches(method) && HttpMethod.GET.name().equalsIgnoreCase(rule.method()));
     }
 
     private record MatchedRule(RateLimitProperties.Rule rule, PathPattern pattern) {

@@ -87,7 +87,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
             throw new IntakeRefusedException(IntakeError.INTAKE_STATE);
         }
         trail.recordLandlordAccess(actor.userId(), leadId, proof.getIntakeId(), proof.owner().id(), READ, now);
-        return new Outcome(context(state, proof, ofLead, actor, now), null);
+        return new Outcome(context(state, proof, ofLead, actor), null);
     }
 
     /** Evidence that a checker can still do something about: it waits, or it was accepted and not cancelled. */
@@ -109,8 +109,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 .or(() -> PaperOwnerAssembler.latestAcceptance(ofLead));
     }
 
-    private PaperCheckContext context(IntakeState state, OwnerProof proof, List<OwnerProof> ofLead, IntakeActor actor,
-                                      Instant now) {
+    private PaperCheckContext context(IntakeState state, OwnerProof proof, List<OwnerProof> ofLead, IntakeActor actor) {
         String leadId = state.lead().leadId();
         PaperEvidence evidence = proof.evidenceOrNull();
         LandlordParty party = parties.findById(LandlordPartyId.of(evidence.partyId())).orElseThrow();
@@ -138,7 +137,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 PaperCheckPolicy.unusable(leadPhone).isEmpty(),
                 PaperCheckPolicy.unusable(leadPhone).map(LeadPhoneReason::name).orElse(null),
                 new PaperCheckContext.Return(stopped.ownHome(), stopped.codes()), others(state, proof, ofLead),
-                signals.ofPaper(state.lead(), proof, party, ofLead, actor, now), refusals(ofLead));
+                signals.ofPaper(state.lead(), proof, party, ofLead, actor), refusals(ofLead));
     }
 
     private static boolean onCurrentRow(IntakeState state, OwnerProof proof) {
