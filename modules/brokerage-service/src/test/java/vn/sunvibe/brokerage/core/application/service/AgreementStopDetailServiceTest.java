@@ -42,6 +42,7 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadScopePort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeOriginPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryOwnerEligibilityPort;
+import vn.sunvibe.brokerage.core.testsupport.InMemoryPhotoConsentWithdrawalRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemorySourceTermsPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryUnitBasisPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryUnitLocationPort;
@@ -97,7 +98,7 @@ class AgreementStopDetailServiceTest {
     private final AgreementQueryService service = new AgreementQueryService(agreements, leads, trail,
             new InMemoryIntakeOriginPort(calls), new InMemorySourceTermsPort(calls),
             new RecordingOwnerAccountPort(calls).answer(OWNER, true), new InMemoryUnitLocationPort(), assembler,
-            suspensions, new FixedAgreementSwitches());
+            suspensions, new FixedAgreementSwitches(), new InMemoryPhotoConsentWithdrawalRepository());
 
     /** S8-D11's table through the detail: per viewer and effective state, in the order of StopAction. */
     @Test
@@ -209,7 +210,8 @@ class AgreementStopDetailServiceTest {
         AgreementDetailView empty = new AgreementQueryService(agreements, leads, trail,
                 new InMemoryIntakeOriginPort(calls), new InMemorySourceTermsPort(calls),
                 new RecordingOwnerAccountPort(calls).answer(OWNER, true), new InMemoryUnitLocationPort(), assembler,
-                none, new FixedAgreementSwitches()).detail(AGREEMENT, MANAGER_VIEWER);
+                none, new FixedAgreementSwitches(), new InMemoryPhotoConsentWithdrawalRepository())
+                .detail(AGREEMENT, MANAGER_VIEWER);
         assertEquals(List.of(), empty.suspensions());
         assertFalse(empty.moreSuspensions());
     }

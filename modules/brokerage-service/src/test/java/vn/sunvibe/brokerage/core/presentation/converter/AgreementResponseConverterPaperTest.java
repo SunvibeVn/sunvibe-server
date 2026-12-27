@@ -112,6 +112,6 @@ class AgreementResponseConverterPaperTest {
         return new AgreementDetailView(AGREEMENT, AgreementStatus.AWAITING_CONFIRMATION, TransactionType.LONG_TERM_RENT,
                 "U1", "P101", "L1", CREATED, List.of(version), 3L, false, new AdvertisingRightView("U1", AGREEMENT, false,
                 false, List.of("NOT_IN_EFFECT"), null, null, false, false, null, null, null, null), false, null, null,
-                null, List.of(), false, List.of(), statementOrNull);
+                null, List.of(), false, List.of(), statementOrNull, List.of(), false, false);
     }
 }

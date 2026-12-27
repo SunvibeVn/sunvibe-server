@@ -52,7 +52,8 @@ paths:
   stored hashed and found by its hash, as refresh, registration and password reset tokens are. A stored one-time code
   goes through OtpHasher (keyed HMAC, AUTH_OTP_HASH_KEY): a plain hash of six digits falls to a reader of the table.
   Randomness comes from SecureRandom or UUID.randomUUID, never Random.
-- Keep rate-limit rules (app.security.rate-limit.rules) in sync when adding public endpoints. The limiter is in memory,
+- Keep rate-limit rules (app.security.rate-limit.rules) in sync when adding public endpoints; a rule of GET
+  counts HEAD too. The limiter is in memory,
   per instance, and keys on getRemoteAddr(): never read X-Forwarded-For yourself, any client can spoof it.
   server.forward-headers-strategy is not set in any profile: behind a proxy, getRemoteAddr() is the proxy (SV-016, SV-017).
   The one-VM test environment sets it in its env file (scripts/ops/env/test-env.env.example): `native`, with

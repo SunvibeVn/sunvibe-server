@@ -16,6 +16,8 @@ public interface SurveyChecklistSaveJpaRepository extends JpaRepository<SurveyCh
     // The Snowflake id grows with time, so it orders saves of the same instant
     List<SurveyChecklistSaveEntity> findByChecklistIdOrderBySavedAtAscIdAsc(String checklistId);
 
+    List<SurveyChecklistSaveEntity> findByChecklistIdInOrderBySavedAtAscIdAsc(Collection<String> checklistIds);
+
     @Query("select distinct new vn.sunvibe.survey.core.domain.model.checklist.ChecklistPerson(s.checklistId,"
             + " s.actorUserId) from SurveyChecklistSaveEntity s where s.checklistId in :ids")
     List<ChecklistPerson> findActors(@Param("ids") Collection<String> ids);

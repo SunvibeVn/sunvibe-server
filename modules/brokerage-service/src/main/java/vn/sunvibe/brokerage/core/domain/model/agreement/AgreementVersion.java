@@ -478,6 +478,21 @@ public final class AgreementVersion {
         return paperRecordOrNull;
     }
 
+    /**
+     * The date on the signed agreement of this version (E05-S9b spec S9b-D3), which a photo withdrawal is compared with
+     * (brokerage-agreement BR-9): that of the recorded paper, else that of the document an online version was activated
+     * against; null when neither is recorded. Staff data.
+     */
+    public LocalDate signedOnOrNull() {
+        if (paperRecordOrNull != null && paperRecordOrNull.documentOrNull() != null) {
+            return paperRecordOrNull.documentOrNull().signedOn();
+        }
+        if (activationOrNull != null && activationOrNull.signedDocumentOrNull() != null) {
+            return activationOrNull.signedDocumentOrNull().signedOn();
+        }
+        return null;
+    }
+
     /** brokerage-agreement BR-9: every version permits Sunvibe's own channels only, for its period (spec S3-D6). */
     public AdvertisingScope getAdvertisingScope() {
         return AdvertisingScope.SUNVIBE_CHANNELS;

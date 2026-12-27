@@ -10,6 +10,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +23,8 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
+import vn.sunvibe.HibernateStatementCounter;
+import vn.sunvibe.HibernateStatementCounter.Measured;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -251,6 +254,36 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		recordedBy(sameIntake, otherSale);
 		jdbc.update(sameFile, proofInForce(lead), sameIntake);
 		moved(now, lead);
+	}
+
+	/** The signals of a record named by one other intake and by three, and of one lead of the phone and of three. */
+	@Test
+	void context_signals_sameStatementsForOneAndForThree() throws Exception {
+		String small = signalled(1);
+		String large = signalled(3);
+
+		assertEquals(List.of(2L, 1L), List.of(signals(small).get("recordProofs"), signals(small).get("otherOwnersOnPhone")));
+		assertEquals(List.of(4L, 3L), List.of(signals(large).get("recordProofs"), signals(large).get("otherOwnersOnPhone")));
+		Measured ofSmall = HibernateStatementCounter.ofRequests(() -> checkContextOk(manager, small));
+		Measured ofLarge = HibernateStatementCounter.ofRequests(() -> checkContextOk(manager, large));
+		assertTrue(ofSmall.statements() > 0, "the request's statements are counted");
+		assertEquals(ofSmall.statements(), ofLarge.statements());
+	}
+
+	/** A lead with evidence under check, whose record and phone this many other leads name, the phone's for other landlords. */
+	private String signalled(int size) throws Exception {
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		String lead = selectedHouse("Counted Signals").leadId();
+		recorded(lead, NAME, phone);
+		for (int i = 0; i < size; i++) {
+			elsewhere(record, sale);
+			String samePhone = selectedHouse("Counted Phone").leadId();
+			paperOwners().waiting(intakeId(samePhone), paperOwners().record(recordPhone()));
+			jdbc.update("update owner_leads set phone_normalized = (select phone_normalized from owner_leads where id = ?)"
+					+ " where id = ?", lead, samePhone);
+		}
+		return lead;
 	}
 
 	/** Every earlier refusal of the lead, an account's confirmation included, for the next checker. */
@@ -632,12 +665,14 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(partyOf(leads.getFirst()), partyOf(leads.getLast()));
 	}
 
+	/** A whole minute, written with its seconds: the contract's date-time has them, and OffsetDateTime.toString() drops them at 0. */
 	@Test
 	void accept_offsetTime_sameMoment() throws Exception {
 		String lead = waiting("Accept Offset Time").leadId();
-		OffsetDateTime inVietnam = Instant.now().minusSeconds(300).truncatedTo(ChronoUnit.SECONDS).atOffset(ZoneOffset.ofHours(7));
+		OffsetDateTime inVietnam = Instant.now().minusSeconds(300).truncatedTo(ChronoUnit.MINUTES).atOffset(ZoneOffset.ofHours(7));
 
-		SurveyApiTestSupport.ok(accept(manager, lead, with(accepting(manager, lead), "contactedAt", inVietnam.toString())));
+		SurveyApiTestSupport.ok(accept(manager, lead, with(accepting(manager, lead), "contactedAt",
+				DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(inVietnam))));
 
 		assertEquals(Timestamp.from(inVietnam.toInstant()), evidenceInForce(lead).get("confirmed_at"));
 	}

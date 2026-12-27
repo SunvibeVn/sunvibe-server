@@ -100,6 +100,14 @@ public class BrokerageAgreementEntity {
     @Column(name = "termination_note", length = 500)
     private String terminationNote;
 
+    /** The latest reported date of a withdrawal of the interior photos; null when none (E05-S9b spec S9b-D1). */
+    @Column(name = "interior_photos_withdrawn_on")
+    private LocalDate interiorPhotosWithdrawnOn;
+
+    /** The latest reported date of a withdrawal of the exterior photos; null when none (E05-S9b spec S9b-D1). */
+    @Column(name = "exterior_photos_withdrawn_on")
+    private LocalDate exteriorPhotosWithdrawnOn;
+
     @OneToMany(mappedBy = "agreement", cascade = CascadeType.ALL)
     @OrderBy("versionNo ASC")
     @Builder.Default

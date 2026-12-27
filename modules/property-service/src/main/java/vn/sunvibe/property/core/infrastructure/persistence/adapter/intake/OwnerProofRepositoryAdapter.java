@@ -62,6 +62,12 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
+    public List<OwnerProof> findInForceOf(Collection<String> intakeIds) {
+        return intakeIds.isEmpty() ? List.of()
+                : jpaRepository.findByIntakeIdInAndWithdrawnAtIsNullAndVoidedAtIsNull(intakeIds).stream().map(this::read).toList();
+    }
+
+    @Override
     public boolean paperProofOnRow(String intakeId) {
         return jpaRepository.existsByIntakeIdAndPartyIdIsNotNull(intakeId);
     }

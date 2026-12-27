@@ -39,6 +39,9 @@ public interface SurveyMediaDomainRepository {
     /** Every photo of the checklist by number, with its variants; a plain read. */
     List<SurveyMedia> findForChecklist(String checklistId);
 
+    /** {@link #findForChecklist} of these checklists, by checklist, then number; an empty input reads nothing. */
+    List<SurveyMedia> findForChecklists(Collection<String> checklistIds);
+
     /**
      * survey-media spec A-9: the id, placement and category of every selected photo of the checklist, by a scalar query, so no
      * photo row is loaded before its lock.

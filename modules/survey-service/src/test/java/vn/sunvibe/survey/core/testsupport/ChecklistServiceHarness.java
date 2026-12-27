@@ -206,8 +206,9 @@ public final class ChecklistServiceHarness {
         surveyStates = new SurveyStateService(records, appointments);
         revisionPhotos = new RevisionPhotos(media, selections);
         exclusions = new ReviewerExclusionLoader(checklists, takeovers, saves, media, selections);
-        reviewReader = new ChecklistReviewReader(submissions, evidence, decisions, requalifications, media, exclusions,
-                records, directory, switches);
+        reviewReader = new ChecklistReviewReader(submissions, evidence,
+                new InMemoryReviewRepositories.SourceRows(evidence, requalifications), decisions, requalifications, media,
+                exclusions, records, directory, switches);
         views = new ChecklistViewAssembler(checklists, groups, takeovers, saves, leads, directory, mediaSets,
                 revisionPhotos, switches, () -> submissionOn, health, reviewReader);
         ChecklistMediaCascade mediaCascade = new ChecklistMediaCascade(mediaSets, media, mediaJobs, selections,
@@ -407,9 +408,12 @@ public final class ChecklistServiceHarness {
         List<String> journal = new ArrayList<>();
         InMemoryChecklistRepositories.Checklists checklists = new InMemoryChecklistRepositories.Checklists(journal);
         InMemoryMediaRepositories.Media media = new InMemoryMediaRepositories.Media(journal);
-        return new ChecklistReviewReader(new InMemoryReviewRepositories.Submissions(journal),
-                new InMemoryReviewRepositories.Evidence(journal), new InMemoryReviewRepositories.Decisions(journal),
-                new InMemoryReviewRepositories.Requalifications(journal), media,
+        InMemoryReviewRepositories.Evidence evidence = new InMemoryReviewRepositories.Evidence(journal);
+        InMemoryReviewRepositories.Requalifications requalifications =
+                new InMemoryReviewRepositories.Requalifications(journal);
+        return new ChecklistReviewReader(new InMemoryReviewRepositories.Submissions(journal), evidence,
+                new InMemoryReviewRepositories.SourceRows(evidence, requalifications),
+                new InMemoryReviewRepositories.Decisions(journal), requalifications, media,
                 new ReviewerExclusionLoader(checklists, new InMemoryChecklistRepositories.Takeovers(journal),
                         new InMemoryChecklistRepositories.Saves(journal), media,
                         new InMemoryReviewRepositories.Selections(journal)), noRecords(), directory,

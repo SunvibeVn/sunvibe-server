@@ -13,4 +13,5 @@ dependencies {
 dependencies {
     // survey-media plan Task A13: the servlet request mocks of the JSON body filter test (version from the Boot BOM)
     testImplementation("org.springframework:spring-test")
+    testImplementation(testFixtures(project(":modules:shared-service")))
 }
