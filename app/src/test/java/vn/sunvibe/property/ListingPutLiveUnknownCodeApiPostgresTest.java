@@ -163,6 +163,7 @@ class ListingPutLiveUnknownCodeApiPostgresTest extends ListingPublicationApiTest
 
 	private void assertPublicationFails(Scratch code) throws Exception {
 		String listingId = waitingApproval().listingId();
+		assertEquals(200, publication(sale, listingId).status(), "answered while every code is known");
 		Written before = written();
 		scratch = code;
 
