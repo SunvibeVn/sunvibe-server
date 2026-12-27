@@ -248,13 +248,13 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 		Map<String, Object> result = intakeRow(leadId);
 		String later = ids.generateId();
 		assertEquals(1, jdbc.update("insert into inventory_intakes select (jsonb_populate_record(i, jsonb_build_object('id', ?::text,"
-				+ " 'intake_no', i.intake_no + 1, 'status', 'ABANDONED', 'source_checklist_id', ?::text, 'result_property_id', null,"
+				+ " 'intake_no', i.intake_no + 1, 'status', 'ABANDONED', 'result_property_id', null,"
 				+ " 'proof_id', null, 'completed_at', null, 'completed_by_user_id', null, 'created_at', now(), 'updated_at', now()))).*"
-				+ " from inventory_intakes i where i.id = ?", later, ids.generateId(), result.get("id")));
+				+ " from inventory_intakes i where i.id = ?", later, result.get("id")));
 		String caseId = paperOwners().caseOpen(later, (String) result.get("result_property_id"), "ADDRESS");
 		assertEquals(1, jdbc.update("update inventory_duplicate_cases set status = 'DECIDED', outcome = 'DIFFERENT_ASSET', basis ="
 				+ " 'Checked both files', decided_by_user_id = ?, decided_at = now(), version = version + 1 where id = ?",
-				admin.userId(), caseId));
+				manager.userId(), caseId));
 	}
 
 	/** Nothing goes on after such a ruling, and what the landlord says is still written down (property-create BR-20, BR-30). */
