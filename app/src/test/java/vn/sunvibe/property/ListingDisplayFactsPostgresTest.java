@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -19,17 +21,25 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 
 import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
+import vn.sunvibe.listing.core.application.query.ListingCodeLookupView;
+import vn.sunvibe.listing.core.application.query.ListingPublicationView;
+import vn.sunvibe.listing.core.application.usecase.ListingCodeLookupQueryUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingEvaluationUseCase;
+import vn.sunvibe.listing.core.application.usecase.ListingListQuery;
+import vn.sunvibe.listing.core.application.usecase.ListingListQueryUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicListQuery;
 import vn.sunvibe.listing.core.application.usecase.ListingPublicQueryUseCase;
+import vn.sunvibe.listing.core.application.usecase.ListingPublicationQueryUseCase;
 import vn.sunvibe.listing.core.application.usecase.ListingSitemapQueryUseCase;
+import vn.sunvibe.listing.core.application.usecase.ListingViewer;
 
 /**
- * What the reads of the public answer from the facts of brokerage and property, whatever number of reads brings them
- * (listing BR-4; listing-publish BR-11; ADR-012 decision 2; SV-362): each reason to hide a listing hides it from the
- * detail, the list and the sitemap feed, and from the listing job, while another listing stays shown; a change committed
- * while a read runs is not in its answer, which is that of one snapshot; and the job, whose chunk reads no snapshot, sees a
- * unit that is taken between its two reads of property. The use cases run on the test thread, so that
+ * What the reads of the public and of the staff answer from the facts of brokerage and property, whatever number of reads
+ * brings them (listing BR-4; listing-publish BR-11; ADR-012 decision 2; SV-362): each reason to hide a listing hides it
+ * from the detail, the list and the sitemap feed, and from the listing job, while another listing stays shown; the
+ * internal list, the code lookup and the publication read name that reason; a change committed while a read runs is not
+ * in its answer, which is that of one snapshot; and the job, whose chunk reads no snapshot, sees a unit that is taken
+ * between its two reads of property. The use cases run on the test thread, so that
  * {@link StatementCounter} can commit the change just before a statement. Its imports and properties are those of
  * {@link ListingPublicReadStatementsPostgresTest}, so the classes share one context. Needs Docker.
  */
@@ -51,6 +61,15 @@ class ListingDisplayFactsPostgresTest extends ListingPublicationApiTestBase {
 
 	@Autowired
 	private ListingEvaluationUseCase evaluation;
+
+	@Autowired
+	private ListingListQueryUseCase staffList;
+
+	@Autowired
+	private ListingCodeLookupQueryUseCase lookups;
+
+	@Autowired
+	private ListingPublicationQueryUseCase publications;
 
 	@Override
 	String phonePrefix() {
@@ -222,21 +241,124 @@ class ListingDisplayFactsPostgresTest extends ListingPublicationApiTestBase {
 		return reads;
 	}
 
+	// ==================== what the staff read ====================
+
+	private static final String SHOWN = "PUBLISHED shown [] []";
+
+	/** What the three reads of the staff answer for each cause: the state, the verdict, the reasons and E05's groups. */
+	private static final String NAMED_TO_THE_STAFF = """
+			listing paused: PAUSED hidden [LISTING_STATE] []
+			no such agreement: {list=ARCHIVED hidden [LISTING_STATE] [], lookup=ARCHIVED hidden [LISTING_STATE] [], \
+			publication=ARCHIVED no revision}, the Sale nothing
+			agreement on another unit: PUBLISHED hidden [ADVERTISING_RIGHT, TERMS_NOT_IN_EFFECT] [NO_AGREEMENT]
+			agreement drafting: PUBLISHED hidden [ADVERTISING_RIGHT] [NOT_IN_EFFECT]
+			agreement suspended: PUBLISHED hidden [ADVERTISING_RIGHT] [SUSPENDED]
+			agreement terminated: {list=ARCHIVED hidden [LISTING_STATE] [], lookup=ARCHIVED hidden [LISTING_STATE] [], \
+			publication=ARCHIVED no revision}
+			agreement ended yesterday: {list=ARCHIVED hidden [LISTING_STATE] [], lookup=ARCHIVED hidden [LISTING_STATE] [], \
+			publication=ARCHIVED no revision}
+			agreement not started: PUBLISHED hidden [ADVERTISING_RIGHT, TERMS_NOT_IN_EFFECT] [NOT_STARTED]
+			basis no result of the unit: PUBLISHED hidden [ADVERTISING_RIGHT] [BASIS]
+			basis lead on hold: PUBLISHED hidden [ADVERTISING_RIGHT] [BASIS]
+			unit suspended: PUBLISHED hidden [ADVERTISING_RIGHT] [UNIT]
+			a second owner of the home: PUBLISHED hidden [ADVERTISING_RIGHT] [PROPERTY, OWNER]
+			agreement of another owner: PUBLISHED hidden [ADVERTISING_RIGHT] [OWNER]
+			owner's account locked: PUBLISHED hidden [ADVERTISING_RIGHT] [BASIS, PROPERTY, OWNER]
+			another rent in effect: PUBLISHED hidden [TERMS_NOT_IN_EFFECT] []
+			unit OCCUPIED: PUBLISHED hidden [UNIT_NOT_AVAILABLE] []
+			unit MAINTENANCE: PUBLISHED hidden [UNIT_NOT_AVAILABLE] []
+			unit BLOCKED: PUBLISHED hidden [UNIT_NOT_AVAILABLE] []
+			intake says occupied: PUBLISHED hidden [UNIT_NOT_AVAILABLE] []
+			confirmed 15 days ago: PUBLISHED hidden [FRESHNESS] []
+			last contact not valid: PUBLISHED hidden [FRESHNESS] []
+			""";
+
+	/**
+	 * listing-publish US-10 AC-1, E06S6-D11, listing-detail E07S15b-D4: the same causes, as the internal list, the code
+	 * lookup and the publication read name them to a manager and to the assigned Sale, while the other listing stays shown.
+	 * Nobody is the assignee of an agreement that is gone, so its listing is not shown to a Sale at all.
+	 */
+	@Test
+	void everyReasonToHide_namedToTheStaffAndNothingElse() throws Exception {
+		String first = live().listingId();
+		Drafting second = live();
+		StringBuilder named = new StringBuilder();
+		List<String> wrong = new ArrayList<>();
+		for (Cause cause : causes(second)) {
+			cause.set().run();
+			named.append(cause.name()).append(": ").append(staffAnswer(second.listingId())).append('\n');
+			String other = staffAnswer(first);
+			cause.undo().run();
+			String undone = staffAnswer(second.listingId());
+			if (!other.equals(SHOWN) || !undone.equals(SHOWN)) {
+				wrong.add(cause.name() + ": the other " + other + ", undone " + undone);
+			}
+		}
+
+		assertAll(
+				() -> assertEquals(NAMED_TO_THE_STAFF, named.toString()),
+				() -> assertEquals(List.of(), wrong));
+	}
+
+	/** What a manager reads, and what the assigned Sale reads where that differs. */
+	private String staffAnswer(String listingId) {
+		String everyListing = staffAnswer(listingId, new ListingViewer(manager.userId(), Set.of("ROLE_SALES_MANAGER")));
+		String assigned = staffAnswer(listingId, saleViewer());
+		return everyListing.equals(assigned) ? everyListing : everyListing + ", the Sale " + assigned;
+	}
+
+	/** The one answer of the three reads, or each read's own when they differ. */
+	private String staffAnswer(String listingId, ListingViewer viewer) {
+		Map<String, String> answers = new LinkedHashMap<>();
+		staffReads(listingId, viewer).forEach((name, read) -> answers.put(name, read.get()));
+		return Set.copyOf(answers.values()).size() == 1 ? answers.get("list") : answers.toString();
+	}
+
+	/** The reads of the staff by name; each answers what it says of the listing, whose code is read before them. */
+	private Map<String, Supplier<String>> staffReads(String listingId, ListingViewer viewer) {
+		String code = codeOf(listingId);
+		ListingListQuery unfiltered = new ListingListQuery(null, null, null, null, null, null, null, null);
+		Map<String, Supplier<String>> reads = new LinkedHashMap<>();
+		reads.put("list", () -> staffList.listings(unfiltered, viewer).items().stream()
+				.filter(item -> item.listingId().equals(listingId)).findFirst()
+				.map(item -> item.state() + verdict(item.visible(), item.reasons(), item.reasonGroups())).orElse("nothing"));
+		reads.put("lookup", () -> {
+			ListingCodeLookupView.Found found = lookups.lookup(code, viewer).foundOrNull();
+			return found == null ? "nothing" : found.state() + verdict(found.visible(), found.reasons(), found.reasonGroups());
+		});
+		reads.put("publication", () -> {
+			try {
+				ListingPublicationView view = publications.publication(listingId, viewer);
+				ListingPublicationView.Live live = view.liveOrNull();
+				return view.state() + (live == null ? " no revision"
+						: verdict(live.display().holds(), live.display().reasons(), live.display().reasonGroups()));
+			} catch (ListingNotFoundException hidden) {
+				return "nothing";
+			}
+		});
+		return reads;
+	}
+
+	private static String verdict(boolean shown, List<?> reasons, List<?> groups) {
+		return (shown ? " shown " : " hidden ") + reasons + " " + groups;
+	}
+
 	// ==================== a change committed while a read runs ====================
 
 	/**
-	 * ADR-012 decision 2: a read of the public answers from the snapshot of its first statement. What hides the listing by
-	 * property and by the owner's account together, and the unit free again, are each committed before every single
-	 * statement of each read in turn: before the first one the answer has the change, before any later one it does not, so
-	 * no part of the facts is newer than another, whichever statement reads it.
+	 * ADR-012 decision 2: a read of the public or of the staff answers from the snapshot of its first statement. What hides
+	 * the listing by property and by the owner's account together, and the unit free again, are each committed before every
+	 * single statement of each read in turn: before the first one the answer has the change, before any later one it does
+	 * not, so no part of the facts is newer than another, whichever statement reads it.
 	 */
 	@Test
-	void changeCommittedBeforeAnyStatement_publicReadAnswersFromItsFirst() throws Exception {
+	void changeCommittedBeforeAnyStatement_readAnswersFromItsFirst() throws Exception {
 		Drafting drafting = live();
 		String unit = drafting.chain().unitId();
 		String owner = drafting.chain().owner().userId();
 		String ownerStatus = jdbc.queryForObject("select user_status from users where id = ?", String.class, owner);
-		String code = codeOf(drafting.listingId());
+		String listing = drafting.listingId();
+		String code = codeOf(listing);
 		Runnable taken = () -> unitAvailability(unit, "OCCUPIED");
 		Runnable free = () -> unitAvailability(unit, "AVAILABLE");
 		Runnable takenAndLocked = () -> {
@@ -250,39 +372,42 @@ class ListingDisplayFactsPostgresTest extends ListingPublicationApiTestBase {
 					+ " where user_id = ?", owner, owner);
 		};
 
+		Map<String, Supplier<String>> answers = new LinkedHashMap<>();
+		reads().forEach((name, read) -> answers.put(name, () -> read.test(code) ? "shown" : "hidden"));
+		staffReads(listing, saleViewer()).forEach((name, read) -> answers.put("staff " + name, read));
+
 		List<String> wrong = new ArrayList<>();
-		for (Map.Entry<String, Predicate<String>> read : reads().entrySet()) {
-			wrong.addAll(notFromTheFirst(read, code, "unit taken and owner locked", takenAndLocked, freeAndUnlocked));
+		answers.forEach((name, answer) -> {
+			wrong.addAll(notFromTheFirst(name, answer, "unit taken and owner locked", takenAndLocked, freeAndUnlocked));
 			taken.run();
-			wrong.addAll(notFromTheFirst(read, code, "unit free again", free, taken));
+			wrong.addAll(notFromTheFirst(name, answer, "unit free again", free, taken));
 			free.run();
-		}
+		});
 
 		assertEquals(List.of(), wrong);
 	}
 
 	/** The statements of the read before which the committed change gives another answer than one snapshot would. */
-	private List<String> notFromTheFirst(Map.Entry<String, Predicate<String>> read, String code, String name, Runnable change,
-			Runnable undo) {
-		boolean before = read.getValue().test(code);
+	private List<String> notFromTheFirst(String read, Supplier<String> answer, String name, Runnable change, Runnable undo) {
+		String before = answer.get();
 		change.run();
-		boolean after = read.getValue().test(code);
+		String after = answer.get();
 		undo.run();
 		List<String> wrong = new ArrayList<>();
-		if (before == after) {
-			wrong.add(read.getKey() + ", " + name + ": the change changes nothing");
+		if (before.equals(after)) {
+			wrong.add(read + ", " + name + ": the change changes nothing");
 		}
-		boolean[] shown = new boolean[1];
+		String[] answered = new String[1];
 		int statement = 1;
-		while (counter.interrupted(() -> shown[0] = read.getValue().test(code), "", statement, change)) {
+		while (counter.interrupted(() -> answered[0] = answer.get(), "", statement, change)) {
 			undo.run();
-			if (shown[0] != (statement == 1 ? after : before)) {
-				wrong.add(read.getKey() + ", " + name + " before statement " + statement + ": " + (shown[0] ? "shown" : "hidden"));
+			if (!answered[0].equals(statement == 1 ? after : before)) {
+				wrong.add(read + ", " + name + " before statement " + statement + ": " + answered[0]);
 			}
 			statement++;
 		}
 		if (statement < 10) {
-			wrong.add(read.getKey() + ", " + name + ": only " + (statement - 1) + " statements");
+			wrong.add(read + ", " + name + ": only " + (statement - 1) + " statements");
 		}
 		return wrong;
 	}
