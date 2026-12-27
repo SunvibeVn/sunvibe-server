@@ -217,6 +217,55 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(1, notices(account, "OWNER_WITHDRAWN"));
 	}
 
+	/**
+	 * A manager had checked the account and it withdrew; then the lead went to paper, and a manager ruled that its intake is the
+	 * home of this result, which is the same person's.
+	 */
+	private OnPaper ruledToBeTheHomeOf(String resultLead, OwnerRef homeOwner, String phone) throws Exception {
+		Passed passed = house(unique("Word Before A Ruling"));
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> checked(passed, account));
+		OnPaper lead = new OnPaper(passed, account, issued.requestId(), proofIdOf(passed.leadId()), phone);
+		assertEquals("DONE", proofRow(lead.accountProof()).get("owner_check"));
+		withdrew(lead);
+		recorded(lead.leadId(), NAME, phone);
+		acceptedRightNow(manager, lead.leadId());
+		String caseId = paperOwners().caseDecided(intakeId(lead.leadId()), (String) intakeRow(resultLead).get("result_property_id"));
+		if (!homeOwner.isParty()) {
+			paperOwners().answered(caseId, proofInForce(lead.leadId()), homeOwner, "SAME_PERSON");
+		}
+		return lead;
+	}
+
+	/** A ruling goes by whose word was in force when it was made; what the account says later is about its own lead alone. */
+	private void assertHomeGoesOn(String resultLead, OnPaper ruled) throws Exception {
+		assertTrue(usable(resultLead));
+		Instant own = withdrawnAt(ruled);
+
+		Instant again = withdrew(ruled);
+
+		assertTrue(again.isAfter(own));
+		assertEquals(again, earliestContact(ruled.leadId()));
+		assertEquals(Timestamp.from(own), proofRow(ruled.accountProof()).get("voided_at"));
+		JsonNode readiness = blockOk(leader, resultLead).path("readiness");
+		assertTrue(usable(resultLead), readiness.toString());
+		assertUnitsReadTheSame(resultLead);
+	}
+
+	@Test
+	void withdraw_againAfterARuling_homeOfARecordGoesOn() throws Exception {
+		OnPaper home = completedOnPaper("Ruled Home Of A Record");
+		assertHomeGoesOn(home.leadId(), ruledToBeTheHomeOf(home.leadId(), OwnerRef.party(partyOf(home.leadId())), home.phone()));
+	}
+
+	@Test
+	void withdraw_againAfterARuling_homeOfAnAccountGoesOn() throws Exception {
+		Passed home = house(unique("Ruled Home Of An Account"));
+		TestUser owner = owner();
+		onAccountPath(() -> createdHouse(home, owner));
+		assertHomeGoesOn(home.leadId(), ruledToBeTheHomeOf(home.leadId(), OwnerRef.user(owner.userId()), recordPhone()));
+	}
+
 	/** The evidence stands on the row of a new survey; the account confirmed on the one before. */
 	@Test
 	void withdraw_afterPaper_newSurveyRow_moves() throws Exception {
@@ -620,6 +669,39 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(1, notices(account, "OWNER_WITHDRAWN"));
 			assertEquals(List.of(), suspensionsInHistory(lead));
 		}
+	}
+
+	/**
+	 * A manager refused the account, and nobody has checked what it confirmed after that. That confirmation is in force, so it
+	 * ends as it always did; the result on paper goes on. No command leads here, as above.
+	 */
+	@Test
+	void withdraw_refusedAccount_confirmationInForce_resultGoesOn() throws Exception {
+		Passed first = house(unique("Refused In Force"));
+		onAccountPath(() -> createdHouse(first, owner()));
+		String result = intakeId(first.leadId());
+		Passed later = newSurvey(first, "Refused In Force Later");
+		String lead = later.leadId();
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> {
+			proved(later, account);
+			SurveyApiTestSupport.ok(refuse(manager, lead, proofIdOf(lead), "Somebody else answered", versionOf(manager, lead)));
+			Issued again = issued(lead, address(account));
+			confirmed(account, again);
+			return again;
+		});
+		String confirmation = proofIdOf(lead);
+		String evidence = paperOwners().paperResultOn(result, paperOwners().record(recordPhone()), Instant.now().minusSeconds(3600));
+		String ofResult = "select * from inventory_intakes where id = ?";
+		Map<String, Object> completed = jdbc.queryForMap(ofResult, result);
+		Map<String, Object> onPaper = proofRow(evidence);
+
+		Instant at = withdrew(new OnPaper(later, account, issued.requestId(), confirmation, null));
+
+		assertNotNull(at);
+		assertEquals("DRAFT", intakeRow(lead).get("status"));
+		assertEquals(completed, jdbc.queryForMap(ofResult, result));
+		assertEquals(onPaper, proofRow(evidence));
 	}
 
 	/** Whoever never confirmed here, or was refused by a manager, stops no result either. */

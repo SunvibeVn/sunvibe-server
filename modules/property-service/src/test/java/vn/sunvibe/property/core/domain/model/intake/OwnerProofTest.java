@@ -349,6 +349,26 @@ class OwnerProofTest {
     }
 
     /** spec 4.6 step 6: REFUSED, or no longer live after a start without DONE, counts as refused in the signals. */
+    /** The later word moves the withdrawal; since when the proof is over does not move, whichever way it ended. */
+    @Test
+    void withdrawAgain_staysOverSinceItsFirstEnd() {
+        OwnerProof withdrawn = proof();
+        withdrawn.withdraw(NOW);
+        for (int again = 1; again < 3; again++) {
+            withdrawn.withdrawAgain(NOW.plusSeconds(again));
+            assertEquals(NOW.plusSeconds(again), withdrawn.getWithdrawnAt());
+            assertEquals(NOW, withdrawn.getVoidedAt());
+        }
+
+        OwnerProof voided = proof();
+        voided.voidNow(NOW);
+        for (int again = 1; again < 3; again++) {
+            voided.withdrawAgain(NOW.plusSeconds(again));
+            assertEquals(NOW.plusSeconds(again), voided.getWithdrawnAt());
+            assertEquals(NOW, voided.getVoidedAt());
+        }
+    }
+
     @Test
     void countsAsRefused_rules() {
         OwnerProof refused = proof();

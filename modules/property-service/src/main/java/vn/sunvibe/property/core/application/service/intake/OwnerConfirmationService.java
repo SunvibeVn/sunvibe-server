@@ -212,14 +212,14 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
      */
     private void withdrawLocked(String userId, OwnerRequest bound) {
         IntakeLead lead = lockLead(bound);
-        Set<String> onPaper = proofs.findByLeadId(lead.leadId()).stream().filter(OwnerProof::isPaper).map(OwnerProof::getId)
-                .collect(Collectors.toSet());
+        List<OwnerProof> ofLead = proofs.findByLeadId(lead.leadId());
+        Set<String> onPaper = ofLead.stream().filter(OwnerProof::isPaper).map(OwnerProof::getId).collect(Collectors.toSet());
         // Nobody can make or restore a result while the lead is held
         List<InventoryIntake> results = onPaper.isEmpty() ? List.of() : intakes.findByLeadId(lead.leadId()).stream()
                 .filter(row -> row.getStatus() == IntakeStatus.COMPLETED && onPaper.contains(row.getProofId())).toList();
         Locked locked = lockRows(lead, bound, results);
-        OwnerProof proof = proofs.findByRequestId(bound.getId()).flatMap(found -> lockProof(found.getId()))
-                .orElseThrow(OwnerConfirmationService::notFound);
+        OwnerProof proof = ofLead.stream().filter(found -> bound.getId().equals(found.getRequestId())).findFirst()
+                .flatMap(found -> lockProof(found.getId())).orElseThrow(OwnerConfirmationService::notFound);
         List<OwnerProof> ofResults = lockEvidence(results, proof);
         Instant now = IntakeCommandSupport.now();
         boolean counts = !onPaper.isEmpty() && wentToPaper(proof);
@@ -279,6 +279,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
             row.backToDraft(now);
         } else {
+            // Never a row that was completed on paper: recording ended its confirmation, and no request follows such a result
             row.recordChange(now);
             if (proof.getId().equals(row.getProofId())) {
                 // property-create intake spec 4.12: a null actor, so no owner name appears, and only for the proof in force of the result
@@ -298,7 +299,8 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
      */
     private void withdrawAgain(String userId, Locked locked, OwnerProof proof, Instant now) {
         boolean first = proof.getWithdrawnAt() == null;
-        proof.withdraw(now);
+        // A ruling goes by whose word was in force when it was made, so the first end of the confirmation stays
+        proof.withdrawAgain(now);
         proofs.save(proof);
         if (first) {
             users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWN);

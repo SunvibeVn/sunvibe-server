@@ -164,6 +164,14 @@ public final class OwnerProof {
         phraseHash = null;
     }
 
+    /** The owner's word on a proof that is over: the withdrawal moves to it, and the proof stays over since its first end. */
+    public void withdrawAgain(Instant now) {
+        if (withdrawnAt != null) {
+            voidNow(withdrawnAt);
+        }
+        withdraw(now);
+    }
+
     public void voidNow(Instant now) {
         if (voidedAt == null) {
             voidedAt = now;
