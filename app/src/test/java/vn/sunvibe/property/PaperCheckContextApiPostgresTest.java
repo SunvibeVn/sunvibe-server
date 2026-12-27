@@ -193,10 +193,8 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		String fresh = waiting("Context Many Homes Fresh", phone);
 		String intake = intakeId(passed.leadId());
 		try {
-			// Homes that came from no intake carry the columns of the direct create
-			copies(251, "properties", "id = ?", "'id', 'many-' || n, 'property_code', 'AA-AAA-' || (100000 + n), 'intake_id', null,"
-					+ " 'status', 'AVAILABLE', 'property_type', 'STUDIO', 'district', 'Hải Châu', 'bedrooms', 1, 'bathrooms', 1,"
-					+ " 'square_meters', 30, 'monthly_price', 5000000, 'deposit_price', 5000000, 'min_rent_months', 6", home);
+			copies(251, "properties", "id = ?", "'id', 'many-' || n, 'property_code', 'AA-AAA-' || (100000 + n), 'intake_id',"
+					+ " 'MANYROW' || n", home);
 			copies(251, "property_ownerships", "property_id = ?", "'id', 'MANYOWNER' || n, 'property_id', 'many-' || n", home);
 			copies(251, "inventory_intakes", "id = ?", "'id', 'MANYROW' || n, 'intake_no', 1000 + n, 'source_checklist_id', 'MANYSOURCE' || n,"
 					+ " 'result_property_id', 'many-' || n", intake);
@@ -295,7 +293,7 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(before, accessRows(lead, READ));
 	}
 
-	/** A manager with a part in the lead is told so, whatever id they name, and each attempt leaves its row. */
+	/** A manager with a part in the lead is told so, whatever id they name; the attempts of one hour leave one row. */
 	@Test
 	void context_partInTheLead_403BeforeTheId() throws Exception {
 		String lead = selectedHouse("Context Part In The Lead").leadId();
@@ -303,8 +301,8 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		TestUser assignee = staff("Context Assignee", "SALES_MANAGER");
 		jdbc.update("update owner_leads set assigned_user_id = ? where id = ?", assignee.userId(), lead);
 
-		for (String proofId : List.of(proofInForce(lead), UNKNOWN_ID)) {
-			int before = accessRows(lead, DENIED);
+		int before = accessRows(lead, DENIED);
+		for (String proofId : List.of(UNKNOWN_ID, proofInForce(lead))) {
 			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", contextOf(assignee, lead, proofId));
 			assertEquals(before + 1, accessRows(lead, DENIED));
 		}

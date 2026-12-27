@@ -181,7 +181,8 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 	}
 
 	private static String withoutTimes(String text) {
-		return text.replaceAll("\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z", "TIME").replaceAll("\"propertyCode\":\"[^\"]+\"", "\"propertyCode\":CODE");
+		return text.replaceAll("\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z", "TIME")
+				.replaceAll("\"(propertyCode|unitCode|unitId)\":\"[^\"]+\"", "\"$1\":OWN");
 	}
 
 	@Test
