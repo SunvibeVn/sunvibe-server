@@ -412,4 +412,20 @@ class RateLimitFilterTest {
             assertEquals(200, send(filter, method, LOGIN.path(), "203.0.113.7").getStatus(), method + " after the limit");
         }
     }
+
+    /** Spring MVC answers a HEAD with the handler of the GET, so it costs what the GET costs. */
+    @Test
+    void getRule_head_spendsTheBudgetOfTheGet() throws Exception {
+        RateLimitFilter filter = readFilter();
+        assertEquals(200, send(filter, "HEAD", READ.path(), "203.0.113.7").getStatus());
+        assertEquals(200, send(filter, "GET", READ.path(), "203.0.113.7").getStatus());
+        assertEquals(200, send(filter, "HEAD", READ.path(), "203.0.113.7").getStatus());
+
+        MockHttpServletResponse limited = send(filter, "HEAD", READ.path(), "203.0.113.7");
+
+        assertEquals(429, limited.getStatus());
+        assertEquals("20", limited.getHeader(HttpHeaders.RETRY_AFTER));
+        assertEquals(429, send(filter, "GET", READ.path(), "203.0.113.7").getStatus(), "one budget for both");
+        assertEquals(200, send(filter, "HEAD", READ.path(), "198.51.100.1").getStatus(), "per IP");
+    }
 }
