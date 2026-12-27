@@ -246,10 +246,10 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 
 		assertTrue(again.isAfter(own));
 		assertEquals(again, earliestContact(ruled.leadId()));
-		assertEquals(Timestamp.from(own), proofRow(ruled.accountProof()).get("voided_at"));
 		JsonNode readiness = blockOk(leader, resultLead).path("readiness");
 		assertTrue(usable(resultLead), readiness.toString());
 		assertUnitsReadTheSame(resultLead);
+		assertEquals(Timestamp.from(own), proofRow(ruled.accountProof()).get("voided_at"));
 	}
 
 	@Test
