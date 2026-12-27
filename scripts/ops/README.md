@@ -173,9 +173,10 @@ Each line has to be true, with its evidence in the record:
 account on, the way back is a corrected release (forward), or a restore, which loses everything written after the backup
 (section 10). An older image runs on the newer schema only above every floor: those of B1 to E and section 7, and from
 the first start on never below W19 (auth-email-access spec 7.5), whose older code writes accounts without the keys that
-keep one number to one account. For agreements only the floor of E05-S11 is written down (section 7, "Agreements before
-a rollback below E05-S11"): ask before a rollback below any other of their slices. **Switch off, stop every instance,
-then read the floor numbers**; a number read while the API runs does not count.
+keep one number to one account. For agreements section 7 holds the floor of E05-S11 ("Agreements before a rollback below
+E05-S11") and the check of E05-S9b ("The photo permission before a rollback below E05-S9b"): ask before a rollback below
+any other of their slices. **Switch off, stop every instance, then read the floor numbers**; a number read while the API
+runs does not count.
 
 **Cannot be undone:** a mail that was sent; what a person saw while a switch was on; a floor once it is passed.
 
@@ -885,6 +886,24 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   status = 'OWNER_CONFIRMED' AND paper_outcome IS NULL;"`
   Such a version has no paper record and cannot be activated: a manager refuses the activation, and the Sale opens a new
   draft, locks it for signing and records the paper. Left alone it lapses after 14 days.
+- **The photo permission before a rollback below E05-S9b** (E05-S9b spec S9b-D2, section 10): since E05-S9b staff record
+  that an owner withdrew the permission for the photos of the inside, of the outside or of both.
+  1. Code older than E05-S9b does not read the two dates of an agreement, so it answers a photo item that the owner
+     withdrew on again: to the staff page, to the review of a listing and to the photo upload.
+  2. List the agreements concerned once every instance has stopped. The list holds ids and dates only, never how or by
+     whom the owner's word came (brokerage-agreement BR-17):
+     `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT a.id, a.unit_id, a.interior_photos_withdrawn_on,
+     a.exterior_photos_withdrawn_on FROM brokerage_agreements a WHERE a.status IN ('DRAFTING', 'AWAITING_CONFIRMATION',
+     'ACTIVE', 'SUSPENDED') AND EXISTS (SELECT 1 FROM brokerage_agreement_photo_consent_withdrawals w WHERE
+     w.agreement_id = a.id) ORDER BY a.id;"`
+  3. When the list is not empty, two things keep those photos off while the older code runs. Set
+     `APP_LISTING_MEDIA_UPLOADENABLED=false` on every instance, so that no photo is added on the wrong answer. And take no
+     review decision on a listing of a listed unit, because the review page shows its photos as allowed. No public page
+     shows a listing photo before E06-S14; when that slice publishes photos, its own spec extends this entry with what
+     keeps a published photo off.
+  4. The columns, the table and the records stay. A withdrawal that an owner reports meanwhile is written down, and
+     recorded after the next deploy with the date the owner said it. Nothing else is needed then: the new code answers the
+     items off again.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
   quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:

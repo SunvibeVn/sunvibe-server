@@ -4,6 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -13,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -53,8 +58,8 @@ import vn.sunvibe.shared.generator.id.IdGenerator;
 
 /**
  * The photo permission withdrawals on a real PostgreSQL (brokerage-agreement US-7, BR-9, E-17; E05-S9b spec S9b-D1,
- * S9b-D2, S9b-D7; MG-2, MG-3): the CHECKs and the index of the records' table, the records with their agreement, and the
- * two dates of the agreement's row through every save. The annotations are those of
+ * S9b-D2, S9b-D7; MG-2, MG-3, MG-5): the CHECKs and the index of the records' table, the records with their agreement,
+ * the two dates of the agreement's row through every save, and the check before a rollback. The annotations are those of
  * {@link AgreementEndPersistencePostgresTest}, so both share one context. Needs Docker.
  */
 @SpringBootTest(properties = {
@@ -230,6 +235,63 @@ class AgreementPhotoConsentPersistencePostgresTest {
 		assertEquals("SUSPENDED", jdbc.queryForObject("SELECT status FROM brokerage_agreements WHERE id = ?",
 				String.class, agreementId));
 		assertDates(agreementId);
+	}
+
+	// ==================== the check before a rollback (MG-5) ====================
+
+	/**
+	 * MG-5 (E05-S9b spec section 10): the one statement of scripts/ops/README.md section 7 before a rollback below
+	 * E05-S9b, read from the file and run as written, lists every agreement that has a record and has not ended, with its
+	 * ids and its two dates and nothing of how the owner's word came (brokerage-agreement BR-17). The entry names the
+	 * switch that keeps new photos off. Only this test's agreements are compared: the database is shared.
+	 */
+	@Test
+	void readme_photoPermissionStatement_listsUnfinishedAgreementsWithARecord() throws IOException {
+		String entry = photoPermissionEntry();
+		List<String> statements = Pattern.compile("psql \"\\$DATABASE_URL\" -v ON_ERROR_STOP=1 -c \"([^\"]+)\"")
+				.matcher(entry).results().map(match -> match.group(1)).toList();
+		assertEquals(1, statements.size(), entry);
+		List<String> expected = new ArrayList<>();
+		for (String unfinished : List.of("DRAFTING", "AWAITING_CONFIRMATION", "ACTIVE", "SUSPENDED")) {
+			String agreementId = withRecord(unfinished);
+			expected.add(agreementId + "|" + jdbc.queryForObject("SELECT unit_id FROM brokerage_agreements WHERE id = ?",
+					String.class, agreementId) + "|" + INTERIOR_DATE + "|" + EXTERIOR_DATE);
+		}
+		for (String ended : List.of("TERMINATED", "EXPIRED", "CANCELLED")) {
+			withRecord(ended);
+		}
+		fixture("ACTIVE");
+
+		List<Map<String, Object>> rows = jdbc.queryForList(statements.getFirst()).stream()
+				.filter(row -> created.contains((String) row.get("id"))).toList();
+
+		assertEquals(expected.stream().sorted().toList(), rows.stream().map(row -> row.get("id") + "|" + row.get("unit_id")
+				+ "|" + row.get("interior_photos_withdrawn_on") + "|" + row.get("exterior_photos_withdrawn_on")).toList());
+		for (Map<String, Object> row : rows) {
+			assertEquals(List.of("id", "unit_id", "interior_photos_withdrawn_on", "exterior_photos_withdrawn_on"),
+					List.copyOf(row.keySet()));
+		}
+		assertTrue(entry.contains("`APP_LISTING_MEDIA_UPLOADENABLED=false`"), entry);
+	}
+
+	/** The README's entry under its heading, up to the next entry (whitespace as one space). */
+	private static String photoPermissionEntry() throws IOException {
+		Path fromModule = Path.of("..", "scripts", "ops", "README.md");
+		Path path = Files.exists(fromModule) ? fromModule : Path.of("scripts", "ops", "README.md");
+		String readme = Files.readString(path, StandardCharsets.UTF_8).replaceAll("\\s+", " ");
+		int start = readme.indexOf("- **The photo permission before a rollback below E05-S9b**");
+		assertTrue(start >= 0, "scripts/ops/README.md lacks the check before a rollback below E05-S9b");
+		int next = readme.indexOf(" - **", start);
+		return readme.substring(start, next < 0 ? readme.length() : next);
+	}
+
+	/** A fixture agreement in that state with one record of both items and the two dates on its row. */
+	private String withRecord(String agreementStatus) {
+		String agreementId = fixture(agreementStatus);
+		insert(agreementId, "BOTH", "2026-12-20", "PHONE_CALL");
+		jdbc.update("UPDATE brokerage_agreements SET interior_photos_withdrawn_on = ?, exterior_photos_withdrawn_on = ?"
+				+ " WHERE id = ?", Date.valueOf(INTERIOR_DATE), Date.valueOf(EXTERIOR_DATE), agreementId);
+		return agreementId;
 	}
 
 	private void assertDates(String agreementId) {
