@@ -132,7 +132,8 @@ public class IntakeEvaluator {
         return proof != null && proofLive(proof, row, owners.counter(proof.owner()));
     }
 
-    private static boolean proofLive(OwnerProof proof, InventoryIntake row, int counterOfOwner) {
+    /** The same with the counter at hand, as {@link LiveProofs} has it for many proofs; the row's source is asked apart. */
+    static boolean proofLive(OwnerProof proof, InventoryIntake row, int counterOfOwner) {
         ProofBinding binding = new ProofBinding(row.getLeadId(), row.getIntentCycle(), row.getSourceChecklistId(),
                 row.scopeHash());
         return proof.isLive(binding, counterOfOwner);
