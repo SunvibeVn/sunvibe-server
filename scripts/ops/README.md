@@ -288,7 +288,8 @@ lead.
 
 **In the log.** `CASE_SIDE_MISSING` (WARN) comes with a list of duplicate cases: a case with an incomplete side is left out of
 the list, because the home it names has no row in `properties` any more, and opening it answers 500. The line has the count
-and the ids of the first 20 cases. The application deletes no home, so find out who did it by hand.
+for the status that was asked for and the ids of the first 20 cases. The application deletes no home, so find out who did it
+by hand. The intake of an open case among them waits until the row is back: restore the home from a backup, leave the case.
 
 **Go back.** An older server first needs the count of C4, "Before an older server". `PROPERTY_INTAKE_ENABLED=false` and
 restart; leave direct create `false`. Every path of the intake then

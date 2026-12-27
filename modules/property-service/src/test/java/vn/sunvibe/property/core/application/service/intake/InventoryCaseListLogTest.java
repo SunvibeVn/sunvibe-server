@@ -134,5 +134,6 @@ class InventoryCaseListLogTest {
                     lines.stream().map(ILoggingEvent::getFormattedMessage).toList());
             assertEquals(Level.WARN, lines.getFirst().getLevel());
         }
+        assertEquals(List.of(), logOf(CaseStatus.OPEN, 1, new SideMissing()), "a case that reads closed is not in the list anyway");
     }
 }

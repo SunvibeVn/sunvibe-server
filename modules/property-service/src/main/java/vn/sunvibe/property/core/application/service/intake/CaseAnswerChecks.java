@@ -16,19 +16,17 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /**
  * Who may rule on a case and say something about its two owners (property-create intake spec 4.3, paper-owner spec 5.2, 9.2).
@@ -56,27 +54,26 @@ class CaseAnswerChecks {
 
     /** Whether both sides of the case are there. A home that has no row any more is none. */
     boolean sidesKnown(DuplicateCase item, CaseReads reads) {
-        return sides(item, reads).isPresent();
+        return !item.onProperty() || reads.home(item.getCandidatePropertyId()).isPresent();
     }
 
     /**
-     * Fails when a side is missing: {@link #sidesKnown} first.
+     * Fails when it depends on a home that has no row any more: a list asks {@link #sidesKnown} first.
      *
      * @param workedByLead what was found out about the leads so far, for a list
      */
     boolean workedEitherSide(DuplicateCase item, IntakeActor actor, CaseReads reads, Map<String, Boolean> workedByLead) {
-        return sides(item, reads).orElseThrow(() -> new IllegalStateException("A case names a home that does not exist."))
-                .stream().map(intakeId -> reads.row(intakeId).getLeadId()).anyMatch(leadId -> workedByLead
-                        .computeIfAbsent(leadId, id -> OwnerCheckerPolicy.hasWorked(actor.userId(), reads.work(reads.lead(id)))));
-    }
-
-    /** The intakes of both sides, the one whose result the home was first included; none when the home has no row. */
-    private static Optional<List<String>> sides(DuplicateCase item, CaseReads reads) {
-        if (!item.onProperty()) {
-            return Optional.of(List.of(item.getIntakeId(), item.getCandidateIntakeId()));
+        Predicate<String> worked = intakeId -> workedByLead.computeIfAbsent(reads.row(intakeId).getLeadId(),
+                leadId -> OwnerCheckerPolicy.hasWorked(actor.userId(), reads.work(reads.lead(leadId))));
+        if (worked.test(item.getIntakeId())) {
+            return true;
         }
-        return reads.home(item.getCandidatePropertyId())
-                .map(home -> Stream.of(item.getIntakeId(), home.intakeIdOrNull()).filter(Objects::nonNull).toList());
+        if (!item.onProperty()) {
+            return worked.test(item.getCandidateIntakeId());
+        }
+        PropertyFacts home = reads.home(item.getCandidatePropertyId())
+                .orElseThrow(() -> new IllegalStateException("A case names a home that does not exist."));
+        return home.intakeIdOrNull() != null && worked.test(home.intakeIdOrNull());
     }
 
     /** @param answering the caller sent an answer about the two owners, so a refusal is an attempt on somebody's evidence */

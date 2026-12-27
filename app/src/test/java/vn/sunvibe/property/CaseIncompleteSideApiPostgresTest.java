@@ -30,6 +30,7 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 class CaseIncompleteSideApiPostgresTest extends CaseAnswerApiTestBase {
 
 	private static final String LINE = "CASE_SIDE_MISSING";
+	private static final String NOT_ALLOWED = "CASE_NOT_ALLOWED";
 	private static final String WARD_NAME = "Hải Châu";
 
 	private final List<String> incomplete = new ArrayList<>();
@@ -39,7 +40,7 @@ class CaseIncompleteSideApiPostgresTest extends CaseAnswerApiTestBase {
 		return "0961";
 	}
 
-	/** Other classes of this context read the cases that this one leaves behind. */
+	/** The other tests of this class ask for a list without a warning. */
 	@AfterEach
 	void removeIncomplete() {
 		for (String caseId : incomplete) {
@@ -162,6 +163,26 @@ class CaseIncompleteSideApiPostgresTest extends CaseAnswerApiTestBase {
 			assertFalse(answer.rawBody().contains(openCode) || answer.rawBody().contains(decidedCode), answer.rawBody());
 		}
 		assertEquals(1, accessRows(open.leadId(), "CASE_READ"), "only the read before the home went");
+	}
+
+	/** The side that is there is enough to refuse, and the attempt on the evidence stays in the access log. */
+	@Test
+	void openDecideAndAnswer_homeWithoutARowOwnLead_caseNotAllowed() throws Exception {
+		TestUser own = staff("Incomplete Own Lead", "SALES_MANAGER");
+		Home home = home("Incomplete Own Home");
+		Asked open = askedAbout("Incomplete Own Open", home);
+		Passed waiting = ofRecord("Incomplete Own Decided");
+		String decided = decidedOn(waiting, home);
+		String proof = proofInForce(waiting.leadId());
+		workedOn(open.leadId(), own);
+		workedOn(waiting.leadId(), own);
+
+		removeHome(home, open.caseId(), decided);
+
+		assertRefused(403, NOT_ALLOWED, api.get(own, CASES + "/" + open.caseId()));
+		assertDecisionRefused(403, NOT_ALLOWED, own, open.caseId(), decision(open.caseId(), "DIFFERENT_ASSET", null, null));
+		assertAnswerRefused(403, NOT_ALLOWED, own, decided, ownerAnswer(decided, proof, null, SAME));
+		assertEquals(1, accessRows(waiting.leadId(), "PAPER_CHECK_DENIED"));
 	}
 
 	private String leadCode(String leadId) {
