@@ -36,8 +36,8 @@ import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
  * or property's set read an unknown availability, so an entry cannot be read; (b) the catalog does not know the card's
  * ward, or places it in another province. With the class's switch back off the same listing is among the cards again.
  * E05's and property's answers are the real ones, replaced only while the switch says so, through primary ports that
- * delegate every other call, as {@code ListingPublicReadUnknownCodeApiPostgresTest} does; the list reads E05 through
- * the set form {@code reviews(...)}, so its double overrides it too. A context of its own, the rate limiter off. Needs
+ * delegate every other call, as {@code ListingPublicReadUnknownCodeApiPostgresTest} does; the list reads both through
+ * {@code displayFacts(...)} (SV-362), so its double overrides that too. A context of its own, the rate limiter off. Needs
  * Docker.
  */
 @Import(ListingPublicListUnknownCodeApiPostgresTest.ScratchAnswers.class)

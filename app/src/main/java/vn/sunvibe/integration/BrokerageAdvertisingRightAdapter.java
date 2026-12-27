@@ -104,7 +104,8 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
         if (pairs.isEmpty()) {
             return new UnitDisplayFacts(List.of(), List.of());
         }
-        if (!SNAPSHOT.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !SNAPSHOT.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
             throw new IllegalStateException("one read of the units needs a transaction at REPEATABLE_READ");
         }
         List<String> unitIds = pairs.stream().map(UnitAgreementPair::unitId).distinct().toList();

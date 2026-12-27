@@ -9,6 +9,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
@@ -72,7 +73,8 @@ final class StatementCounter {
 
 		void before(String sql) {
 			if (left > 0 && sql.contains(text) && --left == 0) {
-				CompletableFuture.runAsync(change).join();
+				// a change that waits for a lock of the action would wait forever: PostgreSQL sees one waiter only
+				CompletableFuture.runAsync(change).orTimeout(30, TimeUnit.SECONDS).join();
 			}
 		}
 	}

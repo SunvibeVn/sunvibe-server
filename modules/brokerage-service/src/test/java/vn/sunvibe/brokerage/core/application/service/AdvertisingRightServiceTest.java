@@ -155,6 +155,24 @@ class AdvertisingRightServiceTest {
         assertEquals(List.of("ownersOf [P1]"), unitBases.calls().subList(before, unitBases.calls().size()));
     }
 
+    /**
+     * SV-362: a day begins between the caller's read of the units and the read of the owners here, and with it the home has
+     * a second owner: the units given still say nothing of it, the owners read now do, and the agreement is refused.
+     */
+    @Test
+    void answers_secondOwnerSinceTheUnitsWereRead_refused() {
+        storeInEffect(A1, "U1");
+        unitBases.owner(new PropertyOwnerFacts("P1", OWNER, List.of(
+                new IntakeBasisFacts.Holding(OWNER, "OWNER", "UNVERIFIED"),
+                new IntakeBasisFacts.Holding("ANOTHER", "OWNER", "UNVERIFIED"))));
+
+        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1)),
+                List.of(usable("U1", "P1"))).getFirst();
+
+        assertFalse(answer.allowed());
+        assertEquals(List.of("OWNER"), answer.reasonGroups());
+    }
+
     /** SV-362: a unit that is not among those given is refused as a unit property does not know, never read again here. */
     @Test
     void answers_unitNotAmongThoseGiven_refused() {

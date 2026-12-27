@@ -49,12 +49,12 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 
 	@AfterEach
 	void leaveTransaction() {
-		TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(null);
+		transaction(false, null);
 	}
 
 	@Test
 	void displayFacts_threePairsTwoUnits_oneUnitReadForBothHalves() {
-		TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+		transaction(true, TransactionDefinition.ISOLATION_REPEATABLE_READ);
 
 		UnitDisplayFacts facts = adapter.displayFacts(PAIRS);
 
@@ -76,14 +76,25 @@ class BrokerageAdvertisingRightAdapterDisplayTest {
 		assertEquals(List.of(), calls);
 	}
 
-	/** No transaction, one of the database's own isolation, and READ COMMITTED: each refused before any read. */
+	/**
+	 * A transaction of the database's own isolation, one at READ COMMITTED, and the isolation asked for without a transaction
+	 * (each statement would commit by itself): each refused before any read.
+	 */
 	@Test
 	void displayFacts_outsideASnapshot_refusedBeforeAnyRead() {
+		transaction(true, null);
 		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS));
-		TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+		transaction(true, TransactionDefinition.ISOLATION_READ_COMMITTED);
+		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS));
+		transaction(false, TransactionDefinition.ISOLATION_REPEATABLE_READ);
 		assertThrows(IllegalStateException.class, () -> adapter.displayFacts(PAIRS));
 
 		assertEquals(List.of(), calls);
+	}
+
+	private static void transaction(boolean active, Integer isolationOrNull) {
+		TransactionSynchronizationManager.setActualTransactionActive(active);
+		TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(isolationOrNull);
 	}
 
 	/** Records the pairs and the units it is given; the unit read of its own must not be used. */

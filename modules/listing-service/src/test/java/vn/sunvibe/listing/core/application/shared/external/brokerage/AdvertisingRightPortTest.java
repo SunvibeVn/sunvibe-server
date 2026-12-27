@@ -11,7 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * The set form of E05's answer on the port (listing-publish E06-S7c spec E06S7c-D7) and the one read of both halves of the
- * display facts (SV-362): a port that does not override one refuses it, so a test double that never calls it compiles unchanged and a production adapter cannot answer nothing.
+ * display facts (SV-362): a port that does not override one refuses it, so a test double that never calls it compiles
+ * unchanged and a production adapter cannot answer nothing.
  */
 class AdvertisingRightPortTest {
 

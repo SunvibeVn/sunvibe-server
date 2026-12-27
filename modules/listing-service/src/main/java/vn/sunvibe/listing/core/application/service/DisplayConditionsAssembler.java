@@ -123,7 +123,8 @@ public class DisplayConditionsAssembler {
      * twice, fails the whole set.
      * <p>
      * The two reads stay two for a caller whose transaction is no snapshot (SV-362): the job reads in READ COMMITTED, and
-     * its second read sees a unit that was taken after the first.
+     * its second read sees a unit that was taken after the first. The staff list and the code lookup use this form too; they
+     * read one snapshot and could move to {@link #fromOneRead}.
      *
      * @throws IllegalArgumentException more than {@link #MAX_ROWS} rows, or a row whose listing is not a key of the map,
      *                                  before any read
