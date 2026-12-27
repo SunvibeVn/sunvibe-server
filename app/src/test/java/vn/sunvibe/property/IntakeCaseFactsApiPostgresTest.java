@@ -429,11 +429,13 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		String leadId = ofRecords.get("MANY").leadId();
 		String intakeId = intakeId(leadId);
 
-		assertTrue(inTransaction(lead -> {
+		boolean stillLoaded = inTransaction(lead -> {
 			InventoryIntakeEntity loaded = entityManager.find(InventoryIntakeEntity.class, intakeId);
 			assertTrue(evaluator.readToShow(lead, Instant.now()).cases().size() > 1);
 			return entityManager.contains(loaded);
-		}, leadId));
+		}, leadId);
+
+		assertTrue(stillLoaded);
 	}
 
 	// ==================== the statements ====================
