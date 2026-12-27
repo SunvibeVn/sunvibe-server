@@ -8,7 +8,7 @@ import java.util.Optional;
  * Port - E05's viewer-less advertising read, as listing uses it (listing-publish E06-S1 spec E06S1-D9, section 5.2;
  * ADR-009; brokerage-agreement as-built S6-D7 to S6-D11). The caller has checked first that its own caller may see what
  * it asks (ADR-012 decision 2): the read itself checks nothing. Every type here is a {@code java.*} value or a record of
- * this package.
+ * listing's ports.
  */
 public interface AdvertisingRightPort {
 
@@ -55,5 +55,17 @@ public interface AdvertisingRightPort {
      */
     default List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
         throw new UnsupportedOperationException("this port has no set form of E05's answer");
+    }
+
+    /**
+     * {@link #reviews} for the pairs and the availability of their units, both judged from one read of property's units
+     * (SV-362). Only in a transaction at {@code REPEATABLE_READ}: there a second read would answer the same. In a weaker
+     * one it would also see a unit that was taken in between, so such a caller keeps the two reads. No lock; at most
+     * {@link #MAX_PAIRS} pairs. The default refuses the call, as that of {@link #reviews}.
+     *
+     * @throws IllegalStateException outside a transaction at {@code REPEATABLE_READ}, before any read
+     */
+    default UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+        throw new UnsupportedOperationException("this port has no read of both halves of the display facts");
     }
 }
