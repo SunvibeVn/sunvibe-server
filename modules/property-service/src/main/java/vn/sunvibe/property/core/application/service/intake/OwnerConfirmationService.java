@@ -17,6 +17,7 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationDeta
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationItem;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerRequestSnapshot;
+import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
