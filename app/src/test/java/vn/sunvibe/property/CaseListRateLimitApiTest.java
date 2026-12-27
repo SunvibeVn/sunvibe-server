@@ -19,8 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The rate rule of the staff list of duplicate cases over HTTP: 60 GETs a minute for each address, for the list alone. The
- * limiter counts before the sign-in check, so calls without a token show it. The bucket gains one call a second, which is why
- * the 429 may take some calls more than sixty (as in {@code ListingPublicRateLimitApiTest}, whose context this class shares).
+ * calls carry no token, so below the limit the answer is 401. The bucket gains one call a second, which is why the 429 may take
+ * some calls more than sixty (as in {@code ListingPublicRateLimitApiTest}, whose context this class shares).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = "app.security.rate-limit.enabled=true")

@@ -23,7 +23,7 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** One line in the log says how many cases a long list read. */
+/** One line in the log says how many cases the staff list read. */
 class InventoryCaseListLogTest {
 
     private static final String USER = "01READER";

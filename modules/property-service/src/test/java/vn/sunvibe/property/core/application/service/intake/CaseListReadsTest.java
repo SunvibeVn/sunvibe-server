@@ -45,7 +45,7 @@ class CaseListReadsTest {
 
     /** The last part too: what comes after the list, its page for one, starts without the rows of the parts. */
     @Test
-    void keep_longList_rowsReleasedAfterEachPart() {
+    void keep_severalParts_rowsReleasedAfterEachPart() {
         List<DuplicateCase> items = IntStream.range(0, 2 * CaseListReads.CASES + 1).mapToObj(CaseListReadsTest::item).toList();
 
         lists.keep(items, (item, reads) -> {

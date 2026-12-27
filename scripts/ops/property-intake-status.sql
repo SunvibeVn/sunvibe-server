@@ -1,5 +1,6 @@
 -- property-create intake spec 4.10, 7.4, 9 (W21, SV-160): the state after V202611061015, before PROPERTY_INTAKE_ENABLED is
--- turned on and before any rollback. Read-only, counts only. Prints check|value|expected (README section C).
+-- turned on, once a month while it is on, and before any rollback. Read-only, counts only. Prints check|value|expected (README
+-- section C).
 -- Usage: psql "service=<name>" -X -f scripts/ops/property-intake-status.sql
 \set QUIET on
 \set ON_ERROR_STOP on
