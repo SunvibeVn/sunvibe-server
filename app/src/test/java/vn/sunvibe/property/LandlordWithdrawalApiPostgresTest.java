@@ -267,7 +267,7 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 		String row = intakeId(passed.leadId());
 		fixture.requalify(leader, passed.checklistId(), "OTHER");
 
-		homeWithdrawn(sale, passed.leadId());
+		assertStopped(false, false, 0, homeWithdrawn(sale, passed.leadId()));
 
 		assertNotNull(proofRow(proof).get("withdrawn_at"));
 		assertNull(proofRow(proof).get("voided_at"));
