@@ -260,6 +260,30 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** The landlord comes back on the other lead, so this lead's result goes on: its evidence is not recorded over any more. */
+	@Test
+	void record_vsAcceptOnAnotherLead_bothOrders() throws Exception {
+		for (boolean recordedFirst : List.of(true, false)) {
+			TwoLeads home = backOnTheSecond("Race Record Accept " + recordedFirst);
+			String here = home.first().leadId();
+			Map<String, Object> body = evidence(NAME, home.phone(), versionOf(sale, here));
+			Callable<Result> recording = () -> record(sale, here, body);
+			Callable<Result> check = accepting(manager, home.second().leadId());
+
+			Answers answers = inOrder(recordHeld(home.party()), recordedFirst ? recording : check, recordedFirst ? check : recording);
+
+			SurveyApiTestSupport.ok(answers.first());
+			if (recordedFirst) {
+				SurveyApiTestSupport.ok(answers.second());
+				assertEquals("REQUIRED", evidenceInForce(here).get("owner_check"));
+			} else {
+				assertRefused(409, "LANDLORD_ALREADY_CHECKED", answers.second());
+				assertEquals(home.firstProof(), proofInForce(here));
+				assertPaperState("CHECKED", here);
+			}
+		}
+	}
+
 	@Test
 	void withdrawal_vsRestorationOnAnotherLead_bothOrders() throws Exception {
 		for (boolean stopFirst : List.of(true, false)) {

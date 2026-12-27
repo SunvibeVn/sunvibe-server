@@ -146,8 +146,8 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         } catch (IntakeRefusedException e) {
             throw new RecordingRefusedException(Outcome.refused(e, state, ofResult));
         }
-        // Until the record is held, the other side's owner can change on a lead of their own
-        if (!Objects.equals(bound, caseAnswers.boundRecord(state, typed.phone()).orElse(null))) {
+        // Until the record is held, another lead can change who the other side's owner is, or end the stop of this lead's home
+        if (!Objects.equals(bound, caseAnswers.boundRecord(state, typed.phone()).orElse(null)) || goesOnWith(state)) {
             throw new LandlordRecordMovedException();
         }
         store(state, typed, party, actor, now);
@@ -163,9 +163,14 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
         if (state.currentOrNull() == null || state.currentOrNull().getSelection().isEmpty()) {
             throw new IntakeRefusedException(IntakeError.INTAKE_STATE);
         }
-        if (state.proofLive() && stops.held(state, state.proofOrNull())) {
+        if (goesOnWith(state)) {
             throw new IntakeRefusedException(IntakeError.LANDLORD_ALREADY_CHECKED);
         }
+    }
+
+    /** Accepted evidence that the lead's work goes on with, by the stop times at the moment of the question. */
+    private boolean goesOnWith(IntakeState state) {
+        return state.proofLive() && stops.held(state, state.proofOrNull());
     }
 
     /** What stood on the row ends first, flushed, because a row has one proof in force; a completed row keeps its status. */
