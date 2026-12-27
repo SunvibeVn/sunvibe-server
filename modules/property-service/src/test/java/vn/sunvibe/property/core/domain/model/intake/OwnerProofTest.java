@@ -348,7 +348,6 @@ class OwnerProofTest {
         assertFalse(proof.inForce());
     }
 
-    /** spec 4.6 step 6: REFUSED, or no longer live after a start without DONE, counts as refused in the signals. */
     /** The later word moves the withdrawal; since when the proof is over does not move, whichever way it ended. */
     @Test
     void withdrawAgain_staysOverSinceItsFirstEnd() {
@@ -369,6 +368,7 @@ class OwnerProofTest {
         }
     }
 
+    /** spec 4.6 step 6: REFUSED, or no longer live after a start without DONE, counts as refused in the signals. */
     @Test
     void countsAsRefused_rules() {
         OwnerProof refused = proof();
