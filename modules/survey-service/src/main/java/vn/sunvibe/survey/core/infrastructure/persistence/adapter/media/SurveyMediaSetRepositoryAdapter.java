@@ -8,7 +8,11 @@ import vn.sunvibe.survey.core.infrastructure.persistence.entity.media.SurveyMedi
 import vn.sunvibe.survey.core.infrastructure.persistence.repository.media.SurveyMediaSetJpaRepository;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Adapter - the media-set row of a checklist (survey-media spec 5.2, 5.4). */
 @Service
@@ -30,6 +34,13 @@ public class SurveyMediaSetRepositoryAdapter implements SurveyMediaSetDomainRepo
     @Override
     public Optional<MediaSet> findForRead(String checklistId) {
         return jpaRepository.findById(checklistId).map(SurveyMediaSetRepositoryAdapter::toDomain);
+    }
+
+    @Override
+    public Map<String, MediaSet> findAllForRead(Collection<String> checklistIds) {
+        return checklistIds.isEmpty() ? Map.of() : jpaRepository.findAllById(checklistIds).stream()
+                .map(SurveyMediaSetRepositoryAdapter::toDomain)
+                .collect(Collectors.toMap(MediaSet::getChecklistId, Function.identity()));
     }
 
     @Override

@@ -49,11 +49,21 @@ public class SurveyChecklistSaveRepositoryAdapter implements SurveyChecklistSave
     @Override
     public List<ChecklistSave> findByChecklistId(SurveyChecklistId checklistId) {
         return jpaRepository.findByChecklistIdOrderBySavedAtAscIdAsc(checklistId.getValue()).stream()
-                .map(row -> new ChecklistSave(row.getId(), SurveyChecklistId.of(row.getChecklistId()),
-                        row.getGroupKey(), row.getGroupVersion(), row.getActorUserId(), row.getSavedAt(),
-                        row.getCorrectionReason() == null ? null : new Correction(row.getCorrectionReason(),
-                                new Basis(row.getCorrectionBasisConfirmedOn(), row.getCorrectionBasisText()),
-                                codec.readCorrectedUnits(row.getCorrectedUnits()))))
-                .toList();
+                .map(this::toDomain).toList();
+    }
+
+    @Override
+    public List<ChecklistSave> findByChecklistIds(Collection<SurveyChecklistId> checklistIds) {
+        return checklistIds.isEmpty() ? List.of()
+                : jpaRepository.findByChecklistIdInOrderBySavedAtAscIdAsc(checklistIds.stream()
+                        .map(SurveyChecklistId::getValue).toList()).stream().map(this::toDomain).toList();
+    }
+
+    private ChecklistSave toDomain(SurveyChecklistSaveEntity row) {
+        return new ChecklistSave(row.getId(), SurveyChecklistId.of(row.getChecklistId()), row.getGroupKey(),
+                row.getGroupVersion(), row.getActorUserId(), row.getSavedAt(),
+                row.getCorrectionReason() == null ? null : new Correction(row.getCorrectionReason(),
+                        new Basis(row.getCorrectionBasisConfirmedOn(), row.getCorrectionBasisText()),
+                        codec.readCorrectedUnits(row.getCorrectedUnits())));
     }
 }

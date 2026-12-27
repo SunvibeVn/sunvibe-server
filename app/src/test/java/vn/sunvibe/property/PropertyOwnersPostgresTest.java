@@ -95,14 +95,18 @@ class PropertyOwnersPostgresTest extends IntakeApiTestBase {
 		String ofBoth = home();
 		row(ofBoth, OwnerRef.party(record()), "OWNER", BEFORE, null);
 		row(ofBoth, OwnerRef.user(ids.generateId()), "OWNER", BEFORE, null);
+		String ofARecordTwice = home();
+		OwnerRef twice = OwnerRef.party(record());
+		row(ofARecordTwice, twice, "OWNER", BEFORE, null);
+		row(ofARecordTwice, twice, "OWNER", DAY, null);
 		String ofNobody = home();
-		List<String> homes = List.of(ofUsers, ofARecord, ofBoth, ofNobody);
+		List<String> homes = List.of(ofUsers, ofARecord, ofBoth, ofARecordTwice, ofNobody);
 		Map<String, List<OwnerRef>> oneByOne = new LinkedHashMap<>();
 		homes.forEach(home -> oneByOne.put(home, inventory.currentOwners(home, DAY)));
 
 		Map<String, List<OwnerRef>> atOnce = inventory.currentOwnersOf(homes, DAY);
 
-		assertEquals(List.of(2, 1, 2, 0), homes.stream().map(home -> oneByOne.get(home).size()).toList());
+		assertEquals(List.of(2, 1, 2, 2, 0), homes.stream().map(home -> oneByOne.get(home).size()).toList());
 		assertFalse(atOnce.containsKey(ofNobody));
 		homes.forEach(home -> assertEquals(oneByOne.get(home), atOnce.getOrDefault(home, List.of())));
 		assertEquals(Map.of(), inventory.currentOwnersOf(List.of(), DAY));
