@@ -11,14 +11,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.server.ResponseStatusException;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -26,10 +29,13 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import jakarta.mail.AuthenticationFailedException;
 import tools.jackson.core.exc.JacksonIOException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
 import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.exception.ApplicationException;
 import vn.sunvibe.shared.exception.BaseBusinessException;
+import vn.sunvibe.shared.exception.ValidationException;
 import vn.sunvibe.shared.logging.CorrelationId;
 
 /**
@@ -42,6 +48,8 @@ class GlobalServerExceptionHandlerTest {
 	private static final String DETAIL = "user 0901234567 not found";
 	private static final String CAUSE_DETAIL = "duplicate key value violates unique constraint \"idx_user_phone\"";
 	private static final String CORRELATION_ID = "01J0000000000000000000TEST";
+
+	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private final GlobalServerExceptionHandler handler = new GlobalServerExceptionHandler();
 	private final Logger logger = (Logger) LoggerFactory.getLogger(GlobalServerExceptionHandler.class);
@@ -117,6 +125,30 @@ class GlobalServerExceptionHandlerTest {
 		assertLoggedClassesOnly("BaseBusinessException");
 	}
 
+	/** An error the framework raises with a client status keeps it, and its text names the status alone. */
+	@ParameterizedTest
+	@CsvSource({
+			"400, BAD_REQUEST", "401, UNAUTHORIZED", "403, FORBIDDEN", "404, RESOURCE_NOT_FOUND", "405, METHOD_NOT_ALLOWED",
+			"409, CONFLICT", "413, CONTENT_TOO_LARGE", "415, UNSUPPORTED_MEDIA_TYPE", "429, TOO_MANY_REQUESTS",
+			"499, BAD_REQUEST" })
+	void handleGlobalException_clientErrorOfTheFramework_keepsItsStatusAndMessage(int status, String message) {
+		ResponseEntity<?> response = handler.handleGlobalException(
+				new ResponseStatusException(HttpStatusCode.valueOf(status), DETAIL), new MockHttpServletRequest());
+
+		assertThat(response.getStatusCode().value()).isEqualTo(status);
+		assertThat(bodyOf(response).path("message").asString()).isEqualTo(message);
+	}
+
+	/** A refused value has had no code here since before ADR-010, and keeps it so. */
+	@Test
+	void handleBusinessErrors_refusedValue_namesItsFieldAndHasNoCode() {
+		ResponseEntity<?> response = handler.handleBusinessErrors(new TestValidationException());
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+		assertThat(bodyOf(response)).isEqualTo(JSON.readTree(
+				"{\"message\":\"Validation failed.\",\"errors\":[{\"field\":\"name\",\"message\":\"Name is taken.\"}]}"));
+	}
+
 	/** SV-285: also the answer of the property, intake and role endpoints, whose advices leave the rest to this one. */
 	static Stream<Exception> givenUpByTheClient() {
 		return Stream.of(
@@ -164,6 +196,10 @@ class GlobalServerExceptionHandlerTest {
 				CORRELATION_ID);
 	}
 
+	private static JsonNode bodyOf(ResponseEntity<?> response) {
+		return JSON.readTree(JSON.writeValueAsString(response.getBody()));
+	}
+
 	private ILoggingEvent onlyEvent() {
 		assertThat(logs.list).hasSize(1);
 		return logs.list.getFirst();
@@ -188,6 +224,12 @@ class GlobalServerExceptionHandlerTest {
 	private static final class TestApplicationException extends ApplicationException {
 		TestApplicationException(String message, Throwable cause) {
 			super(message, cause);
+		}
+	}
+
+	private static final class TestValidationException extends ValidationException {
+		TestValidationException() {
+			super("name", "Name is taken.");
 		}
 	}
 }
