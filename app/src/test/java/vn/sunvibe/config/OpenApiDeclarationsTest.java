@@ -116,9 +116,8 @@ class OpenApiDeclarationsTest {
 	}
 
 	/**
-	 * An answer that points to {@code Retry-After} declares the header, or a generated client does not know it (SV-490). The
-	 * operations of the public listing pages, {@code /api/v1/public/listings} and below and
-	 * {@code /api/v1/public/listing-reports}, may give it in their text alone; no other operation may.
+	 * An answer that points to {@code Retry-After} declares the header, or a generated client does not know it (SV-490; for
+	 * the operations of the public listing pages SV-505). No operation may give it in its text alone.
 	 */
 	@Test
 	void retryAfter_namedInTheText_isADeclaredHeader() {
@@ -131,40 +130,25 @@ class OpenApiDeclarationsTest {
 		assertThat(ownerForm.path("headers").has("Retry-After")).isTrue();
 	}
 
-	/** Another listing page operation that names {@code Retry-After} only in its text is of the group too. */
-	@Test
-	void retryAfter_inTheTextAlone_ofAnotherListingPageOperation_isAllowed() {
-		JsonNode more = withAnswerNamingRetryAfter(contract, "/api/v1/public/listings/sitemap-entries", "get");
-
-		assertThat(retryAfterInTheTextAlone(more)).isEmpty();
-	}
-
-	/** The group is the paths of the listing pages, not every path that begins with the same letters. */
+	/** The scan has no exception: the public listing pages are read like every other operation. */
 	@ParameterizedTest
-	@ValueSource(strings = { "/api/v1/public/owner-intake-requests", "/api/v1/public/listings-archive",
-			"/api/v1/public/listing-reports/x", "/api/v1/staff/listings" })
-	void retryAfter_inTheTextAlone_outsideTheListingPages_isFound(String path) {
+	@ValueSource(strings = { "/api/v1/public/listings/{code}", "/api/v1/staff/listings" })
+	void retryAfter_inTheTextAlone_ofAnyOperation_isFound(String path) {
 		JsonNode more = withAnswerNamingRetryAfter(contract, path, "put");
 
 		assertThat(retryAfterInTheTextAlone(more)).contains("put " + path + " 429");
 	}
 
-	/** Each answer that names {@code Retry-After} in its text and declares no such header, outside the listing pages. */
+	/** Each answer that names {@code Retry-After} in its text and declares no such header. */
 	private static List<String> retryAfterInTheTextAlone(JsonNode contract) {
 		List<String> silent = new ArrayList<>();
-		contract.path("paths").properties().stream().filter(path -> !isPublicListingPath(path.getKey()))
-				.forEach(path -> path.getValue().properties().forEach(operation ->
-						operation.getValue().path("responses").properties().stream()
-								.filter(answer -> answer.getValue().path("description").asString("").contains("Retry-After"))
-								.filter(answer -> !answer.getValue().path("headers").has("Retry-After"))
-								.forEach(answer -> silent.add(operation.getKey() + " " + path.getKey() + " "
-										+ answer.getKey()))));
+		contract.path("paths").properties().forEach(path -> path.getValue().properties().forEach(operation ->
+				operation.getValue().path("responses").properties().stream()
+						.filter(answer -> answer.getValue().path("description").asString("").contains("Retry-After"))
+						.filter(answer -> !answer.getValue().path("headers").has("Retry-After"))
+						.forEach(answer -> silent.add(operation.getKey() + " " + path.getKey() + " "
+								+ answer.getKey()))));
 		return silent;
-	}
-
-	private static boolean isPublicListingPath(String path) {
-		return path.equals("/api/v1/public/listings") || path.startsWith("/api/v1/public/listings/")
-				|| path.equals("/api/v1/public/listing-reports");
 	}
 
 	/** A copy of the contract with one more operation whose 429 names the header in its text alone. */
