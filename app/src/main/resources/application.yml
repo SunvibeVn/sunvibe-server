@@ -314,6 +314,12 @@ app:
       # test profiles open it for the end-to-end runs. RuntimeAgreementSwitches keeps it closed outside the dev, test and
       # lan profiles whatever this value or an environment variable says, so every deployed environment refuses them.
       enabled: false
+    fee-name-check:
+      # An agreement version is locked for signing or activated only when no mandatory fee holds one of the old English
+      # prefill names (brokerage-agreement BR-8, E-16; E05-S9b spec S9b-D12): 409 AGREEMENT_FEE_NAME_NOT_ALLOWED. On by
+      # default; the dev profile alone turns it off. RuntimeAgreementSwitches keeps it on outside the dev, test and lan
+      # profiles whatever this value or an environment variable says.
+      enabled: true
   listing:
     public-read:
       # The three anonymous listing reads (ADR-012 decision 4): one listing by its public code (listing-publish E06-S7

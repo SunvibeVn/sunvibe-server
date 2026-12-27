@@ -4101,7 +4101,7 @@
                 }
               }
             },
-            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry), AGREEMENT_PAPER_RECORD_REQUIRED (an ownerCalledAt for a version of the old path, so, where online answers are switched off, every activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
+            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry), AGREEMENT_PAPER_RECORD_REQUIRED (an ownerCalledAt for a version of the old path, so, where online answers are switched off, every activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry), AGREEMENT_FEE_NAME_NOT_ALLOWED (one terms.mandatoryFees[i].name entry, i from 0, per fee with an old English prefill name) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
           },
           "413" : {
             "content" : {
@@ -4710,7 +4710,7 @@
                 }
               }
             },
-            "description" : "AGREEMENT_NOT_DRAFT (the agreement has no draft), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_VERSION_INCOMPLETE (one entry per missing part, in the order photoConsent, terms.monthlyRent, terms.deposit, terms.minimumTermMonths, terms.paymentPeriodMonths, terms.mandatoryFees, feePolicy.formula, feePolicy.dueDays, feePolicy.renewal, feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no entry)"
+            "description" : "AGREEMENT_NOT_DRAFT (the agreement has no draft), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_VERSION_INCOMPLETE (one entry per missing part, in the order photoConsent, terms.monthlyRent, terms.deposit, terms.minimumTermMonths, terms.paymentPeriodMonths, terms.mandatoryFees, feePolicy.formula, feePolicy.dueDays, feePolicy.renewal, feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_FEE_NAME_NOT_ALLOWED (one terms.mandatoryFees[i].name entry, i from 0, per fee with an old English prefill name), AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no entry)"
           },
           "413" : {
             "content" : {
@@ -4982,6 +4982,128 @@
           "bearerAuth" : [ ]
         } ],
         "summary" : "Record that the owner did not sign the version locked for signing, with an optional private reason, against the data version read",
+        "tags" : [ "Brokerage agreement" ]
+      }
+    },
+    "/api/v1/staff/brokerage-agreements/{agreementId}/photo-consent-withdrawals" : {
+      "post" : {
+        "operationId" : "recordBrokerageAgreementPhotoConsentWithdrawal",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "agreementId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrokerageAgreementPhotoConsentWithdrawalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Recorded: from now each item it names is off for every version signed on or before the reported date; the agreement's status, versions and terms stay; no body (read the detail again)"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry: type or channel with its allowedValues, reportedOn (2000-01-01 to today in Vietnam) or source) or MALFORMED_REQUEST (the body or the date cannot be read)"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "UNAUTHORIZED: authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the agreement does not exist, the id is malformed, its basis lead is not visible or the caller is neither the lead's assigned Sale nor a manager: one answer for all four"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "AGREEMENT_ENDED (it has ended) or CONCURRENT_MODIFICATION (no entry: the agreement's basis lead changed, or a change committed at the same time)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Record that the owner withdrew or narrowed the photo permission outside the site, on an agreement that has not ended",
         "tags" : [ "Brokerage agreement" ]
       }
     },
@@ -18370,6 +18492,7 @@
       },
       "BrokerageAgreementAdvertisingPhotoConsent" : {
         "type" : "object",
+        "description" : "Which photos of the unit may be public now. Each item is answered on its own: after a withdrawal the exterior may be on while the interior is off",
         "properties" : {
           "exterior" : {
             "type" : "boolean",
@@ -18569,6 +18692,10 @@
             "format" : "date-time",
             "description" : "When the agreement ended: the end of its version for an expiry, the moment of a termination or a cancellation; null while it has not ended"
           },
+          "morePhotoConsentWithdrawals" : {
+            "type" : "boolean",
+            "description" : "Whether older withdrawals of the photo permission exist; their events stay in the paged history"
+          },
           "moreSuspensions" : {
             "type" : "boolean",
             "description" : "Whether older suspension records exist; their events stay in the paged history"
@@ -18580,6 +18707,13 @@
               "type" : "null"
             } ],
             "description" : "The statement the basis lead's assigned Sale makes to record the signed paper of the latest version, while that version is locked for signing within its 7 days; null otherwise. Sent to every reader: the text is not private"
+          },
+          "photoConsentWithdrawals" : {
+            "type" : "array",
+            "description" : "The recorded withdrawals of the photo permission, newest first, at most 20; kept after the agreement ended; an absent list reads as none",
+            "items" : {
+              "$ref" : "#/components/schemas/BrokerageAgreementPhotoConsentWithdrawal"
+            }
           },
           "status" : {
             "type" : "string",
@@ -18625,6 +18759,10 @@
           "viewerMayDecideActivation" : {
             "type" : "boolean",
             "description" : "Whether the caller holds SALE_LEADER, SALES_MANAGER or ADMIN and is neither the basis lead's assignee nor an author of the version awaiting activation; a hint, the server decides; always sent"
+          },
+          "viewerMayRecordPhotoConsentWithdrawal" : {
+            "type" : "boolean",
+            "description" : "Whether the caller may record a withdrawal of the photo permission now: the basis lead's assigned Sale or a caller holding SALE_LEADER, SALES_MANAGER or ADMIN, while the agreement has not ended; a hint, the server decides"
           },
           "viewerStopActions" : {
             "type" : "array",
@@ -19038,7 +19176,7 @@
           "type" : {
             "type" : "string",
             "description" : "The event; OTHER for one this version of the server does not know",
-            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "PAPER_RECORDED", "OWNER_NOT_SIGNED", "OTHER" ]
+            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "PAPER_RECORDED", "OWNER_NOT_SIGNED", "PHOTO_CONSENT_WITHDRAWN", "OTHER" ]
           },
           "versionNo" : {
             "type" : [ "integer", "null" ],
@@ -19386,6 +19524,68 @@
           }
         },
         "required" : [ "document", "statementVersion", "versions" ]
+      },
+      "BrokerageAgreementPhotoConsentWithdrawal" : {
+        "type" : "object",
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "description" : "How the owner said it",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff recorded it"
+          },
+          "reportedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date the owner said it, a calendar date in Vietnam"
+          },
+          "source" : {
+            "type" : "string",
+            "description" : "Who said it and how it was checked; private"
+          },
+          "type" : {
+            "type" : "string",
+            "description" : "What the owner no longer allows. INTERIOR: photos of the interior and common areas; EXTERIOR: photos of the exterior; BOTH: neither",
+            "enum" : [ "INTERIOR", "EXTERIOR", "BOTH" ]
+          }
+        }
+      },
+      "BrokerageAgreementPhotoConsentWithdrawalRequest" : {
+        "type" : "object",
+        "example" : {
+          "type" : "INTERIOR",
+          "reportedOn" : "2026-12-20",
+          "channel" : "PHONE_CALL",
+          "source" : "The owner called the office line."
+        },
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "description" : "How the owner said it",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "reportedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date the owner said it, a calendar date in Vietnam from 2000-01-01 to today"
+          },
+          "source" : {
+            "type" : "string",
+            "description" : "Private: who said it and how it was checked; at most 500 characters as sent, trimmed, not blank; no control or bidirectional formatting character",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "type" : {
+            "type" : "string",
+            "description" : "What the owner no longer allows. INTERIOR: photos of the interior and common areas; EXTERIOR: photos of the exterior; BOTH: neither",
+            "enum" : [ "INTERIOR", "EXTERIOR", "BOTH" ]
+          }
+        },
+        "required" : [ "channel", "reportedOn", "source", "type" ]
       },
       "BrokerageAgreementRejectionRequest" : {
         "type" : "object",
