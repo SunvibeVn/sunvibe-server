@@ -36,6 +36,7 @@ public class LandlordReadService implements LandlordReadUseCase {
     private final IntakeLeadPort leads;
     private final IntakeEvaluator evaluator;
     private final PaperOwnerAssembler paperOwners;
+    private final LandlordStopAssembler stops;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final IntakeTrailDomainRepository trail;
@@ -55,7 +56,7 @@ public class LandlordReadService implements LandlordReadUseCase {
                 : paperOwners.acceptance(leadId, proofIdOrNull).orElse(null);
         if (accepted != null) {
             trail.recordLandlordAccess(actor.userId(), leadId, accepted.getIntakeId(), accepted.owner().id(), READ, now);
-            return managed(paperState, refusalReason, accepted);
+            return managed(leadId, paperState, refusalReason, accepted, now);
         }
         OwnerProof shown = ofRow != null ? ofRow : latest;
         String currentRow = state.currentOrNull() == null ? null : state.currentOrNull().getId();
@@ -83,13 +84,15 @@ public class LandlordReadService implements LandlordReadUseCase {
     }
 
     /** The state stays that of the lead's block, whichever acceptance is shown. */
-    private LandlordView managed(PaperOwnerState paperState, String refusalReason, OwnerProof accepted) {
+    private LandlordView managed(String leadId, PaperOwnerState paperState, String refusalReason, OwnerProof accepted,
+                                 Instant now) {
         PaperEvidence evidence = accepted.evidenceOrNull();
         LandlordParty party = partyOf(accepted);
         return new LandlordView(paperState.name(), refusalReason, party.getFullName(), party.getPhone(),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(),
                 new LandlordView.Managed(accepted.getId(), party.getVersion(), party.getState().name(), party.getRecheckSince(),
-                        party.getPendingName(), party.getPendingPhone()));
+                        party.getPendingName(), party.getPendingPhone(), stops.affectedProperties(party.getId(), now),
+                        stops.stops(party.getId()), stops.withdrawals(leadId)));
     }
 
     private LandlordParty partyOf(OwnerProof proof) {

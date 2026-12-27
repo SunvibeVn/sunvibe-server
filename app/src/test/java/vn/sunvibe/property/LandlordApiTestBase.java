@@ -375,6 +375,17 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		assertEquals(state, blockOk(sale, leadId).path("paperOwner").path("state").asString(), leadId);
 	}
 
+	/** An account confirms on this lead and withdraws by itself; answers when. */
+	Instant withdrawnByAccount(Passed passed) throws Exception {
+		TestUser account = owner();
+		return onAccountPath(() -> {
+			Issued issued = proved(passed, account);
+			assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+			return jdbc.queryForObject("select withdrawn_at from inventory_owner_proofs where request_id = ?", Timestamp.class,
+					issued.requestId()).toInstant();
+		});
+	}
+
 	/** The withdrawals that staff recorded on this lead, the oldest first. */
 	List<Map<String, Object>> withdrawalsOf(String leadId) {
 		return jdbc.queryForList("select * from inventory_owner_withdrawals where lead_id = ? order by recorded_at, id", leadId);

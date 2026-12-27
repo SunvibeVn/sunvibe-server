@@ -10,8 +10,10 @@ import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.shared.time.AppClock;
 
 import java.sql.Date;
+import java.sql.Timestamp;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -127,6 +129,18 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
                 + " join inventory_owner_proofs f on f.id = i.proof_id where i.result_property_id = p.id and i.status = 'COMPLETED'"
                 + " and (f.withdrawn_at is not null or f.party_stops <> ?)) order by p.property_code limit ?", PROPERTY,
                 arguments.toArray());
+    }
+
+    @Override
+    public Optional<Instant> latestStopOnHomes(String partyId) {
+        List<Object> arguments = new ArrayList<>();
+        String owned = ownedBy(OwnerRef.party(partyId), arguments);
+        return Optional.ofNullable(jdbc.queryForObject("select max(greatest(f.withdrawn_at, f.corrected_at)) from ("
+                + "select distinct on (i.result_property_id, i.lead_id) i.proof_id from inventory_intakes i"
+                + " where i.status = 'COMPLETED' and i.result_property_id in (select p.id from properties p" + owned + ")"
+                + " order by i.result_property_id, i.lead_id, i.completed_at desc, i.id desc) n"
+                + " join inventory_owner_proofs f on f.id = n.proof_id", Timestamp.class, arguments.toArray()))
+                .map(Timestamp::toInstant);
     }
 
     /** The join and the start of the condition that leave the homes of this owner; its values go to the arguments. */

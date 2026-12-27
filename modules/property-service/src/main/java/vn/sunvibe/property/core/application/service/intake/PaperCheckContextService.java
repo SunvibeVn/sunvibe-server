@@ -22,6 +22,7 @@ import vn.sunvibe.property.core.domain.model.party.LeadPhoneReason;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.transaction.CommandTransaction;
@@ -50,6 +51,9 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks records;
     private final LandlordReturnChecks returns;
+    private final LandlordStopChecks stopTimes;
+    private final LandlordStopAssembler stopEntries;
+    private final InventoryReadRepository inventory;
     private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
     private final CheckSignalAssembler signals;
@@ -58,8 +62,8 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     private final IntakeTrailDomainRepository trail;
 
     @Override
-    public PaperCheckContext read(String leadId, IntakeActor actor) {
-        Outcome outcome = transaction.execute(status -> readOrDenied(leadId, actor));
+    public PaperCheckContext read(String leadId, IntakeActor actor, String proofIdOrNull) {
+        Outcome outcome = transaction.execute(status -> readOrDenied(leadId, actor, proofIdOrNull));
         if (outcome.contextOrNull() == null) {
             logDenial(leadId, actor, outcome.deniedEvidenceOrNull());
             throw new IntakeRefusedException(IntakeError.OWNER_CHECK_NOT_ALLOWED);
@@ -68,13 +72,13 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     }
 
     /** Evidence is looked for first, so it is found on an earlier row and after the path has closed too. */
-    private Outcome readOrDenied(String leadId, IntakeActor actor) {
+    private Outcome readOrDenied(String leadId, IntakeActor actor, String proofIdOrNull) {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
         IntakeState state = evaluator.read(lead, now);
         List<OwnerProof> ofLead = proofs.findByLeadId(leadId);
-        OwnerProof proof = shown(state, ofLead).orElse(null);
+        OwnerProof proof = proofIdOrNull != null ? named(ofLead, proofIdOrNull) : shown(state, ofLead).orElse(null);
         if (!checkers.mayCheck(actor, lead, proof)) {
             return new Outcome(null, proof != null ? proof : proofs.latestPaperOnLead(leadId).orElse(null));
         }
@@ -84,6 +88,16 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         }
         trail.recordLandlordAccess(actor.userId(), leadId, proof.getIntakeId(), proof.owner().id(), READ, now);
         return new Outcome(context(state, proof, ofLead, actor, now), null);
+    }
+
+    /** Evidence that a checker can still do something about: it waits, or it was accepted and not cancelled. */
+    private static boolean open(OwnerProof proof) {
+        return proof.isPaper() && (proof.waitsForCheck() || proof.accepted());
+    }
+
+    private static OwnerProof named(List<OwnerProof> ofLead, String proofId) {
+        return ofLead.stream().filter(PaperCheckContextService::open).filter(proof -> proof.getId().equals(proofId)).findFirst()
+                .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
     }
 
     /** What waits on the current row, else what was recorded last on another one, else the latest acceptance. */
@@ -106,20 +120,34 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         String typedName = evidence.nameOnDocumentOrNull();
         String typedPhone = evidence.typedPhoneOrNull();
         StoppedHomes stopped = returns.of(state, party);
+        boolean inUse = records.used(party);
         return new PaperCheckContext(proof.getId(), row.getVersion(), party.getVersion(), PaperCheckPolicy.QUESTION_VERSION,
-                proof.accepted(), state.currentOrNull() != null && row.getId().equals(state.currentOrNull().getId()),
+                proof.accepted(), onCurrentRow(state, proof),
                 state.gateReasons().isEmpty(), party.getRecheckSince() != null, !proof.sameCounter(party.getStops()),
+                stopTimes.earliestAfter(state, party.getId().getValue()).orElse(null),
+                state.latestCompletedOrNull() != null ? null : inventory.latestStopOnHomes(party.getId().getValue()).orElse(null),
+                trail.latestOnLead(leadId, OwnerConfirmationService.OWNER_WITHDRAWN_EVENT).orElse(null),
+                stopEntries.withdrawals(leadId), party.getStops() > 0,
                 PaperCheckPolicy.countingRefusalUsed(ofLead, actor.userId()), records.phoneNotAccepted(party),
                 caseAnswers.binds(state, proof),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(), evidence.recordedAt(),
-                typedName, typedPhone, party.getFullName(), party.getPhone(),
+                typedName, typedPhone, inUse, party.getFullName(), party.getPhone(),
                 typedName != null && !typedName.equals(party.getFullName()),
                 typedPhone != null && !typedPhone.equals(party.getPhone()), party.getPendingName(), party.getPendingPhone(),
-                typedName == null || records.used(party) ? party.getFullName() : typedName, leadPhone.sameAsRecord(),
+                typedName == null || inUse ? party.getFullName() : typedName, leadPhone.sameAsRecord(),
                 PaperCheckPolicy.unusable(leadPhone).isEmpty(),
                 PaperCheckPolicy.unusable(leadPhone).map(LeadPhoneReason::name).orElse(null),
-                new PaperCheckContext.Return(stopped.ownHome(), stopped.codes()),
+                new PaperCheckContext.Return(stopped.ownHome(), stopped.codes()), others(state, proof, ofLead),
                 signals.ofPaper(state.lead(), proof, party, ofLead, actor, now), refusals(ofLead));
+    }
+
+    private static boolean onCurrentRow(IntakeState state, OwnerProof proof) {
+        return state.currentOrNull() != null && proof.getIntakeId().equals(state.currentOrNull().getId());
+    }
+
+    private static List<PaperCheckContext.Evidence> others(IntakeState state, OwnerProof shown, List<OwnerProof> ofLead) {
+        return ofLead.stream().filter(PaperCheckContextService::open).filter(proof -> !proof.getId().equals(shown.getId()))
+                .map(proof -> new PaperCheckContext.Evidence(proof.getId(), proof.accepted(), onCurrentRow(state, proof))).toList();
     }
 
     private static List<PaperCheckContext.Refusal> refusals(List<OwnerProof> ofLead) {

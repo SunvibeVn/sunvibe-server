@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.domain.repository;
 
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
@@ -78,6 +79,12 @@ public interface InventoryReadRepository {
      * the record's last stop (property-create paper-owner spec 4.4). A later check may have brought such a home back.
      */
     List<PropertyFacts> homesWithEndedProof(String partyId, int stops, int limit);
+
+    /**
+     * When a home of this landlord record was stopped last: the latest withdrawal or correction of a proof that some lead's
+     * latest result on a home names (property-create paper-owner spec 7.2).
+     */
+    Optional<Instant> latestStopOnHomes(String partyId);
 
     /**
      * Whether this owner holds the property today (property-create intake spec 4.7; SV-034): a user by an OWNER ownership row

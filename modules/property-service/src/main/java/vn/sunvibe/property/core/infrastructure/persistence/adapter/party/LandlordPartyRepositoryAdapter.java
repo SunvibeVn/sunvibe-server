@@ -5,6 +5,7 @@ import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException;
@@ -131,6 +132,17 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     public List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId) {
         return historyJpaRepository.findByPartyIdOrderByOccurredAtAscIdAsc(partyId.getValue()).stream()
                 .map(this::read).toList();
+    }
+
+    @Override
+    public List<LandlordPartyHistoryEntry> newestOfType(LandlordPartyId id, LandlordPartyHistoryType type, int limit) {
+        return historyJpaRepository.findByPartyIdAndTypeOrderByOccurredAtDescIdDesc(id.getValue(), type, Limit.of(limit)).stream()
+                .map(this::read).toList();
+    }
+
+    @Override
+    public long countOfType(LandlordPartyId id, LandlordPartyHistoryType type) {
+        return historyJpaRepository.countByPartyIdAndType(id.getValue(), type);
     }
 
     @Override

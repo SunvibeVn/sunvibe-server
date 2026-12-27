@@ -77,16 +77,17 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 				"recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "boundByAnswer", "documentType", "documentDate",
 				"fileReference", "recordedAt", "typedName", "typedPhone", "storedName", "storedPhone", "nameDiffers", "phoneDiffers",
 				"pendingName", "pendingPhone", "nameAfterCheck", "sameAsLeadPhone", "leadPhoneUsable", "leadPhoneReason", "signals",
-				"refusals", "returnAfterWithdrawal"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(context)));
+				"refusals", "returnAfterWithdrawal", "earliestContactAfter", "latestStopOnAnyHome", "accountWithdrawnAt",
+				"withdrawals", "landlordStoppedBefore", "recordInUse", "otherEvidence"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(context)));
 		assertEquals(proofInForce(lead), context.path("proofId").asString());
 		assertEquals(versionOf(sale, lead), context.path("version").asLong());
 		assertEquals(((Number) party(record).get("version")).longValue(), context.path("landlordVersion").asLong());
 		assertEquals("landlord-check-2027-01", context.path("questionVersion").asString());
 		for (String no : List.of("accepted", "recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "boundByAnswer",
-				"phoneDiffers", "sameAsLeadPhone")) {
+				"phoneDiffers", "sameAsLeadPhone", "landlordStoppedBefore")) {
 			assertFalse(context.path(no).asBoolean(true), no);
 		}
-		for (String yes : List.of("onCurrentIntake", "gateReady", "nameDiffers", "leadPhoneUsable")) {
+		for (String yes : List.of("onCurrentIntake", "gateReady", "nameDiffers", "leadPhoneUsable", "recordInUse")) {
 			assertTrue(context.path(yes).asBoolean(), yes);
 		}
 		assertEquals("TITLE_CERTIFICATE", context.path("documentType").asString());
@@ -98,7 +99,8 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(STORED_NAME, text(context, "storedName"));
 		assertEquals(phone, text(context, "storedPhone"));
 		assertEquals(STORED_NAME, text(context, "nameAfterCheck"), "a record in use keeps its name");
-		for (String none : List.of("pendingName", "pendingPhone", "leadPhoneReason")) {
+		for (String none : List.of("pendingName", "pendingPhone", "leadPhoneReason", "earliestContactAfter", "latestStopOnAnyHome",
+				"accountWithdrawnAt")) {
 			assertEquals(null, text(context, none), none);
 		}
 
@@ -1067,17 +1069,6 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		Instant byAccount = withdrawnByAccount(account);
 		recorded(account.leadId(), NAME, recordPhone());
 		assertAcceptedAfter(byAccount, account.leadId());
-	}
-
-	/** An account confirms on this lead and withdraws by itself; answers when. */
-	private Instant withdrawnByAccount(Passed passed) throws Exception {
-		TestUser account = owner();
-		return onAccountPath(() -> {
-			Issued issued = proved(passed, account);
-			assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
-			return jdbc.queryForObject("select withdrawn_at from inventory_owner_proofs where request_id = ?", Timestamp.class,
-					issued.requestId()).toInstant();
-		});
 	}
 
 	/** Another home of the landlord was withdrawn: that is no stop of a lead that has nothing to do with it. */

@@ -40,16 +40,23 @@ class PaperOwnerAssembler {
     private final CaseOwnerAnswerDomainRepository answers;
     private final LandlordStopChecks stops;
 
-    /** The part of the block. */
-    IntakeBlockView.PaperOwner block(IntakeState state) {
+    /**
+     * @param view the part of the block
+     * @param held the evidence stands, so the assignee has nothing to record
+     */
+    record Reading(IntakeBlockView.PaperOwner view, boolean held) {
+    }
+
+    Reading read(IntakeState state) {
         OwnerProof latest = latest(state);
-        PaperOwnerState paperState = state(state, latest);
+        boolean held = held(state, latest);
+        PaperOwnerState paperState = state(latest, held);
         if (latest == null) {
-            return new IntakeBlockView.PaperOwner(paperState.name(), null, null, null);
+            return new Reading(new IntakeBlockView.PaperOwner(paperState.name(), null, null, null), false);
         }
         PaperEvidence evidence = latest.evidenceOrNull();
-        return new IntakeBlockView.PaperOwner(paperState.name(), refusalReason(paperState, evidence),
-                evidence.documentType().name(), evidence.documentDate());
+        return new Reading(new IntakeBlockView.PaperOwner(paperState.name(), refusalReason(paperState, evidence),
+                evidence.documentType().name(), evidence.documentDate()), held);
     }
 
     /** The latest evidence of the lead's current row, in any state; null without a current row or without any. */
@@ -77,11 +84,22 @@ class PaperOwnerAssembler {
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND)));
     }
 
-    /** The record is read only for accepted evidence in force: nothing about it shows before. */
+    /** Where the latest evidence of the current row stands. */
     PaperOwnerState state(IntakeState state, OwnerProof latestOrNull) {
-        boolean counts = latestOrNull != null && latestOrNull.accepted() && latestOrNull.inForce();
-        LandlordStandingFacts record = counts ? record(latestOrNull) : null;
-        boolean held = counts && stops.held(state, latestOrNull);
+        return state(latestOrNull, held(state, latestOrNull));
+    }
+
+    private boolean held(IntakeState state, OwnerProof latestOrNull) {
+        return counts(latestOrNull) && stops.held(state, latestOrNull);
+    }
+
+    private static boolean counts(OwnerProof latestOrNull) {
+        return latestOrNull != null && latestOrNull.accepted() && latestOrNull.inForce();
+    }
+
+    /** The record is read only for accepted evidence in force: nothing about it shows before. */
+    private PaperOwnerState state(OwnerProof latestOrNull, boolean held) {
+        LandlordStandingFacts record = counts(latestOrNull) ? record(latestOrNull) : null;
         boolean ended = latestOrNull != null && PaperOwnerStatePolicy.answerCanHaveEnded(latestOrNull)
                 && endedByAnswer(latestOrNull);
         return PaperOwnerStatePolicy.of(new StateFacts(latestOrNull,

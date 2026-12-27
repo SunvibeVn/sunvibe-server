@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -331,7 +332,8 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals("RECHECK_REQUIRED", landlord.path("state").asString());
 			assertEquals("2020-05-04", landlord.path("documentDate").asString());
 			JsonNode managed = landlord.path("managed");
-			assertEquals(Set.of("proofId", "landlordVersion", "recordState", "recheckSince", "pendingName", "pendingPhone"),
+			assertEquals(Set.of("proofId", "landlordVersion", "recordState", "recheckSince", "pendingName", "pendingPhone",
+					"affectedProperties", "stops", "withdrawals"),
 					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(managed)));
 			assertEquals(accepted.proofId(), managed.path("proofId").asString());
 			assertEquals(7, managed.path("landlordVersion").asLong());
@@ -341,6 +343,63 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(pending, managed.path("pendingPhone").asString());
 		}
 		assertReadsAsSale(sale, accepted.leadId());
+	}
+
+	/** What was recorded on the lead, and what was said about the landlord on any lead; the assignee sees none of it. */
+	@Test
+	void landlord_managed_stopsAndWithdrawals() throws Exception {
+		Accepted accepted = accepted("Read Managed Stops");
+		String elsewhere = selectedHouse("Read Managed Stops Elsewhere").leadId();
+		Passed home = house(unique("Read Managed Stops Home"));
+		onAccountPath(() -> createdHouse(home, owner()));
+		paperOwners().paperResult(home.leadId(), accepted.record(), Instant.now());
+		Instant first = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MILLIS);
+		paperOwners().stopAll(accepted.record(), elsewhere, first);
+		paperOwners().stopAll(accepted.record(), accepted.leadId(), first.plusSeconds(60));
+		paperOwners().withdrawalRecorded(intakeId(accepted.leadId()), first.plusSeconds(120));
+		paperOwners().withdrawalRecorded(intakeId(elsewhere), first.plusSeconds(180));
+
+		JsonNode managed = landlordOk(leader, accepted.leadId()).path("managed");
+
+		assertEquals(1, managed.path("affectedProperties").asInt());
+		assertEquals("STOPPED", managed.path("recordState").asString());
+		assertEntries(managed.path("stops"), first.plusSeconds(60), first);
+		assertEntries(managed.path("withdrawals"), first.plusSeconds(120));
+		assertReadsAsSale(sale, accepted.leadId());
+	}
+
+	/** Recorded at these times, the latest first, by the manager after a call of the landlord. */
+	private void assertEntries(JsonNode entries, Instant... times) {
+		assertEquals(times.length, entries.path("total").asInt());
+		List<Instant> shown = new ArrayList<>();
+		for (JsonNode entry : entries.path("newest")) {
+			shown.add(Instant.parse(entry.path("recordedAt").asString()));
+			assertEquals(Set.of("toldOn", "channel", "informant", "recordedAt", "recordedByName"),
+					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(entry)));
+			assertEquals("2026-12-20", entry.path("toldOn").asString());
+			assertEquals("PHONE_CALL", entry.path("channel").asString());
+			assertEquals("LANDLORD", entry.path("informant").asString());
+			assertFalse(entry.path("recordedByName").asString().isBlank());
+		}
+		assertEquals(List.of(times), shown);
+	}
+
+	/** Where else the landlord has a lead is not told: a stop names the day and who recorded it. */
+	@Test
+	void landlord_stops_nameNoLead() throws Exception {
+		Accepted accepted = accepted("Read Stops No Lead");
+		Accepted other = accepted("Read Stops Other Lead");
+		jdbc.update("update inventory_owner_proofs set party_id = ? where id = ?", accepted.record(), other.proofId());
+		everyHomeStopped(leader, other.leadId(), other.proofId());
+
+		Result answer = landlord(manager, accepted.leadId());
+
+		SurveyApiTestSupport.ok(answer);
+		assertEquals(1, answer.body().path("managed").path("stops").path("total").asInt());
+		assertEquals(0, answer.body().path("managed").path("withdrawals").path("total").asInt(-1));
+		for (String hidden : List.of(other.leadId(), other.proofId(), intakeId(other.leadId()), leader.userId())) {
+			assertFalse(answer.rawBody().contains(hidden), hidden);
+		}
 	}
 
 	@Test

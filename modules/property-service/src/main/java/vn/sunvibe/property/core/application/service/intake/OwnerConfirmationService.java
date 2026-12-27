@@ -48,7 +48,8 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
 
     private static final String PASSWORD_FIELD = "currentPassword";
     private static final String OWNER_CONFIRMED_EVENT = "OWNER_CONFIRMED";
-    private static final String OWNER_WITHDRAWN_EVENT = "OWNER_WITHDRAWN";
+    /** The event of an account that withdrew its own confirmation. */
+    static final String OWNER_WITHDRAWN_EVENT = "OWNER_WITHDRAWN";
 
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
