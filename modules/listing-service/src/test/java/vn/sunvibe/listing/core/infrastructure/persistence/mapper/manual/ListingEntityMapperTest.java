@@ -144,10 +144,12 @@ class ListingEntityMapperTest {
         assertTrueColumns("fee_names_checked", writtenAgain(checked));
     }
 
+    /** The row is written here and not by the mapper, or a swap in both directions would cancel out. */
     @Test
     void revisionHeader_readsEachColumnIntoItsOwnField() {
-        ListingRevision header = mapper.toRevision(
-                mapper.toRevisionEntity("listing-1", revision(content(noFlag()), null, false)));
+        ListingRevision header = mapper.toRevision(ListingRevisionEntity.builder().id("revision-1").listingId("listing-1")
+                .revisionNo(9).status(RevisionStatus.REPLACED).createdBy("creator-1").createdAt(at(1)).updatedAt(at(2))
+                .wentLiveAt(at(5)).replacedAt(at(6)).build());
 
         assertEquals("revision-1", header.id());
         assertEquals(9, header.revisionNo());
