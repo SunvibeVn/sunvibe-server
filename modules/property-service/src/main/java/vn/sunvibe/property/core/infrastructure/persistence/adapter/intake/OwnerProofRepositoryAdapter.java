@@ -108,6 +108,16 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
+    public Optional<Instant> latestAccountWithdrawal(String leadId) {
+        return jpaRepository.findLatestAccountWithdrawal(leadId);
+    }
+
+    @Override
+    public boolean anyPaperOnLead(String leadId) {
+        return jpaRepository.existsByLeadIdAndPartyIdIsNotNull(leadId);
+    }
+
+    @Override
     public List<OwnerProof> findByPartyId(String partyId) {
         return jpaRepository.findByPartyId(partyId).stream().map(this::read).toList();
     }

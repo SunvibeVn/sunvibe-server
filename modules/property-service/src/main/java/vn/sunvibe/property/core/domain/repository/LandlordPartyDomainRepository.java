@@ -6,6 +6,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -62,6 +63,9 @@ public interface LandlordPartyDomainRepository {
 
     /** Oldest first: by time, then id. */
     List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId);
+
+    /** When this landlord stopped everything last. */
+    Optional<Instant> lastStopAt(LandlordPartyId id);
 
     /** What was said about this lead's phone, whatever record it was said about (property-create paper-owner spec 4.4). */
     LeadPhoneMarks leadPhoneMarks(String leadId);

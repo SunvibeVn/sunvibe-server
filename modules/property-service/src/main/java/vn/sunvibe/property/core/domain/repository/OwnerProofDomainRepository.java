@@ -55,6 +55,12 @@ public interface OwnerProofDomainRepository {
      */
     boolean everStopped(String partyId, String leadId);
 
+    /** When an account's confirmation on this lead was withdrawn last, by the account or by staff. */
+    Optional<Instant> latestAccountWithdrawal(String leadId);
+
+    /** Whether the lead ever had evidence on paper, on any of its intakes and in any state. */
+    boolean anyPaperOnLead(String leadId);
+
     /** All evidence that names this landlord record, on any lead and in any state. */
     List<OwnerProof> findByPartyId(String partyId);
 

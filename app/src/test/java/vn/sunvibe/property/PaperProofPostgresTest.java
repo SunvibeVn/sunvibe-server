@@ -36,11 +36,13 @@ import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.model.party.CheckNumber;
 import vn.sunvibe.property.core.domain.model.party.ContactCheck;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 import vn.sunvibe.property.core.domain.model.party.LeadSender;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
+import vn.sunvibe.property.core.domain.repository.OwnerWithdrawalDomainRepository;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 
 /** Evidence on paper through the repository of owner proofs (property-create paper-owner spec 4.3, 8.4). Needs Docker. */
@@ -58,6 +60,9 @@ class PaperProofPostgresTest extends IntakeApiTestBase {
 
 	@Autowired
 	private LandlordPartyDomainRepository parties;
+
+	@Autowired
+	private OwnerWithdrawalDomainRepository withdrawals;
 
 	@Override
 	String phonePrefix() {
@@ -271,6 +276,66 @@ class PaperProofPostgresTest extends IntakeApiTestBase {
 		Issued asked = issued(declined.leadId(), address(account));
 		assertEquals(204, decline(account, asked.requestId(), asked.code()).status());
 		assertFalse(proofs.everStopped(unused, declined.leadId()));
+	}
+
+	/** The two sources of a lead's stop: what staff recorded, and the end of an account's confirmation on this lead. */
+	@Test
+	void leadStopTime_eachSource() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		TestUser account = owner();
+
+		Passed own = house(unique("Lead Stop Own"));
+		Issued issued = proved(own, account);
+		assertStop(null, null, own.leadId());
+		assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+		Instant byAccount = proofs.latestAccountWithdrawal(own.leadId()).orElseThrow();
+		assertEquals(jdbc.queryForObject("select withdrawn_at from inventory_owner_proofs where request_id = ?", Timestamp.class,
+				issued.requestId()).toInstant(), byAccount);
+		assertStop(byAccount, null, own.leadId());
+
+		Passed byStaff = house(unique("Lead Stop Staff"));
+		Issued confirmed = proved(byStaff, account);
+		paper.withdraw(jdbc.queryForObject("select id from inventory_owner_proofs where request_id = ?", String.class,
+				confirmed.requestId()), now.minusSeconds(40));
+		assertStop(now.minusSeconds(40), null, byStaff.leadId());
+		String row = (String) intakeRow(byStaff.leadId()).get("id");
+		paper.withdrawalRecorded(row, now.minusSeconds(20));
+		paper.withdrawalRecorded(row, now.minusSeconds(30));
+		assertStop(now.minusSeconds(40), now.minusSeconds(20), byStaff.leadId());
+
+		String onPaper = paper.accepted(openIntake("Lead Stop Paper"), paper.record(recordPhone()), now.minusSeconds(60));
+		assertTrue(proofs.anyPaperOnLead(leadOf(onPaper)));
+		assertFalse(proofs.anyPaperOnLead(byStaff.leadId()));
+		paper.withdraw(onPaper, now);
+		assertStop(null, null, leadOf(onPaper));
+
+		Passed declined = house(unique("Lead Stop Declined"));
+		selected(declined.leadId(), declined.spaceIds());
+		Issued asked = issued(declined.leadId(), address(account));
+		assertEquals(204, decline(account, asked.requestId(), asked.code()).status());
+		assertStop(null, null, declined.leadId());
+	}
+
+	private void assertStop(Instant accountOrNull, Instant staffOrNull, String leadId) {
+		assertEquals(Optional.ofNullable(accountOrNull), proofs.latestAccountWithdrawal(leadId));
+		assertEquals(Optional.ofNullable(staffOrNull), withdrawals.latestRecordedAt(leadId));
+	}
+
+	@Test
+	void lastStopAt_latestOfTwo() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
+		String party = paper.record(recordPhone());
+		String other = paper.record(recordPhone());
+		String lead = house(unique("Last Stop")).leadId();
+		assertEquals(Optional.empty(), parties.lastStopAt(LandlordPartyId.of(party)));
+
+		paper.stopAll(party, lead, now.minusSeconds(10));
+		paper.stopAll(party, lead, now.minusSeconds(20));
+		paper.stopAll(other, lead, now);
+
+		assertEquals(Optional.of(now.minusSeconds(10)), parties.lastStopAt(LandlordPartyId.of(party)));
 	}
 
 	/** By lead, whatever the record: a check that was refused or cancelled, and one that kept a contact, count too. */

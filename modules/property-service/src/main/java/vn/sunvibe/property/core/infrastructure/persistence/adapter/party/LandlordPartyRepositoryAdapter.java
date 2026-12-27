@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
@@ -21,6 +22,7 @@ import vn.sunvibe.property.core.infrastructure.persistence.repository.party.Land
 import vn.sunvibe.property.core.infrastructure.persistence.repository.party.LandlordPartyJpaRepository;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -129,6 +131,11 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     public List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId) {
         return historyJpaRepository.findByPartyIdOrderByOccurredAtAscIdAsc(partyId.getValue()).stream()
                 .map(this::read).toList();
+    }
+
+    @Override
+    public Optional<Instant> lastStopAt(LandlordPartyId id) {
+        return historyJpaRepository.findLatestOfType(id.getValue(), LandlordPartyHistoryType.STOPPED);
     }
 
     @Override
