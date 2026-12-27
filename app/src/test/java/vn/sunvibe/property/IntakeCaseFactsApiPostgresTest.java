@@ -1,0 +1,426 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+
+import tools.jackson.databind.JsonNode;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.application.shared.external.lead.IntakeViewer;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeReadUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
+import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/**
+ * What the duplicate cases of an intake make of its block and of the owner check context (property-create intake spec 4.10,
+ * paper-owner spec 4.10), and that both cost the same statements for few cases and for many. Needs Docker.
+ */
+@Import(StatementCounter.Config.class)
+class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
+
+	private static final String CONTEXT_READ = "OWNER_CHECK_CONTEXT";
+	private static final String NO_CASE = "NO_CASE";
+
+	@Autowired
+	private IntakeReadUseCase blocks;
+
+	@Autowired
+	private OwnerCheckUseCase ownerChecks;
+
+	@Autowired
+	private StatementCounter counter;
+
+	/** What the block says of the cases of an intake. */
+	private record Shown(String status, String caseState, String forcedCodeOrNull) {
+	}
+
+	/** An intake, by the name of what stands around it. */
+	private record Situation(String leadId, Shown shown) {
+	}
+
+	/** The intakes whose landlord is a record, and those whose owner is an account; each built once, on first use. */
+	private final Map<String, Situation> ofRecords = new LinkedHashMap<>();
+	private final Map<String, Situation> ofAccounts = new LinkedHashMap<>();
+
+	@Override
+	String phonePrefix() {
+		return "0996";
+	}
+
+	// ==================== the intakes ====================
+
+	private static Shown confirmed(String caseState) {
+		return new Shown("OWNER_CONFIRMED", caseState, null);
+	}
+
+	private Shown forcedTo(String propertyId) {
+		return new Shown("OWNER_CONFIRMED", "DECIDED", codeOf(propertyId));
+	}
+
+	private static Shown waits() {
+		return new Shown("CASE_OPEN", "WAITING", null);
+	}
+
+	/** A home from before there were intakes, which an account owns. */
+	private String earlierHome(TestUser owner) {
+		String street = unique("Facts Earlier Home");
+		String id = property(owner.userId(), "20194", "Hải Châu", street, "HOUSE", AddressNormalizer.normalize(street));
+		ownership(id, owner.userId());
+		return id;
+	}
+
+	private Passed ofRecord(String text, String record) throws Exception {
+		return waiting("Facts " + text, record, 7200);
+	}
+
+	private Passed ofRecord(String text) throws Exception {
+		return ofRecord(text, paperOwners().record(recordPhone()));
+	}
+
+	private String open(Passed passed, String propertyId) {
+		return paperOwners().caseOpen(intakeId(passed.leadId()), propertyId, "ADDRESS");
+	}
+
+	private String decided(Passed passed, String propertyId) {
+		return paperOwners().caseDecided(intakeId(passed.leadId()), propertyId);
+	}
+
+	private void different(Passed passed, String propertyId) {
+		assertEquals(1, jdbc.update("update inventory_duplicate_cases set status = 'DECIDED', outcome = 'DIFFERENT_ASSET',"
+				+ " basis = 'Two houses', decided_by_user_id = ?, decided_at = ? where id = ?", manager.userId(),
+				Timestamp.from(Instant.now()), open(passed, propertyId)));
+	}
+
+	/** A case about a selection that this intake does not have now. */
+	private void ofAnotherSelection(Passed passed, String propertyId) {
+		assertEquals(1, jdbc.update("update inventory_duplicate_cases set scope_hash = ? where id = ?", "0".repeat(64),
+				open(passed, propertyId)));
+	}
+
+	/** An open case with an intake whose lead is closed by now. */
+	private void withDeadSide(Passed passed) throws Exception {
+		Passed dead = ofRecord("Dead Side");
+		paperOwners().pairOpen(intakeId(passed.leadId()), intakeId(dead.leadId()));
+		close(dead.leadId());
+	}
+
+	private void answered(String caseId, String proofId, OwnerRef other, String... answers) {
+		for (String answer : answers) {
+			paperOwners().answered(caseId, proofId, other, answer);
+		}
+	}
+
+	/**
+	 * Decided to be this home while the evidence named somebody else, about whom these answers were given; the evidence names the
+	 * landlord of the home by now. Answers the evidence from before.
+	 */
+	private String answeredOnTheWayTo(Home home, Passed passed, String... answers) {
+		String before = proofInForce(passed.leadId());
+		answered(decided(passed, home.propertyId()), before, home.owner(), answers);
+		acceptedNow(passed.leadId(), home.record());
+		return before;
+	}
+
+	/** The evidence names the landlord of the one home, and "same person" was said of the landlord of the other one. */
+	private void tiedToTheFirst(Passed passed, Home first, Home second) {
+		decided(passed, first.propertyId());
+		answered(decided(passed, second.propertyId()), proofInForce(passed.leadId()), second.owner(), SAME);
+	}
+
+	private void ofRecords(String name, Passed passed, Shown shown) {
+		ofRecords.put(name, new Situation(passed.leadId(), shown));
+	}
+
+	private void ofAccounts(String name, Passed passed, Shown shown) {
+		ofAccounts.put(name, new Situation(passed.leadId(), shown));
+	}
+
+	private void arrangeRecords() throws Exception {
+		if (!ofRecords.isEmpty()) {
+			return;
+		}
+		PaperOwnerFixture paper = paperOwners();
+		Home home = home("Facts Home");
+		String earlier = earlierHome(owner());
+		String record = paper.record(recordPhone());
+		Home own = homeOf(record, "Facts Own Home");
+		ofRecords(NO_CASE, ofRecord("No Case"), confirmed("NONE"));
+
+		Passed openHome = ofRecord("Open Home");
+		open(openHome, home.propertyId());
+		ofRecords("OPEN_HOME", openHome, confirmed("OPEN"));
+		Passed openEarlier = ofRecord("Open Earlier");
+		open(openEarlier, earlier);
+		ofRecords("OPEN_HOME_WITHOUT_INTAKE", openEarlier, confirmed("OPEN"));
+		Pair pair = pair("Facts Open Pair");
+		ofRecords("OPEN_PAIR", pair.waiting(), confirmed("OPEN"));
+		ofRecords("OPEN_PAIR_OTHER_SIDE", pair.winner(), confirmed("OPEN"));
+		Passed besideDead = ofRecord("Beside Dead");
+		withDeadSide(besideDead);
+		ofRecords("OPEN_DEAD_SIDE", besideDead, confirmed("NONE"));
+		// The other record is in use again, so only its count tells that its evidence is over
+		Pair stopped = pair("Facts Stopped");
+		paper.stopAll(stopped.winnerRecord());
+		paper.active(stopped.winnerRecord());
+		ofRecords("OPEN_OTHER_SIDE_STOPPED", stopped.waiting(), confirmed("NONE"));
+		Passed selection = ofRecord("Other Selection");
+		ofAnotherSelection(selection, home.propertyId());
+		ofRecords("OTHER_SELECTION", selection, confirmed("NONE"));
+
+		Passed different = ofRecord("Different");
+		different(different, home.propertyId());
+		ofRecords("DIFFERENT", different, confirmed("DECIDED"));
+		Passed others = ofRecord("Others Home");
+		decided(others, home.propertyId());
+		ofRecords("OTHERS_HOME", others, waits());
+		Passed othersEarlier = ofRecord("Others Earlier");
+		decided(othersEarlier, earlier);
+		ofRecords("OTHERS_HOME_WITHOUT_INTAKE", othersEarlier, waits());
+		Passed ownHome = ofRecord("Own", record);
+		decided(ownHome, own.propertyId());
+		ofRecords("OWN_HOME", ownHome, forcedTo(own.propertyId()));
+		Passed ownResult = ofRecord("Own Result", record);
+		paper.pairDecided(intakeId(ownResult.leadId()), intakeId(own.leadId()));
+		ofRecords("OWN_COMPLETED_SIDE", ownResult, forcedTo(own.propertyId()));
+		Passed loser = ofRecord("Loser");
+		Passed winner = ofRecord("Winner");
+		paper.pairDecided(intakeId(loser.leadId()), intakeId(winner.leadId()));
+		ofRecords("OPEN_WINNER", loser, waits());
+		ofRecords("OPEN_WINNER_OTHER_SIDE", winner, confirmed("DECIDED"));
+
+		Passed otherPerson = ofRecord("Other Person");
+		answeredOnTheWayTo(home, otherPerson, OTHER);
+		ofRecords("OTHER_PERSON", otherPerson, waits());
+		Passed cancelled = ofRecord("Cancelled");
+		paper.cancel(answeredOnTheWayTo(home, cancelled, OTHER), Instant.now());
+		ofRecords("OTHER_PERSON_OF_CANCELLED", cancelled, forcedTo(home.propertyId()));
+		Passed toSame = ofRecord("Replaced By Same");
+		answeredOnTheWayTo(home, toSame, OTHER, SAME);
+		ofRecords("REPLACED_BY_SAME", toSame, forcedTo(home.propertyId()));
+		Passed toOther = ofRecord("Replaced By Other");
+		answeredOnTheWayTo(home, toOther, SAME, OTHER);
+		ofRecords("REPLACED_BY_OTHER", toOther, waits());
+
+		Passed tied = ofRecord("Tied", record);
+		tiedToTheFirst(tied, own, home);
+		ofRecords("TIED_TO_OWN_HOME", tied, forcedTo(own.propertyId()));
+		// No answer can lead a lead with a result, so its second case goes on holding it
+		Passed before = house(unique("Facts Result"));
+		completedOnPaper(before, "Lê Thị Hồ Sơ", recordPhone());
+		Passed after = newSurvey(before, "Facts After Result");
+		selected(after.leadId(), after.spaceIds());
+		acceptedNow(after.leadId(), record);
+		tiedToTheFirst(after, own, home);
+		ofRecords("TIED_BESIDE_RESULT", after, new Shown("CASE_OPEN", "WAITING", codeOf(own.propertyId())));
+
+		Passed released = ofRecord("Many Released");
+		answeredOnTheWayTo(home, released, OTHER, SAME);
+		answered(decided(released, own.propertyId()), proofInForce(released.leadId()), own.owner(), SAME);
+		different(released, earlier);
+		ofAnotherSelection(released, own.propertyId());
+		withDeadSide(released);
+		ofRecords("MANY_RELEASED", released, forcedTo(home.propertyId()));
+		Passed many = ofRecord("Many");
+		answeredOnTheWayTo(home, many, OTHER, SAME);
+		open(many, own.propertyId());
+		open(many, earlier);
+		withDeadSide(many);
+		paper.pairDecided(intakeId(many.leadId()), intakeId(ofRecord("Many Winner").leadId()));
+		ofRecords("MANY", many, new Shown("CASE_OPEN", "OPEN", codeOf(home.propertyId())));
+	}
+
+	private void arrangeAccounts() throws Exception {
+		if (!ofAccounts.isEmpty()) {
+			return;
+		}
+		Home home = home("Facts Account Beside Record");
+		String earlier = earlierHome(owner());
+		ofAccounts(NO_CASE, ofAccount("Facts Account No Case", owner(), true), confirmed("NONE"));
+		ofAccounts("NO_CASE_UNCHECKED", ofAccount("Facts Account Unchecked", owner(), false), confirmed("NONE"));
+		Passed openHome = ofAccount("Facts Account Open", owner(), false);
+		open(openHome, home.propertyId());
+		ofAccounts("OPEN_HOME", openHome, confirmed("OPEN"));
+		Passed openEarlier = ofAccount("Facts Account Open Earlier", owner(), true);
+		open(openEarlier, earlier);
+		ofAccounts("OPEN_HOME_WITHOUT_INTAKE", openEarlier, confirmed("OPEN"));
+		Passed one = ofAccount("Facts Account One", owner(), false);
+		Passed another = ofAccount("Facts Account Another", owner(), true);
+		paperOwners().pairOpen(intakeId(one.leadId()), intakeId(another.leadId()));
+		ofAccounts("OPEN_PAIR", one, confirmed("OPEN"));
+		ofAccounts("OPEN_PAIR_OTHER_SIDE", another, confirmed("OPEN"));
+		Passed besideDead = ofAccount("Facts Account Beside Dead", owner(), true);
+		withDeadSide(besideDead);
+		ofAccounts("OPEN_DEAD_SIDE", besideDead, confirmed("NONE"));
+
+		Passed different = ofAccount("Facts Account Different", owner(), true);
+		different(different, home.propertyId());
+		ofAccounts("DIFFERENT", different, confirmed("DECIDED"));
+		Passed others = ofAccount("Facts Account Others", owner(), true);
+		decided(others, home.propertyId());
+		ofAccounts("OTHERS_HOME", others, waits());
+		Passed answered = ofAccount("Facts Account Answered", owner(), true);
+		answered(decided(answered, home.propertyId()), proofInForce(answered.leadId()), home.owner(), SAME, OTHER);
+		ofAccounts("ANSWER_REPLACED", answered, waits());
+		TestUser owner = owner();
+		String own = earlierHome(owner);
+		Passed ownHome = ofAccount("Facts Account Own", owner, true);
+		decided(ownHome, own);
+		ofAccounts("OWN_HOME_WITHOUT_INTAKE", ownHome, forcedTo(own));
+		TestUser unchecked = owner();
+		Passed notYet = ofAccount("Facts Account Own Unchecked", unchecked, false);
+		decided(notYet, earlierHome(unchecked));
+		ofAccounts("OWN_HOME_UNCHECKED", notYet, confirmed("DECIDED"));
+
+		TestUser ofMany = owner();
+		String ownOfMany = earlierHome(ofMany);
+		Passed many = ofAccount("Facts Account Many", ofMany, true);
+		decided(many, ownOfMany);
+		answered(decided(many, home.propertyId()), proofInForce(many.leadId()), home.owner(), OTHER, SAME);
+		open(many, earlier);
+		different(many, home("Facts Account Different Home").propertyId());
+		withDeadSide(many);
+		ofAccounts("MANY", many, new Shown("CASE_OPEN", "OPEN", codeOf(ownOfMany)));
+	}
+
+	// ==================== what is shown ====================
+
+	private Shown shown(TestUser reader, String leadId) throws Exception {
+		JsonNode block = blockOk(reader, leadId);
+		JsonNode forced = block.path("forcedPropertyCode");
+		return new Shown(block.path("status").asString(), block.path("caseState").asString(),
+				forced.isNull() ? null : forced.asString());
+	}
+
+	/** The assignee and a checker read the same of the cases. */
+	private void assertBlocks(Map<String, Situation> situations) throws Exception {
+		Map<String, Shown> expected = new LinkedHashMap<>();
+		situations.forEach((name, situation) -> expected.put(name, situation.shown()));
+		for (TestUser reader : List.of(sale, manager)) {
+			Map<String, Shown> found = new LinkedHashMap<>();
+			for (Map.Entry<String, Situation> situation : situations.entrySet()) {
+				found.put(situation.getKey(), shown(reader, situation.getValue().leadId()));
+			}
+			assertEquals(lines(expected), lines(found));
+		}
+	}
+
+	private static String lines(Map<String, ?> values) {
+		List<String> lines = new ArrayList<>();
+		values.forEach((name, value) -> lines.add(name + " " + value));
+		return String.join("\n", lines);
+	}
+
+	@Test
+	void block_casesOfARecord_eachSituation() throws Exception {
+		arrangeRecords();
+
+		assertBlocks(ofRecords);
+	}
+
+	@Test
+	void block_casesOfAnAccount_eachSituation() throws Exception {
+		arrangeAccounts();
+
+		assertBlocks(ofAccounts);
+	}
+
+	/** Whatever the cases say, a checker reads about the account of the evidence in force, and the assignee reads nothing. */
+	@Test
+	void ownerCheckContext_eachSituation_theAccountOfTheEvidence() throws Exception {
+		arrangeAccounts();
+		Map<String, List<Object>> expected = new LinkedHashMap<>();
+		Map<String, List<Object>> found = new LinkedHashMap<>();
+		for (Map.Entry<String, Situation> situation : ofAccounts.entrySet()) {
+			String leadId = situation.getValue().leadId();
+			int read = accessRows(leadId, CONTEXT_READ);
+			String proofId = proofInForce(leadId);
+			Object basis = proofRow(proofId).get("owner_check_basis");
+			expected.put(situation.getKey(), List.of(proofId, String.valueOf(basis), "{\"accountProofs\":1,\"accountRefusals\":0,"
+					+ "\"creatorProofs\":1,\"creatorRefusals\":0,\"otherOpenLeadsOfPhone\":0,\"otherOwnersOnPhone\":0}", "[]", read + 1));
+
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", context(sale, leadId));
+			Result answer = context(manager, leadId);
+
+			SurveyApiTestSupport.ok(answer);
+			JsonNode body = answer.body();
+			found.put(situation.getKey(), List.of(body.path("proofId").asString(),
+					body.path("basis").isNull() ? "null" : body.path("basis").asString(), body.path("signals").toString(),
+					body.path("refusals").toString(), accessRows(leadId, CONTEXT_READ)));
+		}
+
+		assertEquals(lines(expected), lines(found));
+	}
+
+	// ==================== the statements ====================
+
+	/** The other sides of the cases, each used once for an intake. */
+	private record Others(List<Home> homes, List<String> earlierHomes, List<Passed> open, List<Passed> winners) {
+	}
+
+	private Others others(int each) throws Exception {
+		Others others = new Others(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+		for (int number = 0; number < each; number++) {
+			others.homes().add(home("Count Home " + number));
+			others.earlierHomes().add(earlierHome(owner()));
+			others.open().add(ofRecord("Count Open " + number));
+			others.winners().add(ofRecord("Count Winner " + number));
+		}
+		return others;
+	}
+
+	/** So many cases of every kind around this intake: open and decided, answered or not, with homes and with other intakes. */
+	private Passed surrounded(Passed passed, Others others, int each) {
+		PaperOwnerFixture paper = paperOwners();
+		String intakeId = intakeId(passed.leadId());
+		for (int number = 0; number < each; number++) {
+			Home home = others.homes().get(number);
+			String earlier = others.earlierHomes().get(number);
+			open(passed, home.propertyId());
+			open(passed, earlier);
+			paper.pairOpen(intakeId, intakeId(others.open().get(number).leadId()));
+			answered(decided(passed, home.propertyId()), proofInForce(passed.leadId()), home.owner(), SAME, OTHER);
+			decided(passed, earlier);
+			paper.pairDecided(intakeId, intakeId(home.leadId()));
+			paper.pairDecided(intakeId, intakeId(others.winners().get(number).leadId()));
+		}
+		assertEquals(7 * each, count("select count(*) from inventory_duplicate_cases where intake_id = ?", intakeId));
+		return passed;
+	}
+
+	private long blockStatements(Passed passed) {
+		IntakeActor assignee = new IntakeActor(new IntakeViewer(sale.userId(), false), true, false, false);
+		return counter.count(() -> assertEquals("OPEN", blocks.block(passed.leadId(), assignee).caseState()));
+	}
+
+	private long contextStatements(Passed passed) {
+		IntakeActor checker = new IntakeActor(new IntakeViewer(manager.userId(), true), false, true, true);
+		String proofId = proofInForce(passed.leadId());
+		return counter.count(() -> assertEquals(proofId, ownerChecks.context(passed.leadId(), checker).proofId()));
+	}
+
+	@Test
+	void blockAndContext_fewCasesOrMany_sameStatements() throws Exception {
+		Others others = others(4);
+		Passed fewOfRecord = surrounded(ofRecord("Count Few"), others, 1);
+		Passed manyOfRecord = surrounded(ofRecord("Count Many"), others, 4);
+		Passed fewOfAccount = surrounded(ofAccount("Facts Count Account Few", owner(), true), others, 1);
+		Passed manyOfAccount = surrounded(ofAccount("Facts Count Account Many", owner(), true), others, 4);
+
+		assertEquals(List.of(blockStatements(fewOfRecord), blockStatements(fewOfAccount), contextStatements(fewOfAccount)),
+				List.of(blockStatements(manyOfRecord), blockStatements(manyOfAccount), contextStatements(manyOfAccount)));
+	}
+}
