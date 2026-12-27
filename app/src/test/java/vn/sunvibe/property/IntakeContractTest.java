@@ -235,10 +235,18 @@ class IntakeContractTest {
 			assertEquals(names(WithdrawalInformant.values()), values(said.path("informant")));
 		}
 		for (JsonNode sometimes : List.of(schema("LandlordWithdrawalsView").path("landlord"),
-				schema("LandlordWithdrawalsView").path("withdrawals"), schema("PaperCheckContext").path("returnAfterWithdrawal"))) {
+				schema("LandlordWithdrawalsView").path("withdrawals"))) {
 			assertTrue(sometimes.path("anyOf").toString().contains("{\"type\":\"null\"}"), sometimes.toString());
 		}
+		assertEquals("#/components/schemas/PaperCheckReturn",
+				schema("PaperCheckContext").path("returnAfterWithdrawal").path("$ref").asString());
 		assertEquals("boolean", schema("IntakeBlockView").path("takesEvidence").path("type").asString());
+	}
+
+	/** A preview goes on after another lead stopped the home, and says so. */
+	@Test
+	void preview_landlordStates_listed() throws IOException {
+		assertEquals(List.of("CHECKED", "PROPERTY_PAUSED"), values(schema("IntakePreviewLandlord").path("state")));
 	}
 
 	@Test

@@ -26270,7 +26270,7 @@
           },
           "state" : {
             "type" : "string",
-            "enum" : [ "CHECKED" ]
+            "enum" : [ "CHECKED", "PROPERTY_PAUSED" ]
           }
         }
       },
