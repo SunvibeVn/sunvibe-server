@@ -22,8 +22,10 @@ import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -52,12 +54,29 @@ class CaseAnswerChecks {
         return workedEitherSide(item, actor, single, new HashMap<>());
     }
 
-    /** @param workedByLead what was found out about the leads so far, for a list */
+    /** Whether both sides of the case are there. A home that has no row any more is none. */
+    boolean sidesKnown(DuplicateCase item, CaseReads reads) {
+        return sides(item, reads).isPresent();
+    }
+
+    /**
+     * Fails when a side is missing: {@link #sidesKnown} first.
+     *
+     * @param workedByLead what was found out about the leads so far, for a list
+     */
     boolean workedEitherSide(DuplicateCase item, IntakeActor actor, CaseReads reads, Map<String, Boolean> workedByLead) {
-        Stream<String> origin = item.onProperty() ? reads.originOfHome(item.getCandidatePropertyId()).stream() : Stream.empty();
-        Stream<String> sides = Stream.of(item.getIntakeId(), item.getCandidateIntakeId()).filter(Objects::nonNull);
-        return Stream.concat(sides, origin).map(intakeId -> reads.row(intakeId).getLeadId()).anyMatch(leadId -> workedByLead
-                .computeIfAbsent(leadId, id -> OwnerCheckerPolicy.hasWorked(actor.userId(), reads.work(reads.lead(id)))));
+        return sides(item, reads).orElseThrow(() -> new IllegalStateException("A case names a home that does not exist."))
+                .stream().map(intakeId -> reads.row(intakeId).getLeadId()).anyMatch(leadId -> workedByLead
+                        .computeIfAbsent(leadId, id -> OwnerCheckerPolicy.hasWorked(actor.userId(), reads.work(reads.lead(id)))));
+    }
+
+    /** The intakes of both sides, the one whose result the home was first included; none when the home has no row. */
+    private static Optional<List<String>> sides(DuplicateCase item, CaseReads reads) {
+        if (!item.onProperty()) {
+            return Optional.of(List.of(item.getIntakeId(), item.getCandidateIntakeId()));
+        }
+        return reads.home(item.getCandidatePropertyId())
+                .map(home -> Stream.of(item.getIntakeId(), home.intakeIdOrNull()).filter(Objects::nonNull).toList());
     }
 
     /** @param answering the caller sent an answer about the two owners, so a refusal is an attempt on somebody's evidence */

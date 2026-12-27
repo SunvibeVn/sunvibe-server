@@ -232,8 +232,8 @@ class CaseListReads {
         }
 
         @Override
-        public Optional<String> originOfHome(String propertyId) {
-            return homes.find(propertyId).map(PropertyFacts::intakeIdOrNull);
+        public Optional<PropertyFacts> home(String propertyId) {
+            return homes.find(propertyId);
         }
 
         /** A lead without a survey that counts was visited by nobody; a visit without an answer ends the read. */

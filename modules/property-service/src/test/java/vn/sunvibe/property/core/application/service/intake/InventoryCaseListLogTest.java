@@ -23,7 +23,7 @@ import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** One line in the log says how many cases the staff list read. */
+/** One line in the log says how many cases the staff list read, and one how many it left out because a side is missing. */
 class InventoryCaseListLogTest {
 
     private static final String USER = "01READER";
@@ -66,14 +66,36 @@ class InventoryCaseListLogTest {
         }
 
         @Override
+        boolean sidesKnown(DuplicateCase item, CaseReads reads) {
+            return true;
+        }
+
+        @Override
         boolean workedEitherSide(DuplicateCase item, IntakeActor actor, CaseReads reads, Map<String, Boolean> workedByLead) {
             return true;
         }
     }
 
+    /** No case has both of its sides. */
+    private static final class SideMissing extends CaseAnswerChecks {
+
+        private SideMissing() {
+            super(null, null, null, null, null, null, null, null, null);
+        }
+
+        @Override
+        boolean sidesKnown(DuplicateCase item, CaseReads reads) {
+            return false;
+        }
+    }
+
     private static List<ILoggingEvent> logOf(CaseStatus status, int count) {
+        return logOf(status, count, new AllWorked());
+    }
+
+    private static List<ILoggingEvent> logOf(CaseStatus status, int count, CaseAnswerChecks checks) {
         InventoryCaseService service = new InventoryCaseService(null, null, stored(status, count), null, new NoneOpen(), null,
-                null, new AllWorked(), null, null, null, null,
+                null, checks, null, null, null, null,
                 new CaseListReads(null, null, null, null, null, null, null, null, null, null, () -> { }));
         Logger logger = (Logger) LoggerFactory.getLogger(InventoryCaseService.class);
         ListAppender<ILoggingEvent> log = new ListAppender<>();
@@ -99,6 +121,18 @@ class InventoryCaseListLogTest {
                 assertEquals(Level.INFO, lines.getFirst().getLevel());
             }
             assertEquals(List.of(), logOf(status, 999));
+        }
+    }
+
+    /** The whole line is compared: the count and the ids of cases, twenty at most. The parts of a long list share the line. */
+    @Test
+    void list_casesWithoutASide_oneWarningWithCountAndFirstIds() {
+        for (int count : List.of(1, 20, 21, 501)) {
+            List<ILoggingEvent> lines = logOf(CaseStatus.DECIDED, count, new SideMissing());
+            List<String> first = IntStream.range(0, Math.min(count, 20)).mapToObj(number -> item(number).getId()).toList();
+            assertEquals(List.of("CASE_SIDE_MISSING cases=" + count + " first=" + first),
+                    lines.stream().map(ILoggingEvent::getFormattedMessage).toList());
+            assertEquals(Level.WARN, lines.getFirst().getLevel());
         }
     }
 }

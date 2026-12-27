@@ -30,6 +30,7 @@ import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +55,8 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     private static final int ANSWER_DUE_LIMIT = 500;
     /** From so many cases on, the log says how many a list read. */
     private static final int LOGGED_FROM = 1000;
+    /** The most ids of cases that one line of the log names. */
+    private static final int LOGGED_IDS = 20;
     private static final String BASIS_FIELD = "basis";
     private static final String OWNER_ANSWER_FIELD = "ownerAnswer";
 
@@ -84,9 +87,21 @@ public class InventoryCaseService implements InventoryCaseUseCase {
             log.info("CASE_LIST_SIZE status={} cases={}", status, listed.size());
         }
         Map<String, Boolean> workedByLead = new HashMap<>();
-        List<DuplicateCase> visible = listReads.keep(listed, (item, reads) -> (status == CaseStatus.DECIDED
-                || CasePolicy.read(evaluator.caseFacts(item, reads)) == Reading.OPEN)
-                && !answerChecks.workedEitherSide(item, actor, reads, workedByLead));
+        List<String> leftOut = new ArrayList<>();
+        List<DuplicateCase> visible = listReads.keep(listed, (item, reads) -> {
+            if (status == CaseStatus.OPEN && CasePolicy.read(evaluator.caseFacts(item, reads)) != Reading.OPEN) {
+                return false;
+            }
+            if (!answerChecks.sidesKnown(item, reads)) {
+                leftOut.add(item.getId());
+                return false;
+            }
+            return !answerChecks.workedEitherSide(item, actor, reads, workedByLead);
+        });
+        if (!leftOut.isEmpty()) {
+            log.warn("CASE_SIDE_MISSING cases={} first={}", leftOut.size(),
+                    leftOut.subList(0, Math.min(LOGGED_IDS, leftOut.size())));
+        }
         int from = Math.min(page * size, visible.size());
         int to = Math.min(from + size, visible.size());
         List<DuplicateCase> ofPage = visible.subList(from, to);
