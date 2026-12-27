@@ -241,6 +241,19 @@ public class IntakeCommandSupport {
         }
     }
 
+    /** What the row was built on is gone. A dead row was abandoned with the rest of its lead's work, which is stored already. */
+    void letGo(InventoryIntake row, Instant now) {
+        if (row.getStatus() == IntakeStatus.COMPLETED) {
+            row.recordChange(now);
+        } else if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
+            closeUndecidedCases(row.getId());
+            row.backToDraft(now);
+        } else {
+            return;
+        }
+        intakes.update(row);
+    }
+
     private void clearDeadRequestSnapshots(String intakeId, Instant now) {
         for (OwnerRequest request : requests.findByIntakeId(intakeId)) {
             if (!request.isOpen(now) && request.getConsumedAt() == null && request.getDisplaySnapshot() != null) {

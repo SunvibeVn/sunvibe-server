@@ -57,6 +57,13 @@ public class IntakeTrailRepositoryAdapter implements IntakeTrailDomainRepository
     }
 
     @Override
+    public void recordCaseOwnerAccess(String userId, String leadId, String intakeId, String caseId, String partyId, String action,
+                                      Instant accessedAt) {
+        jdbc.update("insert into inventory_access_logs (user_id, lead_id, intake_id, case_id, party_id, action, accessed_at)"
+                + " values (?, ?, ?, ?, ?, ?, ?)", userId, leadId, intakeId, caseId, partyId, action, Timestamp.from(accessedAt));
+    }
+
+    @Override
     public int evidenceAttemptsOnLead(String leadId, Instant since) {
         return count(EVIDENCE_ATTEMPTS_ON_LEAD_SQL, leadId, Timestamp.from(since));
     }

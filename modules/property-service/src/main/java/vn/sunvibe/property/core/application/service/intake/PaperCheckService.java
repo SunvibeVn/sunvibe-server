@@ -63,6 +63,7 @@ public class PaperCheckService implements PaperCheckUseCase {
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks recordChecks;
     private final LandlordRecordSteps recordSteps;
+    private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
@@ -104,8 +105,8 @@ public class PaperCheckService implements PaperCheckUseCase {
     }
 
     private Outcome acceptLocked(String leadId, IntakeActor actor, PaperCheckCommand command, CheckInput input, String basis) {
-        Instant now = IntakeCommandSupport.now();
-        Opened opened = open(leadId, actor, command.proofId(), now);
+        Opened opened = open(leadId, actor, command.proofId());
+        Instant now = opened.now();
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -138,7 +139,8 @@ public class PaperCheckService implements PaperCheckUseCase {
             return new Outcome(null, refused(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, PHONE_FIELD), proof);
         }
         // Null after a release: nobody could have called the landlord on it
-        if (party.getPhone() == null || !party.getPhone().equals(proof.evidenceOrNull().typedPhoneOrNull())) {
+        if (party.getPhone() == null || !party.getPhone().equals(proof.evidenceOrNull().typedPhoneOrNull())
+                && !caseAnswers.binds(state, proof)) {
             throw refused(IntakeError.LANDLORD_PHONE_DIFFERS);
         }
         requireEnough(input, recordChecks.leadPhone(leadId, party), now);
@@ -168,8 +170,8 @@ public class PaperCheckService implements PaperCheckUseCase {
 
     /** The short guard list of spec 4.4: whatever became of the path, the gate or the row, wrong evidence can be refused. */
     private Outcome refuseLocked(String leadId, IntakeActor actor, PaperRefusalCommand command, String basis) {
-        Instant now = IntakeCommandSupport.now();
-        Opened opened = open(leadId, actor, command.proofId(), now);
+        Opened opened = open(leadId, actor, command.proofId());
+        Instant now = opened.now();
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -188,28 +190,16 @@ public class PaperCheckService implements PaperCheckUseCase {
             throw refused(IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
         if (command.reason() == PaperRefusalReason.PHONE_OUTDATED
-                && Objects.equals(held.party().getPhone(), proof.evidenceOrNull().typedPhoneOrNull())) {
+                && (Objects.equals(held.party().getPhone(), proof.evidenceOrNull().typedPhoneOrNull())
+                || caseAnswers.binds(opened.state(), proof))) {
             throw refused(IntakeError.PAPER_CHECK_INCOMPLETE, REASON_FIELD);
         }
         proof.refuseEvidence(command.reason(), command.leadSentBy(), actor.userId(), basis, now);
         proofs.save(proof);
         support.settle(opened.state(), now);
-        letGo(row, now);
+        support.letGo(row, now);
         recordSteps.discardUnused(Set.of(proof.owner().id()), leadId, actor.userId(), now);
         return Outcome.done(assembler.block(evaluator.read(opened.state().lead(), now), actor, now));
-    }
-
-    /** What the row was built on is gone. A dead row was abandoned with the rest of its lead's work, which is stored already. */
-    private void letGo(InventoryIntake row, Instant now) {
-        if (row.getStatus() == IntakeStatus.COMPLETED) {
-            row.recordChange(now);
-        } else if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
-            support.closeUndecidedCases(row.getId());
-            row.backToDraft(now);
-        } else {
-            return;
-        }
-        intakes.update(row);
     }
 
     private static InventoryIntake rowOf(IntakeState state, OwnerProof proof) {
@@ -224,8 +214,8 @@ public class PaperCheckService implements PaperCheckUseCase {
 
     /** Only while nothing was built with it: a completed row, on whatever lead, names what it was completed with for good. */
     private Outcome cancelLocked(String leadId, IntakeActor actor, PaperCancellationCommand command, String basis) {
-        Instant now = IntakeCommandSupport.now();
-        Opened opened = open(leadId, actor, command.proofId(), now);
+        Opened opened = open(leadId, actor, command.proofId());
+        Instant now = opened.now();
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -248,23 +238,27 @@ public class PaperCheckService implements PaperCheckUseCase {
         proofs.save(proof);
         if (stood) {
             support.settle(opened.state(), now);
-            letGo(row, now);
+            support.letGo(row, now);
         }
         recordSteps.afterCancellation(held.party(), proof, basis, actor.userId(), now);
         recordSteps.discardUnused(Set.of(proof.owner().id()), leadId, actor.userId(), now);
         return Outcome.done(assembler.block(evaluator.read(opened.state().lead(), now), actor, now));
     }
 
-    /** What the commands open with: a lead the caller sees, evidence on it, and whether they are independent of both. */
-    private Opened open(String leadId, IntakeActor actor, String proofId, Instant now) {
+    /**
+     * What the commands open with: a lead the caller sees, evidence on it, and whether they are independent of both. The time
+     * of the command is taken once the lead is held, so evidence ends no earlier than the work that went before.
+     */
+    private Opened open(String leadId, IntakeActor actor, String proofId) {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         IntakeState state = support.lockedState(lead, now);
         OwnerProof proof = proofs.findOnLead(leadId, proofId).orElseThrow(() -> refused(IntakeError.NOT_FOUND));
         boolean allowed = checkers.mayCheck(actor, lead, proof);
         if (allowed && !proof.isPaper()) {
             throw refused(IntakeError.OWNER_PATH_CLOSED);
         }
-        return new Opened(state, proof, allowed);
+        return new Opened(state, proof, allowed, now);
     }
 
     /** The evidence, then its landlord record; what a command decides on is read once both are held. */
@@ -319,7 +313,7 @@ public class PaperCheckService implements PaperCheckUseCase {
     }
 
     /** @param allowed false for a caller who had a part in the lead, the evidence or the contact */
-    private record Opened(IntakeState state, OwnerProof proof, boolean allowed) {
+    private record Opened(IntakeState state, OwnerProof proof, boolean allowed, Instant now) {
     }
 
     private record Held(OwnerProof proof, LandlordParty party) {

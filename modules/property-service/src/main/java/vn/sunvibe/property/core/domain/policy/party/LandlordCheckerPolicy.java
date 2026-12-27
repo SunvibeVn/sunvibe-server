@@ -32,11 +32,15 @@ public final class LandlordCheckerPolicy {
     }
 
     public static boolean excluded(String userId, EvidenceFacts facts) {
-        boolean typedUnverified = !facts.verified()
-                && (userId.equals(facts.nameByUserId()) || userId.equals(facts.phoneByUserId()));
         return OwnerCheckerPolicy.hasWorked(userId, facts.work())
                 || facts.visitorsOrNull() == null || facts.visitorsOrNull().contains(userId)
                 || facts.recordersSinceLastAcceptance().contains(userId)
-                || userId.equals(facts.createdByUserId()) || typedUnverified;
+                || madeOrTyped(userId, facts.createdByUserId(), facts.verified(), facts.nameByUserId(), facts.phoneByUserId());
+    }
+
+    /** Whoever made a landlord record, or typed a name or phone of it that nobody has checked yet. */
+    public static boolean madeOrTyped(String userId, String createdByUserId, boolean verified, String nameByUserId,
+                                      String phoneByUserId) {
+        return userId.equals(createdByUserId) || !verified && (userId.equals(nameByUserId) || userId.equals(phoneByUserId));
     }
 }

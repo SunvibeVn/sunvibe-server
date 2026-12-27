@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
 import vn.sunvibe.property.core.domain.model.intake.PaperRefusalReason;
@@ -220,6 +221,45 @@ class IntakeContractTest {
 		}
 	}
 
+	private static final String CASE = "/api/v1/staff/inventory-cases/{caseId}";
+
+	/** What the pages of a case label, in the order of the enums; who the owners are can always be missing. */
+	@Test
+	void caseAnswer_enumsListed() throws IOException {
+		assertEquals(names(OwnerAnswer.values()), values(schema("CaseOwnerAnswerRequest").path("answer")));
+		assertEquals(names(OwnerAnswer.values()), values(schema("CaseDecisionRequest").path("ownerAnswer")));
+		assertEquals(names(OwnerAnswer.values()), values(schema("InventoryCaseOwnerAnswer").path("answer")));
+		assertEquals(List.of("ACCOUNT", "PAPER"), values(schema("InventoryCaseOwner").path("kind")));
+		assertEquals(names(PaperDocumentType.values()), values(schema("InventoryCaseOwner").path("documentType")));
+		for (JsonNode owner : List.of(schema("InventoryCaseOwnerSide").path("owner"), schema("InventoryCaseOwnerAnswer").path("owner"),
+				schema("InventoryCaseOwnerAnswer").path("otherOwner"))) {
+			assertTrue(owner.path("anyOf").toString().contains("{\"type\":\"null\"}"), owner.toString());
+		}
+		JsonNode status = contract().path("paths").path("/api/v1/staff/inventory-cases").path("get").path("parameters");
+		assertTrue(status.toString().contains("ANSWER_DUE"), status.toString());
+	}
+
+	@Test
+	void caseErrors_onTheirOperations() throws IOException {
+		JsonNode paths = contract().path("paths");
+		JsonNode decision = paths.path(CASE + "/decision").path("post").path("responses");
+		JsonNode answer = paths.path(CASE + "/owner-answers").path("post").path("responses");
+
+		assertCodes(decision, "400", "VALIDATION_FAILED", "OWNER_ANSWER_REQUIRED", "ownerAnswer");
+		assertCodes(decision, "409", "CONCURRENT_MODIFICATION", "INTAKE_STATE", "case.<id>");
+		assertCodes(answer, "400", "VALIDATION_FAILED");
+		assertCodes(answer, "409", "CONCURRENT_MODIFICATION", "INTAKE_STATE");
+		for (JsonNode responses : List.of(decision, answer)) {
+			assertCodes(responses, "403", "CASE_NOT_ALLOWED");
+			assertCodes(responses, "503", "CHANGE_IN_PROGRESS");
+			assertFalse(responses.path("503").path("headers").path("Retry-After").isMissingNode());
+			for (String status : List.of("400", "401", "403", "404", "409", "503")) {
+				assertEquals("#/components/schemas/ErrorResponse",
+						responses.path(status).path("content").path("*/*").path("schema").path("$ref").asString(), status);
+			}
+		}
+	}
+
 	/** Every body can fail to be read, and its answer then has a code of its own. */
 	@Test
 	void bodies_unreadable_isDocumented() throws IOException {
@@ -237,7 +277,7 @@ class IntakeContractTest {
 				assertTrue(refusal.contains("MALFORMED_REQUEST"), operation.getKey() + " " + path.getKey() + ": " + refusal);
 			}
 		}
-		assertEquals(20, bodies);
+		assertEquals(21, bodies);
 	}
 
 	/** An example of a person is the invented number, or none. */

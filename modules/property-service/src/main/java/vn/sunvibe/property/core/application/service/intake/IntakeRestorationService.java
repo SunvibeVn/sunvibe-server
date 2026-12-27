@@ -53,8 +53,8 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
     }
 
     private IntakeBlockView restoreLocked(String leadId, IntakeActor actor, Long expectedVersion) {
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         boolean unconfirmedResult = state.effectiveOrNull() == IntakeStatus.COMPLETED

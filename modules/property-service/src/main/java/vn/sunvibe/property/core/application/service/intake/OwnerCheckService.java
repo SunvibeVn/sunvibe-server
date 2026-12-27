@@ -83,8 +83,8 @@ public class OwnerCheckService implements OwnerCheckUseCase {
 
     private StartedCheck startLocked(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
         String text = IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON);
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
         ownerPaths.requireAccount(state);
@@ -110,8 +110,8 @@ public class OwnerCheckService implements OwnerCheckUseCase {
 
     private IntakeBlockView refuseLocked(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
         String text = IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON);
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
         requireNoRefusalBy(actor, leadId);

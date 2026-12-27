@@ -46,8 +46,8 @@ public class IntakeAvailabilityService implements IntakeAvailabilityUseCase {
 
     private IntakeBlockView availabilityLocked(String leadId, IntakeActor actor, List<Item> items, Long expectedVersion) {
         List<String> notes = items.stream().map(item -> IntakeText.require("note", item.note(), IntakeText.MAX_NOTE)).toList();
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         support.requireCheckedRow(state);
