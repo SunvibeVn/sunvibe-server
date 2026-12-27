@@ -179,7 +179,7 @@ public class MePropertyConfirmationController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Access denied (security chain)",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "404", description = "No live confirmation of this request for this account",
+            @ApiResponse(responseCode = "404", description = "This account has no confirmation of this request that it can withdraw",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),

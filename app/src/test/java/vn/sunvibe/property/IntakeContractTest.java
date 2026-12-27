@@ -27,6 +27,9 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyState;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneReason;
 import vn.sunvibe.property.core.domain.model.party.LeadSender;
 import vn.sunvibe.property.core.domain.model.party.PaperOwnerState;
+import vn.sunvibe.property.core.domain.model.party.WithdrawalChannel;
+import vn.sunvibe.property.core.domain.model.party.WithdrawalInformant;
+import vn.sunvibe.property.core.domain.model.party.WithdrawalScope;
 import vn.sunvibe.property.core.domain.policy.intake.ReadinessReason;
 
 /**
@@ -221,6 +224,45 @@ class IntakeContractTest {
 		}
 	}
 
+	/** What a withdrawal sends and what is read about earlier ones, with each value in the order of its enum. */
+	@Test
+	void withdrawal_enumsAndNullsListed() throws IOException {
+		JsonNode request = schema("LandlordWithdrawalRequest");
+		assertEquals(names(WithdrawalScope.values()), values(request.path("scope")));
+		assertEquals(names(WithdrawalScope.values()), values(schema("LandlordWithdrawalsView").path("scopes").path("items")));
+		for (JsonNode said : List.of(request, schema("LandlordStopEntry"))) {
+			assertEquals(names(WithdrawalChannel.values()), values(said.path("channel")));
+			assertEquals(names(WithdrawalInformant.values()), values(said.path("informant")));
+		}
+		for (JsonNode sometimes : List.of(schema("LandlordWithdrawalsView").path("landlord"),
+				schema("LandlordWithdrawalsView").path("withdrawals"), schema("PaperCheckContext").path("returnAfterWithdrawal"))) {
+			assertTrue(sometimes.path("anyOf").toString().contains("{\"type\":\"null\"}"), sometimes.toString());
+		}
+		assertEquals("boolean", schema("IntakeBlockView").path("takesEvidence").path("type").asString());
+	}
+
+	@Test
+	void withdrawalErrors_onTheirOperations() throws IOException {
+		String intake = LANDLORD.substring(0, LANDLORD.lastIndexOf("/"));
+		JsonNode withdrawals = contract().path("paths").path(intake + "/landlord-withdrawals");
+		JsonNode read = withdrawals.path("get").path("responses");
+		JsonNode command = withdrawals.path("post").path("responses");
+
+		for (JsonNode responses : List.of(read, command)) {
+			assertCodes(responses, "403", "INTAKE_NOT_ASSIGNEE");
+			assertCodes(responses, "409", "NOTHING_TO_WITHDRAW");
+			for (String status : List.of("400", "401", "403", "404", "409")) {
+				assertEquals("#/components/schemas/ErrorResponse",
+						responses.path(status).path("content").path("*/*").path("schema").path("$ref").asString(), status);
+			}
+		}
+		assertCodes(command, "400", "VALIDATION_FAILED");
+		assertCodes(command, "403", "OWNER_CHECK_NOT_ALLOWED");
+		assertCodes(command, "409", "CONCURRENT_MODIFICATION", "AFFECTED_PROPERTIES_CHANGED");
+		assertCodes(contract().path("paths").path(intake + "/paper-check").path("post").path("responses"), "409",
+				"LANDLORD_AGREEMENT_OPEN");
+	}
+
 	private static final String CASE = "/api/v1/staff/inventory-cases/{caseId}";
 
 	/** What the pages of a case label, in the order of the enums; who the owners are can always be missing. */
@@ -290,7 +332,7 @@ class IntakeContractTest {
 				assertTrue(refusal.contains("MALFORMED_REQUEST"), operation.getKey() + " " + path.getKey() + ": " + refusal);
 			}
 		}
-		assertEquals(21, bodies);
+		assertEquals(22, bodies);
 	}
 
 	/** An example of a person is the invented number, or none. */

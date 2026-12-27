@@ -296,7 +296,8 @@ case.
 
 **Go back.** An older server first needs the count of C4, "Before an older server". `PROPERTY_INTAKE_ENABLED=false` and
 restart; leave direct create `false`. Every path of the intake then
-answers 404, for staff and for owners with an open request; nothing is deleted, and `intakes_open` counts what waits. A
+answers 404, for staff and for owners with an open request, except one: staff can still read and record what a landlord
+withdraws (`landlord-withdrawals`). Nothing is deleted, and `intakes_open` counts what waits. A
 request keeps its end date meanwhile. **Cannot be undone:** with `intakes` above 0 no server older than the intake runs
 on this database again. Fix forward; never put a `NOT NULL` back on `properties`.
 
@@ -350,6 +351,10 @@ to turn it on; a later release writes one, with its list of conditions. Until th
   `withdrawal_notices_unsent`) are all 0: the older build may start as C2 and C3 describe.
 - One of them is above 0: no server older than the one that was live when the paper path was turned on, and no web
   client older than its own release, runs on this database again. Roll forward.
+- `withdrawal_notices_unsent` alone can be above 0 while the paper path has never been on: staff can withdraw what an
+  account confirmed, and the account gets a mail of its own kind (`OWNER_WITHDRAWAL_RECORDED`), which a server from
+  before the landlord record cannot read. The row goes once the mail is sent: let this release send it, run the script
+  again, and start the older server when all four lines are 0.
 
 **After every deploy.** Each line `STOP unless 0` of the same script says 0. Another number goes to the hub with the
 line's name; nothing is repaired by hand. Two of these lines are about whose home it is:
@@ -363,7 +368,7 @@ Nobody writes an owner, an `OWNER` row or a `proof_id` by hand to bring them to 
 of what went wrong.
 
 **In an incident.** `false` and a restart is the first step. After it nobody records new evidence, while checks,
-cancellations and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
+cancellations, withdrawals and reads go on. An intake that is on paper stays on paper, and nothing is deleted.
 
 ## D. The public listing read on and off (SV-339)
 
