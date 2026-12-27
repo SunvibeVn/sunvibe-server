@@ -27,6 +27,8 @@ UNION ALL SELECT 'code_sequence_behind', count(*)::text, 'STOP unless 0' FROM pr
            FROM properties) >= s.last_value + CASE WHEN s.is_called THEN 1 ELSE 0 END
 UNION ALL SELECT 'intakes', count(*)::text, 'above 0: no server older than W21a any more' FROM inventory_intakes
 UNION ALL SELECT 'intakes_open', count(*)::text, 'closed to people while the switch is off' FROM inventory_intakes
-    WHERE status NOT IN ('ABANDONED', 'COMPLETED');
+    WHERE status NOT IN ('ABANDONED', 'COMPLETED')
+UNION ALL SELECT 'cases_open', count(*)::text, 'information' FROM inventory_duplicate_cases WHERE status = 'OPEN'
+UNION ALL SELECT 'cases_decided', count(*)::text, 'information' FROM inventory_duplicate_cases WHERE status = 'DECIDED';
 
 ROLLBACK;
