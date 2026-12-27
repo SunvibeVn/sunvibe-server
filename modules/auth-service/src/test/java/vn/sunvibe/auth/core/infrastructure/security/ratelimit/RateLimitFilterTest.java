@@ -363,4 +363,53 @@ class RateLimitFilterTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new RateLimitProperties.Rule("POST", "/api/v1/auth/login", 10, Duration.ofMinutes(1), " "));
     }
+
+    // ==================== the methods of a rule ====================
+
+    private static final RateLimitProperties.Rule READ =
+            new RateLimitProperties.Rule("GET", "/api/v1/test/read", 3, Duration.ofMinutes(1), "test-read");
+
+    private RateLimitFilter readFilter() {
+        return new RateLimitFilter(new RateLimitProperties(true, List.of(READ, LOGIN)), new TokenBucketRateLimiter(),
+                JsonMapper.builder().build(), corsSource());
+    }
+
+    /** OPTIONS stays free, so a preflight never meets a limit; a write has a rule of its own or none. */
+    @Test
+    void getRule_everyOtherMethodButHead_neitherCountsNorIsLimited() throws Exception {
+        RateLimitFilter filter = readFilter();
+        List<String> others = List.of("OPTIONS", "POST", "PUT", "PATCH", "DELETE", "TRACE");
+        for (int i = 0; i < 4; i++) {
+            for (String method : others) {
+                assertEquals(200, send(filter, method, READ.path(), "203.0.113.7").getStatus(), method + " " + i);
+            }
+        }
+
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, send(filter, "GET", READ.path(), "203.0.113.7").getStatus(), "GET " + i);
+        }
+        assertEquals(429, send(filter, "GET", READ.path(), "203.0.113.7").getStatus());
+        for (String method : others) {
+            assertEquals(200, send(filter, method, READ.path(), "203.0.113.7").getStatus(), method + " after the limit");
+        }
+    }
+
+    @Test
+    void postRule_everyOtherMethod_neitherCountsNorIsLimited() throws Exception {
+        RateLimitFilter filter = readFilter();
+        List<String> others = List.of("HEAD", "GET", "OPTIONS", "PUT", "PATCH", "DELETE", "TRACE");
+        for (int i = 0; i < 4; i++) {
+            for (String method : others) {
+                assertEquals(200, send(filter, method, LOGIN.path(), "203.0.113.7").getStatus(), method + " " + i);
+            }
+        }
+
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, send(filter, "POST", LOGIN.path(), "203.0.113.7").getStatus(), "POST " + i);
+        }
+        assertEquals(429, send(filter, "POST", LOGIN.path(), "203.0.113.7").getStatus());
+        for (String method : others) {
+            assertEquals(200, send(filter, method, LOGIN.path(), "203.0.113.7").getStatus(), method + " after the limit");
+        }
+    }
 }
