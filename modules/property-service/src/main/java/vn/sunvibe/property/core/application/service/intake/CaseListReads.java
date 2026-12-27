@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
+import vn.sunvibe.property.core.application.shared.external.persistence.LoadedRowsPort;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceStandingFacts;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceStandingPort;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
@@ -42,7 +43,8 @@ import java.util.stream.Stream;
 /**
  * The rows behind a list of cases (property-create intake spec 7.2, paper-owner spec PL-39): each kind is read for many cases
  * at once, up to {@link SetRead#LIMIT} ids in one call, so the statements do not grow case by case. More than {@link #CASES}
- * cases are read in parts, and this class keeps no row longer than its part. Inside the caller's transaction, as its ports ask.
+ * cases are read in parts, and no row outlives its part: this class keeps none, and the persistence context, where the modules
+ * leave what they loaded, is cleared after each part. Inside the caller's transaction, as its ports ask.
  */
 @Component
 @RequiredArgsConstructor
@@ -61,14 +63,19 @@ class CaseListReads {
     private final SourceStandingPort standings;
     private final SourceVisitorPort visitors;
     private final IntakeOwners owners;
+    private final LoadedRowsPort loaded;
 
-    /** Those of the cases that pass, in their order. */
+    /**
+     * Those of the cases that pass, in their order. Only for a transaction that reads: whatever it has loaded before is let go,
+     * so the caller holds domain objects and values, never an entity.
+     */
     List<DuplicateCase> keep(List<DuplicateCase> items, BiPredicate<DuplicateCase, CaseReads> wanted) {
         List<DuplicateCase> kept = new ArrayList<>();
         for (int from = 0; from < items.size(); from += CASES) {
             List<DuplicateCase> part = items.subList(from, Math.min(from + CASES, items.size()));
             CaseReads reads = of(part);
             part.stream().filter(item -> wanted.test(item, reads)).forEach(kept::add);
+            loaded.release();
         }
         return kept;
     }
