@@ -5,6 +5,8 @@ import vn.sunvibe.listing.core.application.exception.ListingNotFoundException;
 import vn.sunvibe.listing.core.application.query.ListingPublicView;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
 import vn.sunvibe.listing.core.application.shared.external.survey.VisitDatePort;
@@ -27,8 +29,8 @@ import vn.sunvibe.listing.core.testsupport.StubWardCatalogPort;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -59,8 +61,8 @@ class ListingPublicQueryServiceTest {
     private static final WardFacts HAI_VAN = new WardFacts("20194", "Hải Vân", "WARD", "48", "Đà Nẵng");
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
-    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
     private final StubWardCatalogPort wards = new StubWardCatalogPort().ward(HAI_VAN);
     private final LocalDate confirmedOn = FreshnessPolicy.today(Instant.now()).minusDays(3);
 
@@ -190,7 +192,7 @@ class ListingPublicQueryServiceTest {
         IllegalArgumentException down = new IllegalArgumentException("E05 down");
         StubAdvertisingRightPort failing = new StubAdvertisingRightPort() {
             @Override
-            public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
+            public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
                 throw down;
             }
         };

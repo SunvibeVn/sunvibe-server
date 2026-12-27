@@ -159,7 +159,7 @@ public class ListingPublicQueryService implements ListingPublicQueryUseCase {
                     DisplayConditionsAssembler.MAX_ROWS);
             Map<String, FreshnessSummary> freshness = new HashMap<>();
             chunk.forEach(candidate -> freshness.put(candidate.row().listingId(), candidate.freshness()));
-            List<ListingConditions> entries = assembler.withoutLock(
+            List<ListingConditions> entries = assembler.fromOneRead(
                     chunk.stream().map(PublicListCandidate::row).toList(), freshness, now);
             if (!entries.stream().allMatch(ListingConditions::readable)) {
                 throw new IllegalStateException("a listing's display facts could not be read");

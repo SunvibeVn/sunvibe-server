@@ -6,6 +6,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
 import vn.sunvibe.listing.core.domain.model.listing.AgreementReasonGroup;
@@ -94,15 +95,17 @@ public class DisplayConditionsAssembler {
 
     /**
      * The facts of the public detail read (listing-detail E07-S3 spec E07S3-D5): as {@link #withoutLock(ListingRow,
-     * ListingState, Instant)}, with its reads in its order, each once, and the unit's usable survey sources taken from the
-     * same availability answer. A unit property does not know has no availability and no sources.
+     * ListingState, Instant)}, but E05's answer and the unit from one read (SV-362, as {@link #fromOneRead}), with the
+     * unit's usable survey sources. A unit property does not know has no availability and no sources.
      *
-     * @throws IllegalStateException for an E05 group or availability code listing does not know
+     * @throws IllegalStateException for an E05 group or availability code listing does not know, or outside a
+     *                               transaction at {@code REPEATABLE_READ}
      */
     public ListingConditions withoutLockAndSources(ListingRow row, ListingState state, Instant now) {
-        Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId());
+        UnitDisplayFacts read = rights.displayFacts(List.of(new UnitAgreementPair(row.unitId(), row.agreementId())));
+        Optional<AdvertisingReviewFacts> review = read.reviews().stream().findFirst();
         Advertising advertising = review.map(facts -> reviewed(facts, now)).orElse(Advertising.NONE);
-        Optional<UnitAvailabilityFacts> unitFacts = availabilityOf(row.unitId());
+        Optional<UnitAvailabilityFacts> unitFacts = of(row.unitId(), read.units());
         Unit unit = unitFacts.map(DisplayConditionsAssembler::unitOf).orElse(Unit.UNKNOWN);
         FreshnessSummary freshness = listings.findFreshnessSummary(row.listingId());
         return new ListingConditions(row.listingId(), conditions(state, advertising, unit, freshness),
@@ -118,6 +121,9 @@ public class DisplayConditionsAssembler {
      * summary of the map. One entry per row, in the rows' order. A fact of a row listing does not know (an E05 group, an
      * availability, terms outside their bounds) empties only that row's entry; a port's failure, or a key a port answers
      * twice, fails the whole set.
+     * <p>
+     * The two reads stay two for a caller whose transaction is no snapshot (SV-362): the job reads in READ COMMITTED, and
+     * its second read sees a unit that was taken after the first.
      *
      * @throws IllegalArgumentException more than {@link #MAX_ROWS} rows, or a row whose listing is not a key of the map,
      *                                  before any read
@@ -125,6 +131,27 @@ public class DisplayConditionsAssembler {
      */
     public List<ListingConditions> withoutLock(List<ListingRow> rows, Map<String, FreshnessSummary> freshnessByListing,
                                                Instant now) {
+        return entriesOf(rows, freshnessByListing, now, pairs -> new UnitDisplayFacts(rights.reviews(pairs),
+                units.availability(pairs.stream().map(UnitAgreementPair::unitId).distinct().toList())));
+    }
+
+    /**
+     * The facts of a set of listings for a read of the public (SV-362): the entries of {@link #withoutLock(List, Map,
+     * Instant)}, its bounds and its failures, with E05's answers and the units from one read of property instead of two.
+     * One read answers what two would, because its caller reads one snapshot from its first statement on: a change
+     * committed in between was never seen by the second either.
+     *
+     * @throws IllegalStateException also outside a transaction at {@code REPEATABLE_READ}
+     */
+    public List<ListingConditions> fromOneRead(List<ListingRow> rows, Map<String, FreshnessSummary> freshnessByListing,
+                                               Instant now) {
+        return entriesOf(rows, freshnessByListing, now, rights::displayFacts);
+    }
+
+    /** The entries of the rows from what the read answers for their distinct pairs, in first-seen order. */
+    private static List<ListingConditions> entriesOf(List<ListingRow> rows,
+                                                     Map<String, FreshnessSummary> freshnessByListing, Instant now,
+                                                     Function<List<UnitAgreementPair>, UnitDisplayFacts> read) {
         if (rows.size() > MAX_ROWS) {
             throw new IllegalArgumentException("at most " + MAX_ROWS + " listings a set read");
         }
@@ -137,15 +164,13 @@ public class DisplayConditionsAssembler {
             return List.of();
         }
         Set<UnitAgreementPair> pairs = new LinkedHashSet<>();
-        Set<String> unitIds = new LinkedHashSet<>();
         for (ListingRow row : rows) {
             pairs.add(new UnitAgreementPair(row.unitId(), row.agreementId()));
-            unitIds.add(row.unitId());
         }
-        Map<UnitAgreementPair, AdvertisingReviewFacts> reviews = indexed(rights.reviews(List.copyOf(pairs)),
-                facts -> new UnitAgreementPair(facts.unitId(), facts.agreementId()));
-        Map<String, UnitAvailabilityFacts> availability = indexed(units.availability(List.copyOf(unitIds)),
-                UnitAvailabilityFacts::unitId);
+        UnitDisplayFacts facts = read.apply(List.copyOf(pairs));
+        Map<UnitAgreementPair, AdvertisingReviewFacts> reviews = indexed(facts.reviews(),
+                review -> new UnitAgreementPair(review.unitId(), review.agreementId()));
+        Map<String, UnitAvailabilityFacts> availability = indexed(facts.units(), UnitAvailabilityFacts::unitId);
         List<ListingConditions> entries = new ArrayList<>(rows.size());
         for (ListingRow row : rows) {
             entries.add(entryOf(row, reviews.get(new UnitAgreementPair(row.unitId(), row.agreementId())),
@@ -205,9 +230,11 @@ public class DisplayConditionsAssembler {
 
     /** property's answer for one unit, read once; empty for a unit property does not know. */
     private Optional<UnitAvailabilityFacts> availabilityOf(String unitId) {
-        return units.availability(List.of(unitId)).stream()
-                .filter(facts -> unitId.equals(facts.unitId()))
-                .findFirst();
+        return of(unitId, units.availability(List.of(unitId)));
+    }
+
+    private static Optional<UnitAvailabilityFacts> of(String unitId, List<UnitAvailabilityFacts> answered) {
+        return answered.stream().filter(facts -> unitId.equals(facts.unitId())).findFirst();
     }
 
     private static Unit unitOf(UnitAvailabilityFacts facts) {

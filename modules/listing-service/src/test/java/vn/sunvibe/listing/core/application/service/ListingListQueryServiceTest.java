@@ -89,8 +89,8 @@ class ListingListQueryServiceTest {
     private static final int CASES = 14;
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
-    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
     private LocalDate today = FreshnessPolicy.today(NOW);
 
     private ListingListQueryService service() {

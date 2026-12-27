@@ -16,16 +16,15 @@ import org.springframework.context.annotation.Primary;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.integration.BrokerageAdvertisingRightAdapter;
-import vn.sunvibe.integration.PropertyUnitInventoryAdapter;
 import vn.sunvibe.integration.PropertyWardCatalogAdapter;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
-import vn.sunvibe.listing.core.application.shared.external.property.UnitAddressFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
-import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
 import vn.sunvibe.listing.core.application.shared.external.property.WardCatalogPort;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
 
@@ -78,7 +77,7 @@ class ListingPublicReadUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 		assertFailsClosed(List.of(Scratch.DEPOSIT_BASIS, Scratch.FEE_BASIS, Scratch.CHARGE_UNIT));
 	}
 
-	/** PB-26 (d): the unit inventory port throws: 500, the envelope only. */
+	/** PB-26 (d): the read of the units throws: 500, the envelope only. */
 	@Test
 	void publicRead_portThrows_internalError() throws Exception {
 		assertFailsClosed(List.of(Scratch.THROW));
@@ -143,9 +142,24 @@ class ListingPublicReadUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 				terms.depositAmountOrNull(), terms.minimumTermMonthsOrNull(), terms.paymentPeriodMonthsOrNull(), fees);
 	}
 
+	/** E05's review answer with the group or the terms code the switch asks for, every other field copied. */
+	private static AdvertisingReviewFacts scratchReview(AdvertisingReviewFacts facts) {
+		boolean group = scratch == Scratch.GROUP;
+		return new AdvertisingReviewFacts(facts.unitId(), facts.agreementId(), facts.ended(), !group && facts.allowed(),
+				group ? List.of("SCRATCH_GROUP") : facts.reasonGroups(), facts.endDateOrNull(), facts.interiorPhotos(),
+				facts.exteriorPhotos(), scratchTerms(facts.inEffectOrNull()), facts.pendingStartDateOrNull(),
+				facts.pendingOrNull());
+	}
+
+	/** property's availability "SCRATCH", the other fields copied. */
+	private static UnitAvailabilityFacts scratchAvailability(UnitAvailabilityFacts unit) {
+		return new UnitAvailabilityFacts(unit.unitId(), unit.unitCodeOrNull(), "SCRATCH", unit.availabilityDiffers());
+	}
+
 	/**
 	 * E05's review answer with the group "SCRATCH_GROUP" or a terms code "SCRATCH", property's availability "SCRATCH",
-	 * or a throwing availability read, each only while the switch says so; every other call the real adapter's.
+	 * or a throwing read, each only while the switch says so and in the display facts the detail reads; every other call the
+	 * real adapter's.
 	 */
 	@TestConfiguration
 	static class ScratchAnswers {
@@ -177,41 +191,20 @@ class ListingPublicReadUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 
 				@Override
 				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
-					Optional<AdvertisingReviewFacts> review = real.review(unitId, agreementId);
-					if (scratch == Scratch.GROUP) {
-						return review.map(facts -> new AdvertisingReviewFacts(facts.unitId(), facts.agreementId(),
-								facts.ended(), false, List.of("SCRATCH_GROUP"), facts.endDateOrNull(),
-								facts.interiorPhotos(), facts.exteriorPhotos(), facts.inEffectOrNull(),
-								facts.pendingStartDateOrNull(), facts.pendingOrNull()));
-					}
-					return review.map(facts -> new AdvertisingReviewFacts(facts.unitId(), facts.agreementId(),
-							facts.ended(), facts.allowed(), facts.reasonGroups(), facts.endDateOrNull(),
-							facts.interiorPhotos(), facts.exteriorPhotos(), scratchTerms(facts.inEffectOrNull()),
-							facts.pendingStartDateOrNull(), facts.pendingOrNull()));
+					return real.review(unitId, agreementId);
 				}
-			};
-		}
 
-		@Bean
-		@Primary
-		UnitInventoryPort scratchAvailabilityUnits(PropertyUnitInventoryAdapter real) {
-			return new UnitInventoryPort() {
-
+				/** The one read of the detail (SV-362). */
 				@Override
-				public List<UnitAvailabilityFacts> availability(Collection<String> unitIds) {
+				public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
 					if (scratch == Scratch.THROW) {
-						throw new IllegalStateException("the unit inventory read failed");
+						throw new IllegalStateException("the read of the units failed");
 					}
-					List<UnitAvailabilityFacts> facts = real.availability(unitIds);
-					return scratch != Scratch.AVAILABILITY ? facts : facts.stream()
-							.map(unit -> new UnitAvailabilityFacts(unit.unitId(), unit.unitCodeOrNull(), "SCRATCH",
-									unit.availabilityDiffers()))
-							.toList();
-				}
-
-				@Override
-				public Optional<UnitAddressFacts> address(String unitId) {
-					return real.address(unitId);
+					UnitDisplayFacts facts = real.displayFacts(pairs);
+					return new UnitDisplayFacts(facts.reviews().stream()
+							.map(ListingPublicReadUnknownCodeApiPostgresTest::scratchReview).toList(),
+							scratch != Scratch.AVAILABILITY ? facts.units() : facts.units().stream()
+									.map(ListingPublicReadUnknownCodeApiPostgresTest::scratchAvailability).toList());
 				}
 			};
 		}
