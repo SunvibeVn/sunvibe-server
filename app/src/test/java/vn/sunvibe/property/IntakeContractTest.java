@@ -260,6 +260,19 @@ class IntakeContractTest {
 		}
 	}
 
+	/** The list alone has a request limit, so it alone can answer 429, with the seconds to wait. */
+	@Test
+	void caseList_rateLimited_documented() throws IOException {
+		JsonNode paths = contract().path("paths");
+		JsonNode responses = paths.path("/api/v1/staff/inventory-cases").path("get").path("responses");
+
+		assertCodes(responses, "429", "RATE_LIMITED");
+		assertEquals("#/components/schemas/ErrorResponse",
+				responses.path("429").path("content").path("*/*").path("schema").path("$ref").asString());
+		assertEquals("integer", responses.path("429").path("headers").path("Retry-After").path("schema").path("type").asString());
+		assertTrue(paths.path(CASE).path("get").path("responses").path("429").isMissingNode());
+	}
+
 	/** Every body can fail to be read, and its answer then has a code of its own. */
 	@Test
 	void bodies_unreadable_isDocumented() throws IOException {

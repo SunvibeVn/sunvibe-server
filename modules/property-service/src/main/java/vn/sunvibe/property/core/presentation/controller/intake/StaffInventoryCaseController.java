@@ -57,6 +57,9 @@ public class StaffInventoryCaseController {
             @ApiResponse(responseCode = "403", description = "The caller holds no manager role",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "NOT_FOUND: the intake switch is off",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many requests from this address",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public InventoryCaseUseCase.CasePage list(@Parameter(description = "OPEN (also when it is left out), DECIDED, or ANSWER_DUE: the"
