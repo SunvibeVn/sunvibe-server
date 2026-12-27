@@ -62,6 +62,7 @@ public class PaperCheckService implements PaperCheckUseCase {
     private final IntakeBlockAssembler assembler;
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks recordChecks;
+    private final LandlordStopChecks stops;
     private final LandlordRecordSteps recordSteps;
     private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
@@ -120,7 +121,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         }
         OwnerProof proof = held.proof();
         LandlordParty party = held.party();
-        if (!proof.waitsForCheck() || recordChecks.stopped(party, leadId)) {
+        if (!proof.waitsForCheck() || !proof.sameCounter(party.getStops())) {
             throw refused(IntakeError.INTAKE_STATE);
         }
         support.requireGate(state);
@@ -143,14 +144,15 @@ public class PaperCheckService implements PaperCheckUseCase {
                 && !caseAnswers.binds(state, proof)) {
             throw refused(IntakeError.LANDLORD_PHONE_DIFFERS);
         }
-        requireEnough(input, recordChecks.leadPhone(leadId, party), now);
+        requireEnough(input, recordChecks.leadPhone(leadId, party), now,
+                stops.earliestAfter(state, party.getId().getValue()).orElse(null));
         store(state, held, input, basis, actor, now);
         return Outcome.done(assembler.block(evaluator.read(state.lead(), now), actor, now));
     }
 
     /** A lead's phone that nobody could say anything about refuses every check, and no field of the body is wrong then. */
-    private static void requireEnough(CheckInput input, LeadPhone leadPhone, Instant now) {
-        List<String> missing = PaperCheckPolicy.violations(input, leadPhone, now);
+    private static void requireEnough(CheckInput input, LeadPhone leadPhone, Instant now, Instant earliestAfterOrNull) {
+        List<String> missing = PaperCheckPolicy.violations(input, leadPhone, now, earliestAfterOrNull);
         if (!leadPhone.answered() || !missing.isEmpty()) {
             throw new IntakeRefusedException(IntakeError.PAPER_CHECK_INCOMPLETE, leadPhone.answered() ? missing : List.of());
         }

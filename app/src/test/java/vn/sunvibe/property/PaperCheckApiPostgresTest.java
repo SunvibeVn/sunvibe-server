@@ -473,7 +473,7 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		paperOwners().stopAll(record);
 		assertTrue(checkContextOk(manager, stoppedAll).path("stopped").asBoolean());
 		paperOwners().active(record);
-		assertTrue(checkContextOk(manager, stoppedAll).path("stopped").asBoolean(), "it stopped once");
+		assertTrue(checkContextOk(manager, stoppedAll).path("stopped").asBoolean(), "this evidence died with the stop");
 
 		String another = paperOwners().record(recordPhone());
 		String lead = selectedHouse("Context Withdrawn").leadId();
@@ -482,7 +482,7 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		String withdrawn = paperOwners().accepted(intakeId(selectedHouse("Context Withdrawn Too").leadId()), another,
 				Instant.now().minusSeconds(60));
 		paperOwners().withdraw(withdrawn, Instant.now());
-		assertTrue(checkContextOk(manager, lead).path("stopped").asBoolean());
+		assertFalse(checkContextOk(manager, lead).path("stopped").asBoolean(true), "a stop that a later call can answer");
 	}
 
 	/** A checker finds evidence on a row that a new survey left behind, also after the switch went off. */
@@ -1019,43 +1019,138 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", lead, call(context, "LANDLORD", "ORIGINAL_DOCUMENT_PHONE", "LANDLORD_PHONE"));
 	}
 
-	private void assertStopped(String leadId) throws Exception {
-		JsonNode context = checkContextOk(manager, leadId);
-		assertTrue(context.path("stopped").asBoolean(), context.toString());
-		assertNotAccepted(409, "INTAKE_STATE", leadId, meeting(context));
+	/** The meeting was at this time; everything else is as an acceptance has to be. */
+	private Map<String, Object> metAt(String leadId, Instant at) throws Exception {
+		return with(accepting(manager, leadId), "contactedAt", at.toString());
 	}
 
-	/** Nobody can say yet whether the call was later than the stop (P4-D2). */
-	@Test
-	void accept_afterAnyStop_409() throws Exception {
-		PaperOwnerFixture paper = paperOwners();
-		for (String stop : List.of("withdrawn", "corrected", "stopped")) {
-			String phone = recordPhone();
-			String record = paper.record(phone);
-			String elsewhere = paper.accepted(intakeId(selectedHouse("Accept Stop Elsewhere").leadId()), record,
-					Instant.now().minusSeconds(3600));
-			switch (stop) {
-				case "withdrawn" -> paper.withdraw(elsewhere, Instant.now());
-				case "corrected" -> paper.correct(elsewhere, Instant.now());
-				default -> {
-					paper.stopAll(record);
-					paper.active(record);
-				}
-			}
-			String lead = selectedHouse("Accept After Stop").leadId();
-			recorded(lead, NAME, phone);
-			assertStopped(lead);
+	/** A meeting before the stop, or at its very moment, accepts nothing; one after it does. */
+	private void assertAcceptedAfter(Instant stop, String leadId) throws Exception {
+		for (Instant early : List.of(stop.minusSeconds(60), stop.minus(1, ChronoUnit.MICROS), stop)) {
+			assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", leadId, metAt(leadId, early), "contactedAt");
 		}
+		SurveyApiTestSupport.ok(accept(manager, leadId, metAt(leadId, stop.plus(1, ChronoUnit.MICROS))));
+		assertEquals("CHECKED", blockOk(sale, leadId).path("paperOwner").path("state").asString());
+	}
 
-		Passed passed = house(unique("Accept After Account"));
+	private static Instant anHourAgo() {
+		return Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MICROS);
+	}
+
+	@Test
+	void accept_afterStop_laterCallOnly() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant stop = anHourAgo();
+		Instant called = stop.minusSeconds(3600);
+
+		String phone = recordPhone();
+		Passed withdrawn = house(unique("Accept Withdrawn Result"));
+		onAccountPath(() -> createdHouse(withdrawn, owner()));
+		paper.withdraw(paper.paperResult(withdrawn.leadId(), paper.record(phone), called), stop);
+		recorded(withdrawn.leadId(), NAME, phone);
+		assertAcceptedAfter(stop, withdrawn.leadId());
+
+		TwoLeads home = twoLeadsOneHome("Accept Corrected Elsewhere", called);
+		paper.correct(home.secondProof(), stop);
+		recorded(home.first().leadId(), NAME, home.phone());
+		assertAcceptedAfter(stop, home.first().leadId());
+
+		String stoppedPhone = recordPhone();
+		String stopped = selectedHouse("Accept Stopped").leadId();
+		paper.stopAll(paper.record(stoppedPhone), stopped, stop);
+		recorded(stopped, NAME, stoppedPhone);
+		assertAcceptedAfter(stop, stopped);
+
+		Passed account = house(unique("Accept After Account"));
+		Instant byAccount = withdrawnByAccount(account);
+		recorded(account.leadId(), NAME, recordPhone());
+		assertAcceptedAfter(byAccount, account.leadId());
+	}
+
+	/** An account confirms on this lead and withdraws by itself; answers when. */
+	private Instant withdrawnByAccount(Passed passed) throws Exception {
 		TestUser account = owner();
-		onAccountPath(() -> {
+		return onAccountPath(() -> {
 			Issued issued = proved(passed, account);
 			assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
-			return null;
+			return jdbc.queryForObject("select withdrawn_at from inventory_owner_proofs where request_id = ?", Timestamp.class,
+					issued.requestId()).toInstant();
 		});
+	}
+
+	/** Another home of the landlord was withdrawn: that is no stop of a lead that has nothing to do with it. */
+	@Test
+	void accept_anotherHomeWithdrawn_earlierCallOk() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant stop = anHourAgo();
+		String phone = recordPhone();
+		String elsewhere = paper.accepted(intakeId(selectedHouse("Accept Elsewhere").leadId()), paper.record(phone),
+				stop.minusSeconds(3600));
+		paper.withdraw(elsewhere, stop);
+		String lead = selectedHouse("Accept Beside").leadId();
+		recorded(lead, NAME, phone);
+
+		SurveyApiTestSupport.ok(accept(manager, lead, metAt(lead, stop.minusSeconds(60))));
+	}
+
+	/** It died with the stop: no call accepts it, whether or not the landlord is in use again; it can only be refused. */
+	@Test
+	void accept_evidenceOfAnEarlierStop_409() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String lead = waiting("Accept Died With The Stop").leadId();
+		String party = partyOf(lead);
+		paper.stopAll(party, lead, anHourAgo());
+		assertNotAccepted(409, "INTAKE_STATE", lead, accepting(manager, lead));
+		paper.active(party);
+		assertNotAccepted(409, "INTAKE_STATE", lead, accepting(manager, lead));
+
+		assertEquals("REFUSED", paperRefused(manager, lead, "OUT_OF_SCOPE").path("paperOwner").path("state").asString());
+	}
+
+	@Test
+	void accept_callBeforeAccountWithdrawal_refused() throws Exception {
+		Passed passed = house(unique("Accept Before Account"));
+		Instant stop = withdrawnByAccount(passed);
 		recorded(passed.leadId(), NAME, recordPhone());
-		assertStopped(passed.leadId());
+
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", passed.leadId(), metAt(passed.leadId(), stop.minusSeconds(60)), "contactedAt");
+	}
+
+	/** The lead never had a home: the withdrawal that staff recorded on it is what stops it. */
+	@Test
+	void accept_callBeforeWithdrawal_leadWithoutResult_refused() throws Exception {
+		Instant stop = anHourAgo();
+		String lead = selectedHouse("Accept Before Withdrawal").leadId();
+		paperOwners().withdrawalRecorded(intakeId(lead), stop);
+		recorded(lead, NAME, recordPhone());
+
+		assertAcceptedAfter(stop, lead);
+	}
+
+	/** One acceptance after the stop brings the landlord back into use, and no other evidence with them. */
+	@Test
+	void accept_afterLandlordStop_recordActive_othersStayDead() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant stop = anHourAgo();
+		TwoLeads home = twoLeadsOneHome("Accept Others Dead", stop.minusSeconds(3600));
+		String waitsElsewhere = selectedHouse("Accept Waits Elsewhere").leadId();
+		recorded(waitsElsewhere, NAME, home.phone());
+		String lead = selectedHouse("Accept Comes Back").leadId();
+		paper.stopAll(home.party(), lead, stop);
+		assertEquals("STOPPED", blockOk(sale, home.first().leadId()).path("paperOwner").path("state").asString());
+
+		recorded(lead, NAME, home.phone());
+		SurveyApiTestSupport.ok(accept(manager, lead, metAt(lead, stop.plusSeconds(60))));
+
+		assertEquals("ACTIVE", party(home.party()).get("state"));
+		assertEquals(1, party(home.party()).get("stops"));
+		assertEquals("CHECKED", blockOk(sale, lead).path("paperOwner").path("state").asString());
+		for (Passed other : List.of(home.first(), home.second())) {
+			JsonNode block = blockOk(sale, other.leadId());
+			assertEquals("PROPERTY_PAUSED", block.path("paperOwner").path("state").asString());
+			assertTrue(block.path("readiness").path("reasons").toString().contains("OWNER_NOT_CONFIRMED"), block.toString());
+		}
+		assertNotAccepted(409, "INTAKE_STATE", waitsElsewhere, accepting(manager, waitsElsewhere));
 	}
 
 	@Test

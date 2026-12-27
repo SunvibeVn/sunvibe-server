@@ -17,10 +17,13 @@ import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.application.usecase.intake.InventoryIntakeReadinessUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -33,6 +36,12 @@ class LandlordEvidenceApiPostgresTest extends LandlordApiTestBase {
 
 	private static final String NAME = "Nguyễn Thị Giấy";
 	private static final String OTHER_NAME = "Trần Văn Khác";
+
+	@Autowired
+	private InventoryIntakeReadinessUseCase readiness;
+
+	@Autowired
+	private UnitIntakeUseCase unitIntakes;
 
 	@Override
 	String phonePrefix() {
@@ -395,6 +404,90 @@ class LandlordEvidenceApiPostgresTest extends LandlordApiTestBase {
 		String named = paperOwners().paperResult(result.leadId(), record, Instant.now().minusSeconds(60));
 		assertRefused(409, "LANDLORD_ALREADY_CHECKED", record(result.leadId(), NAME, phone));
 		assertEquals(named, evidenceInForce(result.leadId()).get("id"));
+	}
+
+	private static final Instant CALLED = Instant.now().minusSeconds(7200);
+	private static final Instant STOPPED = CALLED.plusSeconds(3600);
+	private static final Instant CALLED_AGAIN = STOPPED.plusSeconds(1800);
+
+	/** Checked again after the home had stopped: this evidence stands, and only a restoration is missing. */
+	@Test
+	void record_overStanding_409() throws Exception {
+		TwoLeads home = twoLeadsOneHome("Evidence Standing", CALLED);
+		paperOwners().withdraw(home.secondProof(), STOPPED);
+		String again = paperOwners().accepted(intakeId(home.first().leadId()), home.party(), CALLED_AGAIN);
+
+		assertRefused(409, "LANDLORD_ALREADY_CHECKED", record(home.first().leadId(), NAME, home.phone()));
+
+		assertEquals(again, evidenceInForce(home.first().leadId()).get("id"));
+	}
+
+	/** The other lead's withdrawal is over by its later check, so this result goes on with the evidence it names. */
+	@Test
+	void record_stopAlreadyEnded_409() throws Exception {
+		TwoLeads home = twoLeadsOneHome("Evidence Stop Ended", CALLED);
+		paperOwners().withdraw(home.secondProof(), STOPPED);
+		paperOwners().accepted(intakeId(home.second().leadId()), home.party(), CALLED_AGAIN);
+
+		assertRefused(409, "LANDLORD_ALREADY_CHECKED", record(home.first().leadId(), NAME, home.phone()));
+
+		assertEquals(home.firstProof(), evidenceInForce(home.first().leadId()).get("id"));
+	}
+
+	/** While the other lead's withdrawal stands, this one may go first: new evidence, and the result names what it named. */
+	@Test
+	void record_behindAnothersStop_ok() throws Exception {
+		TwoLeads home = twoLeadsOneHome("Evidence Behind A Stop", CALLED);
+		paperOwners().withdraw(home.secondProof(), STOPPED);
+
+		JsonNode block = recorded(home.first().leadId(), NAME, home.phone());
+
+		assertEquals("COMPLETED", block.path("status").asString(), block.toString());
+		assertEquals("CHECK_REQUIRED", block.path("paperOwner").path("state").asString());
+		assertEquals(home.firstProof(), intakeRow(home.first().leadId()).get("proof_id"));
+		assertEquals(home.party(), evidenceInForce(home.first().leadId()).get("party_id"));
+		assertNotEquals(home.firstProof(), evidenceInForce(home.first().leadId()).get("id"));
+	}
+
+	/** Recorded again after evidence that died in each way: another home of the landlord goes on as before. */
+	private String[] recordedAfterDeadProof() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String phone = recordPhone();
+		String party = paper.record(phone);
+		Passed another = house(unique("Evidence Another Home"));
+		onAccountPath(() -> createdHouse(another, owner()));
+		paper.paperResult(another.leadId(), party, CALLED);
+
+		String cancelled = selectedHouse("Evidence After Cancel").leadId();
+		paper.cancel(paper.accepted(intakeId(cancelled), party, CALLED), STOPPED);
+		Passed survey = selectedHouse("Evidence After Survey");
+		String surveyed = survey.leadId();
+		paper.accepted(intakeId(surveyed), party, CALLED);
+		fixture.requalify(leader, survey.checklistId(), "OTHER");
+		selected(surveyed, fixture.revisit(leader, sale, surveyed, "WHOLE", "HOUSE", unique("Evidence After Survey"), "A1").spaceIds());
+		String withdrawn = selectedHouse("Evidence After Withdrawal").leadId();
+		paper.withdraw(paper.accepted(intakeId(withdrawn), party, CALLED), STOPPED);
+		paper.withdrawalRecorded(intakeId(withdrawn), STOPPED);
+		for (String lead : List.of(cancelled, surveyed, withdrawn)) {
+			assertEquals("CHECK_REQUIRED", recorded(lead, NAME, phone).path("paperOwner").path("state").asString());
+			assertEquals(party, partyOf(lead));
+		}
+		return new String[] {another.leadId(), cancelled, surveyed, withdrawn};
+	}
+
+	@Test
+	void record_afterDeadProof_noPause() throws Exception {
+		String another = recordedAfterDeadProof()[0];
+
+		JsonNode block = blockOk(sale, another);
+
+		assertEquals("USABLE", block.path("readiness").path("state").asString(), block.toString());
+		assertEquals("CHECKED", block.path("paperOwner").path("state").asString());
+	}
+
+	@Test
+	void record_afterDeadProof_noPause_forUnitsMatches() throws Exception {
+		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(recordedAfterDeadProof());
 	}
 
 	@Test

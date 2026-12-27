@@ -49,12 +49,6 @@ public interface OwnerProofDomainRepository {
     /** The proof when it is one of this lead. */
     Optional<OwnerProof> findOnLead(String leadId, String proofId);
 
-    /**
-     * Whether evidence for this landlord record on any lead, or any proof of this lead, was ever withdrawn or corrected
-     * (property-create paper-owner spec 4.7). Evidence that was only replaced or cancelled stopped nothing.
-     */
-    boolean everStopped(String partyId, String leadId);
-
     /** When an account's confirmation on this lead was withdrawn last, by the account or by staff. */
     Optional<Instant> latestAccountWithdrawal(String leadId);
 

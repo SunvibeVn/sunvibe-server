@@ -237,47 +237,6 @@ class PaperProofPostgresTest extends IntakeApiTestBase {
 		assertTrue(proofs.findOnLead(otherLead, proof.getId()).isEmpty());
 	}
 
-	/** A stop anywhere on the record, or on anything of this lead; evidence that was only replaced or cancelled is none. */
-	@Test
-	void everStopped_eachKind() throws Exception {
-		PaperOwnerFixture paper = paperOwners();
-		Instant now = Instant.now();
-		String party = paper.record(recordPhone());
-		String intake = openIntake("Ever Stopped");
-		String waiting = paper.waiting(intake, party);
-		String lead = leadOf(waiting);
-		String cancelled = paper.accepted(intake, party, now.minusSeconds(60));
-		paper.cancel(cancelled, now);
-		assertFalse(proofs.everStopped(party, lead), "voided and cancelled");
-
-		String otherIntake = openIntake("Ever Stopped Too");
-		String elsewhere = paper.accepted(otherIntake, party, now.minusSeconds(60));
-		assertFalse(proofs.everStopped(party, lead));
-		paper.withdraw(elsewhere, now);
-		assertTrue(proofs.everStopped(party, lead), "the record's evidence on another lead");
-		String stranger = paper.record(recordPhone());
-		assertFalse(proofs.everStopped(stranger, lead));
-		assertTrue(proofs.everStopped(stranger, leadOf(elsewhere)), "evidence of another record on this lead");
-
-		String corrected = paper.accepted(openIntake("Ever Corrected"), stranger, now.minusSeconds(60));
-		paper.correct(corrected, now);
-		assertTrue(proofs.everStopped(stranger, lead));
-
-		TestUser account = owner();
-		Passed withdrawn = house(unique("Ever Withdrawn"));
-		Issued issued = proved(withdrawn, account);
-		String unused = paper.record(recordPhone());
-		assertFalse(proofs.everStopped(unused, withdrawn.leadId()));
-		assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
-		assertTrue(proofs.everStopped(unused, withdrawn.leadId()), "the account's own withdrawal");
-
-		Passed declined = house(unique("Ever Declined"));
-		selected(declined.leadId(), declined.spaceIds());
-		Issued asked = issued(declined.leadId(), address(account));
-		assertEquals(204, decline(account, asked.requestId(), asked.code()).status());
-		assertFalse(proofs.everStopped(unused, declined.leadId()));
-	}
-
 	/** The two sources of a lead's stop: what staff recorded, and the end of an account's confirmation on this lead. */
 	@Test
 	void leadStopTime_eachSource() throws Exception {

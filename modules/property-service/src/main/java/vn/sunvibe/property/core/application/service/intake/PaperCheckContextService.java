@@ -105,7 +105,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         String typedPhone = evidence.typedPhoneOrNull();
         return new PaperCheckContext(proof.getId(), row.getVersion(), party.getVersion(), PaperCheckPolicy.QUESTION_VERSION,
                 proof.accepted(), state.currentOrNull() != null && row.getId().equals(state.currentOrNull().getId()),
-                state.gateReasons().isEmpty(), party.getRecheckSince() != null, records.stopped(party, leadId),
+                state.gateReasons().isEmpty(), party.getRecheckSince() != null, !proof.sameCounter(party.getStops()),
                 PaperCheckPolicy.countingRefusalUsed(ofLead, actor.userId()), records.phoneNotAccepted(party),
                 caseAnswers.binds(state, proof),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(), evidence.recordedAt(),

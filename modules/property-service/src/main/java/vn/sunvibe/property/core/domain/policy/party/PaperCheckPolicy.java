@@ -48,10 +48,15 @@ public final class PaperCheckPolicy {
     public record LeadPhone(boolean answered, boolean staffPhone, boolean staffSentLead, boolean dropped, boolean sameAsRecord) {
     }
 
-    /** The fields that keep this check from being enough, in the order of the body; empty when it is enough. */
-    public static List<String> violations(CheckInput input, LeadPhone leadPhone, Instant now) {
+    /**
+     * The fields that keep this check from being enough, in the order of the body; empty when it is enough.
+     *
+     * @param earliestAfterOrNull the last stop that the call or meeting has to come after; null when nothing ever stopped
+     */
+    public static List<String> violations(CheckInput input, LeadPhone leadPhone, Instant now, Instant earliestAfterOrNull) {
         List<String> fields = new ArrayList<>();
-        if (input.contactedAt().isAfter(now)) {
+        if (input.contactedAt().isAfter(now)
+                || earliestAfterOrNull != null && !input.contactedAt().isAfter(earliestAfterOrNull)) {
             fields.add("contactedAt");
         }
         if (!numbersAreEnough(input, leadPhone)) {

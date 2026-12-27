@@ -151,6 +151,42 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		assertState("CHECK_REQUIRED", passed.leadId());
 	}
 
+	/** What pauses a lead's work behind a call, and the one case in which a result goes on with the evidence it names. */
+	@Test
+	void state_propertyPaused_eachRoad() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant called = Instant.now().minusSeconds(7200);
+		Instant stopped = called.plusSeconds(3600);
+		TwoLeads home = twoLeadsOneHome("Read Paused", called);
+		String first = home.first().leadId();
+		Passed linking = selectedHouse("Read Paused Link");
+		paper.accepted(intakeId(linking.leadId()), home.party(), called.plusSeconds(600));
+		readyToLink(linking, home.home());
+		for (String lead : List.of(first, linking.leadId())) {
+			assertState("CHECKED", lead);
+		}
+
+		paper.withdraw(home.secondProof(), stopped);
+		assertState("PROPERTY_PAUSED", first);
+		assertState("PROPERTY_PAUSED", linking.leadId());
+		assertState("WITHDRAWN", home.second().leadId());
+
+		paper.accepted(intakeId(home.second().leadId()), home.party(), stopped.plusSeconds(600));
+		assertState("CHECKED", first);
+		assertState("PROPERTY_PAUSED", linking.leadId());
+		assertState("CHECKED", home.second().leadId());
+
+		paper.accepted(intakeId(first), home.party(), called.plusSeconds(1200));
+		assertState("PROPERTY_PAUSED", first);
+		paper.accepted(intakeId(first), home.party(), stopped.plusSeconds(1200));
+		assertState("CHECKED", first);
+
+		paper.stopAll(home.party());
+		assertState("STOPPED", first);
+		paper.active(home.party());
+		assertState("PROPERTY_PAUSED", first);
+	}
+
 	@Test
 	void state_refusedOnAnEarlierRow_isNone() throws Exception {
 		Passed passed = selectedHouse("Read Earlier Row");

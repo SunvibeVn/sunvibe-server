@@ -19,17 +19,15 @@ public final class PaperOwnerStatePolicy {
      *                               without evidence on it
      * @param recordStopped          the landlord has stopped everything and nothing was accepted since
      * @param recheckDue             the landlord's contact has to be checked again
-     * @param standing               the evidence is accepted and live
-     * @param keptByCompletedRow     a completed row names this evidence, and it is accepted and live
+     * @param held                   the evidence is accepted and live, and no stop of the home behind its call takes it away
      * @param endedByAnswer          a manager's answer about the two owners of a case ended this evidence (spec 4.10)
      */
-    public record StateFacts(OwnerProof latestPaperOfRowOrNull, boolean recordStopped, boolean recheckDue, boolean standing,
-                             boolean keptByCompletedRow, boolean endedByAnswer) {
+    public record StateFacts(OwnerProof latestPaperOfRowOrNull, boolean recordStopped, boolean recheckDue, boolean held,
+                             boolean endedByAnswer) {
 
         /** Evidence that no answer ended. */
-        public StateFacts(OwnerProof latestPaperOfRowOrNull, boolean recordStopped, boolean recheckDue, boolean standing,
-                          boolean keptByCompletedRow) {
-            this(latestPaperOfRowOrNull, recordStopped, recheckDue, standing, keptByCompletedRow, false);
+        public StateFacts(OwnerProof latestPaperOfRowOrNull, boolean recordStopped, boolean recheckDue, boolean held) {
+            this(latestPaperOfRowOrNull, recordStopped, recheckDue, held, false);
         }
     }
 
@@ -66,6 +64,6 @@ public final class PaperOwnerStatePolicy {
         if (facts.recheckDue()) {
             return PaperOwnerState.RECHECK_REQUIRED;
         }
-        return facts.standing() || facts.keptByCompletedRow() ? PaperOwnerState.CHECKED : PaperOwnerState.PROPERTY_PAUSED;
+        return facts.held() ? PaperOwnerState.CHECKED : PaperOwnerState.PROPERTY_PAUSED;
     }
 }

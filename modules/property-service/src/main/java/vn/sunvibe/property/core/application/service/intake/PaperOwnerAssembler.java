@@ -5,7 +5,6 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
-import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
@@ -33,6 +32,7 @@ class PaperOwnerAssembler {
     private final LandlordPartyDomainRepository parties;
     private final DuplicateCaseDomainRepository cases;
     private final CaseOwnerAnswerDomainRepository answers;
+    private final LandlordStopChecks stops;
 
     /** The part of the block. */
     IntakeBlockView.PaperOwner block(IntakeState state) {
@@ -61,14 +61,12 @@ class PaperOwnerAssembler {
     PaperOwnerState state(IntakeState state, OwnerProof latestOrNull) {
         boolean counts = latestOrNull != null && latestOrNull.accepted() && latestOrNull.inForce();
         LandlordStandingFacts record = counts ? record(latestOrNull) : null;
-        boolean standing = counts && state.proofLive();
-        boolean kept = standing && state.currentOrNull().getStatus() == IntakeStatus.COMPLETED
-                && latestOrNull.getId().equals(state.currentOrNull().getProofId());
+        boolean held = counts && stops.held(state, latestOrNull);
         boolean ended = latestOrNull != null && PaperOwnerStatePolicy.answerCanHaveEnded(latestOrNull)
                 && endedByAnswer(latestOrNull);
         return PaperOwnerStatePolicy.of(new StateFacts(latestOrNull,
-                record != null && record.state() == LandlordPartyState.STOPPED, record != null && record.recheckDue(), standing,
-                kept, ended));
+                record != null && record.state() == LandlordPartyState.STOPPED, record != null && record.recheckDue(), held,
+                ended));
     }
 
     /**

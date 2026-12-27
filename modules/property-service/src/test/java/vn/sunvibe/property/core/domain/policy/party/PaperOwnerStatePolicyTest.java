@@ -38,14 +38,14 @@ class PaperOwnerStatePolicyTest {
     }
 
     private static void assertState(PaperOwnerState expected, OwnerProof proofOrNull, boolean stopped, boolean recheck,
-                                    boolean standing, boolean kept) {
-        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, stopped, recheck, standing, kept)));
+                                    boolean held) {
+        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, stopped, recheck, held)));
     }
 
     /** Whatever is known about the record, with this evidence the answer is the same. */
     private static void assertWhateverTheRecord(PaperOwnerState expected, OwnerProof proofOrNull) {
-        for (int facts = 0; facts < 16; facts++) {
-            assertState(expected, proofOrNull, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0, (facts & 8) != 0);
+        for (int facts = 0; facts < 8; facts++) {
+            assertState(expected, proofOrNull, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0);
         }
     }
 
@@ -63,20 +63,17 @@ class PaperOwnerStatePolicyTest {
         assertWhateverTheRecord(PaperOwnerState.NONE, proof(DONE, null, NOW, NOW));
 
         OwnerProof accepted = proof(DONE, null, null, null);
-        for (int facts = 0; facts < 8; facts++) {
-            assertState(PaperOwnerState.STOPPED, accepted, true, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0);
-        }
         for (int facts = 0; facts < 4; facts++) {
-            assertState(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, (facts & 1) != 0, (facts & 2) != 0);
+            assertState(PaperOwnerState.STOPPED, accepted, true, (facts & 1) != 0, (facts & 2) != 0);
         }
-        assertState(PaperOwnerState.PROPERTY_PAUSED, accepted, false, false, false, false);
-        assertState(PaperOwnerState.CHECKED, accepted, false, false, true, false);
-        assertState(PaperOwnerState.CHECKED, accepted, false, false, false, true);
-        assertState(PaperOwnerState.CHECKED, accepted, false, false, true, true);
+        assertState(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, false);
+        assertState(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, true);
+        assertState(PaperOwnerState.PROPERTY_PAUSED, accepted, false, false, false);
+        assertState(PaperOwnerState.CHECKED, accepted, false, false, true);
     }
 
     private static void assertAfterAnAnswer(PaperOwnerState expected, OwnerProof proofOrNull) {
-        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, false, false, true, false, true)));
+        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, false, false, true, true)));
     }
 
     /** A manager's answer ended the evidence: whoever ended it another way, or refused or cancelled it, comes first. */

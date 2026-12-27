@@ -323,6 +323,30 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return completed(passed.leadId());
 	}
 
+	/** A home of one landlord with the results of two leads, each on accepted evidence of its own. */
+	record TwoLeads(String street, String home, String party, String phone, Passed first, String firstProof, Passed second,
+			String secondProof) {
+	}
+
+	/** Both by a call at this time. The rows are those of two account results that the fixture turns into the record's. */
+	TwoLeads twoLeadsOneHome(String text, Instant calledAt) throws Exception {
+		String street = unique(text);
+		Passed first = house(street);
+		Passed second = house(street);
+		String home = onAccountPath(() -> {
+			TestUser account = owner();
+			String made = createdHouse(first, account).path("propertyId").asString();
+			checked(second, account);
+			readyToLink(second, made);
+			completed(second.leadId());
+			return made;
+		});
+		String phone = recordPhone();
+		String party = paperOwners().record(phone);
+		return new TwoLeads(street, home, party, phone, first, paperOwners().paperResult(first.leadId(), party, calledAt), second,
+				paperOwners().paperResult(second.leadId(), party, calledAt));
+	}
+
 	/** A manager takes the survey back, and a new one passes at another address, so the next selection makes a row of its own. */
 	Passed newSurvey(Passed before, String text) throws Exception {
 		fixture.requalify(leader, before.checklistId(), "OTHER");
