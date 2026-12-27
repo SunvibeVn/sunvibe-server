@@ -203,21 +203,25 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     private void withdrawLocked(String userId, OwnerRequest bound) {
         Locked locked = lock(bound);
         Instant now = IntakeCommandSupport.now();
-        OwnerRequest request = locked.request();
-        InventoryIntake row = locked.row();
-        OwnerProof live = liveProof(evaluator.read(locked.lead(), now), request).orElse(null);
+        OwnerProof live = liveProof(evaluator.read(locked.lead(), now), locked.request()).orElse(null);
         if (live == null) {
-            withdrawAfterPaper(userId, row, request.getId());
+            withdrawAfterPaper(userId, locked);
             return;
         }
-        OwnerProof proof = lockProof(live.getId()).orElseThrow(OwnerConfirmationService::notFound);
+        endConfirmation(userId, locked, lockProof(live.getId()).orElseThrow(OwnerConfirmationService::notFound), now);
+    }
 
+    private void endConfirmation(String userId, Locked locked, OwnerProof proof, Instant now) {
+        OwnerRequest request = locked.request();
+        InventoryIntake row = locked.row();
         proof.withdraw(now);
         proofs.save(proof);
         request.clearSnapshot();
         requests.save(request);
         if (row.getStatus().isOpen()) {
             support.closeUndecidedCases(row.getId());
+        }
+        if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
             row.backToDraft(now);
         } else {
             row.recordChange(now);
@@ -235,19 +239,24 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     /**
      * The confirmation is over, and the account's word still counts: it is this lead's last stop, so a call from before it
      * carries nothing (property-create paper-owner spec 4.7, PL-43). Each time moves it, the first one sends the mail. No row,
-     * case or evidence changes, and nothing tells the assignee.
+     * case or evidence changes; the assignee gets the form for new evidence and no word about the account. A confirmation that
+     * nobody ended, though nothing could use it any more, ends as any other.
      */
-    private void withdrawAfterPaper(String userId, InventoryIntake row, String requestId) {
-        OwnerProof proof = proofs.findByRequestId(requestId).flatMap(found -> lockProof(found.getId())).filter(this::wentToPaper)
-                .orElseThrow(OwnerConfirmationService::notFound);
+    private void withdrawAfterPaper(String userId, Locked locked) {
+        OwnerProof proof = proofs.findByRequestId(locked.request().getId()).flatMap(found -> lockProof(found.getId()))
+                .filter(this::wentToPaper).orElseThrow(OwnerConfirmationService::notFound);
         Instant now = IntakeCommandSupport.now();
+        if (proof.inForce()) {
+            endConfirmation(userId, locked, proof, now);
+            return;
+        }
         boolean first = proof.getWithdrawnAt() == null;
         proof.withdraw(now);
         proofs.save(proof);
         if (first) {
             users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWN);
         }
-        trail.recordEvent(row.getId(), null, OWNER_WITHDRAWN_EVENT, now);
+        trail.recordEvent(locked.row().getId(), null, OWNER_WITHDRAWN_EVENT, now);
     }
 
     /** The lead has evidence on paper, on whatever row, and no manager refused this account's confirmation as a stranger's. */

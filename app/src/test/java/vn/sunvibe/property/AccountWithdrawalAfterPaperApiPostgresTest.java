@@ -207,6 +207,37 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 		assertEquals("AWAITING_OWNER", intakeRow(lead.leadId()).get("status"));
 	}
 
+	/**
+	 * The lead had evidence on paper before its new survey, and there an account confirmed that has lost a way to sign in since: its
+	 * confirmation still stands on the row, as confirmed or as a later command left the row, and ends with all that hangs on it.
+	 */
+	@Test
+	void withdraw_confirmationStillOnItsRow_endsWhole() throws Exception {
+		for (String status : List.of("OWNER_CONFIRMED", "DRAFT")) {
+			Passed before = selectedHouse("Word Still There " + status);
+			recorded(before.leadId(), NAME, recordPhone());
+			TestUser account = owner();
+			Passed passed = newSurvey(before, "Word Still There " + status);
+			Issued issued = onAccountPath(() -> proved(passed, account));
+			String proof = proofIdOf(passed.leadId());
+			jdbc.update("update inventory_owner_proofs set sign_in_losses = sign_in_losses + 1 where id = ?", proof);
+			jdbc.update("update inventory_intakes set status = ? where id = ?", status, intakeId(passed.leadId()));
+			assertNotNull(snapshotOf(issued.requestId()));
+
+			withdrew(new OnPaper(passed, account, issued.requestId(), proof, null));
+
+			assertNotNull(proofRow(proof).get("withdrawn_at"));
+			assertNull(snapshotOf(issued.requestId()));
+			assertEquals("DRAFT", intakeRow(passed.leadId()).get("status"));
+			assertEquals(1, eventsOf(passed.leadId()).size());
+			assertEquals(1, notices(account, "OWNER_WITHDRAWN"));
+		}
+	}
+
+	private String snapshotOf(String requestId) {
+		return jdbc.queryForObject("select display_snapshot from inventory_owner_requests where id = ?", String.class, requestId);
+	}
+
 	@Test
 	void withdraw_afterPaper_wrongPassword_counts() throws Exception {
 		OnPaper lead = wentToPaper("Word Wrong Password");
