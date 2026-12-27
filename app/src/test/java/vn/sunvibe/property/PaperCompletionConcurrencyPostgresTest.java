@@ -1,6 +1,8 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -156,7 +158,7 @@ class PaperCompletionConcurrencyPostgresTest extends LandlordApiTestBase {
 		return () -> withdraw(account, issued.requestId(), passwordOf(account));
 	}
 
-	/** The lock of the lead orders them: a completion behind the account's word stores nothing, one before it stays. */
+	/** The lock of the lead orders them: a completion behind the account's word stores nothing, one before it stays and stops. */
 	@Test
 	void complete_vsAccountsTry_bothOrders() throws Exception {
 		Passed left = house(unique("Race Account Left"));
@@ -174,8 +176,12 @@ class PaperCompletionConcurrencyPostgresTest extends LandlordApiTestBase {
 		Callable<Result> leavesLater = accountLeaves(stayed, recordPhone());
 		Ready completed = readyOn(stayed.leadId());
 		Answers completedFirst = inOrder(stayed.leadId(), completed.completion(), leavesLater);
-		assertCompleted(stayed.leadId(), completedFirst.first());
+		assertEquals(200, completedFirst.first().status(), completedFirst.first().rawBody());
+		assertEquals("COMPLETED", intakeRow(stayed.leadId()).get("status"));
 		assertEquals(204, completedFirst.second().status(), completedFirst.second().rawBody());
+		assertNotNull(proofRow(intakeRow(stayed.leadId()).get("proof_id")).get("withdrawn_at"));
+		assertPaperState("PROPERTY_PAUSED", stayed.leadId());
+		assertFalse(usable(stayed.leadId()));
 	}
 
 	@Test

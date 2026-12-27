@@ -501,6 +501,26 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return fixture.revisit(leader, sale, before.leadId(), "WHOLE", "HOUSE", unique(text), "A1");
 	}
 
+	/** The home of the lead's result is surveyed again, and this account, which owns it, takes the lead to one more result there. */
+	Passed oneMoreResult(Passed before, TestUser account) throws Exception {
+		String home = (String) intakeRow(before.leadId()).get("result_property_id");
+		fixture.requalify(leader, before.checklistId(), "OTHER");
+		Passed again = fixture.revisit(leader, sale, before.leadId(), "WHOLE", "HOUSE", streetOf(home), "A1");
+		return onAccountPath(() -> {
+			checked(again, account);
+			readyToLink(again, home);
+			completed(again.leadId());
+			return again;
+		});
+	}
+
+	/** This confirmation becomes the one of another account, with its request. */
+	void confirmedBy(TestUser account, String proofId) {
+		jdbc.update("update inventory_owner_requests set target_user_id = ? where id = (select request_id from"
+				+ " inventory_owner_proofs where id = ?)", account.userId(), proofId);
+		jdbc.update("update inventory_owner_proofs set user_id = ? where id = ?", account.userId(), proofId);
+	}
+
 	/** A step of the assignee that asks for a checked proof, sent with this version of the intake. */
 	interface StepCall {
 		Result send(TestUser caller, Passed passed, Long expectedVersion) throws Exception;
@@ -592,6 +612,12 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 			body = body.replace(passed.spaceIds().get(i), "SPACE-" + i);
 		}
 		return List.of(answer.status(), headers, body);
+	}
+
+	/** The same for a lead with a result: no time, and none of the codes and ids of its home. */
+	static String withoutTimes(String text) {
+		return text.replaceAll("\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z", "TIME")
+				.replaceAll("\"(propertyCode|unitCode|unitId)\":\"[^\"]+\"", "\"$1\":OWN");
 	}
 
 	String proofInForce(String leadId) {

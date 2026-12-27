@@ -33,6 +33,8 @@ import java.util.Set;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What an earlier stop leaves of a call (property-create paper-owner spec 4.1, 4.4, 4.7). */
 class LandlordStopChecksTest {
@@ -155,6 +157,29 @@ class LandlordStopChecksTest {
         LandlordStopChecks checks = stops.checks();
         assertEquals(List.of(standing, kept, standing || kept, standing || kept), List.of(checks.standing(state, asked),
                 checks.keptOnResult(state, asked), checks.held(state, asked), checks.heldAsShown(state, asked)), line);
+    }
+
+    /** Recorded at hour 0. Only a withdrawal that staff recorded after that is one of this evidence; no two times are compared as equal. */
+    @Test
+    void stoppedByAccountOnly_eachLine() {
+        OwnerProof stamped = called("A", LEAD, 4, at(5));
+        assertTrue(new Stops().checks().stoppedByAccountOnly(stamped), "nobody of the staff recorded anything");
+        assertTrue(new Stops().recorded(-1).checks().stoppedByAccountOnly(stamped), "they did, about earlier evidence");
+        assertTrue(new Stops().recorded(0).checks().stoppedByAccountOnly(stamped), "not later than the evidence");
+        assertFalse(new Stops().recorded(3).checks().stoppedByAccountOnly(stamped), "before the account");
+        assertFalse(new Stops().recorded(6).checks().stoppedByAccountOnly(stamped), "after the account");
+
+        assertTrue(new Stops().checks().stoppedByAccountOnly(proof("A", at(5), null, at(3))), "voided before");
+        assertFalse(new Stops().byAccount(5).checks().stoppedByAccountOnly(called("A", LEAD, 4, null)), "without a stamp");
+        assertFalse(new Stops().checks().stoppedByAccountOnly(waiting()), "never accepted");
+        assertFalse(new Stops().checks().stoppedByAccountOnly(ofAccount(at(5))), "the proof of an account");
+    }
+
+    private static OwnerProof ofAccount(Instant withdrawnAt) {
+        OwnerProof proof = OwnerProof.create("01PROOFU", "01ROWA", "01REQUEST", new ProofBinding(LEAD, 1, "01CHECKLIST", "scope"),
+                "01USER", "statement", 0, at(1));
+        proof.withdraw(withdrawnAt);
+        return proof;
     }
 
     private static Optional<Instant> earliest(IntakeState state, Stops stops) {

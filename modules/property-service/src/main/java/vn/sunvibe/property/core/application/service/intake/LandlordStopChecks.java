@@ -119,6 +119,19 @@ class LandlordStopChecks {
         return calledAfterTheHomeStopped(state, proof) || namedAndGoingOn(state, proof);
     }
 
+    /**
+     * Accepted evidence with a stamp that nobody of the staff put there: they recorded no withdrawal on the lead since the
+     * evidence was. So an account did that had confirmed the lead before, and what an assignee reads must not tell (spec 5.3,
+     * PL-31, PL-48). Once staff recorded a withdrawal too, before the account or after it, the evidence is withdrawn like any.
+     */
+    boolean stoppedByAccountOnly(OwnerProof proof) {
+        if (!proof.isPaper() || !proof.accepted() || proof.getWithdrawnAt() == null) {
+            return false;
+        }
+        Instant recordedAt = proof.evidenceOrNull().recordedAt();
+        return withdrawals.latestRecordedAt(proof.getBinding().leadId()).filter(byStaff -> byStaff.isAfter(recordedAt)).isEmpty();
+    }
+
     /** Live evidence was recorded after the landlord's last stop of everything, so its counter is the record's. */
     private static boolean acceptedAndLive(IntakeState state, OwnerProof proof) {
         return state.proofLive() && proof.getId().equals(state.proofOrNull().getId()) && proof.isPaper() && proof.accepted();

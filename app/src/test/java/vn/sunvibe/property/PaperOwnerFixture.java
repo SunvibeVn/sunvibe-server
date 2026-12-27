@@ -59,10 +59,13 @@ final class PaperOwnerFixture {
 	 * result names accepted evidence in place of the account's proof. Answers the id of that evidence.
 	 */
 	String paperResult(String leadId, String partyId, Instant calledAt) {
-		Map<String, Object> row = jdbc.queryForMap("select id, result_property_id from inventory_intakes where lead_id = ?"
-				+ " and status = 'COMPLETED' order by intake_no desc limit 1", leadId);
-		String intakeId = (String) row.get("id");
-		String propertyId = (String) row.get("result_property_id");
+		return paperResultOn(jdbc.queryForObject("select id from inventory_intakes where lead_id = ? and status = 'COMPLETED'"
+				+ " order by intake_no desc limit 1", String.class, leadId), partyId, calledAt);
+	}
+
+	/** The same for this completed row, of a lead that may have several. */
+	String paperResultOn(String intakeId, String partyId, Instant calledAt) {
+		String propertyId = jdbc.queryForObject("select result_property_id from inventory_intakes where id = ?", String.class, intakeId);
 		jdbc.update("update properties set owner_id = null where id = ?", propertyId);
 		jdbc.update("update property_ownerships set user_id = null, party_id = ?, verification_state = 'VERIFIED'"
 				+ " where property_id = ? and relation_type = 'OWNER'", partyId, propertyId);

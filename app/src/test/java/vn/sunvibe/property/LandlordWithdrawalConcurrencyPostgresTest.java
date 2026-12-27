@@ -2,12 +2,14 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
@@ -329,6 +331,226 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 			}
 			assertFalse(usable(second.leadId()));
 		}
+	}
+
+	// ==================== an account that had confirmed the lead stops its result ====================
+
+	/** A lead with a result on paper that an account confirmed before, that account's withdrawal, and the landlord. */
+	private record Leaving(String leadId, String home, String party, String phone, Callable<Result> withdrawal) {
+	}
+
+	private Leaving leaving(String text) throws Exception {
+		Passed passed = house(unique(text));
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		String phone = recordPhone();
+		recorded(passed.leadId(), NAME, phone);
+		accepted(manager, passed.leadId());
+		readyToComplete(passed);
+		String home = completed(passed.leadId()).path("propertyId").asString();
+		return new Leaving(passed.leadId(), home, partyOf(passed.leadId()), phone, leaves(account, issued.requestId()));
+	}
+
+	private Callable<Result> leaves(TestUser account, String requestId) {
+		return () -> withdraw(account, requestId, passwordOf(account));
+	}
+
+	/** Another lead of the landlord with accepted evidence, ready to be linked to the home. */
+	private String readyToBeLinked(Leaving lead) throws Exception {
+		Passed second = house(streetOf(lead.home()));
+		acceptedEvidence(second, NAME, lead.phone());
+		readyToLink(second, lead.home());
+		return second.leadId();
+	}
+
+	/** The same with a result of its own, which the landlord withdrew there; new evidence of them waits. */
+	private String backElsewhere(Leaving lead) throws Exception {
+		String second = readyToBeLinked(lead);
+		completed(second);
+		homeWithdrawn(sale, second);
+		recorded(second, NAME, lead.phone());
+		return second;
+	}
+
+	private void assertLeft(Result answer) {
+		assertEquals(204, answer.status(), answer.rawBody());
+	}
+
+	private static void assertNoDeadlock(CapturedOutput output) {
+		assertFalse(output.getAll().contains("40P01"));
+		assertFalse(output.getAll().contains("deadlock detected"));
+	}
+
+	@Test
+	void accountsStop_vsRestoration_bothOrders() throws Exception {
+		for (boolean stopFirst : List.of(true, false)) {
+			Leaving lead = leaving("Race Account Restoration " + stopFirst);
+			homeWithdrawn(sale, lead.leadId());
+			recorded(lead.leadId(), NAME, lead.phone());
+			acceptedRightNow(manager, lead.leadId());
+			String accepted = proofInForce(lead.leadId());
+			Map<String, Object> row = intakeRow(lead.leadId());
+
+			Outcome outcome = race(leadHeld(lead.leadId()), stopFirst, lead.withdrawal(), restoring(lead.leadId()));
+
+			assertLeft(outcome.stop());
+			if (stopFirst) {
+				assertRefused(409, NO_GOOD_EVIDENCE, outcome.other());
+				assertEquals(row, intakeRow(lead.leadId()));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertEquals(accepted, intakeRow(lead.leadId()).get("proof_id"));
+				assertNotNull(proofRow(accepted).get("withdrawn_at"));
+			}
+			assertPaperState("PROPERTY_PAUSED", lead.leadId());
+			assertFalse(usable(lead.leadId()));
+		}
+	}
+
+	@Test
+	void accountsStop_vsAcceptOnAnotherLead_bothOrders() throws Exception {
+		for (boolean stopFirst : List.of(true, false)) {
+			Leaving lead = leaving("Race Account Accept " + stopFirst);
+			String back = backElsewhere(lead);
+
+			Outcome outcome = race(recordHeld(lead.party()), stopFirst, lead.withdrawal(), accepting(manager, back));
+
+			assertLeft(outcome.stop());
+			if (stopFirst) {
+				assertRefused(400, "PAPER_CHECK_INCOMPLETE", outcome.other());
+				assertEquals("REQUIRED", evidenceInForce(back).get("owner_check"));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertRefused(409, NO_GOOD_EVIDENCE, sendRestoration(back));
+			}
+			assertFalse(usable(back));
+			assertFalse(usable(lead.leadId()));
+		}
+	}
+
+	@Test
+	void accountsStop_vsLinkOnAnotherLead_bothOrders() throws Exception {
+		for (boolean stopFirst : List.of(true, false)) {
+			Leaving lead = leaving("Race Account Link " + stopFirst);
+			String linking = readyToBeLinked(lead);
+
+			Outcome outcome = race(recordHeld(lead.party()), stopFirst, lead.withdrawal(), completing(linking));
+
+			assertLeft(outcome.stop());
+			if (stopFirst) {
+				assertRefused(409, NO_GOOD_EVIDENCE, outcome.other());
+				assertNull(intakeRow(linking).get("result_property_id"));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertEquals(lead.home(), intakeRow(linking).get("result_property_id"));
+			}
+			assertFalse(usable(linking));
+		}
+	}
+
+	@Test
+	void accountsStop_vsRestorationOnAnotherLead_bothOrders() throws Exception {
+		for (boolean stopFirst : List.of(true, false)) {
+			Leaving lead = leaving("Race Account Restoration Elsewhere " + stopFirst);
+			String back = backElsewhere(lead);
+			acceptedRightNow(manager, back);
+			Object named = intakeRow(back).get("proof_id");
+
+			Outcome outcome = race(recordHeld(lead.party()), stopFirst, lead.withdrawal(), restoring(back));
+
+			assertLeft(outcome.stop());
+			if (stopFirst) {
+				assertRefused(409, NO_GOOD_EVIDENCE, outcome.other());
+				assertEquals(named, intakeRow(back).get("proof_id"));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertEquals(proofInForce(back), intakeRow(back).get("proof_id"));
+			}
+			assertFalse(usable(back));
+		}
+	}
+
+	/** The caller has read nothing that they could read again, so a wait that runs out says that a change is in progress (P6-D34). */
+	@Test
+	void accountsStop_recordHeld_503After3s() throws Exception {
+		Leaving lead = leaving("Race Account Record Held");
+		List<Object> before = storedOf(lead.leadId());
+		long started = System.nanoTime();
+
+		try (Hold record = recordHeld(lead.party())) {
+			assertRefused(503, "CHANGE_IN_PROGRESS", lead.withdrawal().call());
+		}
+
+		assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(20), "it waits 3 seconds, not for the holder");
+		assertEquals(before, storedOf(lead.leadId()));
+		assertLeft(lead.withdrawal().call());
+	}
+
+	/**
+	 * Each of the two accounts confirmed one of the two results, and both hold the lead side by side. The one whose own row is
+	 * the later of the two takes the earlier one first like the other, so nobody waits in a circle. The results of accounts are
+	 * turned into the record's: no road of commands makes both.
+	 */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void accountsStop_twoAccounts_noDeadlock(CapturedOutput output) throws Exception {
+		TestUser one = owner();
+		Passed first = house(unique("Race Two Accounts"));
+		onAccountPath(() -> createdHouse(first, one));
+		Map<String, Object> firstRow = intakeRow(first.leadId());
+		TestUser other = owner();
+		Map<String, Object> secondRow = intakeRow(oneMoreResult(first, one).leadId());
+		confirmedBy(other, (String) secondRow.get("proof_id"));
+		assertTrue(firstRow.get("id").toString().compareTo(secondRow.get("id").toString()) < 0);
+		String record = paperOwners().record(recordPhone());
+		List<String> evidence = new ArrayList<>();
+		List<String> requests = new ArrayList<>();
+		for (Map<String, Object> row : List.of(firstRow, secondRow)) {
+			requests.add((String) proofRow(row.get("proof_id")).get("request_id"));
+			evidence.add(paperOwners().paperResultOn((String) row.get("id"), record, Instant.now().minusSeconds(3600)));
+		}
+
+		Answers answers = inOrder(new Hold("select id from inventory_intakes where id = ? for no key update", firstRow.get("id")),
+				leaves(one, requests.getFirst()), leaves(other, requests.getLast()));
+
+		assertLeft(answers.first());
+		assertLeft(answers.second());
+		assertNoDeadlock(output);
+		List<Object> words = List.of(firstRow, secondRow).stream()
+				.map(row -> proofRow(row.get("proof_id")).get("withdrawn_at")).toList();
+		Object later = words.stream().map(Timestamp.class::cast).max(Timestamp::compareTo).orElseThrow();
+		assertNotEquals(words.getFirst(), words.getLast());
+		assertEquals(List.of(later, later), evidence.stream().map(id -> proofRow(id).get("withdrawn_at")).toList());
+	}
+
+	/**
+	 * Staff wait for the case and then need the landlord; the account ends a confirmation that still stands, which closes the
+	 * case, and stops a result of the same landlord. It waits for the case and holds no record meanwhile.
+	 */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void accountsStop_vsWithdrawal_twoLeadsOneCase_noDeadlock(CapturedOutput output) throws Exception {
+		TestUser account = owner();
+		Passed first = house(unique("Race Account Case"));
+		onAccountPath(() -> createdHouse(first, account));
+		String result = intakeId(first.leadId());
+		Passed later = newSurvey(first, "Race Account Case Later");
+		Issued issued = onAccountPath(() -> proved(later, account));
+		String phone = recordPhone();
+		String elsewhere = ready("Race Account Case Elsewhere", phone);
+		String record = partyOf(elsewhere);
+		String evidence = paperOwners().paperResultOn(result, record, Instant.now().minusSeconds(3600));
+		String caseId = paperOwners().pairOpen(intakeId(later.leadId()), intakeId(elsewhere));
+
+		Answers answers = inOrder(caseHeld(caseId), withdrawing(sale, elsewhere), leaves(account, issued.requestId()));
+
+		SurveyApiTestSupport.ok(answers.first());
+		assertLeft(answers.second());
+		assertNoDeadlock(output);
+		assertPaperState("WITHDRAWN", elsewhere);
+		assertNotNull(proofRow(evidence).get("withdrawn_at"));
+		assertEquals("DRAFT", intakeRow(later.leadId()).get("status"));
+		assertEquals("CLOSED", jdbc.queryForObject("select status from inventory_duplicate_cases where id = ?", String.class, caseId));
 	}
 
 	// ==================== every home of the landlord ====================

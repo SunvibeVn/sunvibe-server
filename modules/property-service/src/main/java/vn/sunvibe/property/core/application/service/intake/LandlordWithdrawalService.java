@@ -62,6 +62,7 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
     private final LandlordRecordSteps recordSteps;
+    private final LandlordStopChecks stops;
     private final InventoryIntakeDomainRepository intakes;
     private final OwnerProofDomainRepository proofs;
     private final OwnerWithdrawalDomainRepository withdrawals;
@@ -112,10 +113,17 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
         Set<String> records = locked(state, ending);
         // After the last lock, so what another command stored before this one ended earlier than the withdrawal
         Instant now = IntakeCommandSupport.now();
-        List<OwnerProof> firstTime = stamp(ending, now);
+        List<OwnerProof> held = proofs.findByIds(ending.stream().map(OwnerProof::getId).toList());
+        List<OwnerProof> firstTime = held.stream().filter(proof -> proof.getWithdrawnAt() == null).toList();
+        // Asked before this withdrawal is stored: what an account alone had stopped has no entry in the History yet
+        List<OwnerProof> untold = held.stream()
+                .filter(proof -> proof.getWithdrawnAt() == null || stops.stoppedByAccountOnly(proof)).toList();
+        stamp(held, now);
         endWork(state, ending, now);
         record(state, command.report(), actor, now);
-        tell(leadId, results, firstTime, actor, now);
+        suspended(leadId, results.stream().filter(row -> untold.stream()
+                .anyMatch(proof -> proof.getIntakeId().equals(row.getId()))).toList(), actor, now);
+        notifyAccounts(firstTime);
         recordSteps.discardUnused(records, leadId, actor.userId(), now);
         return new LandlordWithdrawalResult(workStopped, resultStopped, !results.isEmpty(), results.isEmpty() ? 0 : 1);
     }
@@ -226,16 +234,12 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
         return records;
     }
 
-    /** @return those that were not withdrawn before */
-    private List<OwnerProof> stamp(List<OwnerProof> ending, Instant now) {
-        List<OwnerProof> held = proofs.findByIds(ending.stream().map(OwnerProof::getId).toList());
-        List<OwnerProof> firstTime = held.stream().filter(proof -> proof.getWithdrawnAt() == null).toList();
+    private void stamp(List<OwnerProof> held, Instant now) {
         for (OwnerProof proof : held) {
             proof.withdraw(now);
             proofs.save(proof);
             support.clearRequestSnapshot(proof);
         }
-        return firstTime;
     }
 
     /** Whatever else ran on the lead. A row is not settled: one whose survey was taken back waits for the next command. */
@@ -266,13 +270,8 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
                 actor.userId(), now));
     }
 
-    /**
-     * Once for each ending: the History of the lead when evidence of a result ended, and the account whose confirmation did. An
-     * account hears that staff recorded it, never that it withdrew by itself.
-     */
-    private void tell(String leadId, List<InventoryIntake> results, List<OwnerProof> firstTime, IntakeActor actor, Instant now) {
-        suspended(leadId, results.stream().filter(row -> firstTime.stream()
-                .anyMatch(proof -> proof.getIntakeId().equals(row.getId()))).toList(), actor, now);
+    /** Once for each ending. An account hears that staff recorded it, never that it withdrew by itself. */
+    private void notifyAccounts(List<OwnerProof> firstTime) {
         firstTime.stream().filter(proof -> !proof.isPaper()).map(OwnerProof::getUserId).distinct()
                 .forEach(userId -> users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWAL_RECORDED));
     }

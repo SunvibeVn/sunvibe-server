@@ -68,7 +68,7 @@ public class LandlordReadService implements LandlordReadUseCase {
         PaperEvidence evidence = shown.evidenceOrNull();
         String fullName = evidence.nameOnDocumentOrNull();
         String phone = evidence.typedPhoneOrNull();
-        if (ofRow != null && ofRow.accepted() && ofRow.inForce()) {
+        if (ofRow != null && paperOwners.showsRecord(ofRow)) {
             LandlordParty party = partyOf(ofRow);
             fullName = party.getFullName();
             phone = party.getPhone();

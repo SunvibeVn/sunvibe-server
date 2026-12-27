@@ -180,11 +180,6 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 						+ " and type like 'INVENTORY%' order by occurred_at, id", passed.leadId()));
 	}
 
-	private static String withoutTimes(String text) {
-		return text.replaceAll("\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z", "TIME")
-				.replaceAll("\"(propertyCode|unitCode|unitId)\":\"[^\"]+\"", "\"$1\":OWN");
-	}
-
 	@Test
 	void property_answer_eachLine() throws Exception {
 		String refused = waiting("Withdraw After Refusal");
@@ -343,6 +338,47 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(1, entries.size());
 		assertEquals(manager.userId(), entries.getFirst().get("actor_user_id"));
 		assertEquals(intakeId(lead), entries.getFirst().get("reference_id"));
+	}
+
+	/**
+	 * Staff record what an account that had confirmed the lead did already: the History gets it once, with their name. It is the
+	 * History that a stop of everything leaves which another lead's check has ended, so it tells nobody of the account.
+	 */
+	@Test
+	void withdrawal_afterAccountsStop_writesItsEntry() throws Exception {
+		List<List<Map<String, Object>>> histories = new ArrayList<>();
+		for (boolean byAccount : List.of(true, false)) {
+			String phone = recordPhone();
+			Passed passed = house(unique("Withdraw After An Account " + byAccount));
+			TestUser account = owner();
+			Issued issued = onAccountPath(() -> proved(passed, account));
+			recorded(passed.leadId(), NAME, phone);
+			accepted(manager, passed.leadId());
+			readyToComplete(passed);
+			completed(passed.leadId());
+			String lead = passed.leadId();
+			if (byAccount) {
+				assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+			} else {
+				Passed elsewhere = house(unique("Withdraw After An Account Elsewhere"));
+				completedOnPaper(elsewhere, NAME, phone);
+				everyHomeStopped(manager, elsewhere.leadId(), (String) intakeRow(elsewhere.leadId()).get("proof_id"));
+				returned(elsewhere.leadId(), NAME, phone);
+			}
+			assertPaperState("PROPERTY_PAUSED", lead);
+			assertEquals(List.of(), suspensionsInHistory(lead));
+
+			assertStopped(false, false, 1, homeWithdrawn(manager, lead));
+
+			assertPaperState("WITHDRAWN", lead);
+			assertEquals(List.of(manager.userId()), suspensionsInHistory(lead).stream().map(entry -> entry.get("actor_user_id")).toList());
+			homeWithdrawn(manager, lead);
+			assertEquals(1, suspensionsInHistory(lead).size());
+			assertEquals(0, notices(account, "OWNER_WITHDRAWAL_RECORDED"));
+			histories.add(jdbc.queryForList("select type, actor_user_id, reference_no from owner_lead_activities where lead_id = ?"
+					+ " order by occurred_at, id", lead));
+		}
+		assertEquals(histories.getFirst(), histories.getLast());
 	}
 
 	@Test

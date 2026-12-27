@@ -281,6 +281,37 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		assertEquals("2020-05-04", withdrawn.path("documentDate").asString());
 	}
 
+	/**
+	 * The answer that another lead's withdrawal of the home leaves on this lead, byte for byte: a missing name would tell the
+	 * assignee what the state does not.
+	 */
+	@Test
+	void landlord_resultStoppedByAccount_showsNameAndPhone() throws Exception {
+		Passed passed = house(unique("Read Stopped By An Account"));
+		String lead = passed.leadId();
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		String phone = recordPhone();
+		recorded(lead, NAME, phone);
+		accepted(manager, lead);
+		readyToComplete(passed);
+		String home = completed(lead).path("propertyId").asString();
+		Passed another = house(streetOf(home));
+		acceptedEvidence(another, NAME, phone);
+		readyToLink(another, home);
+		completed(another.leadId());
+		homeWithdrawn(sale, another.leadId());
+		assertState("PROPERTY_PAUSED", lead);
+		Result paused = landlord(sale, lead);
+		assertValues(paused.body(), NAME, phone, "TITLE_CERTIFICATE", "2020-05-04", "HS-2026-00012");
+		returned(another.leadId(), NAME, phone);
+		assertState("CHECKED", lead);
+
+		assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+
+		assertEquals(paused.rawBody(), landlord(sale, lead).rawBody());
+	}
+
 	/** Accepted on an earlier intake of the lead: the new intake proves nothing yet, so nothing stored is shown. */
 	@Test
 	void landlord_earlierIntakeAccepted_showsNothingStored() throws Exception {

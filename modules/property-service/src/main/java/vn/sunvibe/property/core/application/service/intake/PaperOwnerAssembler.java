@@ -86,21 +86,30 @@ class PaperOwnerAssembler {
 
     /** Where the latest evidence of the current row stands. */
     PaperOwnerState state(IntakeState state, OwnerProof latestOrNull) {
-        return state(latestOrNull, counts(latestOrNull) && stops.heldAsShown(state, latestOrNull));
+        boolean byAccountOnly = latestOrNull != null && stops.stoppedByAccountOnly(latestOrNull);
+        LandlordStandingFacts record = latestOrNull != null && showsRecord(latestOrNull, byAccountOnly) ? record(latestOrNull) : null;
+        boolean held = counts(latestOrNull) && stops.heldAsShown(state, latestOrNull);
+        boolean ended = latestOrNull != null && PaperOwnerStatePolicy.answerCanHaveEnded(latestOrNull, byAccountOnly)
+                && endedByAnswer(latestOrNull);
+        return PaperOwnerStatePolicy.of(new StateFacts(latestOrNull,
+                record != null && record.state() == LandlordPartyState.STOPPED, record != null && record.recheckDue(), held,
+                ended, byAccountOnly));
     }
 
     private static boolean counts(OwnerProof latestOrNull) {
         return latestOrNull != null && latestOrNull.accepted() && latestOrNull.inForce();
     }
 
-    /** The record is read only for accepted evidence in force: nothing about it shows before. */
-    private PaperOwnerState state(OwnerProof latestOrNull, boolean held) {
-        LandlordStandingFacts record = counts(latestOrNull) ? record(latestOrNull) : null;
-        boolean ended = latestOrNull != null && PaperOwnerStatePolicy.answerCanHaveEnded(latestOrNull)
-                && endedByAnswer(latestOrNull);
-        return PaperOwnerStatePolicy.of(new StateFacts(latestOrNull,
-                record != null && record.state() == LandlordPartyState.STOPPED, record != null && record.recheckDue(), held,
-                ended));
+    /**
+     * What is stored about the landlord shows for accepted evidence in force, and nothing of it before. A stop that only an
+     * account put on the evidence leaves it shown, or its absence would tell what the state does not (PL-48).
+     */
+    boolean showsRecord(OwnerProof evidence) {
+        return showsRecord(evidence, stops.stoppedByAccountOnly(evidence));
+    }
+
+    private static boolean showsRecord(OwnerProof evidence, boolean stoppedByAccountOnly) {
+        return counts(evidence) || stoppedByAccountOnly && evidence.getVoidedAt() == null;
     }
 
     /**

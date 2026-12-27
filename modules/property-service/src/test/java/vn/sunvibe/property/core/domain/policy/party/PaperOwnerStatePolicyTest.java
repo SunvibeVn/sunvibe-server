@@ -16,6 +16,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.DONE;
 import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.REFUSED;
 import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.REQUIRED;
@@ -89,5 +91,39 @@ class PaperOwnerStatePolicyTest {
         assertAfterAnAnswer(PaperOwnerState.NONE, proof(DONE, null, NOW, NOW));
         assertAfterAnAnswer(PaperOwnerState.CHECK_REQUIRED, proof(REQUIRED, null, null, null));
         assertAfterAnAnswer(PaperOwnerState.CHECKED, proof(DONE, null, null, null));
+    }
+
+    private static void assertStoppedByAccount(PaperOwnerState expected, OwnerProof proof, boolean stopped, boolean recheck,
+                                               boolean endedByAnswer) {
+        for (boolean held : List.of(true, false)) {
+            assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proof, stopped, recheck, held, endedByAnswer, true)));
+        }
+    }
+
+    /** Read as if nobody had withdrawn it, but never as checked: the assignee reads a paused home and nothing of the account. */
+    @Test
+    void stoppedByAccountOnly_readWithoutItsStamp() {
+        OwnerProof accepted = proof(DONE, NOW, null, null);
+        assertStoppedByAccount(PaperOwnerState.PROPERTY_PAUSED, accepted, false, false, false);
+        assertStoppedByAccount(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, false);
+        assertStoppedByAccount(PaperOwnerState.STOPPED, accepted, true, false, false);
+        assertStoppedByAccount(PaperOwnerState.STOPPED, accepted, true, true, false);
+
+        for (int facts = 0; facts < 4; facts++) {
+            boolean stopped = (facts & 1) != 0;
+            boolean recheck = (facts & 2) != 0;
+            assertStoppedByAccount(PaperOwnerState.CASE_ANSWERED, proof(DONE, NOW, NOW, null), stopped, recheck, true);
+            assertStoppedByAccount(PaperOwnerState.NONE, proof(DONE, NOW, NOW, null), stopped, recheck, false);
+            assertStoppedByAccount(PaperOwnerState.NONE, proof(DONE, NOW, NOW, NOW), stopped, recheck, true);
+        }
+    }
+
+    /** An answer that ended the evidence before still shows; what staff withdrew was not ended by one. */
+    @Test
+    void answerCanHaveEnded_stampOfAnAccountAlone() {
+        assertTrue(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, NOW, null), true));
+        assertFalse(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, NOW, null), false));
+        assertFalse(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, null, null), true));
+        assertFalse(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, NOW, NOW), true));
     }
 }

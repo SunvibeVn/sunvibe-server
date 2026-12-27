@@ -390,6 +390,35 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** An account that had confirmed the lead stops its result: neither its command nor what staff read after it names the landlord. */
+	@Test
+	void accountsStop_leavesNoValue() throws Exception {
+		String phone = phone();
+		Passed passed = house(unique("Privacy Account Stop"));
+		String lead = passed.leadId();
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		assertFoundIn("The landlord behind the account is " + NAME, NAME);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		readyToComplete(passed);
+		done(complete(sale, lead, versionOf(sale, lead), previewOk(lead).path("previewHash").asString()));
+
+		refused("a wrong password", 400, withdraw(account, issued.requestId(), "wrong-password"));
+		try (Hold held = new Hold("select id from landlord_parties where id = ? for no key update", partyOf(lead))) {
+			refused("a withdrawal while the record is held", 503, withdraw(account, issued.requestId(), passwordOf(account)));
+		}
+		Result withdrawn = withdraw(account, issued.requestId(), passwordOf(account));
+		assertEquals(204, withdrawn.status());
+		assertEquals("", withdrawn.rawBody());
+
+		done(block(sale, lead));
+		done(withdrawals(manager, lead));
+		SurveyApiTestSupport.ok(landlord(sale, lead));
+		done(withdrawLandlord(sale, lead, withdrawal(versionOf(sale, lead))));
+		assertNoValueLeft();
+	}
+
 	private Result restoration(String lead) throws Exception {
 		return restoration(lead, versionOf(sale, lead));
 	}
