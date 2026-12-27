@@ -19,4 +19,11 @@ public interface AgreementSwitches {
      * and lan profiles, where the end-to-end runs still take the online path until the paper UI replaces it.
      */
     boolean ownerOnlineAnswersEnabled();
+
+    /**
+     * brokerage-agreement BR-8, E-16 (E05-S9b spec S9b-D12): a version is locked or activated only when no mandatory fee
+     * holds an old English prefill name. On in every deployed environment, whatever its configuration: off only in the
+     * dev, test and lan profiles, for the end-to-end runs that still type English names.
+     */
+    boolean feeNameCheckEnabled();
 }

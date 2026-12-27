@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -449,6 +450,47 @@ class OwnerConfirmationApiPostgresTest extends IntakeApiTestBase {
 		confirmed(owner, issued);
 
 		assertEquals(1, proofs(passed.leadId()));
+	}
+
+	/** The notice goes to the address the account has when the command runs, not to the one the password check read. */
+	@Test
+	void confirm_addressReplacedAfterThePasswordCheck_noticeGoesToTheNewAddress() throws Exception {
+		Passed passed = draft();
+		TestUser owner = owner();
+		Issued issued = issued(passed.leadId(), address(owner));
+
+		assertEquals("new." + address(owner), destinationWhenReplacedMeanwhile(passed, owner, "OWNER_CONFIRMED",
+				() -> confirm(owner, issued.requestId(), issued.code(), passwordOf(owner), STATEMENT)));
+	}
+
+	@Test
+	void withdraw_addressReplacedAfterThePasswordCheck_noticeGoesToTheNewAddress() throws Exception {
+		Passed passed = draft();
+		TestUser owner = owner();
+		Issued issued = proved(passed, owner);
+
+		assertEquals("new." + address(owner), destinationWhenReplacedMeanwhile(passed, owner, "OWNER_WITHDRAWN",
+				() -> withdraw(owner, issued.requestId(), passwordOf(owner))));
+	}
+
+	/** The command passes the password check and waits for the lead; its owner's address changes before it goes on. */
+	private String destinationWhenReplacedMeanwhile(Passed passed, TestUser owner, String kind, Callable<Result> command)
+			throws Exception {
+		String replaced = "new." + address(owner);
+		try (Connection lead = dataSource.getConnection(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+			lead.setAutoCommit(false);
+			lead.createStatement().execute("select id from owner_leads where id = '" + passed.leadId() + "' for no key update");
+			Future<Result> answer = executor.submit(command);
+			try {
+				awaitAWaiter();
+				jdbc.update("update users set email = ?, email_key = ? where id = ?", replaced, replaced, owner.userId());
+			} finally {
+				lead.rollback();
+			}
+			assertEquals(204, answer.get(30, TimeUnit.SECONDS).status());
+		}
+		return jdbc.queryForObject("select destination from auth_email_notifications where user_id = ? and kind = ?",
+				String.class, owner.userId(), kind);
 	}
 
 	// ==================== insider (S-8) ====================

@@ -133,6 +133,15 @@ class BrokerageExceptionHandlerAgreementTest {
                 List.of(ValidationError.of("expectedDataVersion", "This value is out of date.")));
     }
 
+    /** E05-S9b spec S9b-D11, FN-8: one entry per refused fee name, in the order of the list; no name in the body. */
+    @Test
+    void feeNameNotAllowed_entryPerPosition() {
+        assertBody(handler.handleRefused(AgreementRefusedException.feeNameNotAllowed(List.of(0, 2))), HttpStatus.CONFLICT,
+                "AGREEMENT_FEE_NAME_NOT_ALLOWED", "A mandatory fee name is one of the old English prefill names.",
+                List.of(ValidationError.of("terms.mandatoryFees[0].name", "Write this fee name in Vietnamese."),
+                        ValidationError.of("terms.mandatoryFees[2].name", "Write this fee name in Vietnamese.")));
+    }
+
     private static void assertBody(ResponseEntity<ErrorResponse<ValidationError>> response, HttpStatus status,
                                    String code, String message, List<ValidationError> errors) {
         assertEquals(status, response.getStatusCode());

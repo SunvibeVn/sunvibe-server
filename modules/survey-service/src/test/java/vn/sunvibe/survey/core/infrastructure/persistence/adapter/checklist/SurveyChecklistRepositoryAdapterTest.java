@@ -1,7 +1,7 @@
 package vn.sunvibe.survey.core.infrastructure.persistence.adapter.checklist;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static vn.sunvibe.survey.core.testsupport.StoredColumns.expected;
+import static vn.sunvibe.shared.testsupport.StoredColumns.expected;
 
 import java.time.Instant;
 
@@ -12,7 +12,7 @@ import vn.sunvibe.survey.core.domain.model.checklist.ChecklistKind;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistStatus;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklist;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklistId;
-import vn.sunvibe.survey.core.testsupport.StoredColumns;
+import vn.sunvibe.shared.testsupport.StoredColumns;
 
 /**
  * A stored checklist keeps every value in its own field through the row and back (cleanup spec A-5, SV-169): each

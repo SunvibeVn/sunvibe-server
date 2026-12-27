@@ -28,6 +28,8 @@ class OutboxRunbookScriptPostgresTest extends OutboxPostgresTestBase {
 	private static final Path LIST = Path.of("..", "scripts", "ops", "outbox-dead-list.sql");
 	private static final Path REQUEUE_ROW = Path.of("..", "scripts", "ops", "outbox-requeue-dead-row.sql");
 	private static final Path REQUEUE_CONSUMER = Path.of("..", "scripts", "ops", "outbox-requeue-dead-consumer.sql");
+	private static final Path RETRYING = Path.of("..", "scripts", "ops", "outbox-retrying-list.sql");
+	private static final Path END_ROW = Path.of("..", "scripts", "ops", "listing-page-end-row.sql");
 
 	@Autowired
 	private PostgresTestDatabase database;
@@ -85,6 +87,58 @@ class OutboxRunbookScriptPostgresTest extends OutboxPostgresTestBase {
 		assertThat(result.getStdout()).contains(String.valueOf(dead), "CONSUMER_ERROR")
 				.doesNotContain("payload").doesNotContain("aggregate_id").doesNotContain(UNIT_ID)
 				.contains("(1 row)");
+	}
+
+	/** listing-detail E07-S4 spec E07S4-D16: what still retries, of every consumer; a row that waits for its time does not. */
+	@Test
+	void listRetrying_onlyFailedPendingRows_noPayload() throws Exception {
+		long failing = insertRow("listing-page", "PENDING", "CONSUMER_ERROR", 7);
+		long failingOther = insertRow("x", "PENDING", "DELIVERY_TIMEOUT", 2);
+		long waiting = insertRow("listing-page", "PENDING", null, 0);
+		long dead = insertRow("x", "DEAD", "CONSUMER_ERROR", 10);
+
+		ExecResult result = psql(RETRYING, null);
+
+		assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+		assertThat(result.getStdout()).contains(String.valueOf(failing), "listing-page", "CONSUMER_ERROR",
+				String.valueOf(failingOther), "DELIVERY_TIMEOUT", UnitAdvertisingChangedEvent.TYPE, "(2 rows)")
+				.doesNotContain(String.valueOf(waiting)).doesNotContain(String.valueOf(dead))
+				.doesNotContain("payload").doesNotContain("aggregate_id").doesNotContain(UNIT_ID);
+		assertThat(count()).as("read-only").isEqualTo(4);
+	}
+
+	@Test
+	void endListingPageRow_onlyThatRow() throws Exception {
+		long target = insertRow("listing-page", "PENDING", "CONSUMER_ERROR", 37);
+		long alsoFailing = insertRow("listing-page", "PENDING", "CONSUMER_ERROR", 3);
+
+		ExecResult result = psql(END_ROW, "row_id=" + target);
+
+		assertThat(result.getExitCode()).as(result.getStderr()).isZero();
+		assertThat(result.getStdout()).contains(String.valueOf(target), UnitAdvertisingChangedEvent.TYPE, "37",
+				"CONSUMER_ERROR").doesNotContain(UNIT_ID);
+		assertThat(jdbc.queryForList("SELECT id FROM outbox_events", Long.class)).containsExactly(alsoFailing);
+	}
+
+	/** Nothing but a page signal that failed and is still tried may go; what else is named stays, with an error. */
+	@Test
+	void endListingPageRow_otherConsumerDeadOrNeverFailed_errorAndNothingDeleted() throws Exception {
+		long otherConsumer = insertRow("listing-unit-advertising", "PENDING", "CONSUMER_ERROR", 3);
+		long dead = insertRow("listing-page", "DEAD", "NO_CONSUMER", 0);
+		long neverFailed = insertRow("listing-page", "PENDING", null, 0);
+
+		for (String variable : new String[] { "row_id=" + otherConsumer, "row_id=" + dead, "row_id=" + neverFailed,
+				"row_id=1", null }) {
+			ExecResult result = psql(END_ROW, variable);
+
+			assertThat(result.getExitCode()).as("psql's exit code for " + variable).isEqualTo(3);
+			assertThat(result.getStderr()).contains("refused:").contains("nothing was deleted");
+			assertThat(count()).as("rows after " + variable).isEqualTo(3);
+		}
+	}
+
+	private int count() {
+		return jdbc.queryForObject("SELECT count(*) FROM outbox_events", Integer.class);
 	}
 
 	private ExecResult psql(Path script, String variable) throws Exception {

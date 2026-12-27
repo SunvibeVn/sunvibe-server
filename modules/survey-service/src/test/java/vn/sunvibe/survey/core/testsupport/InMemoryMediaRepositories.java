@@ -223,6 +223,11 @@ public final class InMemoryMediaRepositories {
         }
 
         @Override
+        public List<SurveyMedia> findForChecklists(Collection<String> checklistIds) {
+            return checklistIds.stream().distinct().sorted().flatMap(id -> findForChecklist(id).stream()).toList();
+        }
+
+        @Override
         public Optional<SurveyMedia> findById(SurveyMediaId id) {
             journal.add("media:read:" + id.getValue());
             return stored(id);
@@ -375,6 +380,14 @@ public final class InMemoryMediaRepositories {
         public Optional<MediaSet> findForRead(String checklistId) {
             journal.add("set:read");
             return stored(checklistId);
+        }
+
+        @Override
+        public Map<String, MediaSet> findAllForRead(Collection<String> checklistIds) {
+            journal.add("set:read");
+            Map<String, MediaSet> found = new HashMap<>();
+            checklistIds.forEach(id -> stored(id).ifPresent(set -> found.put(id, set)));
+            return found;
         }
 
         @Override

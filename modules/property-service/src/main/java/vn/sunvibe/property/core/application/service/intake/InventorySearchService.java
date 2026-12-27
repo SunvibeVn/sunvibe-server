@@ -13,9 +13,11 @@ import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.UnitFacts;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -58,15 +60,17 @@ public class InventorySearchService implements InventorySearchUseCase {
         OwnerRef owner = state.proofOrNull().owner();
         if (code != null) {
             Optional<PropertyFacts> found = inventory.ownedByCode(owner, code);
-            return new SearchPage(found.stream().map(this::item).toList(), 0, PAGE_SIZE, found.isPresent() ? 1 : 0);
+            return new SearchPage(items(found.stream().toList()), 0, PAGE_SIZE, found.isPresent() ? 1 : 0);
         }
-        List<Item> items = inventory.ownedPage(owner, ward, q, page * PAGE_SIZE, PAGE_SIZE).stream().map(this::item).toList();
+        List<Item> items = items(inventory.ownedPage(owner, ward, q, page * PAGE_SIZE, PAGE_SIZE));
         return new SearchPage(items, page, PAGE_SIZE, inventory.ownedCount(owner, ward, q));
     }
 
-    private Item item(PropertyFacts property) {
-        return new Item(property.id(), property.code(), property.assetTypeOrNull(), property.wardName(),
-                inventory.unitsOf(property.id()).stream()
-                        .map(unit -> new SearchUnit(unit.id(), unit.code(), unit.locationLabelOrNull())).toList());
+    /** The homes in this order, each with its units. */
+    private List<Item> items(List<PropertyFacts> homes) {
+        Map<String, List<UnitFacts>> units = inventory.unitsOfEach(homes.stream().map(PropertyFacts::id).toList());
+        return homes.stream().map(home -> new Item(home.id(), home.code(), home.assetTypeOrNull(), home.wardName(),
+                units.getOrDefault(home.id(), List.of()).stream()
+                        .map(unit -> new SearchUnit(unit.id(), unit.code(), unit.locationLabelOrNull())).toList())).toList();
     }
 }

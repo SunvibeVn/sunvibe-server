@@ -3,6 +3,7 @@ package vn.sunvibe.survey.core.infrastructure.persistence.entity.appointment;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.Immutable;
+import vn.sunvibe.survey.core.infrastructure.persistence.entity.common.InsertOnlyEntity;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -25,7 +26,7 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class SurveyAppointmentRevisionEntity {
+public class SurveyAppointmentRevisionEntity extends InsertOnlyEntity {
 
     @Id
     @Column(name = "id")
