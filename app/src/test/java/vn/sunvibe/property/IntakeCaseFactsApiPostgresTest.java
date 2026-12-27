@@ -10,9 +10,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import org.hibernate.Session;
 import org.junit.jupiter.api.Test;
@@ -453,27 +451,29 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		assertTrue(cases > ofRecords.size() + ofAccounts.size(), "the leads have cases to compare");
 	}
 
-	/** The rows that the transaction holds, whichever module loaded them. */
-	private Set<String> held() {
-		return entityManager.unwrap(Session.class).getStatistics().getEntityKeys().stream().map(String::valueOf)
-				.collect(Collectors.toSet());
+	/** Whether the transaction holds a row of this lead, whichever module loaded it. */
+	private boolean holds(String leadId) {
+		return entityManager.unwrap(Session.class).getStatistics().getEntityKeys().stream()
+				.anyMatch(row -> String.valueOf(row).contains(leadId));
 	}
 
-	/** A block and a check context are read in a transaction that writes the access log, so nothing it holds may be let go. */
+	/**
+	 * A block and a check context are read in a transaction that writes the access log, so nothing it holds may be let go. Asked
+	 * of a lead that no case names: the read loads its own leads again, so they would be there after a clear as well.
+	 */
 	@Test
 	void readToShow_whatTheTransactionLoaded_staysLoaded() throws Exception {
 		arrangeRecords();
-		String leadId = ofRecords.get("MANY").leadId();
+		String unrelated = ofRecords.get("NO_CASE").leadId();
 
-		Set<String> letGo = inTransaction(lead -> {
-			Set<String> before = held();
-			assertTrue(before.stream().anyMatch(row -> row.contains(leadId)), "the lead is loaded: " + before);
+		boolean stillLoaded = inTransaction(lead -> {
+			leads.systemFacts(List.of(unrelated));
+			assertTrue(holds(unrelated), "the unrelated lead is loaded");
 			assertTrue(evaluator.readToShow(lead, Instant.now()).cases().size() > 1);
-			before.removeAll(held());
-			return before;
-		}, leadId);
+			return holds(unrelated);
+		}, ofRecords.get("MANY").leadId());
 
-		assertEquals(Set.of(), letGo);
+		assertTrue(stillLoaded);
 	}
 
 	// ==================== the statements ====================
