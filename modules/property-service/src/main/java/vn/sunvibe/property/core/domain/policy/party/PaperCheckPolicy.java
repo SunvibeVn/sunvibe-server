@@ -21,7 +21,7 @@ import java.util.Set;
 public final class PaperCheckPolicy {
 
     /** The version of the questions a checker asks; it is stored with the check. */
-    public static final String QUESTION_VERSION = "landlord-check-2026-12";
+    public static final String QUESTION_VERSION = "landlord-check-2027-01";
 
     private PaperCheckPolicy() {
     }

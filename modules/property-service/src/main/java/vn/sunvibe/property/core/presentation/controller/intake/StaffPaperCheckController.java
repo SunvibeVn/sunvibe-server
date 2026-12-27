@@ -80,7 +80,8 @@ public class StaffPaperCheckController {
                     + " intake is off",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED,"
-                    + " LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING or CONCURRENT_MODIFICATION",
+                    + " LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING, CONCURRENT_MODIFICATION, or LANDLORD_AGREEMENT_OPEN: the"
+                    + " landlord no longer wants the stopped home let while a unit of it has an unfinished agreement",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",

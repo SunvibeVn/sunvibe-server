@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.Callable;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +26,7 @@ import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.brokerage.AgreementFixture;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -75,11 +77,11 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 				"recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "boundByAnswer", "documentType", "documentDate",
 				"fileReference", "recordedAt", "typedName", "typedPhone", "storedName", "storedPhone", "nameDiffers", "phoneDiffers",
 				"pendingName", "pendingPhone", "nameAfterCheck", "sameAsLeadPhone", "leadPhoneUsable", "leadPhoneReason", "signals",
-				"refusals"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(context)));
+				"refusals", "returnAfterWithdrawal"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(context)));
 		assertEquals(proofInForce(lead), context.path("proofId").asString());
 		assertEquals(versionOf(sale, lead), context.path("version").asLong());
 		assertEquals(((Number) party(record).get("version")).longValue(), context.path("landlordVersion").asLong());
-		assertEquals("landlord-check-2026-12", context.path("questionVersion").asString());
+		assertEquals("landlord-check-2027-01", context.path("questionVersion").asString());
 		for (String no : List.of("accepted", "recheckDue", "stopped", "countingRefusalUsed", "storedPhoneNotAccepted", "boundByAnswer",
 				"phoneDiffers", "sameAsLeadPhone")) {
 			assertFalse(context.path(no).asBoolean(true), no);
@@ -1396,5 +1398,218 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 
 		assertMayNotCheck(creator, lead);
 		assertMayCheck(manager, lead);
+	}
+
+	// ==================== after a withdrawal: is the home still to be let ====================
+
+	/** A home of this landlord whose lead withdrew it; new evidence waits on that lead when asked for. */
+	private record Stopped(String leadId, String home) {
+	}
+
+	private Stopped stoppedHome(String text, String phone, boolean recordedAgain) throws Exception {
+		Passed passed = house(unique(text));
+		String home = completedOnPaper(passed, NAME, phone).path("propertyId").asString();
+		homeWithdrawn(sale, passed.leadId());
+		if (recordedAgain) {
+			recorded(passed.leadId(), NAME, phone);
+		}
+		return new Stopped(passed.leadId(), home);
+	}
+
+	/** A meeting just now, with this answer about a stopped home; null leaves a field out. */
+	private Map<String, Object> metNow(String leadId, String codeOrNull, Boolean stillWantedOrNull) throws Exception {
+		Map<String, Object> body = metAt(leadId, Instant.now());
+		body.remove("stillWantsAdvertising");
+		if (codeOrNull != null) {
+			body.put("stoppedPropertyCode", codeOrNull);
+		}
+		if (stillWantedOrNull != null) {
+			body.put("stillWantsAdvertising", stillWantedOrNull);
+		}
+		return body;
+	}
+
+	private void assertIncomplete(String leadId, String codeOrNull, Boolean stillWantedOrNull, String... fields) throws Exception {
+		assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", leadId, metNow(leadId, codeOrNull, stillWantedOrNull), fields);
+	}
+
+	/** An agreement on the unit of this home, for as long as the body runs. */
+	private void whileAgreementOpen(String home, Callable<?> body) throws Exception {
+		String agreement = AgreementFixture.insert(jdbc, ids, unitOf(home), AgreementFixture.FIXTURE_INTAKE, "ACTIVE", "ACTIVATED");
+		try {
+			body.call();
+		} finally {
+			AgreementFixture.delete(jdbc, List.of(agreement));
+		}
+	}
+
+	@Test
+	void accept_returnQuestion_eachRow() throws Exception {
+		String phone = recordPhone();
+		Stopped own = stoppedHome("Return Own", phone, true);
+		String ownCode = codeOf(own.home());
+		assertIncomplete(own.leadId(), null, null, "stillWantsAdvertising");
+		assertIncomplete(own.leadId(), ownCode, true, "stoppedPropertyCode");
+		assertIncomplete(own.leadId(), ownCode, null, "stoppedPropertyCode", "stillWantsAdvertising");
+
+		String fresh = selectedHouse("Return Without Result").leadId();
+		recorded(fresh, NAME, phone);
+		Stopped anothers = stoppedHome("Return Of Another", recordPhone(), false);
+		assertIncomplete(fresh, ownCode, null, "stillWantsAdvertising");
+		for (String code : List.of(codeOf(anothers.home()), "SV-HOU-999999")) {
+			Result unknown = assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", fresh, metNow(fresh, code, true), "stoppedPropertyCode");
+			assertFalse(unknown.rawBody().contains(code), "neither answer says whether the home exists");
+		}
+		assertIncomplete(fresh, null, true, "stillWantsAdvertising");
+		assertIncomplete(fresh, null, false, "stillWantsAdvertising");
+		assertNotAccepted(400, "VALIDATION_FAILED", fresh, metNow(fresh, "SV-HOU-1'", true), "stoppedPropertyCode");
+		// Paper for a home of which the landlord never spoke: nothing is asked, whatever else is stopped
+		SurveyApiTestSupport.ok(accept(manager, fresh, metNow(fresh, null, null)));
+
+		String links = selectedHouse("Return To Link").leadId();
+		recorded(links, NAME, phone);
+		SurveyApiTestSupport.ok(accept(manager, links, metNow(links, ownCode, true)));
+		SurveyApiTestSupport.ok(accept(manager, own.leadId(), metNow(own.leadId(), null, true)));
+	}
+
+	/** The home is of no lead that waits, so what other leads built on it would go on against the landlord's word. */
+	@Test
+	void accept_noAdvertising_openAgreement_409() throws Exception {
+		String phone = recordPhone();
+		Stopped own = stoppedHome("Return Agreement", phone, true);
+		String fresh = selectedHouse("Return Agreement Fresh").leadId();
+		recorded(fresh, NAME, phone);
+		whileAgreementOpen(own.home(), () -> {
+			assertNotAccepted(409, "LANDLORD_AGREEMENT_OPEN", own.leadId(), metNow(own.leadId(), null, false));
+			assertNotAccepted(409, "LANDLORD_AGREEMENT_OPEN", fresh, metNow(fresh, codeOf(own.home()), false));
+			// Asked last: a call that is too early is named first
+			assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", own.leadId(), with(metNow(own.leadId(), null, false), "contactedAt",
+					Instant.now().minusSeconds(3600).toString()), "contactedAt");
+			assertEquals("CHECKED", ok(accept(manager, own.leadId(), metNow(own.leadId(), null, true))));
+			return null;
+		});
+	}
+
+	private static String ok(Result answer) {
+		SurveyApiTestSupport.ok(answer);
+		return answer.body().path("paperOwner").path("state").asString();
+	}
+
+	/** Nobody could say whether an agreement runs: that reads as yes, and it is asked only about a "no". */
+	@Test
+	void accept_noAdvertising_agreementUnknown_409() throws Exception {
+		Stopped own = stoppedHome("Return Unknown Agreement", recordPhone(), true);
+		ports.agreement(LandlordTestPorts.Mode.LEAVES_OUT);
+
+		assertNotAccepted(409, "LANDLORD_AGREEMENT_OPEN", own.leadId(), metNow(own.leadId(), null, false));
+		SurveyApiTestSupport.ok(accept(manager, own.leadId(), metNow(own.leadId(), null, true)));
+	}
+
+	@Test
+	void accept_noAdvertising_otherHome_ok() throws Exception {
+		String phone = recordPhone();
+		Stopped own = stoppedHome("Return No", phone, true);
+		Stopped other = stoppedHome("Return Other Agreement", phone, false);
+
+		whileAgreementOpen(other.home(), () -> ok(accept(manager, own.leadId(), metNow(own.leadId(), null, false))));
+
+		assertPaperState("CHECKED", own.leadId());
+	}
+
+	@Test
+	void accept_noAdvertising_noAgreement_ok() throws Exception {
+		Stopped own = stoppedHome("Return No Agreement", recordPhone(), true);
+
+		assertEquals("CHECKED", ok(accept(manager, own.leadId(), metNow(own.leadId(), null, false))));
+	}
+
+	/** The home goes on for the others by the later check of the second lead; the first one's own word is still to be heard. */
+	@Test
+	void accept_ownHome_askedAfterAnothersCheck() throws Exception {
+		TwoLeads home = twoLeadsOneHome("Return Behind Another", anHourAgo().minusSeconds(3600));
+		String first = home.first().leadId();
+		String second = home.second().leadId();
+		homeWithdrawn(sale, first);
+		recorded(second, NAME, home.phone());
+		assertIncomplete(second, null, null, "stillWantsAdvertising");
+		SurveyApiTestSupport.ok(accept(manager, second, metNow(second, null, true)));
+
+		recorded(first, NAME, home.phone());
+
+		assertIncomplete(first, null, null, "stillWantsAdvertising");
+		SurveyApiTestSupport.ok(accept(manager, first, metNow(first, null, true)));
+	}
+
+	/** The lead has no home yet, so the script asks and no field answers (paper-owner PL-31). */
+	@Test
+	void accept_accountsWithdrawalOnly_noField() throws Exception {
+		Passed passed = house(unique("Return Account Only"));
+		withdrawnByAccount(passed);
+		recorded(passed.leadId(), NAME, recordPhone());
+
+		assertIncomplete(passed.leadId(), null, true, "stillWantsAdvertising");
+		SurveyApiTestSupport.ok(accept(manager, passed.leadId(), metNow(passed.leadId(), null, null)));
+	}
+
+	/** What is kept of a check is fixed, and this answer is not in it: a "yes" and a "no" leave the same rows. */
+	@Test
+	void accept_returnAnswer_storedNowhere() throws Exception {
+		List<List<Object>> stored = new ArrayList<>();
+		for (boolean stillWanted : List.of(true, false)) {
+			Stopped own = stoppedHome("Return Stored " + stillWanted, recordPhone(), true);
+			String proof = proofInForce(own.leadId());
+			String party = partyOf(own.leadId());
+			int events = count("select count(*) from inventory_intake_events e join inventory_intakes i on i.id = e.intake_id"
+					+ " where i.lead_id = ?", own.leadId());
+			SurveyApiTestSupport.ok(accept(manager, own.leadId(), metNow(own.leadId(), null, stillWanted)));
+
+			Map<String, Object> row = new TreeMap<>(proofRow(proof));
+			row.keySet().removeIf(column -> column.endsWith("_id") || column.endsWith("_at") || column.equals("id")
+					|| column.equals("scope_hash") || column.equals("file_reference"));
+			Map<String, Object> history = new TreeMap<>(jdbc.queryForMap("select * from landlord_party_history where party_id = ?"
+					+ " order by occurred_at desc, id desc limit 1", party));
+			history.keySet().removeIf(column -> column.endsWith("_id") || column.endsWith("_at") || column.equals("id"));
+			stored.add(List.of(row, history, count("select count(*) from inventory_intake_events e join inventory_intakes i"
+					+ " on i.id = e.intake_id where i.lead_id = ?", own.leadId()) - events));
+		}
+		assertEquals(stored.getFirst(), stored.getLast());
+	}
+
+	/** Whoever asked the questions of an earlier script did not ask about the home. */
+	@Test
+	void accept_oldQuestionVersion_400() throws Exception {
+		String lead = waiting("Return Old Questions").leadId();
+
+		assertNotAccepted(400, "VALIDATION_FAILED", lead, with(accepting(manager, lead), "questionVersion", "landlord-check-2026-12"),
+				"questionVersion");
+	}
+
+	/** The homes that a check may be about, for a lead that has none of its own; and the own one of a lead that has. */
+	@Test
+	void context_returnAfterWithdrawal_codes() throws Exception {
+		String phone = recordPhone();
+		String fresh = selectedHouse("Return Context").leadId();
+		recorded(fresh, NAME, phone);
+		assertReturn(false, List.of(), fresh);
+
+		Stopped first = stoppedHome("Return Context First", phone, true);
+		Stopped second = stoppedHome("Return Context Second", phone, false);
+		Passed standing = house(unique("Return Context Standing"));
+		completedOnPaper(standing, NAME, phone);
+		stoppedHome("Return Context Stranger", recordPhone(), false);
+
+		assertReturn(false, List.of(codeOf(first.home()), codeOf(second.home())), fresh);
+		assertReturn(true, List.of(), first.leadId());
+
+		SurveyApiTestSupport.ok(accept(manager, first.leadId(), metNow(first.leadId(), null, true)));
+		assertReturn(false, List.of(codeOf(second.home())), fresh);
+	}
+
+	private void assertReturn(boolean ownHome, List<String> codes, String leadId) throws Exception {
+		JsonNode asked = checkContextOk(manager, leadId).path("returnAfterWithdrawal");
+		assertEquals(ownHome, asked.path("ownHome").asBoolean(!ownHome), asked.toString());
+		List<String> shown = new ArrayList<>();
+		asked.path("stoppedPropertyCodes").forEach(code -> shown.add(code.asString()));
+		assertEquals(codes, shown);
 	}
 }

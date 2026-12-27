@@ -74,6 +74,12 @@ public interface InventoryReadRepository {
     long ownedCount(OwnerRef owner, String wardCodeOrNull, String qOrNull);
 
     /**
+     * The homes of this landlord record, by code, on which some result names a proof that was withdrawn or that was made before
+     * the record's last stop (property-create paper-owner spec 4.4). A later check may have brought such a home back.
+     */
+    List<PropertyFacts> homesWithEndedProof(String partyId, int stops, int limit);
+
+    /**
      * Whether this owner holds the property today (property-create intake spec 4.7; SV-034): a user by an OWNER ownership row
      * valid today; a landlord record when the property names no user and its OWNER rows valid today are one, of this record
      * (property-create paper-owner spec 4.3).

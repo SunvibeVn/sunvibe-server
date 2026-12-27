@@ -29,7 +29,13 @@ public record PaperCheckRequest(
         @NotNull LeadSender leadSentBy,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The name is the one on the paper; must be true")
         @NotNull Boolean nameMatchesPaper,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "landlord-check-2026-12",
+        @Schema(nullable = true, description = "Only on a lead without a result, when the paper is for one of the stopped homes that"
+                + " the context lists")
+        @Pattern(regexp = PROPERTY_CODE) @Size(max = MAX_PROPERTY_CODE) String stoppedPropertyCode,
+        @Schema(nullable = true, description = "Whether the landlord still wants the stopped home let; exactly when such a home is"
+                + " meant: the lead's own one, or the one of stoppedPropertyCode. It is not stored")
+        Boolean stillWantsAdvertising,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "landlord-check-2027-01",
                 description = "The version of the questions that were asked, as the context gives it")
         @NotNull @Size(max = MAX_VERSION) String questionVersion,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "What was heard, at most 2000 characters and without an"
@@ -45,6 +51,8 @@ public record PaperCheckRequest(
     /** As many as there are kinds of number. */
     static final int MAX_NUMBERS = 3;
     private static final int MAX_VERSION = 40;
+    private static final String PROPERTY_CODE = "[A-Z]{2}-[A-Z]{3}-[0-9]{3,}";
+    private static final int MAX_PROPERTY_CODE = 50;
 
     /** The evidence and the versions only: the rest is about the landlord. */
     @Override

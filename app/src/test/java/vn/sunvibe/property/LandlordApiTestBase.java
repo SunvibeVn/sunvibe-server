@@ -43,7 +43,7 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 abstract class LandlordApiTestBase extends IntakeApiTestBase {
 
 	/** The version of the questions a checker asks. */
-	static final String QUESTIONS = "landlord-check-2026-12";
+	static final String QUESTIONS = "landlord-check-2027-01";
 	/** The access log rows of a check. */
 	static final String READ = "PAPER_CHECK_READ";
 	static final String DENIED = "PAPER_CHECK_DENIED";
@@ -196,9 +196,14 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return body;
 	}
 
-	/** The same about the evidence that a checker has just read. */
+	/** The same about the evidence that a checker has just read; asked about the lead's stopped home, the landlord wants it let. */
 	static Map<String, Object> meeting(JsonNode context) {
-		return meeting(context.path("proofId").asString(), context.path("landlordVersion").asLong(), context.path("version").asLong());
+		Map<String, Object> body = meeting(context.path("proofId").asString(), context.path("landlordVersion").asLong(),
+				context.path("version").asLong());
+		if (context.path("returnAfterWithdrawal").path("ownHome").asBoolean(false)) {
+			body.put("stillWantsAdvertising", true);
+		}
+		return body;
 	}
 
 	/** A call instead of the meeting. */
@@ -353,6 +358,10 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		Result answer = accept(caller, leadId, with(meeting(checkContextOk(caller, leadId)), "contactedAt", Instant.now().toString()));
 		SurveyApiTestSupport.ok(answer);
 		return answer.body();
+	}
+
+	String codeOf(String propertyId) {
+		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
 	}
 
 	/** New evidence of this landlord on the result of the lead, checked now, and the result restored with it. */

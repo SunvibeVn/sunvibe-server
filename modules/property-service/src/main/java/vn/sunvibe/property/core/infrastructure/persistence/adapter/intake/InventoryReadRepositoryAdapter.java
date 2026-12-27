@@ -117,6 +117,18 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
         return jdbc.queryForObject("select count(*) from properties p" + filter, Long.class, arguments.toArray());
     }
 
+    @Override
+    public List<PropertyFacts> homesWithEndedProof(String partyId, int stops, int limit) {
+        List<Object> arguments = new ArrayList<>();
+        String owned = ownedBy(OwnerRef.party(partyId), arguments);
+        arguments.add(stops);
+        arguments.add(limit);
+        return jdbc.query(PROPERTY_COLUMNS + owned + " and exists (select 1 from inventory_intakes i"
+                + " join inventory_owner_proofs f on f.id = i.proof_id where i.result_property_id = p.id and i.status = 'COMPLETED'"
+                + " and (f.withdrawn_at is not null or f.party_stops <> ?)) order by p.property_code limit ?", PROPERTY,
+                arguments.toArray());
+    }
+
     /** The join and the start of the condition that leave the homes of this owner; its values go to the arguments. */
     private static String ownedBy(OwnerRef owner, List<Object> arguments) {
         arguments.add(owner.id());

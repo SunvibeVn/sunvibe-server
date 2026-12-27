@@ -42,6 +42,7 @@ public record PaperCheckContext(
         boolean leadPhoneUsable,
         @Schema(nullable = true, description = "Only when the lead's phone never counts",
                 allowableValues = {"NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED"}) String leadPhoneReason,
+        @Schema(description = "The stopped homes that an acceptance has to speak of") Return returnAfterWithdrawal,
         Signals signals, List<Refusal> refusals) {
 
     /**
@@ -61,6 +62,15 @@ public record PaperCheckContext(
     public record Signals(long recordProofs, long recordRefusals, long recorderProofs, long recorderRefusals,
                           long otherOpenLeadsOfPhone, long otherOwnersOnPhone, long evidencesOnLead, long numbersOnLead,
                           long staffPhonesRefusedOnLead, long discardedRecordsWithPhone, long otherIntakesWithFileReference) {
+    }
+
+    /** What a landlord who comes back is asked about; without a stopped home it is nothing. */
+    @Schema(name = "PaperCheckReturn")
+    public record Return(
+            @Schema(description = "True: the home of this lead's result is stopped, and an acceptance needs stillWantsAdvertising")
+            boolean ownHome,
+            @Schema(description = "On a lead without a result: the landlord's stopped homes, by code; an acceptance names the one"
+                    + " that the paper is for, with stillWantsAdvertising, or none") List<String> stoppedPropertyCodes) {
     }
 
     /** An earlier refusal on this lead. */

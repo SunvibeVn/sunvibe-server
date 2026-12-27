@@ -8,6 +8,7 @@ import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
+import vn.sunvibe.property.core.application.service.intake.LandlordReturnChecks.StoppedHomes;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
@@ -21,6 +22,8 @@ import vn.sunvibe.property.core.domain.model.party.ContactCheck;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
+import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy;
+import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy.Statement;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.CheckInput;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
@@ -31,6 +34,7 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -63,6 +67,7 @@ public class PaperCheckService implements PaperCheckUseCase {
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks recordChecks;
     private final LandlordStopChecks stops;
+    private final LandlordReturnChecks returns;
     private final LandlordRecordSteps recordSteps;
     private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
@@ -144,15 +149,25 @@ public class PaperCheckService implements PaperCheckUseCase {
                 && !caseAnswers.binds(state, proof)) {
             throw refused(IntakeError.LANDLORD_PHONE_DIFFERS);
         }
+        StoppedHomes stopped = returns.of(state, party);
+        String homeOrNull = stopped.meantOrNull(command.stoppedPropertyCodeOrNull());
+        List<String> aboutHome = LandlordReturnPolicy.violations(new Statement(stopped.ownHome(),
+                command.stoppedPropertyCodeOrNull() != null, homeOrNull != null, command.stillWantsAdvertisingOrNull()));
         requireEnough(input, recordChecks.leadPhone(leadId, party), now,
-                stops.earliestAfter(state, party.getId().getValue()).orElse(null));
+                stops.earliestAfter(state, party.getId().getValue()).orElse(null), aboutHome);
+        // Last, because it asks another module: what other leads built on the home would go on against the landlord's word
+        if (Boolean.FALSE.equals(command.stillWantsAdvertisingOrNull()) && returns.agreementOpen(homeOrNull)) {
+            throw refused(IntakeError.LANDLORD_AGREEMENT_OPEN);
+        }
         store(state, held, input, basis, actor, now);
         return Outcome.done(assembler.block(evaluator.read(state.lead(), now), actor, now));
     }
 
     /** A lead's phone that nobody could say anything about refuses every check, and no field of the body is wrong then. */
-    private static void requireEnough(CheckInput input, LeadPhone leadPhone, Instant now, Instant earliestAfterOrNull) {
-        List<String> missing = PaperCheckPolicy.violations(input, leadPhone, now, earliestAfterOrNull);
+    private static void requireEnough(CheckInput input, LeadPhone leadPhone, Instant now, Instant earliestAfterOrNull,
+                                      List<String> aboutHome) {
+        List<String> missing = new ArrayList<>(PaperCheckPolicy.violations(input, leadPhone, now, earliestAfterOrNull));
+        missing.addAll(aboutHome);
         if (!leadPhone.answered() || !missing.isEmpty()) {
             throw new IntakeRefusedException(IntakeError.PAPER_CHECK_INCOMPLETE, leadPhone.answered() ? missing : List.of());
         }

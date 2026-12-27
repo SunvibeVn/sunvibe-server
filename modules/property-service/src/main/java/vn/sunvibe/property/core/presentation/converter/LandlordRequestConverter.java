@@ -26,8 +26,8 @@ public class LandlordRequestConverter {
 
     public PaperCheckCommand toCommand(PaperCheckRequest request) {
         return new PaperCheckCommand(request.proofId(), request.landlordVersion(), request.method(), request.contactedAt(),
-                request.numbersUsed(), request.leadSentBy(), request.nameMatchesPaper(), request.questionVersion(), request.basis(),
-                request.expectedVersion());
+                request.numbersUsed(), request.leadSentBy(), request.nameMatchesPaper(), request.stoppedPropertyCode(),
+                request.stillWantsAdvertising(), request.questionVersion(), request.basis(), request.expectedVersion());
     }
 
     public PaperRefusalCommand toCommand(PaperCheckRefusalRequest request) {

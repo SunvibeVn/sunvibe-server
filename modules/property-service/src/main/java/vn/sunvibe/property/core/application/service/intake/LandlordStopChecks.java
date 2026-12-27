@@ -15,6 +15,7 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerWithdrawalDomainRepository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -125,10 +126,14 @@ class LandlordStopChecks {
      */
     static Optional<Instant> latestStop(List<InventoryIntake> completedOnHome, List<OwnerProof> named) {
         Map<String, OwnerProof> byId = named.stream().collect(Collectors.toMap(OwnerProof::getId, Function.identity()));
-        return completedOnHome.stream()
-                .collect(Collectors.toMap(InventoryIntake::getLeadId, Function.identity(), BinaryOperator.maxBy(LATEST)))
-                .values().stream().map(InventoryIntake::getProofId).filter(Objects::nonNull).map(byId::get)
+        return latestOfEachLead(completedOnHome).stream().map(InventoryIntake::getProofId).filter(Objects::nonNull).map(byId::get)
                 .filter(Objects::nonNull).map(OwnerProof::stoppedAtOrNull).filter(Objects::nonNull)
                 .max(Comparator.naturalOrder());
+    }
+
+    /** The latest result of each lead among these rows of one home. */
+    static Collection<InventoryIntake> latestOfEachLead(List<InventoryIntake> completedOnHome) {
+        return completedOnHome.stream()
+                .collect(Collectors.toMap(InventoryIntake::getLeadId, Function.identity(), BinaryOperator.maxBy(LATEST))).values();
     }
 }

@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
+import vn.sunvibe.property.core.application.service.intake.LandlordReturnChecks.StoppedHomes;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
@@ -48,6 +49,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
     private final OwnerPathChecks ownerPaths;
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks records;
+    private final LandlordReturnChecks returns;
     private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
     private final CheckSignalAssembler signals;
@@ -103,6 +105,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         LeadPhone leadPhone = records.leadPhone(leadId, party);
         String typedName = evidence.nameOnDocumentOrNull();
         String typedPhone = evidence.typedPhoneOrNull();
+        StoppedHomes stopped = returns.of(state, party);
         return new PaperCheckContext(proof.getId(), row.getVersion(), party.getVersion(), PaperCheckPolicy.QUESTION_VERSION,
                 proof.accepted(), state.currentOrNull() != null && row.getId().equals(state.currentOrNull().getId()),
                 state.gateReasons().isEmpty(), party.getRecheckSince() != null, !proof.sameCounter(party.getStops()),
@@ -115,6 +118,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 typedName == null || records.used(party) ? party.getFullName() : typedName, leadPhone.sameAsRecord(),
                 PaperCheckPolicy.unusable(leadPhone).isEmpty(),
                 PaperCheckPolicy.unusable(leadPhone).map(LeadPhoneReason::name).orElse(null),
+                new PaperCheckContext.Return(stopped.ownHome(), stopped.codes()),
                 signals.ofPaper(state.lead(), proof, party, ofLead, actor, now), refusals(ofLead));
     }
 
