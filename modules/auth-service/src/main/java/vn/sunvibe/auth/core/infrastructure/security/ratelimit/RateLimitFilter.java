@@ -286,7 +286,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
      * Duplicate slashes are merged first, so {@code /api//auth/login} is counted too
      * (the firewall refuses it anyway; counting more is the safe side).
      * <p>
-     * A HEAD is counted by the rule of the GET, in the same bucket: Spring MVC answers it with the handler of the GET.
+     * A HEAD is counted by the rule of the GET, in the same bucket: unless something refuses it first, Spring MVC answers
+     * it with the handler of the GET.
      * Every other method needs a rule of its own, so OPTIONS stays free.
      */
     private Optional<RateLimitProperties.Rule> matchingRule(HttpServletRequest request) {

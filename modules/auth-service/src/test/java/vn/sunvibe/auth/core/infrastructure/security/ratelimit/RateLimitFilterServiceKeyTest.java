@@ -89,6 +89,19 @@ class RateLimitFilterServiceKeyTest {
     }
 
     @Test
+    void doFilter_headWithValidKey_spendsTheBudgetsOfTheGet() throws Exception {
+        RateLimitFilter filter = filter(4);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, send(filter, "HEAD", LIST_PATH, CURRENT, VISITOR, null), "try " + i);
+        }
+
+        assertEquals(429, get(filter, LIST_PATH, CURRENT, VISITOR), "the visitor's 3 spent");
+        assertEquals(200, get(filter, LIST_PATH, CURRENT, OTHER_VISITOR), "the key's fourth");
+        assertEquals(429, send(filter, "HEAD", LIST_PATH, CURRENT, null, null), "the key's 4 spent");
+        assertEquals(200, send(filter, "HEAD", LIST_PATH, null, null, null), "the address budget untouched");
+    }
+
+    @Test
     void doFilter_validKeyNoVisitorIp_spendsOnlyTheKeyBudget() throws Exception {
         RateLimitFilter filter = filter(2);
 
@@ -294,7 +307,12 @@ class RateLimitFilterServiceKeyTest {
 
     private static int send(RateLimitFilter filter, String path, String keyOrNull, String ipOrNull,
                             String forwardedForOrNull) throws Exception {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+        return send(filter, "GET", path, keyOrNull, ipOrNull, forwardedForOrNull);
+    }
+
+    private static int send(RateLimitFilter filter, String method, String path, String keyOrNull, String ipOrNull,
+                            String forwardedForOrNull) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
         request.setRemoteAddr(REMOTE);
         if (keyOrNull != null) {
             request.addHeader(KEY_HEADER, keyOrNull);

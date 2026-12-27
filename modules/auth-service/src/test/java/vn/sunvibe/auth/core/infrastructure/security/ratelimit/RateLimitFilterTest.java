@@ -413,7 +413,7 @@ class RateLimitFilterTest {
         }
     }
 
-    /** Spring MVC answers a HEAD with the handler of the GET, so it costs what the GET costs. */
+    /** Spring MVC would answer a HEAD with the handler of the GET, so it costs what the GET costs. */
     @Test
     void getRule_head_spendsTheBudgetOfTheGet() throws Exception {
         RateLimitFilter filter = readFilter();
@@ -427,5 +427,22 @@ class RateLimitFilterTest {
         assertEquals("20", limited.getHeader(HttpHeaders.RETRY_AFTER));
         assertEquals(429, send(filter, "GET", READ.path(), "203.0.113.7").getStatus(), "one budget for both");
         assertEquals(200, send(filter, "HEAD", READ.path(), "198.51.100.1").getStatus(), "per IP");
+    }
+
+    @Test
+    void getRule_limitedHead_carriesCorsHeadersForAnAllowedOrigin() throws Exception {
+        RateLimitFilter filter = readFilter();
+        for (int i = 0; i < 3; i++) {
+            send(filter, "HEAD", READ.path(), "203.0.113.7");
+        }
+        MockHttpServletRequest request = new MockHttpServletRequest("HEAD", READ.path());
+        request.setRemoteAddr("203.0.113.7");
+        request.addHeader(HttpHeaders.ORIGIN, ALLOWED_ORIGIN);
+        MockHttpServletResponse limited = new MockHttpServletResponse();
+
+        filter.doFilter(request, limited, new MockFilterChain());
+
+        assertEquals(429, limited.getStatus());
+        assertEquals(ALLOWED_ORIGIN, limited.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 }

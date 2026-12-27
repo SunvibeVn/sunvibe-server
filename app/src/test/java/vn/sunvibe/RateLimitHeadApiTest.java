@@ -10,6 +10,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,12 +51,23 @@ class RateLimitHeadApiTest {
 		}
 
 		assertNotNull(limited, "no 429 within ten HEADs after 30 GETs and 30 HEADs");
-		assertEquals("", limited.body());
 		long retryAfter = Long.parseLong(limited.headers().firstValue("Retry-After").orElse("0"));
 		assertTrue(retryAfter >= 1, "Retry-After " + retryAfter);
+		assertLimitedWithoutABody();
 		for (int i = 0; i < 10; i++) {
 			assertEquals(200, send("OPTIONS").statusCode(), "a preflight is not limited, try " + i);
 		}
+	}
+
+	/** On a socket, because the HTTP client drops whatever body a HEAD gets; a token may have come back in the meantime. */
+	private void assertLimitedWithoutABody() throws Exception {
+		RawHttp.Answer answer = null;
+		for (int i = 0; i < 10 && (answer == null || answer.status() != 429); i++) {
+			answer = RawHttp.send(port, "HEAD", PATH, List.of(), null);
+		}
+		assertEquals(429, answer.status());
+		assertNotNull(answer.header("Retry-After"));
+		assertEquals("", answer.body());
 	}
 
 	/** An OPTIONS is a preflight of a GET from the web app. */
