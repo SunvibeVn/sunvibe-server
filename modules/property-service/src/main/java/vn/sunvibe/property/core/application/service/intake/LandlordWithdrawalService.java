@@ -201,9 +201,14 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
                 .anyMatch(proof -> proof.getIntakeId().equals(row.getId())));
     }
 
-    /** Good evidence that no result rests on: on the open intake, or newer than what a result was completed or restored with. */
+    /**
+     * Good evidence that no result rests on: on the open intake of now, or newer than what a result was completed or restored
+     * with. An open row that the lead no longer goes by, as after it was closed, is no work that anybody could read.
+     */
     private Stream<OwnerProof> workOf(IntakeState state, List<OwnerProof> among) {
-        return state.rows().stream().filter(row -> row.getStatus().isOpen() || row.getStatus() == IntakeStatus.COMPLETED)
+        InventoryIntake current = state.currentOrNull();
+        return state.rows().stream().filter(row -> row.getStatus() == IntakeStatus.COMPLETED
+                        || row.getStatus().isOpen() && current != null && row.getId().equals(current.getId()))
                 .flatMap(row -> among.stream().filter(proof -> proof.getIntakeId().equals(row.getId()) && !namesProof(proof).test(row)
                         && evaluator.proofLive(proof, row)));
     }
