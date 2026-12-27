@@ -73,7 +73,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         trail.recordAccess(actor.userId(), leadId, state.currentOrNull().getId(), null, CONTEXT_READ, now);
         OwnerAccountFacts account = users.accountContext(proof.getUserId());
         return new OwnerCheckContext(proof.getId(), account.addressMasked(), account.ageDays(), proof.getConfirmedAt(),
-                proof.getOwnerCheckBasis(), signals.ofAccount(lead, proof, actor, now), refusals(leadId));
+                proof.getOwnerCheckBasis(), signals.ofAccount(lead, proof, actor), refusals(leadId));
     }
 
     @Override

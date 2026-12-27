@@ -7,8 +7,6 @@ import vn.sunvibe.acquisition.core.domain.repository.SaleTerritoryChangeDomainRe
 import vn.sunvibe.acquisition.core.infrastructure.persistence.mapper.manual.SaleTerritoryChangeEntityMapper;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.repository.SaleTerritoryChangeJpaRepository;
 
-import java.util.List;
-
 /**
  * Repository Implementation - SaleTerritoryChangeRepositoryAdapter
  * <p>
@@ -28,12 +26,5 @@ public class SaleTerritoryChangeRepositoryAdapter implements SaleTerritoryChange
             throw new IllegalArgumentException("SaleTerritoryChange cannot be null");
         }
         jpaRepository.save(mapper.toEntity(change));
-    }
-
-    @Override
-    public List<SaleTerritoryChange> findByWardCodeOrderByOccurredAt(String wardCode) {
-        return jpaRepository.findByWardCodeOrderByOccurredAtAscIdAsc(wardCode).stream()
-                .map(mapper::toDomain)
-                .toList();
     }
 }

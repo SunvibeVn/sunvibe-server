@@ -17,4 +17,7 @@ public interface SurveyChecklistSaveDomainRepository {
 
     /** The saves of a checklist, oldest first. */
     List<ChecklistSave> findByChecklistId(SurveyChecklistId checklistId);
+
+    /** The saves of these checklists, those of one checklist oldest first; an empty input reads nothing. */
+    List<ChecklistSave> findByChecklistIds(Collection<SurveyChecklistId> checklistIds);
 }

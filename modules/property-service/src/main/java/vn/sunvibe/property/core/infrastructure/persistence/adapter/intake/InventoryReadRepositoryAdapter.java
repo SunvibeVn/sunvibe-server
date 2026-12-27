@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * Repository Implementation - scalar reads of properties and units (property-create intake spec 4.7, 4.10). Plain SQL, so an
@@ -72,6 +73,16 @@ public class InventoryReadRepositoryAdapter implements InventoryReadRepository {
     @Override
     public List<UnitFacts> unitsOf(String propertyId) {
         return jdbc.query(UNIT_COLUMNS + " where u.property_id = ? order by u.unit_code, u.id", UNIT, propertyId);
+    }
+
+    @Override
+    public Map<String, List<UnitFacts>> unitsOfEach(Collection<String> propertyIds) {
+        if (propertyIds.isEmpty()) {
+            return Map.of();
+        }
+        List<String> ids = List.copyOf(new LinkedHashSet<>(propertyIds));
+        return jdbc.query(UNIT_COLUMNS + " where u.property_id in (" + marks(ids) + ") order by u.unit_code, u.id", UNIT,
+                ids.toArray()).stream().collect(Collectors.groupingBy(UnitFacts::propertyId));
     }
 
     @Override
