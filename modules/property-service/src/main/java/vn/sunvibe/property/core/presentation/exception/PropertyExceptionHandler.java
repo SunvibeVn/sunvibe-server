@@ -9,11 +9,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
-import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.exception.ResourceNotFoundException;
-import vn.sunvibe.shared.time.AppClock;
 import vn.sunvibe.shared.transaction.ChangeInProgressException;
 import vn.sunvibe.property.core.domain.exception.PropertyAlreadyExistsException;
 import vn.sunvibe.property.core.application.exception.PropertyServiceException;
@@ -51,10 +49,9 @@ public class PropertyExceptionHandler {
     }
 
     @ExceptionHandler(ResourceNotFoundException.class)
-    public ResponseEntity<BaseErrorModel> handleNotFound(ResourceNotFoundException e) {
+    public ResponseEntity<ErrorResponse<ValidationError>> handleNotFound(ResourceNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(new BaseErrorModel(HttpStatus.NOT_FOUND.value(), SystemErrorMessage.RESOURCE_NOT_FOUND,
-                        AppClock.currentUTC()));
+                .body(ErrorResponse.of(ErrorCode.NOT_FOUND, SystemErrorMessage.RESOURCE_NOT_FOUND, List.of()));
     }
 
     @ExceptionHandler(ChangeInProgressException.class)
@@ -65,10 +62,9 @@ public class PropertyExceptionHandler {
     }
 
     @ExceptionHandler(PropertyServiceException.class)
-    public ResponseEntity<BaseErrorModel> handleUnexpectedPropertyError(PropertyServiceException e) {
+    public ResponseEntity<ErrorResponse<ValidationError>> handleUnexpectedPropertyError(PropertyServiceException e) {
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(new BaseErrorModel(HttpStatus.INTERNAL_SERVER_ERROR.value(), SystemErrorMessage.INTERNAL_ERROR,
-                        AppClock.currentUTC()));
+                .body(ErrorResponse.of(ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR, List.of()));
     }
 
     private static ResponseEntity<ErrorResponse<ValidationError>> validation(HttpStatus status, String field,

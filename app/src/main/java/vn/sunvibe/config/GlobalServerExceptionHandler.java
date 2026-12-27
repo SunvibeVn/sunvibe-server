@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import tools.jackson.core.JacksonException;
+import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
-import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
 import vn.sunvibe.shared.exception.ApiErrorSupport;
@@ -20,7 +20,6 @@ import vn.sunvibe.shared.exception.ApplicationException;
 import vn.sunvibe.shared.exception.BaseBusinessException;
 import vn.sunvibe.shared.exception.ValidationException;
 import vn.sunvibe.shared.logging.CorrelationId;
-import vn.sunvibe.shared.time.AppClock;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -50,17 +49,15 @@ public class GlobalServerExceptionHandler {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<BaseErrorModel> handleMalformedRequest(HttpMessageNotReadableException e) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new BaseErrorModel(HttpStatus.BAD_REQUEST.value(), SystemErrorMessage.BAD_REQUEST,
-                        AppClock.currentUTC()));
+    public ResponseEntity<ErrorResponse<ValidationError>> handleMalformedRequest(HttpMessageNotReadableException e) {
+        return answer(HttpStatus.BAD_REQUEST, ErrorCode.MALFORMED_REQUEST, SystemErrorMessage.BAD_REQUEST);
     }
 
     // Handling unknown system errors (500). An error Spring raises with a client status of its own (no route 404,
     // wrong method 405, body type 415, missing parameter 400, ...) keeps that status and its headers (Allow, Accept):
-    // it is the caller's mistake, not a server failure. The body keeps the BaseErrorModel shape (ADR-010)
+    // it is the caller's mistake, not a server failure
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<BaseErrorModel> handleGlobalException(Exception e,
+    public ResponseEntity<ErrorResponse<ValidationError>> handleGlobalException(Exception e,
             jakarta.servlet.http.HttpServletRequest request) {
         if (e instanceof org.springframework.web.ErrorResponse springError
                 && springError.getStatusCode().is4xxClientError()) {
@@ -77,7 +74,7 @@ public class GlobalServerExceptionHandler {
                     && vn.sunvibe.shared.web.MediaContentPaths.isContentPath(request.getRequestURI())) {
                 response.header(org.springframework.http.HttpHeaders.CONNECTION, "close");
             }
-            return response.body(new BaseErrorModel(status, clientErrorMessage(status), AppClock.currentUTC()));
+            return response.body(ErrorResponse.of(clientErrorCode(status), clientErrorMessage(status), List.of()));
         }
         if (ApiErrorSupport.isClientDisconnect(e)) {
             // SV-285: nobody reads the answer, so no body and no ERROR
@@ -92,30 +89,24 @@ public class GlobalServerExceptionHandler {
             log.error("Unexpected error: {} (correlationId={})", e.getClass().getName(), CorrelationId.current(), e);
         }
 
-        BaseErrorModel errorResponse = new BaseErrorModel(HttpStatus.INTERNAL_SERVER_ERROR.value(), SystemErrorMessage.INTERNAL_ERROR, AppClock.currentUTC());
-
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResponse);
+        return answer(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
     }
 
     // Handling business logic errors (e.g., BusinessException). The ApplicationException, AuthenticationFailedException
     // and BaseBusinessException handlers answer with a fixed message code and log only the exception classes: the text
     // of an exception or of its cause can name a user, a phone number or a SQL detail
     @ExceptionHandler(ApplicationException.class)
-    public ResponseEntity<BaseErrorModel> handleBusinessException(ApplicationException e) {
+    public ResponseEntity<ErrorResponse<ValidationError>> handleBusinessException(ApplicationException e) {
         log.error("Business logic violation: {}", exceptionClasses(e));
 
-        BaseErrorModel errorResponse = new BaseErrorModel(HttpStatus.INTERNAL_SERVER_ERROR.value(), SystemErrorMessage.INTERNAL_ERROR, AppClock.currentUTC());
-
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(errorResponse);
+        return answer(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
     }
 
     @ExceptionHandler(AuthenticationFailedException.class)
-    public ResponseEntity<BaseErrorModel> handleInternalAuthException(AuthenticationFailedException e) {
+    public ResponseEntity<ErrorResponse<ValidationError>> handleInternalAuthException(AuthenticationFailedException e) {
         log.error("Authentication service error: {}", exceptionClasses(e));
 
-        BaseErrorModel errorResponse = new BaseErrorModel(HttpStatus.UNAUTHORIZED.value(), SystemErrorMessage.UNAUTHORIZED, AppClock.currentUTC());
-
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(errorResponse);
+        return answer(HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED, SystemErrorMessage.UNAUTHORIZED);
     }
 
     // Handling Validate dto data (400)
@@ -140,12 +131,11 @@ public class GlobalServerExceptionHandler {
 
     // Handling user not found exception
     @ExceptionHandler(value = BaseBusinessException.class)
-    public ResponseEntity<BaseErrorModel> handleUserNotFoundException(BaseBusinessException e) {
+    public ResponseEntity<ErrorResponse<ValidationError>> handleUserNotFoundException(BaseBusinessException e) {
 
         log.warn("Business exception answered 404: {}", exceptionClasses(e));
-        BaseErrorModel errorMessage = new BaseErrorModel(HttpStatus.NOT_FOUND.value(), SystemErrorMessage.RESOURCE_NOT_FOUND, AppClock.currentUTC());
 
-        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(errorMessage);
+        return answer(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, SystemErrorMessage.RESOURCE_NOT_FOUND);
     }
 
     /**
@@ -170,7 +160,25 @@ public class GlobalServerExceptionHandler {
                 : e.getClass().getSimpleName() + " caused by " + cause.getClass().getSimpleName();
     }
 
-    /** The message code of a framework client error: the existing codes for 404 and 400, else the status name. */
+    /** The ADR-010 envelope. The message stays the text these answers had while their code was a number (SV-431). */
+    private static ResponseEntity<ErrorResponse<ValidationError>> answer(HttpStatus status, String code, String message) {
+        return ResponseEntity.status(status).body(ErrorResponse.of(code, message, List.of()));
+    }
+
+    /** The code of a framework client error, the one {@link ContainerErrorController} gives the same status. */
+    private static String clientErrorCode(int status) {
+        return switch (HttpStatus.resolve(status)) {
+            case UNAUTHORIZED -> ErrorCode.UNAUTHORIZED;
+            case FORBIDDEN -> ErrorCode.FORBIDDEN;
+            case NOT_FOUND -> ErrorCode.NOT_FOUND;
+            case METHOD_NOT_ALLOWED -> ErrorCode.METHOD_NOT_ALLOWED;
+            case CONTENT_TOO_LARGE -> ErrorCode.PAYLOAD_TOO_LARGE;
+            case TOO_MANY_REQUESTS -> ErrorCode.RATE_LIMITED;
+            case null, default -> ErrorCode.MALFORMED_REQUEST;
+        };
+    }
+
+    /** The message of a framework client error: the existing texts for 404 and 400, else the status name. */
     private static String clientErrorMessage(int status) {
         if (status == HttpStatus.NOT_FOUND.value()) {
             return SystemErrorMessage.RESOURCE_NOT_FOUND;

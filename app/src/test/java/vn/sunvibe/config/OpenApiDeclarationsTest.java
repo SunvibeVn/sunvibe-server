@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.server.PathContainer;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authorization.AuthorizationResult;
@@ -27,10 +28,12 @@ import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
+import vn.sunvibe.auth.core.infrastructure.security.ratelimit.RateLimitProperties;
 
 /**
  * What the contract declares once for every operation (SV-249), read from {@code /v3/api-docs} on the H2 test profile
@@ -41,6 +44,8 @@ import tools.jackson.databind.node.ObjectNode;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class OpenApiDeclarationsTest {
 
+	private static final String ERROR_RESPONSE = "{\"$ref\":\"#/components/schemas/ErrorResponse\"}";
+
 	private static final AnonymousAuthenticationToken VISITOR = new AnonymousAuthenticationToken("test", "visitor",
 			AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS"));
 
@@ -49,6 +54,9 @@ class OpenApiDeclarationsTest {
 
 	@Autowired
 	private SecurityFilterChain chain;
+
+	@Autowired
+	private RateLimitProperties rateLimits;
 
 	private String document;
 	private JsonNode contract;
@@ -91,6 +99,20 @@ class OpenApiDeclarationsTest {
 		assertThat(entry.path("field").path("type").asString()).isEqualTo("string");
 		assertThat(entry.path("message").path("type").asString()).isEqualTo("string");
 		assertThat(entry.path("allowedValues").path("items").path("type").asString()).isEqualTo("string");
+	}
+
+	/** One shape for every refusal (ADR-010, SV-431), so a client reads {@code code} as a text and in one way. */
+	@Test
+	void errors_everyAnswerIsTheSharedShape() {
+		List<String> other = new ArrayList<>();
+		answers((operation, status, answer) -> {
+			if (status.charAt(0) >= '4' && (answer.path("content").isEmpty() || answer.path("content").valueStream()
+					.anyMatch(form -> !form.path("schema").toString().equals(ERROR_RESPONSE)))) {
+				other.add(operation + " " + status);
+			}
+		});
+
+		assertThat(other).isEmpty();
 	}
 
 	/** The container refuses a query that it cannot read before any operation runs ({@code UnreadableParametersApiTest}). */
@@ -149,6 +171,62 @@ class OpenApiDeclarationsTest {
 						.forEach(answer -> silent.add(operation.getKey() + " " + path.getKey() + " "
 								+ answer.getKey()))));
 		return silent;
+	}
+
+	/**
+	 * {@code RateLimitFilter} answers every operation of its rules with 429 and {@code Retry-After}, so the contract says both
+	 * there. That each rule limits a route is held by {@code RateLimitRulesRouteTest}.
+	 */
+	@Test
+	void rateLimit_everyLimitedOperation_declaresThe429WithItsHeader() {
+		List<String> limited = new ArrayList<>();
+		List<String> silent = new ArrayList<>();
+		contract.path("paths").properties().forEach(path -> path.getValue().properties().forEach(operation -> {
+			if (isRateLimited(operation.getKey(), path.getKey())) {
+				String name = operation.getKey() + " " + path.getKey();
+				limited.add(name);
+				if (!operation.getValue().path("responses").path("429").path("headers").has("Retry-After")) {
+					silent.add(name);
+				}
+			}
+		}));
+
+		assertThat(limited).hasSizeGreaterThanOrEqualTo(rateLimits.rules().size());
+		assertThat(silent).isEmpty();
+	}
+
+	/**
+	 * The one operation whose 429 never has the header: the limits of the landlord's evidence name no moment
+	 * ({@code LandlordEvidenceApiPostgresTest} holds the answer). The owner confirmation has it with RATE_LIMITED only: its
+	 * OWNER_REQUEST_LIMIT has none ({@code OwnerConfirmationApiPostgresTest}), and its 429 text says so.
+	 */
+	@Test
+	void retryAfter_every429_isDeclaredExceptWhereTheAnswerHasNone() {
+		List<String> without = new ArrayList<>();
+		answers((operation, status, answer) -> {
+			if (status.equals("429") && !answer.path("headers").has("Retry-After")) {
+				without.add(operation);
+			}
+		});
+
+		assertThat(without).containsExactly("put /api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord-evidence");
+	}
+
+	/** Asked with a sample path, as the filter sees a request. */
+	private boolean isRateLimited(String verb, String path) {
+		PathContainer sample = PathContainer.parsePath(path.replaceAll("\\{[^/]*}", "x"));
+		return rateLimits.rules().stream().anyMatch(rule -> rule.method().equalsIgnoreCase(verb)
+				&& PathPatternParser.defaultInstance.parse(rule.path()).matches(sample));
+	}
+
+	private interface AnswerReader {
+		void read(String operation, String status, JsonNode answer);
+	}
+
+	private void answers(AnswerReader reader) {
+		contract.path("paths").properties().forEach(path -> path.getValue().properties().forEach(operation ->
+				operation.getValue().path("responses").properties().forEach(answer -> reader.read(
+						operation.getKey() + " " + path.getKey(), answer.getKey(), answer.getValue()))));
 	}
 
 	/** A copy of the contract with one more operation whose 429 names the header in its text alone. */
