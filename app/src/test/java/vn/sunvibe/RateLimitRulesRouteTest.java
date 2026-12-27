@@ -90,7 +90,10 @@ class RateLimitRulesRouteTest {
 		});
 	}
 
-	/** Every route that has a limit, under the rule {@code RateLimitFilter} applies: the first that matches. */
+	/**
+	 * Every route that has a limit, under the rule {@code RateLimitFilter} applies: the first that matches. A HEAD counts as
+	 * a GET.
+	 */
 	private Map<String, Set<String>> routesByRule() {
 		Map<String, Set<String>> routes = new TreeMap<>();
 		for (RequestMappingInfo mapping : handlerMapping.getHandlerMethods().keySet()) {
@@ -109,7 +112,8 @@ class RateLimitRulesRouteTest {
 	private Optional<RateLimitProperties.Rule> firstRule(String method, String route) {
 		PathContainer path = PathContainer.parsePath(route.replace("{}", "x"));
 		return properties.rules().stream()
-				.filter(rule -> rule.method().equalsIgnoreCase(method)
+				.filter(rule -> (rule.method().equalsIgnoreCase(method)
+						|| method.equals("HEAD") && rule.method().equalsIgnoreCase("GET"))
 						&& PathPatternParser.defaultInstance.parse(rule.path()).matches(path))
 				.findFirst();
 	}
