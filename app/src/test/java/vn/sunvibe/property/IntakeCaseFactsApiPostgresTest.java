@@ -338,10 +338,14 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		assertBlocks(ofAccounts);
 	}
 
-	/** Whatever the cases say, a checker reads about the account of the evidence in force, and the assignee reads nothing. */
+	/**
+	 * Whatever the cases say, a checker reads about the account of the evidence in force; the assignee, and a checker who worked
+	 * on the lead, read nothing.
+	 */
 	@Test
 	void ownerCheckContext_eachSituation_theAccountOfTheEvidence() throws Exception {
 		arrangeAccounts();
+		TestUser worker = staff("Facts Worker", "SALES_MANAGER");
 		Map<String, List<Object>> expected = new LinkedHashMap<>();
 		Map<String, List<Object>> found = new LinkedHashMap<>();
 		for (Map.Entry<String, Situation> situation : ofAccounts.entrySet()) {
@@ -352,7 +356,9 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 			expected.put(situation.getKey(), List.of(proofId, String.valueOf(basis), "{\"accountProofs\":1,\"accountRefusals\":0,"
 					+ "\"creatorProofs\":1,\"creatorRefusals\":0,\"otherOpenLeadsOfPhone\":0,\"otherOwnersOnPhone\":0}", "[]", read + 1));
 
-			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", context(sale, leadId));
+			workedOn(leadId, worker);
+			assertRefused(403, "FORBIDDEN", context(sale, leadId));
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", context(worker, leadId));
 			Result answer = context(manager, leadId);
 
 			SurveyApiTestSupport.ok(answer);
