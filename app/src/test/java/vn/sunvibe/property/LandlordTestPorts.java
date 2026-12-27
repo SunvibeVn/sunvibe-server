@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -150,8 +151,10 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 		@Bean
 		@Primary
 		LandlordTestPorts landlordTestPorts(AuthStaffContactAdapter staffContacts, AcquisitionLeadPhoneAdapter leadPhones,
-				SurveySourceVisitorAdapter sourceVisitors, BrokerageUnitAgreementAdapter agreements) {
-			return new LandlordTestPorts(staffContacts, leadPhones, sourceVisitors, agreements);
+				SurveySourceVisitorAdapter sourceVisitors, ObjectProvider<BrokerageUnitAgreementAdapter> agreements) {
+			// Looked up at the call: the provider's service reads intakes, whose owners ask this very bean about a phone
+			return new LandlordTestPorts(staffContacts, leadPhones, sourceVisitors,
+					unitIds -> agreements.getObject().anyUnfinished(unitIds));
 		}
 	}
 }
