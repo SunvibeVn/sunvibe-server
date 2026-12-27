@@ -5,6 +5,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.domain.model.listing.AgreementReasonGroup;
 import vn.sunvibe.listing.core.domain.model.listing.DisplayConditions;
@@ -81,6 +82,12 @@ class DisplayConditionsAssemblerTest {
             log.add("review");
             return super.review(unitId, agreementId);
         }
+
+        @Override
+        public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+            log.add("displayFacts");
+            return super.displayFacts(pairs);
+        }
     };
     private final StubUnitInventoryPort units = new StubUnitInventoryPort() {
         @Override
@@ -89,6 +96,10 @@ class DisplayConditionsAssemblerTest {
             return super.availability(unitIds);
         }
     };
+
+    DisplayConditionsAssemblerTest() {
+        rights.unitsFrom(units);
+    }
 
     private DisplayConditionsAssembler assembler() {
         return new DisplayConditionsAssembler(rights, units, listings);
@@ -443,6 +454,66 @@ class DisplayConditionsAssemblerTest {
                 () -> assertEquals(List.of(), entries.get(2).usableSourceIds(), "a unit property does not know has none"));
     }
 
+    /**
+     * SV-362: the entries of the two reads from one. Four rows, two of them on one unit: E05 allows, stopped, unknown to
+     * listing (an empty entry), and a unit nobody answers. One call with each distinct pair, no call of property's port,
+     * and entry by entry what the two reads answer, the usable sources included.
+     */
+    @Test
+    void fromOneRead_setOfRows_oneCallEntriesOfTheTwoReads() {
+        List<ListingRow> rows = List.of(
+                row("01LISTING0000000000000000D1", "01UNIT000000000000000000D1", "01AGREEMENT00000000000000D1",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000D2", "01UNIT000000000000000000D1", "01AGREEMENT00000000000000D2",
+                        ListingState.PAUSED),
+                row("01LISTING0000000000000000D3", "01UNIT000000000000000000D3", "01AGREEMENT00000000000000D3",
+                        ListingState.PUBLISHED),
+                row("01LISTING0000000000000000D4", "01UNIT000000000000000000D4", "01AGREEMENT00000000000000D4",
+                        ListingState.PUBLISHED));
+        reviewOf(rows.get(0), false, true, List.of(), snapshotTerms());
+        reviewOf(rows.get(1), false, false, List.of("SUSPENDED", "OWNER"), snapshotTerms());
+        reviewOf(rows.get(2), false, false, List.of("SOMETHING_NEW"), snapshotTerms());
+        units.availability(new UnitAvailabilityFacts("01UNIT000000000000000000D1", "P101", "OCCUPIED", true,
+                List.of("01REV1")));
+        units.availability(new UnitAvailabilityFacts("01UNIT000000000000000000D3", "P103", "AVAILABLE", false));
+        Map<String, FreshnessSummary> freshness = freshnessOf(rows, List.of(confirmedToday(), FreshnessSummary.none(),
+                confirmedToday(), confirmedToday()));
+
+        List<ListingConditions> entries = assembler().fromOneRead(rows, freshness, NOW);
+        List<String> rightCalls = rights.calls();
+        List<String> unitCalls = units.calls();
+
+        List<ListingConditions> twoReads = assembler().withoutLock(rows, freshness, NOW);
+        assertAll(
+                () -> assertEquals(List.of("displayFacts [01UNIT000000000000000000D1 01AGREEMENT00000000000000D1,"
+                        + " 01UNIT000000000000000000D1 01AGREEMENT00000000000000D2,"
+                        + " 01UNIT000000000000000000D3 01AGREEMENT00000000000000D3,"
+                        + " 01UNIT000000000000000000D4 01AGREEMENT00000000000000D4]"), rightCalls),
+                () -> assertEquals(List.of(), unitCalls, "property's own port"),
+                () -> assertEquals(List.of(true, true, false, true),
+                        entries.stream().map(ListingConditions::readable).toList()),
+                () -> assertEquals(List.of("01REV1"), entries.getFirst().usableSourceIds()),
+                () -> assertEquals(twoReads, entries),
+                () -> assertEquals(conditionsOf(twoReads), conditionsOf(entries)));
+    }
+
+    /** SV-362: the bounds of the set read hold for the one read too: 251 rows refused, no row, neither with a read. */
+    @Test
+    void fromOneRead_tooManyOrNoRows_noRead() {
+        List<ListingRow> rows = new ArrayList<>();
+        Map<String, FreshnessSummary> freshness = new HashMap<>();
+        for (int n = 0; n < 251; n++) {
+            ListingRow row = row(String.format("01LISTING%017d", n), UNIT, AGREEMENT, ListingState.PUBLISHED);
+            rows.add(row);
+            freshness.put(row.listingId(), confirmedToday());
+        }
+
+        assertAll(
+                () -> assertThrows(IllegalArgumentException.class, () -> assembler().fromOneRead(rows, freshness, NOW)),
+                () -> assertEquals(List.of(), assembler().fromOneRead(List.of(), Map.of(), NOW)),
+                () -> assertEquals(List.of(), log, "no read"));
+    }
+
     /** E07S3-D5: the facts {@code withoutLock} answers for the row, with the unit's usable sources beside them. */
     @Test
     void withoutLockAndSources_sameFactsAsWithoutLock_plusUsableIds() {
@@ -456,16 +527,20 @@ class DisplayConditionsAssemblerTest {
                 List.of("01REV1", "01REV2")), entry);
     }
 
-    /** E07S3-D5: the reads of {@code withoutLock}, in its order, each once: no second read of the unit for its sources. */
+    /**
+     * SV-362, E07S3-D5: E05's answer and the unit from one read, then the freshness summary: property is not asked for the
+     * unit a second time, neither for its availability nor for its sources.
+     */
     @Test
-    void withoutLockAndSources_readsReviewUnitFreshnessOnce() {
+    void withoutLockAndSources_readsBothHalvesOnceThenFreshness() {
         holdingWorld();
         allowedReview();
 
         assembler().withoutLockAndSources(ROW, ListingState.PUBLISHED, NOW);
 
-        assertEquals(List.of("review", "availability", "findFreshnessSummary"), log);
-        assertEquals(List.of("availability [" + UNIT + "]"), units.calls());
+        assertEquals(List.of("displayFacts", "findFreshnessSummary"), log);
+        assertEquals(List.of("displayFacts [" + UNIT + " " + AGREEMENT + "]"), rights.calls());
+        assertEquals(List.of(), units.calls());
     }
 
     @Test

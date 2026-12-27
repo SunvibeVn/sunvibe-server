@@ -39,8 +39,8 @@ class DisplayConditionsAssemblerEndDateTest {
     private static final LocalDate END = LocalDate.of(2027, 3, 31);
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
-    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
 
     private DisplayConditionsAssembler assembler() {
         return new DisplayConditionsAssembler(rights, units, listings);
