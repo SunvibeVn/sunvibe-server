@@ -141,6 +141,14 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		close(dead.leadId());
 	}
 
+	/** An intake whose owner has lost a sign-in since they confirmed it. */
+	private Passed signedOut(String text) throws Exception {
+		Passed passed = ofAccount(text, owner(), true);
+		assertEquals(1, jdbc.update("update inventory_owner_proofs set sign_in_losses = sign_in_losses + 1 where id = ?",
+				proofInForce(passed.leadId())));
+		return passed;
+	}
+
 	private void answered(String caseId, String proofId, OwnerRef other, String... answers) {
 		for (String answer : answers) {
 			paperOwners().answered(caseId, proofId, other, answer);
@@ -295,6 +303,9 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		Passed besideDead = ofAccount("Facts Account Beside Dead", owner(), true);
 		withDeadSide(besideDead);
 		ofAccounts("OPEN_DEAD_SIDE", besideDead, confirmed("NONE"));
+		Passed besideSignedOut = ofAccount("Facts Account Beside Signed Out", owner(), true);
+		paperOwners().pairOpen(intakeId(besideSignedOut.leadId()), intakeId(signedOut("Facts Account Signed Out").leadId()));
+		ofAccounts("OPEN_OTHER_SIDE_SIGNED_OUT", besideSignedOut, confirmed("NONE"));
 
 		Passed different = ofAccount("Facts Account Different", owner(), true);
 		different(different, home.propertyId());
@@ -399,6 +410,16 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		}
 
 		assertEquals(lines(expected), lines(found));
+	}
+
+	@Test
+	void ownerCheckContext_signInLostSince_nothingShown() throws Exception {
+		Passed passed = signedOut("Facts Context Signed Out");
+		open(passed, earlierHome(owner()));
+
+		assertRefused(409, "INTAKE_STATE", context(manager, passed.leadId()));
+
+		assertEquals(0, accessRows(passed.leadId(), CONTEXT_READ));
 	}
 
 	// ==================== the two ways to read ====================
