@@ -18,9 +18,10 @@ import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The rate rule of the staff list of duplicate cases over HTTP: 60 GETs a minute for each address, for the list alone. The
- * calls carry no token, so below the limit the answer is 401. The bucket gains one call a second, which is why the 429 may take
- * some calls more than sixty (as in {@code ListingPublicRateLimitApiTest}, whose context this class shares).
+ * The rate rule of the staff list of duplicate cases over HTTP: 60 requests a minute for each address, a HEAD counted as a GET,
+ * for the list alone. The calls carry no token, so below the limit the answer is 401. The bucket gains one call a second, which
+ * is why the 429 may take some calls more than sixty (as in {@code ListingPublicRateLimitApiTest}, whose context this class
+ * shares).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		properties = "app.security.rate-limit.enabled=true")
@@ -41,26 +42,36 @@ class CaseListRateLimitApiTest {
 			assertEquals(401, get(LIST + "?status=DECIDED&page=" + i).statusCode(), "try " + i);
 		}
 
-		HttpResponse<String> limited = null;
-		for (int i = 0; i < 10 && limited == null; i++) {
-			HttpResponse<String> response = get(LIST);
-			if (response.statusCode() == 429) {
-				limited = response;
-			}
-		}
-
-		assertNotNull(limited, "no 429 within ten GETs after the first sixty");
+		HttpResponse<String> limited = firstLimited("GET");
 		assertEquals("RATE_LIMITED", JSON.readTree(limited.body()).path("code").asString());
-		long retryAfter = Long.parseLong(limited.headers().firstValue("Retry-After").orElse("0"));
-		assertTrue(retryAfter >= 1, "Retry-After " + retryAfter);
+		firstLimited("HEAD");
 		// One case is another path: it is not counted, however often it is read
 		for (int i = 0; i < 70; i++) {
 			assertEquals(401, get(LIST + "/01JN0CASE00000000000000000").statusCode(), "case " + i);
 		}
 	}
 
+	/** The first 429 of the list, which says when to come back. */
+	private HttpResponse<String> firstLimited(String method) throws Exception {
+		HttpResponse<String> limited = null;
+		for (int i = 0; i < 10 && limited == null; i++) {
+			HttpResponse<String> response = send(method, LIST);
+			if (response.statusCode() == 429) {
+				limited = response;
+			}
+		}
+		assertNotNull(limited, "no 429 within ten calls of " + method + " after the first sixty");
+		long retryAfter = Long.parseLong(limited.headers().firstValue("Retry-After").orElse("0"));
+		assertTrue(retryAfter >= 1, "Retry-After " + retryAfter);
+		return limited;
+	}
+
 	private HttpResponse<String> get(String path) throws Exception {
+		return send("GET", path);
+	}
+
+	private HttpResponse<String> send(String method, String path) throws Exception {
 		return client.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).timeout(Duration.ofSeconds(30))
-				.GET().build(), HttpResponse.BodyHandlers.ofString());
+				.method(method, HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
 	}
 }
