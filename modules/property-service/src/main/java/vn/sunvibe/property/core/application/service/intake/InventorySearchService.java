@@ -52,7 +52,7 @@ public class InventorySearchService implements InventorySearchUseCase {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         support.requireAssignee(lead, actor);
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         support.requireCheckedRow(state);
         support.requireGate(state);
 

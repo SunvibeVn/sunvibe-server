@@ -90,6 +90,8 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	/** The phones of staff accounts, by key and by legacy username (property-create paper-owner spec 7.5) 1. */
 	private static final long STAFF_PHONES = 1;
 
+	/** What the two blocks below take less since the rows behind their case are read together; both were counted row by row. */
+	private static final long CASE_READ_TOGETHER = 7;
 	/** The block of an account's intake with a decided case that names an account's home. */
 	private static final long BLOCK_WITH_DECIDED_CASE = 43;
 	/** The same once the account's proof is over; counted before anybody could answer. */
@@ -430,7 +432,7 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 
 		assertEquals("OWNER_CONFIRMED", answer.get().status());
 		assertEquals("DECIDED", answer.get().caseState());
-		assertEquals(BLOCK_WITH_DECIDED_CASE, statements);
+		assertEquals(BLOCK_WITH_DECIDED_CASE - CASE_READ_TOGETHER, statements);
 	}
 
 	/** What an account confirmed is over: nobody looks for an answer that could have ended it. */
@@ -445,7 +447,7 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 		long statements = counted(() -> blocks.block(home.rivalLeadId(), actor), answer);
 
 		assertNull(answer.get().paperOwner());
-		assertEquals(BLOCK_WITHOUT_PROOF, statements);
+		assertEquals(BLOCK_WITHOUT_PROOF - CASE_READ_TOGETHER, statements);
 	}
 
 	@Test

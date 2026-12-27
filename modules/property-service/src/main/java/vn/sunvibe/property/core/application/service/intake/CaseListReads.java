@@ -41,10 +41,11 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The rows behind a list of cases (property-create intake spec 7.2, paper-owner spec PL-39): each kind is read for many cases
- * at once, up to {@link SetRead#LIMIT} ids in one call, so the statements do not grow case by case. More than {@link #CASES}
- * cases are read in parts, and no row outlives its part: this class keeps none, and the persistence context, where the modules
- * leave what they loaded, is cleared after each part. Inside the caller's transaction, as its ports ask.
+ * The rows behind many cases, those of a list (property-create intake spec 7.2, paper-owner spec PL-39) or those of one intake:
+ * each kind is read for many cases at once, up to {@link SetRead#LIMIT} ids in one call, so the statements do not grow case by
+ * case. A list ({@link #keep}) of more than {@link #CASES} cases is read in parts, and no row outlives its part: this class
+ * keeps none, and the persistence context, where the modules leave what they loaded, is cleared after each part. {@link #of}
+ * clears nothing. Inside the caller's transaction, as its ports ask.
  */
 @Component
 @RequiredArgsConstructor
@@ -80,7 +81,7 @@ class CaseListReads {
         return kept;
     }
 
-    /** The reads of these cases; nothing is read before it is asked for. */
+    /** The reads of these cases; nothing is read before it is asked for, and nothing the transaction has loaded is let go. */
     CaseReads of(List<DuplicateCase> items) {
         return new Part(items);
     }
