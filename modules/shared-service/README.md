@@ -19,3 +19,6 @@ No business entities and no repositories here.
 | `transaction` | `CommandTransaction` (one transaction of a command with a limit for each lock wait and for the whole, `app.command.*`), `LockWaitPort` with its PostgreSQL adapter, `ChangeInProgressException` (each module's handler answers 503 `CHANGE_IN_PROGRESS`) |
 
 Tests: `src/test/java/vn/sunvibe/shared/crypto/AesGcmCryptoServiceTest`, `AesGcmCryptoServiceKeyRotationTest`.
+
+Test fixtures: `src/testFixtures` holds helpers for the tests of the feature modules (`StoredColumns`); no main code
+sees them.
