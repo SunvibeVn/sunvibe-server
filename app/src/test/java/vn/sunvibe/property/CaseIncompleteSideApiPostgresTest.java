@@ -182,7 +182,7 @@ class CaseIncompleteSideApiPostgresTest extends CaseAnswerApiTestBase {
 		assertRefused(403, NOT_ALLOWED, api.get(own, CASES + "/" + open.caseId()));
 		assertDecisionRefused(403, NOT_ALLOWED, own, open.caseId(), decision(open.caseId(), "DIFFERENT_ASSET", null, null));
 		assertAnswerRefused(403, NOT_ALLOWED, own, decided, ownerAnswer(decided, proof, null, SAME));
-		assertEquals(1, accessRows(waiting.leadId(), "PAPER_CHECK_DENIED"));
+		assertEquals(1, accessRows(waiting.leadId(), DENIED));
 	}
 
 	private String leadCode(String leadId) {

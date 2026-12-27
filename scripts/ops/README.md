@@ -287,7 +287,7 @@ the API does not start (`cannot both be on`).
 lead.
 
 **In the log.** `CASE_SIDE_MISSING` (WARN) comes with a list of duplicate cases: a case with an incomplete side is left out of
-the list, because the home it names has no row in `properties` any more, and opening it answers 500. The line has the count
+the list, because the home it names has no row in `properties` any more. It cannot be opened, decided or answered. The line has the count
 for the status that was asked for and the ids of the first 20 cases. The application deletes no home, so find out who did it
 by hand. The intake of an open case among them waits until the row is back: restore the home from a backup, leave the case.
 
