@@ -291,6 +291,21 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(before, accessRows(lead, READ));
 	}
 
+	/** A manager with a part in the lead is told so, whatever id they name, and each attempt leaves its row. */
+	@Test
+	void context_partInTheLead_403BeforeTheId() throws Exception {
+		String lead = selectedHouse("Context Part In The Lead").leadId();
+		recorded(lead, NAME, recordPhone());
+		TestUser assignee = staff("Context Assignee", "SALES_MANAGER");
+		jdbc.update("update owner_leads set assigned_user_id = ? where id = ?", assignee.userId(), lead);
+
+		for (String proofId : List.of(proofInForce(lead), UNKNOWN_ID)) {
+			int before = accessRows(lead, DENIED);
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", contextOf(assignee, lead, proofId));
+			assertEquals(before + 1, accessRows(lead, DENIED));
+		}
+	}
+
 	/** Who may check the newer evidence, but recorded the older one: independence is asked for the one that is named. */
 	@Test
 	void context_proofIdExcluded_403() throws Exception {

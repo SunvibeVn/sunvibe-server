@@ -251,7 +251,6 @@ class CaseOwnerAnswerBindingApiPostgresTest extends CaseAnswerApiTestBase {
 		assertRecordedFor(led.record(), led.leadId(), phoneOf(led.record()));
 	}
 
-	/** The acceptance that the answer speaks of reached the wrong person, so the answer says nothing. */
 	/** An "other person" answer outlives the evidence it was given about, but not the acceptance (property-create BR-28). */
 	@Test
 	void cancel_deadProof_answerStopsCounting() throws Exception {
@@ -274,6 +273,7 @@ class CaseOwnerAnswerBindingApiPostgresTest extends CaseAnswerApiTestBase {
 		}
 	}
 
+	/** The acceptance that the answer speaks of reached the wrong person, so the answer says nothing. */
 	@Test
 	void cancel_answerStopsCounting() throws Exception {
 		Asked asked = led("Answer Of A Cancelled One");

@@ -77,6 +77,10 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
         IntakeState state = evaluator.read(lead, now);
+        // The part in the lead comes before the evidence that is named, so who has one learns nothing about an id
+        if (proofIdOrNull != null && !checkers.mayCheck(actor, lead, null)) {
+            return new Outcome(null, proofs.latestPaperOnLead(leadId).orElse(null));
+        }
         List<OwnerProof> ofLead = proofs.findByLeadId(leadId);
         OwnerProof proof = proofIdOrNull != null ? named(ofLead, proofIdOrNull) : shown(state, ofLead).orElse(null);
         if (!checkers.mayCheck(actor, lead, proof)) {
