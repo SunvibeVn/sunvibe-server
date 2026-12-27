@@ -47,6 +47,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import vn.sunvibe.LogLines;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
@@ -244,8 +245,7 @@ class SurveyChecklistSaveLockWaitApiPostgresTest {
 		whileHeld(Held.OWN_GROUP, save, () -> assertEquals(429, send(save).status()));
 
 		// Hibernate adds two of its own, the SQL state and "canceling statement due to lock timeout"
-		List<String> lines = output.getAll().substring(before).lines().filter(line -> line.contains("WARN")
-				|| line.contains("ERROR")).toList();
+		List<String> lines = LogLines.warningsAndErrors(output.getAll().substring(before));
 		assertEquals(1, lines.stream().filter(line -> line.contains("A checklist save was refused: a row it needs was"
 				+ " held for too long")).count(), lines.toString());
 		for (String line : lines) {

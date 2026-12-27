@@ -54,6 +54,15 @@ class FlywayPostgresMigrationTest {
 			"V202612241031__create_owner_lead_work_notice_state.sql",
 			"V202612241032__index_owner_lead_activities_new_work.sql");
 
+	/** Checked apart from the list for the same reason. */
+	private static final String PUBLIC_CHANGED_AT_MIGRATION =
+			"V202612261000__add_listing_publication_public_changed_at.sql";
+
+	/** Checked apart from the list for the same reason. */
+	private static final List<String> PHOTO_WITHDRAWAL_MIGRATIONS = List.of(
+			"V202612271000__add_brokerage_agreement_photo_withdrawal_dates.sql",
+			"V202612271001__create_brokerage_agreement_photo_consent_withdrawals.sql");
+
 	@Autowired
 	private JdbcTemplate jdbc;
 
@@ -67,6 +76,8 @@ class FlywayPostgresMigrationTest {
 		assertTrue(applied.remove(NOTE_KEYS_MIGRATION), "not applied: " + NOTE_KEYS_MIGRATION);
 		assertTrue(applied.remove(ENDED_CALL_BACK_MIGRATION), "not applied: " + ENDED_CALL_BACK_MIGRATION);
 		WORK_NOTICE_MIGRATIONS.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
+		assertTrue(applied.remove(PUBLIC_CHANGED_AT_MIGRATION), "not applied: " + PUBLIC_CHANGED_AT_MIGRATION);
+		PHOTO_WITHDRAWAL_MIGRATIONS.forEach(script -> assertTrue(applied.remove(script), "not applied: " + script));
 
 		assertEquals(
 				List.of("V202610150220__create_permission_tables.sql", "V202610150221__create_property_tables.sql",

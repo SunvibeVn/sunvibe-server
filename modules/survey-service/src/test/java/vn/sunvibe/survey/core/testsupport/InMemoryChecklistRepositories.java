@@ -316,6 +316,11 @@ public final class InMemoryChecklistRepositories {
         public List<ChecklistSave> findByChecklistId(SurveyChecklistId checklistId) {
             return stored.stream().filter(save -> save.checklistId().equals(checklistId)).toList();
         }
+
+        @Override
+        public List<ChecklistSave> findByChecklistIds(Collection<SurveyChecklistId> checklistIds) {
+            return stored.stream().filter(save -> checklistIds.contains(save.checklistId())).toList();
+        }
     }
 
     /** Insert-only security events; able to fail like a broken table. */

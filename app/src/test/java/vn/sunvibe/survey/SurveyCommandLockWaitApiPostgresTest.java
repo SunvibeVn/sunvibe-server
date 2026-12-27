@@ -43,6 +43,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.TestPropertySource;
 
+import vn.sunvibe.LogLines;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -803,7 +804,7 @@ class SurveyCommandLockWaitApiPostgresTest extends MediaApiTestBase {
 	/** One line for operations, which tells this 503 from a fault; no value of the request. */
 	private void assertOneWarning(String output, String logged, Command command) {
 		assertFalse(output.contains("Caused by:"), "no stack trace");
-		List<String> lines = output.lines().filter(line -> line.contains("WARN") || line.contains("ERROR")).toList();
+		List<String> lines = LogLines.warningsAndErrors(output);
 		assertEquals(1, lines.stream().filter(line -> line.contains("A " + logged + " was refused: a row it needs was held"
 				+ " for too long")).count(), lines.toString());
 		for (String line : lines) {

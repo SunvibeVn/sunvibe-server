@@ -41,10 +41,13 @@ public final class TermsProposalAssembler {
     private static final Pattern INTEGER_TEXT = Pattern.compile("^\\d{1,9}$");
     /** The sources the contract lists; any other survey source reads null. */
     private static final Set<String> SOURCES = Set.of("OBSERVED_ON_SITE", "OWNER_STATED", "OWNER_FORM");
-    /** survey's five named charges, in this order, with their fee names (English text, D-48). */
-    private static final List<Map.Entry<String, String>> CHARGES = List.of(Map.entry("electricity", "Electricity"),
-            Map.entry("water", "Water"), Map.entry("internet", "Internet"), Map.entry("parking", "Parking"),
-            Map.entry("serviceFee", "Service fee"));
+    /**
+     * survey's five named charges, in this order, with the fee names proposed for them: in Vietnamese, as the paper and
+     * the public listing show them (brokerage-agreement BR-8; E05-S9b spec S9b-D11).
+     */
+    private static final List<Map.Entry<String, String>> CHARGES = List.of(Map.entry("electricity", "Điện"),
+            Map.entry("water", "Nước"), Map.entry("internet", "Internet"), Map.entry("parking", "Gửi xe"),
+            Map.entry("serviceFee", "Phí dịch vụ"));
 
     private TermsProposalAssembler() {
     }

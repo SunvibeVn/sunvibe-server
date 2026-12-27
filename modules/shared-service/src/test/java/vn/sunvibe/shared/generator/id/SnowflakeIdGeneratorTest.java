@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Instant;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -20,20 +21,27 @@ import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The ids of SV-460 (a clock that is set back) and SV-100 (the node id). */
+/** The ids of SV-460 (a clock that is set back), SV-100 (the node id) and SV-501 (a stored id far ahead of the clock). */
 class SnowflakeIdGeneratorTest {
 
     private static final long NOW = Instant.parse("2026-12-26T05:00:00Z").toEpochMilli();
     /** What io.github.kronst snowflake-id-core 1.0.0, the library used before, gave for node 1 at NOW as its first id. */
     private static final long FIRST_ID_AT_NOW = (NOW - 1288834974657L) << 22 | 1L << 17 | 1L << 12;
 
+    private static final long DAY = 86_400_000;
+
     private long clock = NOW;
 
     private SnowflakeIdGenerator generator(int nodeId, long highestStoredId) {
         return new SnowflakeIdGenerator(nodeId, highestStoredId, () -> clock);
+    }
+
+    private static long idAt(long time) {
+        return time - 1288834974657L << 22 | 1L << 17 | 1L << 12;
     }
 
     @Test
@@ -75,6 +83,10 @@ class SnowflakeIdGeneratorTest {
     }
 
     private static int warnings(Runnable calls) {
+        return (int) lines(calls).stream().filter(line -> line.startsWith("ID_CLOCK_BEHIND")).count();
+    }
+
+    private static List<String> lines(Runnable calls) {
         Logger logger = (Logger) LoggerFactory.getLogger(SnowflakeIdGenerator.class);
         ListAppender<ILoggingEvent> lines = new ListAppender<>();
         lines.start();
@@ -84,7 +96,7 @@ class SnowflakeIdGeneratorTest {
         } finally {
             logger.detachAppender(lines);
         }
-        return (int) lines.list.stream().filter(line -> line.getMessage().startsWith("ID_CLOCK_BEHIND")).count();
+        return lines.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
     }
 
     /** The clock back by a little and by a lot: every id is given, and each is larger than the one before. */
@@ -134,6 +146,52 @@ class SnowflakeIdGeneratorTest {
         long ofNode31 = generator(31, 0).generateId();
 
         assertEquals(FIRST_ID_AT_NOW + (1L << 22), generator(1, ofNode31).generateId());
+    }
+
+    /** SV-501: ids go on after such a row, and the log says which tables hold one, never the id. */
+    @Test
+    void start_storedIdsMoreThanADayAhead_logNamesTheirTables() {
+        Map<String, Long> highestIds = Map.of("rows_a", idAt(NOW + DAY + 1), "rows_b", idAt(NOW + 30 * DAY),
+                "rows_c", idAt(NOW + DAY), "rows_d", 7L);
+        long[] highest = new long[1];
+
+        List<String> lines = lines(() -> highest[0] = SnowflakeIdGenerator.highestStoredId(highestIds, NOW));
+
+        assertEquals(idAt(NOW + 30 * DAY), highest[0]);
+        assertEquals(1, lines.size(), "one line: " + lines);
+        assertTrue(lines.getFirst().startsWith("ID_STORED_AHEAD"), lines.getFirst());
+        assertTrue(lines.getFirst().contains("[rows_a, rows_b]"), lines.getFirst());
+        assertFalse(lines.getFirst().matches(".*\\d{5}.*"), "no value of a row: " + lines.getFirst());
+    }
+
+    @Test
+    void start_storedIdsUpToADayAhead_noLine() {
+        assertEquals(List.of(), lines(() -> SnowflakeIdGenerator.highestStoredId(
+                Map.of("rows_a", idAt(NOW + DAY), "rows_b", idAt(NOW - DAY)), NOW)));
+    }
+
+    /** SV-501: ids that go on from these could become negative, before every other one, so the API does not start. */
+    @ParameterizedTest
+    @ValueSource(longs = {0, 1, DAY - 1})
+    void start_storedIdInTheLastDayOfBigint_refusedWithTheTable(long beforeTheEnd) {
+        long id = Long.MAX_VALUE - (beforeTheEnd << 22);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> SnowflakeIdGenerator.highestStoredId(Map.of("rows_a", 7L, "rows_b", id), NOW));
+
+        assertTrue(refused.getMessage().startsWith("ID_STORED_AT_THE_END"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("[rows_b]"), refused.getMessage());
+        assertFalse(refused.getMessage().matches(".*\\d{5}.*"), "no value of a row: " + refused.getMessage());
+    }
+
+    /** The highest id the start takes still has a day of ids after it. */
+    @Test
+    void start_storedIdADayBeforeTheEndOfBigint_idsGrow() {
+        long id = Long.MAX_VALUE - (DAY << 22);
+        SnowflakeIdGenerator ids = generator(1, SnowflakeIdGenerator.highestStoredId(Map.of("rows_a", id), NOW));
+
+        assertTrue(ids.generateId() > id);
+        assertTrue(generator(1, id + (DAY - 1 << 22)).generateId() > id, "the last millisecond a day later");
     }
 
     @Test

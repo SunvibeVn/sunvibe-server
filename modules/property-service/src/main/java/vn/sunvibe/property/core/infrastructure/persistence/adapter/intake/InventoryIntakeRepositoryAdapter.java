@@ -18,8 +18,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Repository Implementation - intake rows. No entity stays managed: open-in-view keeps a persistence context for the whole
- * request, and a managed row would answer with its old state after a lock (property-create intake spec 3, 5.3), so every read and write detaches.
+ * Repository Implementation - intake rows. No entity stays managed: a row that one transaction reads and then locks would
+ * answer with its old state after the lock (property-create intake spec 3, 5.3), so every read and write detaches.
  */
 @Service
 @RequiredArgsConstructor
