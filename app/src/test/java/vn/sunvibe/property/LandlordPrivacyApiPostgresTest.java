@@ -368,8 +368,8 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		refused("evidence that is not there", 404, withdrawLandlord(manager, lead, with(everything, "proofId", UNKNOWN_ID)));
 
 		ports.allFail();
-		done(withdrawLandlord(sale, lead, withdrawal(versionOf(sale, lead))));
-		done(withdrawLandlord(manager, lead, landlordStop(proof, versionOf(manager, lead))));
+		done(withdrawLandlord(sale, lead, withdrawal(withdrawalsOk(sale, lead).path("version").asLong())));
+		done(withdrawLandlord(manager, lead, landlordStop(proof, withdrawalsOk(manager, lead).path("version").asLong())));
 		done(withdrawals(sale, lead));
 		done(withdrawals(manager, lead));
 		ports.reset();

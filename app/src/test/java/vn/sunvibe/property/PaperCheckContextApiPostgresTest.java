@@ -101,11 +101,12 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		completedOnPaper(passed, NAME, phone);
 		String intake = intakeId(passed.leadId());
 		String proof = proofInForce(passed.leadId());
+		String record = partyOf(passed.leadId());
 		String mayLink = waiting("Context Later Result Link", phone);
 		paper.withdraw(proof, stop);
 		assertStops(null, stop, mayLink);
 
-		String later = paper.accepted(intake, partyOf(passed.leadId()), stop.plusSeconds(60));
+		String later = paper.accepted(intake, record, stop.plusSeconds(60));
 		assertEquals(1, copies(1, "inventory_intakes", "id = ?", "'id', 'LATER' || n, 'intake_no', 1000 + n, 'source_checklist_id',"
 				+ " 'LATERSOURCE' || n, 'completed_at', now() + interval '1 minute', 'proof_id', '" + later + "'", intake));
 
@@ -192,7 +193,10 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		String fresh = waiting("Context Many Homes Fresh", phone);
 		String intake = intakeId(passed.leadId());
 		try {
-			copies(251, "properties", "id = ?", "'id', 'many-' || n, 'property_code', 'AA-AAA-' || (100000 + n), 'intake_id', null", home);
+			// Homes that came from no intake carry the columns of the direct create
+			copies(251, "properties", "id = ?", "'id', 'many-' || n, 'property_code', 'AA-AAA-' || (100000 + n), 'intake_id', null,"
+					+ " 'status', 'AVAILABLE', 'property_type', 'STUDIO', 'district', 'Hải Châu', 'bedrooms', 1, 'bathrooms', 1,"
+					+ " 'square_meters', 30, 'monthly_price', 5000000, 'deposit_price', 5000000, 'min_rent_months', 6", home);
 			copies(251, "property_ownerships", "property_id = ?", "'id', 'MANYOWNER' || n, 'property_id', 'many-' || n", home);
 			copies(251, "inventory_intakes", "id = ?", "'id', 'MANYROW' || n, 'intake_no', 1000 + n, 'source_checklist_id', 'MANYSOURCE' || n,"
 					+ " 'result_property_id', 'many-' || n", intake);

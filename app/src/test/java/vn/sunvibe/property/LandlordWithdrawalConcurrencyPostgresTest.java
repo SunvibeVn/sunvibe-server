@@ -387,7 +387,7 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
-	/** Both read the stopped record: whoever comes second finds another one. */
+	/** Both read the stopped record: a stop that comes second finds another one, an acceptance that its evidence died with the stop. */
 	@Test
 	void stopAll_vsAcceptOnAnotherLead_bothOrders() throws Exception {
 		for (boolean stopFirst : List.of(true, false)) {
@@ -400,7 +400,11 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 					stoppingAll(leader, home.first().leadId(), home.firstProof()), accepting(manager, back));
 
 			SurveyApiTestSupport.ok(stopFirst ? outcome.stop() : outcome.other());
-			assertRefused(409, "CONCURRENT_MODIFICATION", stopFirst ? outcome.other() : outcome.stop());
+			if (stopFirst) {
+				assertRefused(409, "INTAKE_STATE", outcome.other());
+			} else {
+				assertRefused(409, "CONCURRENT_MODIFICATION", outcome.stop());
+			}
 			assertEquals(stopFirst ? 2 : 1, party(home.party()).get("stops"));
 			assertEquals(stopFirst ? "STOPPED" : "ACTIVE", party(home.party()).get("state"));
 		}
@@ -480,16 +484,14 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertNotNull(proofRow(proof).get("cancelled_at"));
 	}
 
-	/** The completion had read the case before it was closed, so it is sent once more. */
+	/** The completion reads the case again once it has it, finds it closed and goes on. */
 	@Test
 	@ExtendWith(OutputCaptureExtension.class)
 	void complete_vsSelection_twoLeadsOneLandlord_noDeadlock(CapturedOutput output) throws Exception {
 		CaseBetween between = caseBetween("Race Case Completion");
-		Callable<Result> completion = completing(between.first());
 
-		assertRefused(409, "CONCURRENT_MODIFICATION", behindASelection(between, completion, output));
+		SurveyApiTestSupport.ok(behindASelection(between, completing(between.first()), output));
 
-		SurveyApiTestSupport.ok(completion.call());
 		assertEquals("COMPLETED", intakeRow(between.first()).get("status"));
 	}
 }

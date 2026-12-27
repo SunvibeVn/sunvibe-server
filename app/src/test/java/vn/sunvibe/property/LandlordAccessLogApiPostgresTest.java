@@ -121,6 +121,7 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 		Passed passed = house(unique("Log Manager Stops"));
 		String lead = passed.leadId();
 		completedOnPaper(passed, NAME, recordPhone());
+		String record = partyOf(lead);
 		homeWithdrawn(sale, lead);
 		everyHomeStopped(manager, lead, (String) intakeRow(lead).get("proof_id"));
 
@@ -128,7 +129,7 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 
 		assertEquals(1, managed.path("stops").path("total").asInt(), managed.toString());
 		assertEquals(1, managed.path("withdrawals").path("total").asInt(), managed.toString());
-		assertOneRow(manager, lead, partyOf(lead), "LANDLORD_READ");
+		assertOneRow(manager, lead, record, "LANDLORD_READ");
 	}
 
 	/** Neither what a landlord takes back nor what was taken back before names them, so none of it is a read of their data. */
@@ -141,13 +142,13 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 		Map<String, Object> everything = landlordStop(proof, versionOf(sale, lead));
 		int before = count("select count(*) from inventory_access_logs");
 
-		assertRefused(404, "NOT_FOUND", withdrawLandlord(otherSale, lead, withdrawal(versionOf(sale, lead))));
+		Map<String, Object> home = withdrawal(withdrawalsOk(sale, lead).path("version").asLong());
+		assertRefused(404, "NOT_FOUND", withdrawLandlord(otherSale, lead, home));
 		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", withdrawLandlord(sale, lead, everything));
 		assertRefused(409, "AFFECTED_PROPERTIES_CHANGED", withdrawLandlord(manager, lead, with(everything, "affectedProperties", 9)));
-		homeWithdrawn(sale, lead);
-		everyHomeStopped(manager, lead, proof);
-		withdrawalsOk(sale, lead);
-		withdrawalsOk(manager, lead);
+		SurveyApiTestSupport.ok(withdrawLandlord(sale, lead, home));
+		SurveyApiTestSupport.ok(withdrawLandlord(manager, lead,
+				landlordStop(proof, withdrawalsOk(manager, lead).path("version").asLong())));
 
 		assertEquals(before, count("select count(*) from inventory_access_logs"));
 	}

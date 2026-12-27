@@ -145,7 +145,7 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 		List<List<Object>> completed = new ArrayList<>();
 		for (String fate : List.of("waiting", "declined", "voided")) {
 			Passed onOpen = selectedHouse("Withdraw Request");
-			open.add(withdrawnRequest(onOpen, fate));
+			open.add(withdrawnRequest(onOpen, fate, owner()));
 
 			TestUser account = owner();
 			Passed onResult = house(unique("Withdraw Request Result"));
@@ -156,7 +156,7 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 				assertEquals(204, withdraw(account, request, passwordOf(account)).status());
 				return null;
 			});
-			completed.add(withdrawnRequest(onResult, fate));
+			completed.add(withdrawnRequest(onResult, fate, account));
 		}
 
 		assertEquals(1, Set.copyOf(open).size(), open.toString());
@@ -164,8 +164,7 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 	}
 
 	/** The answer, the block after it and the History, without what belongs to the lead alone. */
-	private List<Object> withdrawnRequest(Passed passed, String fate) throws Exception {
-		TestUser asked = owner();
+	private List<Object> withdrawnRequest(Passed passed, String fate, TestUser asked) throws Exception {
 		Issued issued = onAccountPath(() -> issued(passed.leadId(), address(asked)));
 		switch (fate) {
 			case "declined" -> assertEquals(204, decline(asked, issued.requestId(), issued.code()).status());
@@ -603,11 +602,12 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 
 		assertEquals("ACTIVE", party(all.home().party()).get("state"));
 		assertPaperState("CHECKED", here);
-		assertReasons(List.of(), here);
+		assertEquals(Set.of(), readinessReasons(blockOk(leader, here)));
 		for (String other : List.of(all.home().second().leadId(), all.third())) {
 			assertPaperState("PROPERTY_PAUSED", other);
 			assertEquals(Set.of("OWNER_NOT_CONFIRMED"), readinessReasons(blockOk(leader, other)), other);
 		}
+		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(all.results());
 	}
 
 	@Test
@@ -712,7 +712,8 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 		String elsewhere = (String) intakeRow(result("Stop Elsewhere").leadId()).get("proof_id");
 		String lead = result("Stop Foreign").leadId();
 		assertProofNotFound(lead, elsewhere);
-		assertProofNotFound(lead, UNKNOWN_ID);
+		Map<String, Object> unknown = with(landlordStop(elsewhere, versionOf(leader, lead)), "proofId", UNKNOWN_ID);
+		assertNothingStored(404, "NOT_FOUND", lead, () -> withdrawLandlord(leader, lead, unknown));
 
 		TestUser account = owner();
 		String ofAccount = accountResult("Stop Account Proof", account).leadId();
@@ -870,13 +871,14 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 		String phone = recordPhone();
 		Passed passed = house(unique("Read No Name"));
 		completedOnPaper(passed, NAME, phone);
+		String record = partyOf(passed.leadId());
 		homeWithdrawn(sale, passed.leadId());
 		int logged = count("select count(*) from inventory_access_logs where lead_id = ?", passed.leadId());
 
 		for (TestUser caller : List.of(sale, leader, manager)) {
 			Result answer = withdrawals(caller, passed.leadId());
 			SurveyApiTestSupport.ok(answer);
-			for (String value : List.of(NAME, phone, "0" + phone.substring(3), partyOf(passed.leadId()))) {
+			for (String value : List.of(NAME, phone, "0" + phone.substring(3), record)) {
 				assertEquals(-1, answer.rawBody().indexOf(value), answer.rawBody());
 			}
 			assertTrue(answer.header("Cache-Control").contains("no-store"), answer.header("Cache-Control"));

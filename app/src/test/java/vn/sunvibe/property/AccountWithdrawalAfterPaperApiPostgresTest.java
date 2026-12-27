@@ -238,14 +238,17 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 		return jdbc.queryForObject("select display_snapshot from inventory_owner_requests where id = ?", String.class, requestId);
 	}
 
+	private int wrongPasswords(TestUser account) {
+		return count("select reauth_failed_attempts from users where id = ?", account.userId());
+	}
+
 	@Test
 	void withdraw_afterPaper_wrongPassword_counts() throws Exception {
 		OnPaper lead = wentToPaper("Word Wrong Password");
 
 		assertRefused(400, "VALIDATION_FAILED", withdraw(lead.account(), lead.requestId(), "wrong-password"));
 
-		assertEquals(1, jdbc.queryForObject("select failed_login_attempts from users where id = ?", Integer.class,
-				lead.account().userId()));
+		assertEquals(1, wrongPasswords(lead.account()));
 		assertNull(withdrawnAt(lead));
 		assertEquals(0, eventsOf(lead.leadId()).size());
 	}
@@ -281,7 +284,7 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 		recorded(confirmed.leadId(), NAME, recordPhone());
 		assertRefused(404, "NOT_FOUND", withdraw(refused, ofRefused.requestId(), "wrong-password"));
 		assertRefused(404, "NOT_FOUND", withdraw(refused, ofRefused.requestId(), passwordOf(refused)));
-		assertEquals(0, jdbc.queryForObject("select failed_login_attempts from users where id = ?", Integer.class, refused.userId()));
+		assertEquals(0, wrongPasswords(refused));
 		assertEquals(0, eventsOf(asked.leadId()).size() + eventsOf(confirmed.leadId()).size());
 	}
 

@@ -1,12 +1,14 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +58,17 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 	private void assertGoesOn(boolean expected, String leadId) throws Exception {
 		assertEquals(expected, usable(leadId), () -> "" + leadId);
 		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(leadId);
+	}
+
+	/** The leads of one home, those that stand still and those that go on; the units are asked with all of them. */
+	private void assertGoOn(List<String> still, List<String> going) throws Exception {
+		for (String leadId : still) {
+			assertFalse(usable(leadId), leadId);
+		}
+		for (String leadId : going) {
+			assertTrue(usable(leadId), leadId);
+		}
+		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(Stream.of(still, going).flatMap(List::stream).toArray(String[]::new));
 	}
 
 	private void assertGoesOn(Shared shared, boolean first, boolean second) throws Exception {
@@ -168,7 +181,7 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 		completed(after.leadId());
 
 		assertEquals(home, intakeRow(after.leadId()).get("result_property_id"));
-		assertGoesOn(true, after.leadId());
+		assertGoOn(List.of(before.leadId()), List.of(after.leadId()));
 	}
 
 	@Test
@@ -215,15 +228,17 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 
 		homeWithdrawn(sale, before.leadId());
 
-		assertRefused(409, "OWNER_PROOF_REQUIRED", preview(sale, after.leadId()));
+		JsonNode preview = previewOk(after.leadId());
+		assertEquals("PROPERTY_PAUSED", preview.path("landlord").path("state").asString());
+		assertRefused(409, "OWNER_PROOF_REQUIRED", complete(sale, after.leadId(), versionOf(sale, after.leadId()),
+				preview.path("previewHash").asString()));
 		assertPaperState("PROPERTY_PAUSED", after.leadId());
 		assertTrue(blockOk(sale, after.leadId()).path("takesEvidence").asBoolean());
 		recorded(after.leadId(), NAME, phone);
 		checkedFor(home, after.leadId());
 		readyToLink(after, home);
 		completed(after.leadId());
-		assertGoesOn(true, after.leadId());
-		assertGoesOn(false, before.leadId());
+		assertGoOn(List.of(before.leadId()), List.of(after.leadId()));
 	}
 
 	// ==================== the gate is stopped, a stop is not ====================
@@ -239,7 +254,7 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 		String caseId = paperOwners().caseOpen(later, (String) result.get("result_property_id"), "ADDRESS");
 		assertEquals(1, jdbc.update("update inventory_duplicate_cases set status = 'DECIDED', outcome = 'DIFFERENT_ASSET', basis ="
 				+ " 'Checked both files', decided_by_user_id = ?, decided_at = now(), version = version + 1 where id = ?",
-				manager.userId(), caseId));
+				admin.userId(), caseId));
 	}
 
 	/** Nothing goes on after such a ruling, and what the landlord says is still written down (property-create BR-20, BR-30). */

@@ -161,7 +161,8 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		Instant stopped = called.plusSeconds(3600);
 		TwoLeads home = twoLeadsOneHome("Read Paused", called);
 		String first = home.first().leadId();
-		Passed linking = selectedHouse("Read Paused Link");
+		Passed linking = house(home.street());
+		selected(linking.leadId(), linking.spaceIds());
 		paper.accepted(intakeId(linking.leadId()), home.party(), called.plusSeconds(600));
 		readyToLink(linking, home.home());
 		for (String lead : List.of(first, linking.leadId())) {
