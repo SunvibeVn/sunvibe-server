@@ -40,6 +40,7 @@ import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeBasisPort;
+import vn.sunvibe.brokerage.core.testsupport.InMemoryPhotoConsentWithdrawalRepository;
 import vn.sunvibe.brokerage.core.testsupport.NoDatabaseTransactions;
 import vn.sunvibe.brokerage.core.testsupport.NoLockWaits;
 import vn.sunvibe.brokerage.core.testsupport.RecordingAccountPasswordPort;
@@ -105,7 +106,7 @@ class AgreementExpiryStoreServiceTest {
                 () -> String.format("01JNEW%020d", sequence.incrementAndGet()), new FixedAgreementSwitches(),
                 new RecordingAccountPasswordPort(), new TransactionTemplate(new NoDatabaseTransactions()), outbox,
                 suspensions,
-                NoLockWaits.transaction(), lockWaits);
+                NoLockWaits.transaction(), lockWaits, new InMemoryPhotoConsentWithdrawalRepository());
     }
 
     // ==================== the store (EX-2) ====================

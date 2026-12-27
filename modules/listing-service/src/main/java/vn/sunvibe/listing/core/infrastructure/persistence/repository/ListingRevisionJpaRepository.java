@@ -47,6 +47,11 @@ public interface ListingRevisionJpaRepository extends JpaRepository<ListingRevis
     @Query("select r from ListingRevisionEntity r where r.listingId = :listingId and r.revisionNo = :revisionNo")
     Optional<ListingRevisionEntity> findOne(@Param("listingId") String listingId, @Param("revisionNo") int revisionNo);
 
+    /** The listing's Live revision (listing-detail E07-S4 spec E07S4-D3); one statement on uq_listing_revisions_live. */
+    @Query("select r from ListingRevisionEntity r where r.listingId = :listingId"
+            + " and r.status = vn.sunvibe.listing.core.domain.model.listing.RevisionStatus.LIVE")
+    Optional<ListingRevisionEntity> findLive(@Param("listingId") String listingId);
+
     /** The number of the listing's open revision; one statement on uq_listing_revisions_open. */
     @Query("select r.revisionNo from ListingRevisionEntity r where r.listingId = :listingId"
             + " and r.status in :openStatuses")

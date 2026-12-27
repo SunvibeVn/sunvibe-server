@@ -44,6 +44,7 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 	/** What every writer of a lead takes; it lets the key-share locks of new history rows pass. */
 	private static final String LEAD = "select id from owner_leads where id = ? for no key update";
 	private static final String SIGNATORY = "Tran Thi B";
+	private static final String WITHDRAWAL_SOURCE = "The owner called the office line.";
 	/** A command without a limit ends then, so that a red run shows how long it waited. */
 	private static final long LET_GO_MILLIS = 12_000;
 
@@ -66,6 +67,8 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 		SUSPENSION_BEHIND_THE_AGREEMENT("suspension", 204),
 		SUSPENSION_RELEASE("suspension release", 204),
 		TERMINATION("termination", 204),
+		PHOTO_CONSENT_WITHDRAWAL("photo permission withdrawal", 204),
+		PHOTO_CONSENT_WITHDRAWAL_BEHIND_THE_AGREEMENT("photo permission withdrawal", 204),
 		CANCELLATION("cancellation", 204);
 
 		private final String logged;
@@ -247,6 +250,16 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 				Chain chain = inEffect();
 				yield behindAgreement(chain, () -> terminate(admin, chain.agreementId(), ownerWithdrew()));
 			}
+			case PHOTO_CONSENT_WITHDRAWAL -> {
+				Chain chain = inEffect();
+				yield new Command(photoConsentWithdrawal(chain), () -> new Hold(LEAD, chain.leadId()),
+						withdrawalValues(chain));
+			}
+			case PHOTO_CONSENT_WITHDRAWAL_BEHIND_THE_AGREEMENT -> {
+				Chain chain = inEffect();
+				yield new Command(photoConsentWithdrawal(chain), () -> holdAgreementRow(chain.agreementId()),
+						withdrawalValues(chain));
+			}
 			case CANCELLATION -> {
 				Chain chain = drafted(start, end);
 				long version = rowVersion(chain.agreementId());
@@ -268,6 +281,20 @@ class AgreementCommandLockWaitApiPostgresTest extends AgreementStopApiTestBase {
 
 	private Callable<Result> suspension(Chain chain) {
 		return () -> suspendAgreement(admin, chain.agreementId(), "COMPLAINT", "Tenant reported a different price.");
+	}
+
+	private Callable<Result> photoConsentWithdrawal(Chain chain) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("type", "INTERIOR");
+		body.put("reportedOn", today().toString());
+		body.put("channel", "PHONE_CALL");
+		body.put("source", WITHDRAWAL_SOURCE);
+		return () -> api.post(sale, AGREEMENTS + "/" + chain.agreementId() + "/photo-consent-withdrawals", body);
+	}
+
+	/** brokerage-agreement BR-17: the source and the channel are private, so no log line holds them. */
+	private static List<String> withdrawalValues(Chain chain) {
+		return List.of(chain.leadId(), chain.agreementId(), chain.unitId(), WITHDRAWAL_SOURCE, "PHONE_CALL");
 	}
 
 	/** {@link #sent} for an owner who has another house. */

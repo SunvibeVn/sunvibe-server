@@ -146,13 +146,15 @@ class RateLimitRulesConfigTest {
 
 	/**
 	 * listing-publish E06-S7 spec E06S7-D8, PB-14: the anonymous public listing read takes 60 GETs a minute per address,
-	 * in its own bucket, declared once.
+	 * in its own bucket, declared once. The sitemap feed takes 10 in its own bucket (listing-detail E07-S4 spec E07S4-D9);
+	 * its rule stands before the detail's, whose pattern matches the feed's path too, and the first match counts.
 	 */
 	@Test
 	void publicListingReadRule_getSixtyPerMinute() throws IOException {
 		List<String> rules = rulesWithBucket(load("application.yml"));
 
 		assertEquals(List.of("GET /api/v1/public/listings 60 1m public-listing-list",
+						"GET /api/v1/public/listings/sitemap-entries 10 1m public-listing-sitemap",
 						"GET /api/v1/public/listings/* 60 1m public-listing-read"),
 				rules.stream().filter(rule -> rule.contains("/api/v1/public/listings")).toList());
 		assertEquals(1, rules.stream().filter(rule -> rule.endsWith(" public-listing-read")).count(),
@@ -160,8 +162,9 @@ class RateLimitRulesConfigTest {
 	}
 
 	/**
-	 * listing-search E07-S13 spec E07S13-D14: the list rule alone has a key limit, 1,200 a minute; every other rule has
-	 * none, and the list's bucket is used by its one path only.
+	 * listing-search E07-S13 spec E07S13-D14, listing-detail E07-S4 spec E07S4-D9: the three public listing reads have a key
+	 * limit, 1,200 a minute for the list and the detail and 240 for the sitemap feed; every other rule has none, and the
+	 * list's bucket is used by its one path only.
 	 */
 	@Test
 	void publicListingListRule_keyLimitOnItsRuleOnly() throws IOException {
@@ -173,7 +176,8 @@ class RateLimitRulesConfigTest {
 				.filter(rule -> rule.keyLimit() != null)
 				.map(rule -> rule.method() + " " + rule.path() + " " + rule.keyLimit())
 				.toList();
-		assertEquals(List.of("GET /api/v1/public/listings 1200"), keyed);
+		assertEquals(List.of("GET /api/v1/public/listings 1200", "GET /api/v1/public/listings/sitemap-entries 240",
+				"GET /api/v1/public/listings/* 1200"), keyed);
 		assertEquals(1, rulesWithBucket(load("application.yml")).stream()
 				.filter(rule -> rule.endsWith(" public-listing-list")).count(),
 				"bucket public-listing-list is used by its one path only");

@@ -220,6 +220,19 @@ class OpenInViewExceptMediaContentConfigTest {
 		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
+	/** E05-S9b spec S9b-D10, OV-1: the record of a photo permission withdrawal is excluded; a path beside it is not. */
+	@Test
+	void photoConsentWithdrawalPath_excluded() {
+		MappedInterceptor openInView = openInView();
+
+		assertEquals("/api/v1/staff/brokerage-agreements/*/photo-consent-withdrawals",
+				OpenInViewExceptMediaContentConfig.BROKERAGE_AGREEMENT_PHOTO_CONSENT_WITHDRAWALS_PATTERN);
+		assertFalse(openInView.matches(request("POST",
+				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/photo-consent-withdrawals")));
+		assertTrue(openInView.matches(request("POST",
+				"/api/v1/staff/brokerage-agreements/01JAGREEMENT00000000000000/photo-consent")));
+	}
+
 	/** listing-publish E06-S1 spec E06S1-D11, LC-15: the three listing paths are excluded; the own account keeps it. */
 	@Test
 	void listingPaths_haveNoEntityManagerBound() {

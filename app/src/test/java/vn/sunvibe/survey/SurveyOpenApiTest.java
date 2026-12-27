@@ -359,6 +359,7 @@ class SurveyOpenApiTest {
 				"post brokerage-agreements/{agreementId}/suspension",
 				"post brokerage-agreements/{agreementId}/suspension-release",
 				"post brokerage-agreements/{agreementId}/termination",
+				"post brokerage-agreements/{agreementId}/photo-consent-withdrawals",
 				"put sale-territories/{wardCode}",
 				"delete sale-territories/{wardCode}",
 				"post owner-leads/{leadId}/assign",

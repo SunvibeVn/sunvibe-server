@@ -8,6 +8,7 @@ import vn.sunvibe.brokerage.core.application.command.AgreementDraftCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementNotSignedCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementOpenDraftCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementPaperRecordCommand;
+import vn.sunvibe.brokerage.core.application.command.AgreementRecordPhotoConsentWithdrawalCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRefuseActivationCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementRejectCommand;
 import vn.sunvibe.brokerage.core.application.command.AgreementReleaseSuspensionCommand;
@@ -63,8 +64,9 @@ public interface AgreementCommandUseCase {
      * notice. In one transaction, the first failing step answers: the agreement (404); its basis lead, locked and visible to the actor (404); the actor
      * is its current assignee with SALE or SALE_LEADER (403); the draft (409 AGREEMENT_NOT_DRAFT); the data version (409
      * CONCURRENT_MODIFICATION); every part of the version present (409 AGREEMENT_VERSION_INCOMPLETE with the missing
-     * parts); the unit's eligibility on the draft's own basis (409 with the groups); sending to owners open on this
-     * server (409 AGREEMENT_SENDING_NOT_AVAILABLE). A refusal writes nothing.
+     * parts); no mandatory fee with an old English prefill name (BR-8, E-16; E05-S9b spec S9b-D11: 409
+     * AGREEMENT_FEE_NAME_NOT_ALLOWED, an entry per fee); the unit's eligibility on the draft's own basis (409 with the
+     * groups); sending to owners open on this server (409 AGREEMENT_SENDING_NOT_AVAILABLE). A refusal writes nothing.
      *
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
      * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  the agreement or its lead is
@@ -185,8 +187,9 @@ public interface AgreementCommandUseCase {
      * CONCURRENT_MODIFICATION); by the version's basis, a paper record without a call time or with a call before the
      * record's minute (400 on ownerCalledAt), an online confirmation with a call time (409
      * AGREEMENT_PAPER_RECORD_REQUIRED); the statement version of the basis (409 AGREEMENT_STATEMENT_OUTDATED); the end
-     * of the version's end date lies ahead (409 AGREEMENT_VERSION_PERIOD_ENDED); the E05-S1 check on the version's
-     * basis (409 with the groups). A refusal writes nothing.
+     * of the version's end date lies ahead (409 AGREEMENT_VERSION_PERIOD_ENDED); no mandatory fee with an old English
+     * prefill name (E-16; E05-S9b spec S9b-D11: 409 AGREEMENT_FEE_NAME_NOT_ALLOWED, an entry per fee); the E05-S1 check
+     * on the version's basis (409 with the groups). A refusal writes nothing.
      *
      * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       a document value breaks its rule
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
@@ -334,4 +337,27 @@ public interface AgreementCommandUseCase {
      *                                                                                     write lost a race
      */
     void cancel(AgreementCancelCommand command, StaffViewer actor);
+
+    /**
+     * Staff record that the owner withdrew or narrowed the photo permission outside the site (brokerage-agreement BR-9,
+     * BR-16, US-7 AC-1, AC-2; E05-S9b spec 3.1, S9b-D5, S9b-D6), on every agreement that has not ended: one record that
+     * nobody edits or deletes, the latest reported date of each item it covers on the agreement, the due transitions
+     * stored with their rows, one PHOTO_CONSENT_WITHDRAWN history row and E05's event now. No status, version, fee or
+     * term changes. In one transaction, the first failing step answers: the record's fields (400 on the field); the
+     * agreement, its lead and the locked read as {@link #suspend} (404, 409); a viewer who is neither the assigned Sale
+     * nor a manager (404); the effective state ended (409 AGREEMENT_ENDED). A refusal writes nothing.
+     * <p>
+     * No data version is asked, a named narrowing of BR-5's check that extends the stops' (E05-S8 spec S8-D8): the
+     * owner's word is recorded as it comes and must not lose to a write that committed first, and the record holds
+     * nothing of the page the caller read that could overwrite a newer value.
+     *
+     * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       a field breaks its rule
+     * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
+     * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  the agreement or its lead is
+     *                                                                                     not visible, or the viewer
+     *                                                                                     may not record
+     * @throws org.springframework.dao.ConcurrencyFailureException                         the basis lead changed, or a
+     *                                                                                     write lost a race
+     */
+    void recordPhotoConsentWithdrawal(AgreementRecordPhotoConsentWithdrawalCommand command, StaffViewer actor);
 }

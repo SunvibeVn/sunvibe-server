@@ -5,11 +5,13 @@ import vn.sunvibe.brokerage.core.domain.model.advertising.AdvertisingRight;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.AgreementVersion;
 import vn.sunvibe.brokerage.core.domain.model.agreement.BrokerageAgreement;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawals;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.eligibility.ReasonGroup;
 import vn.sunvibe.brokerage.core.domain.policy.eligibility.EligibilityPolicy;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
@@ -20,7 +22,9 @@ import java.util.Set;
  * E05-S6 spec S6-D7). The agreement is read as it stands at {@code now} ({@link BrokerageAgreement#effectiveAt}); the
  * version that counts is its EFFECTIVE version with the highest number, else its ACTIVATED one. The right is on exactly
  * when no group stops it: the agreement is in effect and not suspended, {@code now} is before the end of the version's
- * end date, its basis is usable with no BR-3 stop, and its owner is eligible (BR-4).
+ * end date, its basis is usable with no BR-3 stop, and its owner is eligible (BR-4). Each photo item is answered on its
+ * own (BR-9, BR-12; E05-S9b spec S9b-D4): on while the right is on, that version gives the item, and the owner reported
+ * no withdrawal of it on or after the day the version was signed.
  */
 public final class AdvertisingRightPolicy {
 
@@ -78,12 +82,15 @@ public final class AdvertisingRightPolicy {
             groups.addAll(conditionGroups(effective, factsOrNull));
         }
         boolean allowed = groups.isEmpty();
-        Boolean interior = counts == null ? null : counts.getPhotoConsent().interiorOrNull();
+        PhotoConsentWithdrawals withdrawn = effective.getPhotoConsentWithdrawals();
+        LocalDate signedOn = counts == null ? null : counts.signedOnOrNull();
         return new AdvertisingRight(allowed, List.copyOf(groups),
                 counts == null ? null : counts.getPeriod().endDate(),
                 counts == null ? null : counts.endsAt(),
-                allowed && Boolean.TRUE.equals(interior),
-                allowed && counts.getPhotoConsent().exterior(),
+                // allowed only with a version that counts, so each item reads its consent
+                allowed && Boolean.TRUE.equals(counts.getPhotoConsent().interiorOrNull())
+                        && !withdrawn.interiorOffFor(signedOn),
+                allowed && counts.getPhotoConsent().exterior() && !withdrawn.exteriorOffFor(signedOn),
                 inEffect == null || ended ? null : inEffect.getTerms(),
                 pending == null || ended ? null : pending.getPeriod().startDate(),
                 pending == null || ended ? null : pending.startsAt(),
