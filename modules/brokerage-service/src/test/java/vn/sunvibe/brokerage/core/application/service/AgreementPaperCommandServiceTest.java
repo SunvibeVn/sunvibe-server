@@ -104,8 +104,8 @@ class AgreementPaperCommandServiceTest {
     private static final PhotoConsent CONSENT = new PhotoConsent(true, false);
     private static final VersionTerms TERMS = new VersionTerms(8_000_000L,
             new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
-            List.of(new MandatoryFee("Electricity", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
-                    new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null)));
+            List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                    new MandatoryFee("Nước", FeeBasis.PROVIDER_TARIFF, null, null)));
     private static final BrokerageFee FEE = new BrokerageFee(
             FeeFormula.of(FeeFormulaType.PERCENT_OF_RENT, List.of(new FeeTier(1, 50), new FeeTier(12, 100)), null, null),
             7, FeeFormula.of(FeeFormulaType.NOT_CHARGED, null, null, null),
@@ -476,6 +476,32 @@ class AgreementPaperCommandServiceTest {
         assertEquals(List.of(UnitAdvertisingChangedEvent.now(UNIT), UnitAdvertisingChangedEvent.dueAt(UNIT,
                 version.endsAt())), outbox.events());
         assertEquals(List.of(), trail.accesses());
+    }
+
+    /**
+     * FN-9 (brokerage-agreement BR-11, E-16; E05-S9b spec S9b-D11): on the paper basis too, a version with an old
+     * English fee name is not activated: 409 AGREEMENT_FEE_NAME_NOT_ALLOWED with its position, nothing written.
+     */
+    @Test
+    void activate_paperBasisEnglishFeeName_feeNameNotAllowed() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        Instant recordedAt = clock().minus(1, ChronoUnit.HOURS);
+        Instant sentAt = recordedAt.minus(1, ChronoUnit.HOURS);
+        VersionTerms terms = new VersionTerms(8_000_000L, new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
+                List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                        new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null)));
+        agreements.store(BrokerageAgreement.load(A1, UNIT, "P104", "P1", TransactionType.LONG_TERM_RENT, OWNER, LEAD_1,
+                AgreementStatus.AWAITING_CONFIRMATION, "S9", sentAt, recordedAt, 0L, List.of(AgreementVersion.load(
+                        "V" + A1, 1, VersionStatus.OWNER_CONFIRMED, new AgreementPeriod(today, today.plusMonths(6)),
+                        LEAD_1, "I1", "S9", sentAt, recordedAt, CONSENT, terms, FEE, sentAt, null, null,
+                        PaperRecord.signed(SALE, recordedAt, RecordingStatement.VERSION, DOCUMENT)))));
+
+        AgreementRefusedException refused = activationRefused(paperActivation(PaperActivationStatement.VERSION,
+                clock().minus(10, ChronoUnit.MINUTES)));
+
+        assertEquals(Reason.AGREEMENT_FEE_NAME_NOT_ALLOWED, refused.reason());
+        assertEquals(List.of(new Entry("terms.mandatoryFees[1].name", null)), refused.entries());
+        assertNothingWritten();
     }
 
     /**

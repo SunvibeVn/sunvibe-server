@@ -658,6 +658,25 @@ class BrokerageOpenApiTest {
 	}
 
 	/**
+	 * brokerage-agreement BR-8, E-16 (E05-S9b spec S9b-D11): the lock and the activation, and no other operation, name the
+	 * refusal of an old English fee name with the form of its entries.
+	 */
+	@Test
+	void openApi_feeNameRefusal_namedOnSendAndActivation() {
+		List<String> naming = new ArrayList<>();
+		contract.path("paths").properties().forEach(entry -> entry.getValue().properties().forEach(operation -> {
+			String conflict = operation.getValue().path("responses").path("409").path("description").asString("");
+			if (conflict.contains("AGREEMENT_FEE_NAME_NOT_ALLOWED")) {
+				assertTrue(conflict.contains("terms.mandatoryFees[i].name"), conflict);
+				naming.add(operation.getValue().path("operationId").asString());
+			}
+		}));
+
+		assertEquals(List.of("activateBrokerageAgreementVersion", "submitBrokerageAgreementDraft"),
+				naming.stream().sorted().toList());
+	}
+
+	/**
 	 * E05-S6 spec S6-D8, S6-D21, SD-2: the detail's and the version's new properties and the four new schemas are in no
 	 * required list; each nullable property says so and each closed string lists its values.
 	 */

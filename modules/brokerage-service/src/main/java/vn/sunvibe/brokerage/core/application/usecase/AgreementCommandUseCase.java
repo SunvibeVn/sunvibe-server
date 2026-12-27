@@ -64,8 +64,9 @@ public interface AgreementCommandUseCase {
      * notice. In one transaction, the first failing step answers: the agreement (404); its basis lead, locked and visible to the actor (404); the actor
      * is its current assignee with SALE or SALE_LEADER (403); the draft (409 AGREEMENT_NOT_DRAFT); the data version (409
      * CONCURRENT_MODIFICATION); every part of the version present (409 AGREEMENT_VERSION_INCOMPLETE with the missing
-     * parts); the unit's eligibility on the draft's own basis (409 with the groups); sending to owners open on this
-     * server (409 AGREEMENT_SENDING_NOT_AVAILABLE). A refusal writes nothing.
+     * parts); no mandatory fee with an old English prefill name (BR-8, E-16; E05-S9b spec S9b-D11: 409
+     * AGREEMENT_FEE_NAME_NOT_ALLOWED, an entry per fee); the unit's eligibility on the draft's own basis (409 with the
+     * groups); sending to owners open on this server (409 AGREEMENT_SENDING_NOT_AVAILABLE). A refusal writes nothing.
      *
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step
      * @throws vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException  the agreement or its lead is
@@ -186,8 +187,9 @@ public interface AgreementCommandUseCase {
      * CONCURRENT_MODIFICATION); by the version's basis, a paper record without a call time or with a call before the
      * record's minute (400 on ownerCalledAt), an online confirmation with a call time (409
      * AGREEMENT_PAPER_RECORD_REQUIRED); the statement version of the basis (409 AGREEMENT_STATEMENT_OUTDATED); the end
-     * of the version's end date lies ahead (409 AGREEMENT_VERSION_PERIOD_ENDED); the E05-S1 check on the version's
-     * basis (409 with the groups). A refusal writes nothing.
+     * of the version's end date lies ahead (409 AGREEMENT_VERSION_PERIOD_ENDED); no mandatory fee with an old English
+     * prefill name (E-16; E05-S9b spec S9b-D11: 409 AGREEMENT_FEE_NAME_NOT_ALLOWED, an entry per fee); the E05-S1 check
+     * on the version's basis (409 with the groups). A refusal writes nothing.
      *
      * @throws vn.sunvibe.brokerage.core.domain.exception.AgreementContentException       a document value breaks its rule
      * @throws vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException  a refused step

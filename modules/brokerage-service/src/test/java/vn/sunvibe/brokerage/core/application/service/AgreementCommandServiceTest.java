@@ -110,8 +110,8 @@ class AgreementCommandServiceTest {
     private static final PhotoConsent CONSENT = new PhotoConsent(true, false);
     private static final VersionTerms TERMS = new VersionTerms(8_000_000L,
             new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
-            List.of(new MandatoryFee("Electricity", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
-                    new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null)));
+            List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                    new MandatoryFee("Nước", FeeBasis.PROVIDER_TARIFF, null, null)));
 
     private final List<String> calls = new ArrayList<>();
     private final InMemoryBasisLeadPort leads = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "M", "S2");
@@ -1804,6 +1804,105 @@ class AgreementCommandServiceTest {
         assertEquals(List.of(UnitAdvertisingChangedEvent.now(UNIT), UnitAdvertisingChangedEvent.dueAt(UNIT,
                         now.plus(Duration.ofDays(200)))),
                 AgreementCommandService.activationEvents(UNIT, now, now, now.plus(Duration.ofDays(200))));
+    }
+
+    // ==================== E05-S9b: the old English fee names (spec S9b-D11, S9b-D12) ====================
+
+    /** Complete terms whose second fee still has an old English prefill name. */
+    private static final VersionTerms ENGLISH_NAME_TERMS = new VersionTerms(8_000_000L,
+            new TermsDeposit(DepositBasis.MONTHS, 2, null), 12, 1,
+            List.of(new MandatoryFee("Điện", FeeBasis.AMOUNT, 3_500L, ChargeUnit.PER_KWH),
+                    new MandatoryFee("Water", FeeBasis.PROVIDER_TARIFF, null, null)));
+    private static final BrokerageFee FEE_WITHOUT_DUE_DAYS = new BrokerageFee(FEE.formulaOrNull(), null,
+            FEE.renewalOrNull(), FEE.earlyLeaseEndOrNull(), FEE.protectionDaysOrNull());
+
+    /**
+     * FN-9 (brokerage-agreement BR-8, E-16): the lock names a missing part first, then the old English fee name, and
+     * reads the basis, which would refuse too, only after it; nothing is written.
+     */
+    @Test
+    void sendDraft_feeName_afterCompletenessBeforeEligibility() {
+        storeEnglishNameDraft("U2", FEE_WITHOUT_DUE_DAYS);
+        assertEquals(Reason.AGREEMENT_VERSION_INCOMPLETE,
+                sendRefused(new AgreementSendCommand(AGREEMENT, 0L), VIEWER).reason());
+
+        storeEnglishNameDraft("U2", FEE);
+        AgreementRefusedException refused = sendRefused(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
+
+        assertEquals(Reason.AGREEMENT_FEE_NAME_NOT_ALLOWED, refused.reason());
+        assertEquals(List.of(new Entry("terms.mandatoryFees[1].name", null)), refused.entries());
+        assertEquals(0, calls.stream().filter(call -> call.startsWith("basis")).count());
+        assertNothingSent();
+    }
+
+    /**
+     * FN-9 (brokerage-agreement BR-11, E-16), the old online path: the activation names an ended period first, then the
+     * old English fee name, and reads the basis, which would refuse too, only after it; nothing is written.
+     */
+    @Test
+    void activate_feeName_afterPeriodBeforeEligibility() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        LocalDate ended = today.minusDays(2);
+        bases.basis(LEAD, new IntakeBasisFacts("I1", "P1", "USABLE", List.of(new Unit(UNIT, "P101",
+                List.of("UNIT_STOP"))), OWNER, HOLDINGS));
+        storeEnglishNameConfirmed(new AgreementPeriod(ended.minusMonths(6), ended));
+        assertEquals(Reason.AGREEMENT_VERSION_PERIOD_ENDED, assertThrows(AgreementRefusedException.class,
+                () -> service().activate(activateCommand(0L, 1, ActivationStatement.VERSION, ended), MANAGER_VIEWER))
+                .reason());
+
+        storeEnglishNameConfirmed(new AgreementPeriod(today, today.plusMonths(6)));
+        AgreementRefusedException refused = assertThrows(AgreementRefusedException.class,
+                () -> service().activate(activateCommand(0L, 1, ActivationStatement.VERSION, today), MANAGER_VIEWER));
+
+        assertEquals(Reason.AGREEMENT_FEE_NAME_NOT_ALLOWED, refused.reason());
+        assertEquals(List.of(new Entry("terms.mandatoryFees[1].name", null)), refused.entries());
+        assertEquals(0, calls.stream().filter(call -> call.startsWith("basis")).count());
+        assertEquals(List.of(), trail.events());
+        assertNothingActivated();
+    }
+
+    /** SW-2 (spec S9b-D12): where the check is switched off, a version with an English fee name locks and activates. */
+    @Test
+    void feeNameCheckOff_englishNames_lockAndActivateAsToday() {
+        LocalDate today = AgreementVersion.todayInVietnam(clock());
+        switches = FixedAgreementSwitches.feeNameCheckOff();
+        storeEnglishNameDraft("U1", FEE);
+
+        service().sendDraft(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
+
+        AgreementVersion locked = agreements.findById(AGREEMENT).orElseThrow().getVersions().getFirst();
+        assertEquals(VersionStatus.AWAITING_OWNER, locked.getStatus());
+        assertEquals(ENGLISH_NAME_TERMS, locked.getTerms());
+
+        storeEnglishNameConfirmed(new AgreementPeriod(today, today.plusMonths(6)));
+        basisOfUnit();
+        service().activate(activateCommand(0L, 1, ActivationStatement.VERSION, today), MANAGER_VIEWER);
+
+        AgreementVersion activated = agreements.findById(AGREEMENT).orElseThrow().getVersions().getFirst();
+        assertEquals(VersionStatus.EFFECTIVE, activated.getStatus());
+        assertEquals(ENGLISH_NAME_TERMS, activated.getTerms());
+        assertEquals(List.of(AgreementEventType.VERSION_SENT, AgreementEventType.ACTIVATED),
+                trail.events().stream().map(RecordingAgreementTrail.Event::type).toList());
+    }
+
+    /** Stores {@link #AGREEMENT} DRAFTING on the unit, its version 1 a DRAFT on {@link #ENGLISH_NAME_TERMS}. */
+    private void storeEnglishNameDraft(String unitId, BrokerageFee fee) {
+        Instant at = Instant.parse("2026-11-01T00:00:00Z");
+        agreements.store(BrokerageAgreement.load(AGREEMENT, unitId, "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER,
+                LEAD, AgreementStatus.DRAFTING, "S9", at, at, 0L, List.of(
+                        AgreementVersion.load("V1", 1, VersionStatus.DRAFT, new AgreementPeriod(START,
+                                START.plusMonths(6)), LEAD, "I1", "S9", at, at, CONSENT, ENGLISH_NAME_TERMS, fee, null))));
+    }
+
+    /** Stores {@link #AGREEMENT}, its version 1 on {@link #ENGLISH_NAME_TERMS} confirmed by its owner an hour ago. */
+    private void storeEnglishNameConfirmed(AgreementPeriod period) {
+        Instant confirmedAt = clock().minus(1, ChronoUnit.HOURS);
+        Instant sentAt = confirmedAt.minus(1, ChronoUnit.HOURS);
+        agreements.store(BrokerageAgreement.load(AGREEMENT, UNIT, "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER,
+                LEAD, AgreementStatus.AWAITING_CONFIRMATION, "S9", sentAt, confirmedAt, 0L, List.of(
+                        AgreementVersion.load("V1", 1, VersionStatus.OWNER_CONFIRMED, period, LEAD, "I1", "S9", sentAt,
+                                confirmedAt, CONSENT, ENGLISH_NAME_TERMS, FEE, sentAt,
+                                OwnerAnswer.confirmed(OWNER, AgreementStatement.VERSION, confirmedAt)))));
     }
 
     // ==================== E05-S6: the refusal of activation (spec S6-D4, 3.2) ====================
