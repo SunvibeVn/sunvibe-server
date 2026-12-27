@@ -408,6 +408,16 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return reasons;
 	}
 
+	/** The result of the lead goes on, and so does each of its units. */
+	boolean usable(String leadId) throws Exception {
+		JsonNode readiness = blockOk(leader, leadId).path("readiness");
+		boolean usable = "USABLE".equals(readiness.path("state").asString());
+		for (JsonNode unit : readiness.path("units")) {
+			usable &= unit.path("usable").asBoolean(false);
+		}
+		return usable;
+	}
+
 	Map<String, Object> proofRow(Object id) {
 		return jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", id);
 	}

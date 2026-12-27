@@ -53,15 +53,6 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 		return shared;
 	}
 
-	private boolean usable(String leadId) throws Exception {
-		JsonNode readiness = blockOk(leader, leadId).path("readiness");
-		boolean usable = "USABLE".equals(readiness.path("state").asString());
-		for (JsonNode unit : readiness.path("units")) {
-			usable &= unit.path("usable").asBoolean(false);
-		}
-		return usable;
-	}
-
 	private void assertGoesOn(boolean expected, String leadId) throws Exception {
 		assertEquals(expected, usable(leadId), () -> "" + leadId);
 		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(leadId);
