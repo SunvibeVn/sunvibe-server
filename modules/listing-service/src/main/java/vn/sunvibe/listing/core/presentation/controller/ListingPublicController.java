@@ -83,6 +83,8 @@ public class ListingPublicController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many reads from this address; the"
                     + " Retry-After header gives the seconds to wait",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: a read failed, or a condition answered a"
                     + " value this server does not know; nothing is shown",
@@ -142,6 +144,8 @@ public class ListingPublicController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many reads from this address or with"
                     + " this key; the Retry-After header gives the seconds to wait",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: a read failed, a listing's facts could"
                     + " not be read, or a ward is not in the catalog's province; no list is shown",
