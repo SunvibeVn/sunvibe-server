@@ -43,7 +43,7 @@ class CaseAnswerDueAssemblerTest {
     private static final class Rule extends IntakeEvaluator {
 
         private Rule() {
-            super(null, null, null, null, null, null, null, null);
+            super(null, null, null, null, null, null, null, null, null);
         }
 
         @Override

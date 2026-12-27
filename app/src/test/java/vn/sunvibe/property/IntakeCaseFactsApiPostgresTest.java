@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -8,20 +9,30 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.application.service.intake.IntakeEvaluator;
+import vn.sunvibe.property.core.application.service.intake.IntakeState;
+import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
+import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeViewer;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeReadUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
+import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.InventoryIntakeEntity;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -40,6 +51,15 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 	@Autowired
 	private OwnerCheckUseCase ownerChecks;
+
+	@Autowired
+	private IntakeEvaluator evaluator;
+
+	@Autowired
+	private IntakeLeadPort leads;
+
+	@PersistenceContext
+	private EntityManager entityManager;
 
 	@Autowired
 	private StatementCounter counter;
@@ -369,6 +389,51 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		}
 
 		assertEquals(lines(expected), lines(found));
+	}
+
+	// ==================== the two ways to read ====================
+
+	/** What the state holds of the cases, in full. */
+	private static String casesOf(IntakeState state) {
+		List<Object> lines = new ArrayList<>(List.of(String.valueOf(state.effectiveOrNull()), state.forcedPropertyId(), state.readings()));
+		state.cases().forEach(facts -> lines.add(facts.row().getId() + " " + facts.side() + " " + facts.candidateOrNull() + " "
+				+ facts.propertyOwnerOrNull() + " " + facts.otherOwnerOrNull() + " "
+				+ facts.waitingProofs().stream().map(OwnerProof::getId).toList() + " " + facts.answers() + " " + facts.canBind()));
+		return lines.toString();
+	}
+
+	/** Each read in a transaction of its own, so that no row of the one reaches the other. */
+	private <T> T inTransaction(Function<IntakeLead, T> read, String leadId) {
+		return new TransactionTemplate(transactionManager).execute(status -> read.apply(leads.systemFacts(List.of(leadId)).get(leadId)));
+	}
+
+	@Test
+	void read_togetherOrOneByOne_sameCases() throws Exception {
+		arrangeRecords();
+		arrangeAccounts();
+		Instant now = Instant.now();
+		int cases = 0;
+		for (String leadId : jdbc.queryForList("select distinct lead_id from inventory_intakes order by lead_id", String.class)) {
+			String oneByOne = inTransaction(lead -> casesOf(evaluator.read(lead, now)), leadId);
+
+			assertEquals(oneByOne, inTransaction(lead -> casesOf(evaluator.readToShow(lead, now)), leadId));
+			cases += inTransaction(lead -> evaluator.readToShow(lead, now).cases().size(), leadId);
+		}
+		assertTrue(cases > ofRecords.size() + ofAccounts.size(), "the leads have cases to compare");
+	}
+
+	/** A block and a check context are read in a transaction that writes the access log, so nothing it holds may be let go. */
+	@Test
+	void readToShow_whatTheTransactionLoaded_staysLoaded() throws Exception {
+		arrangeRecords();
+		String leadId = ofRecords.get("MANY").leadId();
+		String intakeId = intakeId(leadId);
+
+		assertTrue(inTransaction(lead -> {
+			InventoryIntakeEntity loaded = entityManager.find(InventoryIntakeEntity.class, intakeId);
+			assertTrue(evaluator.readToShow(lead, Instant.now()).cases().size() > 1);
+			return entityManager.contains(loaded);
+		}, leadId));
 	}
 
 	// ==================== the statements ====================

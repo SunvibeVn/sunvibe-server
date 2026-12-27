@@ -35,19 +35,20 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
  * Computes where a lead's intake stands (property-create intake spec 4.1, 4.4, 4.10). Reads only: it stores nothing, so a GET
- * changes no intake, request, proof or case, and a command runs it after its locks to decide on fresh rows.
+ * changes no intake, request, proof or case, and a command runs it after its locks to decide on fresh rows. The rules stand
+ * here once; {@link #read} and {@link #readToShow} differ only in how they get the rows behind the duplicate cases.
  */
 @Component
 @RequiredArgsConstructor
@@ -65,8 +66,23 @@ public class IntakeEvaluator {
     private final IntakeSourcePort sources;
     private final IntakeOwners owners;
     private final SingleCaseReads single;
+    private final CaseListReads together;
 
+    /** For a command, and for whoever may run inside one: each row behind a case is read when it is asked for. */
     public IntakeState read(IntakeLead lead, Instant now) {
+        return read(lead, now, items -> single);
+    }
+
+    /**
+     * The same for an answer that only shows it: the rows behind the cases of the intake are read together, so that more cases
+     * take no more statements. Not after a lock or a write of the same transaction. It lets go of nothing that the transaction
+     * has loaded.
+     */
+    public IntakeState readToShow(IntakeLead lead, Instant now) {
+        return read(lead, now, together::of);
+    }
+
+    private IntakeState read(IntakeLead lead, Instant now, Function<List<DuplicateCase>, CaseReads> readsOf) {
         Optional<IntakeSource> source = sources.currentSource(lead.leadId(), lead.intentCycle());
         List<IntakeSource.MarkedRevision> marks = sources.markedRevisions(lead.leadId());
         List<InventoryIntake> rows = intakes.findByLeadId(lead.leadId());
@@ -89,7 +105,7 @@ public class IntakeEvaluator {
             proof = proofs.findInForce(current.getId()).orElse(null);
             proofLive = proofLive(proof, current);
             onPaper = onPaper(current, proof);
-            caseFacts = caseFacts(current);
+            caseFacts = caseFacts(current, readsOf);
             List<CaseFacts> waitingOnThisRow = caseFacts.stream()
                     .filter(facts -> CasePolicy.waitingIntake(facts.row()).equals(current.getId())).toList();
             List<CaseFacts> sameAsset = waitingOnThisRow.stream()
@@ -158,18 +174,17 @@ public class IntakeEvaluator {
         return CurrentRowPolicy.sourceLive(row, single.sourceFacts(row)) && proofLive(proof, row);
     }
 
-    /** The cases of a row on its scope, on either side of a pair (property-create intake spec 4.10). */
+    /** The cases of a row on its scope, on either side of a pair (property-create intake spec 4.10), for a command. */
     public List<CaseFacts> caseFacts(InventoryIntake row) {
+        return caseFacts(row, items -> single);
+    }
+
+    private List<CaseFacts> caseFacts(InventoryIntake row, Function<List<DuplicateCase>, CaseReads> readsOf) {
         String scope = row.scopeHash();
-        List<CaseFacts> facts = new ArrayList<>();
-        for (DuplicateCase item : cases.findForIntake(row.getId())) {
-            boolean thisSide = item.getIntakeId().equals(row.getId()) ? scope.equals(item.getScopeHash())
-                    : scope.equals(item.getCandidateScopeHash());
-            if (thisSide) {
-                facts.add(sides(item, single));
-            }
-        }
-        return withAnswers(facts, CaseOwnerAnswerPolicy::recordOnASide, single);
+        List<DuplicateCase> ofScope = cases.findForIntake(row.getId()).stream().filter(item -> scope.equals(
+                item.getIntakeId().equals(row.getId()) ? item.getScopeHash() : item.getCandidateScopeHash())).toList();
+        CaseReads reads = readsOf.apply(ofScope);
+        return withAnswers(ofScope.stream().map(item -> sides(item, reads)).toList(), CaseOwnerAnswerPolicy::recordOnASide, reads);
     }
 
     /** One case with both sides read as they stand now. */

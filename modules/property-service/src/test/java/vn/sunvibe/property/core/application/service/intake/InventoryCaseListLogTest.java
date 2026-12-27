@@ -49,7 +49,7 @@ class InventoryCaseListLogTest {
     private static final class NoneOpen extends IntakeEvaluator {
 
         private NoneOpen() {
-            super(null, null, null, null, null, null, null, null);
+            super(null, null, null, null, null, null, null, null, null);
         }
 
         @Override

@@ -16,8 +16,9 @@ import java.util.Optional;
 
 /**
  * What the rules about a duplicate case read (property-create intake spec 4.3, 4.10, paper-owner spec 4.10). The rules stand in
- * {@link IntakeEvaluator} and {@link CaseAnswerChecks} once: a single case reads row by row ({@link SingleCaseReads}), a list
- * reads the same rows for many cases at once ({@link CaseListReads}).
+ * {@link IntakeEvaluator} and {@link CaseAnswerChecks} once: a single case and a command read row by row
+ * ({@link SingleCaseReads}); a list, and a read that shows the cases of an intake, get the same rows for many cases at once
+ * ({@link CaseListReads}).
  */
 interface CaseReads {
 
