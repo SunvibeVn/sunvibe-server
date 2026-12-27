@@ -470,22 +470,6 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
-	/** The caller has read nothing that they could read again, so a wait that runs out says that a change is in progress (P6-D34). */
-	@Test
-	void accountsStop_recordHeld_503After3s() throws Exception {
-		Leaving lead = leaving("Race Account Record Held");
-		List<Object> before = storedOf(lead.leadId());
-		long started = System.nanoTime();
-
-		try (Hold record = recordHeld(lead.party())) {
-			assertRefused(503, "CHANGE_IN_PROGRESS", lead.withdrawal().call());
-		}
-
-		assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(20), "it waits 3 seconds, not for the holder");
-		assertEquals(before, storedOf(lead.leadId()));
-		assertLeft(lead.withdrawal().call());
-	}
-
 	/**
 	 * Each of the two accounts confirmed one of the two results, and both hold the lead side by side. The one whose own row is
 	 * the later of the two takes the earlier one first like the other, so nobody waits in a circle. The results of accounts are

@@ -687,6 +687,10 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 
 		acceptedRightNow(manager, other);
 
+		// The home goes on; this result still names the evidence that the new one took the place of
+		assertStandsStill(other);
+		assertFalse(blockOk(leader, other).path("readiness").toString().contains("PROPERTY_STOP"));
+		SurveyApiTestSupport.ok(sendRestoration(other));
 		assertTrue(usable(other));
 		assertStandsStill(lead.leadId());
 	}
@@ -700,9 +704,13 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 
 		assertFalse(usable(other));
 		assertUnitsReadTheSame(lead.leadId(), other);
-		recorded(other, NAME, lead.phone());
-		acceptedRightNow(manager, other);
+		recorded(lead.leadId(), NAME, lead.phone());
+		assertFalse(usable(other));
+
+		acceptedRightNow(manager, lead.leadId());
+
 		assertTrue(usable(other));
+		assertStandsStill(lead.leadId());
 		assertUnitsReadTheSame(lead.leadId(), other);
 	}
 
@@ -823,12 +831,16 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 	 * field of the block is as before, the version included.
 	 */
 	private void assertAfterTheWord(String state, OnPaper lead) throws Exception {
+		assertOnlyTheStateMoves(state, lead);
+		assertStandsStill(lead.leadId());
+	}
+
+	private void assertOnlyTheStateMoves(String state, OnPaper lead) throws Exception {
 		ObjectNode before = (ObjectNode) blockOk(sale, lead.leadId());
 
 		withdrew(lead);
 
 		assertState(state, lead.leadId());
-		assertStandsStill(lead.leadId());
 		ObjectNode after = (ObjectNode) blockOk(sale, lead.leadId());
 		assertTrue(after.path("takesEvidence").asBoolean(false), after.toString());
 		for (ObjectNode block : List.of(before, after)) {
@@ -913,8 +925,11 @@ class AccountWithdrawalAfterPaperApiPostgresTest extends LandlordApiTestBase {
 		recorded(later.leadId(), NAME, before.phone());
 		acceptedRightNow(manager, later.leadId());
 		assertState("CHECKED", later.leadId());
-		assertAfterTheWord("PROPERTY_PAUSED",
+		JsonNode over = blockOk(sale, later.leadId()).path("readiness");
+		assertEquals("ENDED", over.path("state").asString());
+		assertOnlyTheStateMoves("PROPERTY_PAUSED",
 				new OnPaper(later, before.account(), before.requestId(), before.accountProof(), before.phone()));
+		assertEquals(over, blockOk(sale, later.leadId()).path("readiness"));
 
 		OnPaper waits = completedOnPaper("Stopped Newer Waits");
 		homeWithdrawn(sale, waits.leadId());

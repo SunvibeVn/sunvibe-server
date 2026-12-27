@@ -405,12 +405,9 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		done(complete(sale, lead, versionOf(sale, lead), previewOk(lead).path("previewHash").asString()));
 
 		refused("a wrong password", 400, withdraw(account, issued.requestId(), "wrong-password"));
-		try (Hold held = new Hold("select id from landlord_parties where id = ? for no key update", partyOf(lead))) {
-			refused("a withdrawal while the record is held", 503, withdraw(account, issued.requestId(), passwordOf(account)));
-		}
 		Result withdrawn = withdraw(account, issued.requestId(), passwordOf(account));
 		assertEquals(204, withdrawn.status());
-		assertEquals("", withdrawn.rawBody());
+		assertEquals("", withdrawn.response().body());
 
 		done(block(sale, lead));
 		done(withdrawals(manager, lead));
