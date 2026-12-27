@@ -72,7 +72,7 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 	/** Met now, about this stopped home of a landlord whose lead has no result yet; the landlord still wants it let. */
 	private void checkedFor(String home, String leadId) throws Exception {
 		Map<String, Object> body = with(meeting(checkContextOk(manager, leadId)), "contactedAt", Instant.now().toString());
-		body.put("stoppedPropertyCode", codeOf(home));
+		body.put("stoppedPropertyCode", homeCode(home));
 		body.put("stillWantsAdvertising", true);
 		SurveyApiTestSupport.ok(accept(manager, leadId, body));
 	}

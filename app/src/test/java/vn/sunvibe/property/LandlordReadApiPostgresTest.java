@@ -20,6 +20,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * What an assignee reads about evidence on paper, in the block and at {@code GET /landlord} (property-create paper-owner spec

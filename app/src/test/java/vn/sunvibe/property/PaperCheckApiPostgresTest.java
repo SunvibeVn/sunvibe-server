@@ -1473,7 +1473,7 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 	void accept_returnQuestion_eachRow() throws Exception {
 		String phone = recordPhone();
 		Stopped own = stoppedHome("Return Own", phone, true);
-		String ownCode = codeOf(own.home());
+		String ownCode = homeCode(own.home());
 		assertIncomplete(own.leadId(), null, null, "stillWantsAdvertising");
 		assertIncomplete(own.leadId(), ownCode, true, "stoppedPropertyCode");
 		assertIncomplete(own.leadId(), ownCode, null, "stoppedPropertyCode", "stillWantsAdvertising");
@@ -1482,7 +1482,7 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		recorded(fresh, NAME, phone);
 		Stopped anothers = stoppedHome("Return Of Another", recordPhone(), false);
 		assertIncomplete(fresh, ownCode, null, "stillWantsAdvertising");
-		for (String code : List.of(codeOf(anothers.home()), "SV-HOU-999999")) {
+		for (String code : List.of(homeCode(anothers.home()), "SV-HOU-999999")) {
 			Result unknown = assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", fresh, metNow(fresh, code, true), "stoppedPropertyCode");
 			assertFalse(unknown.rawBody().contains(code), "neither answer says whether the home exists");
 		}
@@ -1507,7 +1507,7 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		recorded(fresh, NAME, phone);
 		whileAgreementOpen(own.home(), () -> {
 			assertNotAccepted(409, "LANDLORD_AGREEMENT_OPEN", own.leadId(), metNow(own.leadId(), null, false));
-			assertNotAccepted(409, "LANDLORD_AGREEMENT_OPEN", fresh, metNow(fresh, codeOf(own.home()), false));
+			assertNotAccepted(409, "LANDLORD_AGREEMENT_OPEN", fresh, metNow(fresh, homeCode(own.home()), false));
 			// Asked last: a call that is too early is named first
 			assertNotAccepted(400, "PAPER_CHECK_INCOMPLETE", own.leadId(), with(metNow(own.leadId(), null, false), "contactedAt",
 					Instant.now().minusSeconds(3600).toString()), "contactedAt");
@@ -1624,11 +1624,11 @@ class PaperCheckApiPostgresTest extends LandlordApiTestBase {
 		completedOnPaper(standing, NAME, phone);
 		stoppedHome("Return Context Stranger", recordPhone(), false);
 
-		assertReturn(false, List.of(codeOf(first.home()), codeOf(second.home())), fresh);
+		assertReturn(false, List.of(homeCode(first.home()), homeCode(second.home())), fresh);
 		assertReturn(true, List.of(), first.leadId());
 
 		SurveyApiTestSupport.ok(accept(manager, first.leadId(), metNow(first.leadId(), null, true)));
-		assertReturn(false, List.of(codeOf(second.home())), fresh);
+		assertReturn(false, List.of(homeCode(second.home())), fresh);
 	}
 
 	private void assertReturn(boolean ownHome, List<String> codes, String leadId) throws Exception {

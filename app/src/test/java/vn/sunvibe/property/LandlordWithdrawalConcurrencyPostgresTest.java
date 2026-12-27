@@ -95,10 +95,10 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 		return () -> withdrawLandlord(caller, leadId, body);
 	}
 
-	/** The checker has just met the landlord. */
+	/** The checker meets the landlord when it is sent, so a stop that is waiting by then still has to be the later one. */
 	private Callable<Result> accepting(TestUser checker, String leadId) throws Exception {
-		Map<String, Object> body = with(meeting(checkContextOk(checker, leadId)), "contactedAt", Instant.now().toString());
-		return () -> accept(checker, leadId, body);
+		Map<String, Object> body = meeting(checkContextOk(checker, leadId));
+		return () -> accept(checker, leadId, with(body, "contactedAt", Instant.now().toString()));
 	}
 
 	private Callable<Result> completing(String leadId) throws Exception {

@@ -360,7 +360,7 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return answer.body();
 	}
 
-	String codeOf(String propertyId) {
+	String homeCode(String propertyId) {
 		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
 	}
 
