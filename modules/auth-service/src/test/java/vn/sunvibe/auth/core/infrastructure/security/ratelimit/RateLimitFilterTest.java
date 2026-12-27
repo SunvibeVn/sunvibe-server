@@ -197,8 +197,6 @@ class RateLimitFilterTest {
         String body = limited.getContentAsString();
         assertEquals("{\"code\":\"RATE_LIMITED\",\"message\":\"" + RateLimitFilter.MESSAGE
                 + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}", body);
-        assertFalse(body.contains("errorTime"));
-        assertFalse(body.contains("\"code\":429"));
     }
 
     @Test

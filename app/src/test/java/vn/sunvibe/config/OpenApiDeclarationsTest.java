@@ -196,8 +196,9 @@ class OpenApiDeclarationsTest {
 	}
 
 	/**
-	 * The one 429 without the header: the limit of the landlord's evidence counts attempts of a day and names no moment
-	 * ({@code LandlordEvidenceApiPostgresTest} holds the answer).
+	 * The one operation whose 429 never has the header: the limits of the landlord's evidence name no moment
+	 * ({@code LandlordEvidenceApiPostgresTest} holds the answer). The owner confirmation has it with RATE_LIMITED only: its
+	 * OWNER_REQUEST_LIMIT has none ({@code OwnerConfirmationApiPostgresTest}), and its 429 text says so.
 	 */
 	@Test
 	void retryAfter_every429_isDeclaredExceptWhereTheAnswerHasNone() {

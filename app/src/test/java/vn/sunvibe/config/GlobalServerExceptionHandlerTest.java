@@ -15,6 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -23,6 +24,9 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.server.ResponseStatusException;
 
 import ch.qos.logback.classic.Level;
@@ -172,6 +176,19 @@ class GlobalServerExceptionHandlerTest {
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(bodyOf(response)).isEqualTo(JSON.readTree(
 				"{\"message\":\"Validation failed.\",\"errors\":[{\"field\":\"name\",\"message\":\"Name is taken.\"}]}"));
+	}
+
+	@Test
+	void handleValidationException_invalidField_namesItAndHasNoCode() throws NoSuchMethodException {
+		BeanPropertyBindingResult result = new BeanPropertyBindingResult(new Object(), "request");
+		result.addError(new FieldError("request", "title", DETAIL, false, null, null, "Title is required."));
+
+		ResponseEntity<?> response = handler.handleValidationException(new MethodArgumentNotValidException(
+				new MethodParameter(Object.class.getMethod("equals", Object.class), 0), result));
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(bodyOf(response)).isEqualTo(JSON.readTree(
+				"{\"message\":\"Validation failed.\",\"errors\":[{\"field\":\"title\",\"message\":\"Title is required.\"}]}"));
 	}
 
 	/** SV-285: also the answer of the property, intake and role endpoints, whose advices leave the rest to this one. */

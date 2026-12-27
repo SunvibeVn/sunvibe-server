@@ -12,6 +12,8 @@ import vn.sunvibe.property.core.domain.exception.PropertyAmenityNotFoundExceptio
 import vn.sunvibe.property.core.domain.exception.PropertyNotFoundException;
 import vn.sunvibe.property.core.domain.exception.PropertyOwnerNotFoundException;
 import vn.sunvibe.property.core.domain.exception.PropertyRuleNotFoundException;
+import vn.sunvibe.property.core.domain.exception.PropertyValidationException;
+import vn.sunvibe.property.core.domain.model.property.Property;
 import vn.sunvibe.shared.logging.CorrelationId;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -50,6 +52,8 @@ class PropertyExceptionHandlerTest {
     /** These answers have had no code since before ADR-010, and keep it so. */
     @Test
     void refusedValue_namesItsFieldAndHasNoCode() {
+        assertAnswer(400, validationBody("ownerId", "OwnerId is required."), handler.handleValidation(
+                new PropertyValidationException(Property.FieldName.OWNER_ID, "OwnerId is required.")));
         assertAnswer(409, validationBody("propertyCode", "Property code already exists."),
                 handler.handleDuplicate(new PropertyAlreadyExistsException(DETAIL)));
         assertAnswer(422, validationBody("amenityTypes", "Referenced master data was not found."),
