@@ -1,6 +1,8 @@
 package vn.sunvibe.property.core.domain.repository;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -8,6 +10,9 @@ import java.util.Set;
  * set of D5-7 and D5-15, and the access log. Neither holds a phone, email, code, phrase, password or address.
  */
 public interface IntakeTrailDomainRepository {
+
+    /** The most leads of one {@link #actorsOfLeads}. */
+    int MAX_LEADS = 250;
 
     void recordEvent(String intakeId, String actorUserIdOrNull, String action, Instant occurredAt);
 
@@ -43,4 +48,12 @@ public interface IntakeTrailDomainRepository {
 
     /** Everyone who ran an assignee command on any intake of the lead. */
     Set<String> actorsOfLead(String leadId);
+
+    /**
+     * {@link #actorsOfLead} of each of these leads in one statement; a lead with none is absent. An empty input reads nothing;
+     * a caller with more leads splits its set.
+     *
+     * @throws IllegalArgumentException for more than {@link #MAX_LEADS} leads, before any statement
+     */
+    Map<String, Set<String>> actorsOfLeads(Collection<String> leadIds);
 }

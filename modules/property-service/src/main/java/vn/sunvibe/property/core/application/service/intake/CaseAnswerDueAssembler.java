@@ -19,6 +19,7 @@ class CaseAnswerDueAssembler {
 
     private final DuplicateCaseDomainRepository cases;
     private final IntakeEvaluator evaluator;
+    private final CaseListReads reads;
 
     /** @param limit how many candidates are read, the longest waiting first; a line in the log says when there may be more */
     List<DuplicateCase> due(int limit) {
@@ -27,6 +28,6 @@ class CaseAnswerDueAssembler {
         if (candidates.size() >= limit) {
             log.warn("The list of cases that wait for an answer about their owners read its limit of {} candidates", limit);
         }
-        return candidates.stream().filter(evaluator::answerDue).toList();
+        return reads.keep(candidates, evaluator::answerDue);
     }
 }

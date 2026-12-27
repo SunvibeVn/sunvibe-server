@@ -7,6 +7,10 @@ import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -97,5 +101,21 @@ public class IntakeTrailRepositoryAdapter implements IntakeTrailDomainRepository
         return Set.copyOf(jdbc.queryForList("select distinct e.actor_user_id from inventory_intake_events e"
                 + " join inventory_intakes i on i.id = e.intake_id where i.lead_id = ? and e.actor_user_id is not null",
                 String.class, leadId));
+    }
+
+    @Override
+    public Map<String, Set<String>> actorsOfLeads(Collection<String> leadIds) {
+        if (leadIds.size() > MAX_LEADS) {
+            throw new IllegalArgumentException("At most " + MAX_LEADS + " leads are read at once.");
+        }
+        Map<String, Set<String>> actors = new HashMap<>();
+        if (!leadIds.isEmpty()) {
+            jdbc.query("select distinct i.lead_id, e.actor_user_id from inventory_intake_events e join inventory_intakes i"
+                    + " on i.id = e.intake_id where i.lead_id = any(?) and e.actor_user_id is not null",
+                    row -> {
+                        actors.computeIfAbsent(row.getString(1), lead -> new HashSet<>()).add(row.getString(2));
+                    }, (Object) leadIds.toArray(String[]::new));
+        }
+        return actors;
     }
 }

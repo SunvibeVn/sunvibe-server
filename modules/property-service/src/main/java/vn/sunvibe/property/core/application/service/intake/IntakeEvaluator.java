@@ -3,7 +3,6 @@ package vn.sunvibe.property.core.application.service.intake;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
-import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSource;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSourcePort;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
@@ -29,11 +28,9 @@ import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy.RowFacts;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy.SourceFacts;
 import vn.sunvibe.property.core.domain.policy.intake.GateReason;
 import vn.sunvibe.property.core.domain.policy.intake.IntakeGate;
-import vn.sunvibe.property.core.domain.repository.CaseOwnerAnswerDomainRepository;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.IntakeSuspensionDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
-import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 
@@ -65,11 +62,9 @@ public class IntakeEvaluator {
     private final OwnerProofDomainRepository proofs;
     private final DuplicateCaseDomainRepository cases;
     private final IntakeSuspensionDomainRepository suspensions;
-    private final InventoryReadRepository inventory;
     private final IntakeSourcePort sources;
-    private final IntakeLeadPort leads;
     private final IntakeOwners owners;
-    private final CaseOwnerAnswerDomainRepository answers;
+    private final SingleCaseReads single;
 
     public IntakeState read(IntakeLead lead, Instant now) {
         Optional<IntakeSource> source = sources.currentSource(lead.leadId(), lead.intentCycle());
@@ -134,12 +129,13 @@ public class IntakeEvaluator {
 
     /** I-3: in force, on what this row stands on now, and its owner's counter has not moved since. */
     boolean proofLive(OwnerProof proof, InventoryIntake row) {
-        if (proof == null) {
-            return false;
-        }
+        return proof != null && proofLive(proof, row, owners.counter(proof.owner()));
+    }
+
+    private static boolean proofLive(OwnerProof proof, InventoryIntake row, int counterOfOwner) {
         ProofBinding binding = new ProofBinding(row.getLeadId(), row.getIntentCycle(), row.getSourceChecklistId(),
                 row.scopeHash());
-        return proof.isLive(binding, owners.counter(proof.owner()));
+        return proof.isLive(binding, counterOfOwner);
     }
 
     /**
@@ -158,8 +154,7 @@ public class IntakeEvaluator {
         }
         InventoryIntake row = intakes.findById(proof.getIntakeId())
                 .orElseThrow(() -> new IllegalStateException("A proof names a row that does not exist."));
-        SourceFacts facts = sourceFactsOf(row);
-        return CurrentRowPolicy.sourceLive(row, facts) && proofLive(proof, row);
+        return CurrentRowPolicy.sourceLive(row, single.sourceFacts(row)) && proofLive(proof, row);
     }
 
     /** The cases of a row on its scope, on either side of a pair (property-create intake spec 4.10). */
@@ -170,15 +165,20 @@ public class IntakeEvaluator {
             boolean thisSide = item.getIntakeId().equals(row.getId()) ? scope.equals(item.getScopeHash())
                     : scope.equals(item.getCandidateScopeHash());
             if (thisSide) {
-                facts.add(sides(item));
+                facts.add(sides(item, single));
             }
         }
-        return withAnswers(facts, CaseOwnerAnswerPolicy::recordOnASide);
+        return withAnswers(facts, CaseOwnerAnswerPolicy::recordOnASide, single);
     }
 
     /** One case with both sides read as they stand now. */
     public CaseFacts caseFacts(DuplicateCase item) {
-        return withAnswers(List.of(sides(item)), CaseOwnerAnswerPolicy::recordOnASide).getFirst();
+        return caseFacts(item, single);
+    }
+
+    /** The same on rows that were read for a list. */
+    CaseFacts caseFacts(DuplicateCase item, CaseReads reads) {
+        return withAnswers(List.of(sides(item, reads)), CaseOwnerAnswerPolicy::recordOnASide, reads).getFirst();
     }
 
     /**
@@ -186,49 +186,57 @@ public class IntakeEvaluator {
      * {@link #caseFacts(DuplicateCase)} it knows the owner of an open winner, for one read of the winner's lead.
      */
     public CaseFacts answerFacts(DuplicateCase item) {
-        return withAnswers(List.of(openWinnerKnown(sides(item))), facts -> true).getFirst();
+        return answerFacts(item, single);
+    }
+
+    private static CaseFacts answerFacts(DuplicateCase item, CaseReads reads) {
+        return withAnswers(List.of(openWinnerKnown(sides(item, reads), reads)), facts -> true, reads).getFirst();
     }
 
     /** Whether ruling that both sides of an undecided case are one home needs an answer about their owners. */
     public boolean asksWith(DuplicateCase undecided, String proceedingIntakeIdOrNull) {
-        return CaseOwnerAnswerPolicy.asks(openWinnerKnown(sides(undecided.ifSameAsset(proceedingIntakeIdOrNull))));
+        return CaseOwnerAnswerPolicy.asks(openWinnerKnown(sides(undecided.ifSameAsset(proceedingIntakeIdOrNull), single), single));
     }
 
     /** The evidence that tells who the owner of this open side is, should the other side wait for it; none while nobody knows. */
     public Optional<OwnerProof> evidenceIfItGoesOn(Side side) {
-        return side.live() && !side.completed() ? evidenceOfOpenSide(rowOf(side.intakeId())) : Optional.empty();
+        return side.live() && !side.completed() ? evidenceOfOpenSide(side.intakeId(), single) : Optional.empty();
     }
 
     /** The decided pairs that hold this intake with its selection of now, read the same way. */
     public List<CaseFacts> pairsHolding(InventoryIntake waiting) {
+        return pairsHolding(waiting, single);
+    }
+
+    private static List<CaseFacts> pairsHolding(InventoryIntake waiting, CaseReads reads) {
         String scope = waiting.scopeHash();
-        List<CaseFacts> pairs = cases.findForIntake(waiting.getId()).stream()
+        List<CaseFacts> pairs = reads.casesOf(waiting.getId()).stream()
                 .filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET) && CasePolicy.waitingIntake(item).equals(waiting.getId())
                         && CasePolicy.waitingScope(item).equals(scope))
-                .map(item -> openWinnerKnown(sides(item))).toList();
-        return withAnswers(pairs, facts -> true);
+                .map(item -> openWinnerKnown(sides(item, reads), reads)).toList();
+        return withAnswers(pairs, facts -> true, reads);
     }
 
     /** Whether a manager has to say something about the owners of this case now (property-create paper-owner spec 4.10). */
-    public boolean answerDue(DuplicateCase item) {
-        return item.decidedAs(CaseOutcome.SAME_ASSET)
-                && !CaseOwnerAnswerPolicy.due(answerFacts(item), pairsHolding(rowOf(CasePolicy.waitingIntake(item)))).isEmpty();
+    boolean answerDue(DuplicateCase item, CaseReads reads) {
+        return item.decidedAs(CaseOutcome.SAME_ASSET) && !CaseOwnerAnswerPolicy.due(answerFacts(item, reads),
+                pairsHolding(reads.row(CasePolicy.waitingIntake(item)), reads)).isEmpty();
     }
 
     /** The decided pairs in which any of these intakes waits, in whatever selection. They do without an open winner's owner. */
     public List<CaseFacts> pairsWaiting(List<InventoryIntake> ofTheLead) {
         Set<String> ids = ofTheLead.stream().map(InventoryIntake::getId).collect(Collectors.toSet());
         return withAnswers(cases.findForIntakes(ids).stream().filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET)
-                && ids.contains(CasePolicy.waitingIntake(item))).map(this::sides).toList(), facts -> true);
+                && ids.contains(CasePolicy.waitingIntake(item))).map(item -> sides(item, single)).toList(), facts -> true, single);
     }
 
-    private CaseFacts openWinnerKnown(CaseFacts facts) {
+    private static CaseFacts openWinnerKnown(CaseFacts facts, CaseReads reads) {
         DuplicateCase row = facts.row();
         if (!row.decidedAs(CaseOutcome.SAME_ASSET) || !CasePolicy.openWinnerLive(facts)) {
             return facts;
         }
         return new CaseFacts(row, facts.side(), facts.candidateOrNull(), facts.propertyOwnerOrNull(),
-                evidenceOfOpenSide(rowOf(row.getProceedingIntakeId())).map(OwnerProof::owner).orElse(null),
+                evidenceOfOpenSide(row.getProceedingIntakeId(), reads).map(OwnerProof::owner).orElse(null),
                 facts.waitingProofs(), facts.answers(), facts.canBind());
     }
 
@@ -236,9 +244,9 @@ public class IntakeEvaluator {
      * The evidence in force of an open intake when it tells who the owner is: an account always, a landlord record once evidence
      * of this intake for it was accepted and not cancelled. So a correction that waits for its check changes nothing.
      */
-    private Optional<OwnerProof> evidenceOfOpenSide(InventoryIntake row) {
-        List<OwnerProof> ofIntake = proofs.findByLeadId(row.getLeadId()).stream()
-                .filter(proof -> proof.getIntakeId().equals(row.getId())).toList();
+    private static Optional<OwnerProof> evidenceOfOpenSide(String intakeId, CaseReads reads) {
+        List<OwnerProof> ofIntake = reads.proofsOfLead(reads.row(intakeId).getLeadId()).stream()
+                .filter(proof -> proof.getIntakeId().equals(intakeId)).toList();
         return ofIntake.stream().filter(OwnerProof::inForce).filter(inForce -> !inForce.isPaper() || ofIntake.stream()
                 .anyMatch(proof -> proof.accepted() && proof.owner().equals(inForce.owner()))).findFirst();
     }
@@ -252,11 +260,12 @@ public class IntakeEvaluator {
         if (facts.row().onProperty()) {
             return Optional.empty();
         }
-        InventoryIntake winner = rowOf(facts.row().getProceedingIntakeId());
+        InventoryIntake winner = single.row(facts.row().getProceedingIntakeId());
         if (winner.getStatus() == IntakeStatus.COMPLETED) {
             return Optional.of(winner.getProofId());
         }
-        return facts.otherOwnerOrNull() == null ? Optional.empty() : evidenceOfOpenSide(winner).map(OwnerProof::getId);
+        return facts.otherOwnerOrNull() == null ? Optional.empty()
+                : evidenceOfOpenSide(winner.getId(), single).map(OwnerProof::getId);
     }
 
     /**
@@ -265,13 +274,13 @@ public class IntakeEvaluator {
      * nobody knows: two accounts cost no statement. It does without the owner of an open winner, because such a pair waits or
      * is over, whoever that owner is.
      */
-    private List<CaseFacts> withAnswers(List<CaseFacts> cases, Predicate<CaseFacts> readByAnswers) {
+    private static List<CaseFacts> withAnswers(List<CaseFacts> cases, Predicate<CaseFacts> readByAnswers, CaseReads reads) {
         List<String> asked = cases.stream().filter(facts -> facts.row().decidedAs(CaseOutcome.SAME_ASSET))
                 .filter(readByAnswers).map(facts -> facts.row().getId()).toList();
         if (asked.isEmpty()) {
             return List.copyOf(cases);
         }
-        Map<String, List<CaseOwnerAnswer>> byCase = answers.findByCaseIds(asked).stream()
+        Map<String, List<CaseOwnerAnswer>> byCase = reads.answers(asked).stream()
                 .collect(Collectors.groupingBy(CaseOwnerAnswer::caseId));
         Map<String, WaitingIntake> waiting = new HashMap<>();
         return cases.stream().map(facts -> {
@@ -279,7 +288,8 @@ public class IntakeEvaluator {
             if (!asked.contains(row.getId())) {
                 return facts;
             }
-            WaitingIntake intake = waiting.computeIfAbsent(CasePolicy.waitingIntake(row), this::waitingIntake);
+            WaitingIntake intake = waiting.computeIfAbsent(CasePolicy.waitingIntake(row),
+                    intakeId -> waitingIntake(intakeId, reads));
             return new CaseFacts(row, facts.side(), facts.candidateOrNull(), facts.propertyOwnerOrNull(),
                     facts.otherOwnerOrNull(), intake.proofs(), byCase.getOrDefault(row.getId(), List.of()),
                     CurrentRowPolicy.answerCanBind(intake.row(), CasePolicy.waitingScope(row), intake.rowsOfLead(),
@@ -292,18 +302,18 @@ public class IntakeEvaluator {
                                  List<OwnerProof> proofs) {
     }
 
-    private WaitingIntake waitingIntake(String intakeId) {
-        InventoryIntake row = rowOf(intakeId);
-        return new WaitingIntake(row, intakes.findByLeadId(row.getLeadId()), sourceFactsOf(row),
-                proofs.findByLeadId(row.getLeadId()));
+    private static WaitingIntake waitingIntake(String intakeId, CaseReads reads) {
+        InventoryIntake row = reads.row(intakeId);
+        return new WaitingIntake(row, reads.rowsOfLead(row.getLeadId()), reads.sourceFacts(row),
+                reads.proofsOfLead(row.getLeadId()));
     }
 
-    private CaseFacts sides(DuplicateCase item) {
-        Side side = side(item.getIntakeId(), item.getScopeHash(), item);
+    private static CaseFacts sides(DuplicateCase item, CaseReads reads) {
+        Side side = side(item.getIntakeId(), item.getScopeHash(), item, reads);
         Side candidate = item.getCandidateIntakeId() == null ? null
-                : side(item.getCandidateIntakeId(), item.getCandidateScopeHash(), item);
+                : side(item.getCandidateIntakeId(), item.getCandidateScopeHash(), item, reads);
         String named = item.onProperty() ? item.getCandidatePropertyId() : completedWinnerResult(item, side, candidate);
-        OwnerRef owner = named == null ? null : owners.ownerOf(inventory.property(named).orElse(null));
+        OwnerRef owner = named == null ? null : reads.ownerOfHome(named);
         return new CaseFacts(item, side, candidate, owner);
     }
 
@@ -322,29 +332,20 @@ public class IntakeEvaluator {
         return decided && !CasePolicy.waitingIntake(facts.row()).equals(intakeId) ? Reading.RELEASED : reading;
     }
 
-    private Side side(String intakeId, String pairScope, DuplicateCase item) {
-        InventoryIntake row = rowOf(intakeId);
+    private static Side side(String intakeId, String pairScope, DuplicateCase item, CaseReads reads) {
+        InventoryIntake row = reads.row(intakeId);
         if (row.getStatus() == IntakeStatus.COMPLETED) {
             return new Side(intakeId, intakeId.equals(item.getProceedingIntakeId()), true, null, row.getResultPropertyId());
         }
         if (!row.getStatus().isOpen() || !pairScope.equals(row.scopeHash())) {
             return new Side(intakeId, false, false, null, null);
         }
-        SourceFacts facts = sourceFactsOf(row);
-        OwnerProof proof = proofs.findInForce(intakeId).orElse(null);
-        boolean live = CurrentRowPolicy.sourceLive(row, facts) && proofLive(proof, row);
+        SourceFacts facts = reads.sourceFacts(row);
+        OwnerProof proof = reads.proofInForce(row).orElse(null);
+        boolean live = proof != null && CurrentRowPolicy.sourceLive(row, facts)
+                && proofLive(proof, row, reads.counter(proof.owner()));
         OwnerRef checked = live && proof.accepted() ? proof.owner() : null;
         return new Side(intakeId, live, false, checked, null);
-    }
-
-    private InventoryIntake rowOf(String intakeId) {
-        return intakes.findById(intakeId)
-                .orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
-    }
-
-    private SourceFacts sourceFactsOf(InventoryIntake row) {
-        IntakeLead lead = leads.systemFacts(List.of(row.getLeadId())).get(row.getLeadId());
-        return sourceFacts(lead, sources.currentSource(lead.leadId(), lead.intentCycle()));
     }
 
     public static SourceFacts sourceFacts(IntakeLead lead, Optional<IntakeSource> source) {
