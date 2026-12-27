@@ -154,12 +154,12 @@ class CaseIncompleteSideApiPostgresTest extends CaseAnswerApiTestBase {
 			answers.add(api.get(caller, CASES + "/" + decided));
 			for (Map<String, Object> body : List.of(decision(open.caseId(), "DIFFERENT_ASSET", null, null),
 					decision(open.caseId(), "SAME_ASSET", null, null), decision(open.caseId(), "SAME_ASSET", null, OTHER))) {
-				answers.add(assertDecisionRefused(500, "500", caller, open.caseId(), body));
+				answers.add(assertDecisionRefused(500, "INTERNAL_ERROR", caller, open.caseId(), body));
 			}
-			answers.add(assertAnswerRefused(500, "500", caller, decided, ownerAnswer(decided, proof, null, SAME)));
+			answers.add(assertAnswerRefused(500, "INTERNAL_ERROR", caller, decided, ownerAnswer(decided, proof, null, SAME)));
 		}
 		for (Result answer : answers) {
-			assertRefused(500, "500", answer);
+			assertRefused(500, "INTERNAL_ERROR", answer);
 			assertFalse(answer.rawBody().contains(openCode) || answer.rawBody().contains(decidedCode), answer.rawBody());
 		}
 		assertEquals(1, accessRows(open.leadId(), "CASE_READ"), "only the read before the home went");
