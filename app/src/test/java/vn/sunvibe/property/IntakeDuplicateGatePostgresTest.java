@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.time.Instant;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -24,9 +26,11 @@ import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.Proper
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 
 /**
- * The duplicate gate over many homes at one place (property-create intake spec 4.10): which of them open a case, and that
- * their unit codes are read after every wait for a lock. The surveyed space is always {@code A1}. Needs Docker.
+ * The duplicate gate over many homes at one place (property-create intake spec 4.10): which of them open a case, that their
+ * unit codes are read after every wait for a lock, and that homes without the code take no statement each. The surveyed
+ * space is always {@code A1}. Needs Docker.
  */
+@Import(StatementCounter.Config.class)
 class IntakeDuplicateGatePostgresTest extends IntakeApiTestBase {
 
 	private static final String WARD_NAME = "Hải Châu";
@@ -43,6 +47,9 @@ class IntakeDuplicateGatePostgresTest extends IntakeApiTestBase {
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
+
+	@Autowired
+	private StatementCounter counter;
 
 	@Override
 	String phonePrefix() {
@@ -173,5 +180,25 @@ class IntakeDuplicateGatePostgresTest extends IntakeApiTestBase {
 			}
 		}
 		throw new IllegalStateException("The gate did not wait for the pair.");
+	}
+
+	private long statements(InventoryIntake row) {
+		return counter.count(() -> assertFalse(holdsCreate(row), "no home of the building has the code"));
+	}
+
+	/** Flats with other codes open no case, so the gate has nothing to write or to wait for between them. */
+	@Test
+	void apartment_fewOrManyWithOtherCodes_sameStatements() throws Exception {
+		String address = unique("Gate Counted");
+		InventoryIntake earlier = intakeOf("APARTMENT", unique("Gate Counted Earlier"));
+		InventoryIntake row = intakeOf("APARTMENT", address);
+		surveyedAs(earlier, unit(home(address, "APARTMENT"), "CODE-OF-HOME-3", "AVAILABLE"), "B0");
+		long one = statements(row);
+		for (int number = 1; number < 12; number++) {
+			surveyedAs(earlier, unit(home(address, "APARTMENT"), "CODE-OF-HOME-3" + number, "AVAILABLE"), "B" + number);
+		}
+
+		assertEquals(one, statements(row));
+		assertEquals(Map.of(), casesOf(row));
 	}
 }
