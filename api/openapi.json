@@ -1382,7 +1382,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -1515,7 +1524,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -2096,7 +2114,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2228,7 +2255,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2350,7 +2386,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2469,7 +2514,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2601,7 +2655,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2911,11 +2974,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "anyOf" : [ {
-                    "$ref" : "#/components/schemas/ErrorResponse"
-                  }, {
-                    "$ref" : "#/components/schemas/BaseErrorModel"
-                  } ]
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -12217,7 +12276,16 @@
                 }
               }
             },
-            "description" : "OWNER_REQUEST_LIMIT, or too many requests from this address"
+            "description" : "OWNER_REQUEST_LIMIT, without a Retry-After; or RATE_LIMITED: too many requests from this address, with a Retry-After",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait; sent with RATE_LIMITED only",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -18075,7 +18143,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BaseErrorModel"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -18147,7 +18215,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BaseErrorModel"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -18217,7 +18285,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BaseErrorModel"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -18417,22 +18485,6 @@
           }
         },
         "required" : [ "userId" ]
-      },
-      "BaseErrorModel" : {
-        "type" : "object",
-        "properties" : {
-          "code" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "errorTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "message" : {
-            "type" : "string"
-          }
-        }
       },
       "BasisRequest" : {
         "type" : "object",

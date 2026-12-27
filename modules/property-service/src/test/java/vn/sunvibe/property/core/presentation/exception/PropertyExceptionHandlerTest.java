@@ -6,8 +6,10 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.http.ResponseEntity;
 import tools.jackson.databind.json.JsonMapper;
+import vn.sunvibe.property.core.application.exception.PropertyServiceException;
 import vn.sunvibe.property.core.domain.exception.PropertyAlreadyExistsException;
 import vn.sunvibe.property.core.domain.exception.PropertyAmenityNotFoundException;
+import vn.sunvibe.property.core.domain.exception.PropertyNotFoundException;
 import vn.sunvibe.property.core.domain.exception.PropertyOwnerNotFoundException;
 import vn.sunvibe.property.core.domain.exception.PropertyRuleNotFoundException;
 import vn.sunvibe.shared.logging.CorrelationId;
@@ -33,6 +35,18 @@ class PropertyExceptionHandlerTest {
         MDC.remove(CorrelationId.MDC_KEY);
     }
 
+    @Test
+    void handleNotFound_messageWithAnId_answers404WithFixedCode() {
+        assertAnswer(404, body("NOT_FOUND", "RESOURCE_NOT_FOUND"),
+                handler.handleNotFound(new PropertyNotFoundException(DETAIL)));
+    }
+
+    @Test
+    void handleUnexpectedPropertyError_messageAndCause_answers500WithFixedCode() {
+        assertAnswer(500, body("INTERNAL_ERROR", "INTERNAL_ERROR"), handler.handleUnexpectedPropertyError(
+                new PropertyServiceException(DETAIL, new IllegalStateException(DETAIL))));
+    }
+
     /** These answers have had no code since before ADR-010, and keep it so. */
     @Test
     void refusedValue_namesItsFieldAndHasNoCode() {
@@ -49,6 +63,11 @@ class PropertyExceptionHandlerTest {
     private void assertAnswer(int status, String body, ResponseEntity<?> answer) {
         assertEquals(status, answer.getStatusCode().value());
         assertEquals(body, json.writeValueAsString(answer.getBody()));
+    }
+
+    private static String body(String code, String message) {
+        return "{\"code\":\"" + code + "\",\"message\":\"" + message + "\",\"errors\":[],\"correlationId\":\""
+                + CORRELATION_ID + "\"}";
     }
 
     private static String validationBody(String field, String message) {

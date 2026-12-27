@@ -146,8 +146,7 @@ class RoleAdminApiTest {
 	void getRoles_unknownUser_returns404() throws Exception {
 		Result result = send("GET", admin, rolesPath(UNKNOWN_USER_ID));
 
-		assertEquals(404, result.status(), result.rawBody());
-		assertFalse(result.rawBody().contains(UNKNOWN_USER_ID), "the id is not echoed");
+		assertUserNotFound(result);
 	}
 
 	/** auth-roles E-4, T-021: a SALE or TENANT caller cannot use the role API. */
@@ -233,7 +232,7 @@ class RoleAdminApiTest {
 	/** auth-roles E-7 */
 	@Test
 	void grant_unknownUser_returns404() throws Exception {
-		assertEquals(404, send("PUT", admin, rolePath(UNKNOWN_USER_ID, "SALE")).status());
+		assertUserNotFound(send("PUT", admin, rolePath(UNKNOWN_USER_ID, "SALE")));
 	}
 
 	/** auth-roles BR-10, E-7 */
@@ -344,7 +343,7 @@ class RoleAdminApiTest {
 
 	@Test
 	void revoke_unknownUser_returns404() throws Exception {
-		assertEquals(404, send("DELETE", admin, rolePath(UNKNOWN_USER_ID, "SALE")).status());
+		assertUserNotFound(send("DELETE", admin, rolePath(UNKNOWN_USER_ID, "SALE")));
 	}
 
 	// ==================== registration and hierarchy ====================
@@ -393,6 +392,14 @@ class RoleAdminApiTest {
 	private void assertForbidden(Result result) {
 		assertEquals(403, result.status(), result.rawBody());
 		assertEquals("FORBIDDEN", result.body().path("code").asString());
+	}
+
+	private static void assertUserNotFound(Result result) {
+		assertEquals(404, result.status(), result.rawBody());
+		assertFalse(result.rawBody().contains(UNKNOWN_USER_ID), "the id is not echoed");
+		assertEquals("\"NOT_FOUND\"", result.body().path("code").toString(), result.rawBody());
+		assertEquals("User not found.", result.body().path("message").asString());
+		assertEquals("[]", result.body().path("errors").toString(), result.rawBody());
 	}
 
 	private Set<String> dbRoles(String userId) {

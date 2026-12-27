@@ -19,7 +19,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.HttpMessageNotWritableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -31,8 +33,8 @@ import jakarta.mail.AuthenticationFailedException;
 import tools.jackson.core.exc.JacksonIOException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
-import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.exception.ApplicationException;
 import vn.sunvibe.shared.exception.BaseBusinessException;
 import vn.sunvibe.shared.exception.ValidationException;
@@ -74,34 +76,34 @@ class GlobalServerExceptionHandlerTest {
 
 	@Test
 	void handleBusinessException_message_answers500WithFixedCode() {
-		ResponseEntity<BaseErrorModel> response = handler.handleBusinessException(
+		ResponseEntity<?> response = handler.handleBusinessException(
 				new TestApplicationException(DETAIL, null));
 
-		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, SystemErrorMessage.INTERNAL_ERROR);
+		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
 	}
 
 	@Test
 	void handleBusinessException_messageAndCause_answers500WithFixedCode() {
-		ResponseEntity<BaseErrorModel> response = handler.handleBusinessException(
+		ResponseEntity<?> response = handler.handleBusinessException(
 				new TestApplicationException(DETAIL, new SQLException(CAUSE_DETAIL)));
 
-		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, SystemErrorMessage.INTERNAL_ERROR);
+		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
 	}
 
 	@Test
 	void handleInternalAuthException_messageAndCause_answers401WithFixedCode() {
-		ResponseEntity<BaseErrorModel> response = handler.handleInternalAuthException(
+		ResponseEntity<?> response = handler.handleInternalAuthException(
 				new AuthenticationFailedException(DETAIL, new SQLException(CAUSE_DETAIL)));
 
-		assertFixed(response, HttpStatus.UNAUTHORIZED, SystemErrorMessage.UNAUTHORIZED);
+		assertFixed(response, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED, SystemErrorMessage.UNAUTHORIZED);
 	}
 
 	@Test
 	void handleUserNotFoundException_message_answers404WithFixedCode() {
-		ResponseEntity<BaseErrorModel> response = handler.handleUserNotFoundException(
+		ResponseEntity<?> response = handler.handleUserNotFoundException(
 				new BaseBusinessException("USER_NOT_FOUND", DETAIL));
 
-		assertFixed(response, HttpStatus.NOT_FOUND, SystemErrorMessage.RESOURCE_NOT_FOUND);
+		assertFixed(response, HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, SystemErrorMessage.RESOURCE_NOT_FOUND);
 	}
 
 	@Test
@@ -139,6 +141,29 @@ class GlobalServerExceptionHandlerTest {
 		assertThat(bodyOf(response).path("message").asString()).isEqualTo(message);
 	}
 
+	/** The codes the container's error page gives the same statuses. */
+	@ParameterizedTest
+	@CsvSource({
+			"400, MALFORMED_REQUEST, BAD_REQUEST", "401, UNAUTHORIZED, UNAUTHORIZED", "403, FORBIDDEN, FORBIDDEN",
+			"404, NOT_FOUND, RESOURCE_NOT_FOUND", "405, METHOD_NOT_ALLOWED, METHOD_NOT_ALLOWED",
+			"409, MALFORMED_REQUEST, CONFLICT", "413, PAYLOAD_TOO_LARGE, CONTENT_TOO_LARGE",
+			"415, MALFORMED_REQUEST, UNSUPPORTED_MEDIA_TYPE", "429, RATE_LIMITED, TOO_MANY_REQUESTS",
+			"499, MALFORMED_REQUEST, BAD_REQUEST" })
+	void handleGlobalException_clientErrorOfTheFramework_hasTheCodeOfItsStatus(int status, String code, String message) {
+		ResponseEntity<?> response = handler.handleGlobalException(
+				new ResponseStatusException(HttpStatusCode.valueOf(status), DETAIL), new MockHttpServletRequest());
+
+		assertBody(response, code, message);
+	}
+
+	@Test
+	void handleMalformedRequest_anyBody_answers400WithFixedCode() {
+		ResponseEntity<?> response = handler.handleMalformedRequest(
+				new HttpMessageNotReadableException(DETAIL, new MockHttpInputMessage(new byte[0])));
+
+		assertFixed(response, HttpStatus.BAD_REQUEST, ErrorCode.MALFORMED_REQUEST, SystemErrorMessage.BAD_REQUEST);
+	}
+
 	/** A refused value has had no code here since before ADR-010, and keeps it so. */
 	@Test
 	void handleBusinessErrors_refusedValue_namesItsFieldAndHasNoCode() {
@@ -161,7 +186,7 @@ class GlobalServerExceptionHandlerTest {
 	@ParameterizedTest
 	@MethodSource("givenUpByTheClient")
 	void handleGlobalException_clientGaveUp_isNotAnErrorAndHasNoBody(Exception abort) {
-		ResponseEntity<BaseErrorModel> response = handler.handleGlobalException(abort, new MockHttpServletRequest());
+		ResponseEntity<?> response = handler.handleGlobalException(abort, new MockHttpServletRequest());
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
 		assertThat(response.getBody()).as("nobody reads it").isNull();
@@ -175,10 +200,10 @@ class GlobalServerExceptionHandlerTest {
 	/** SV-103 (CORE-13): one line, with the stack trace, for a failure that carries no request data. */
 	@Test
 	void handleGlobalException_unexpected_isLoggedOnceWithTheStackTrace() {
-		ResponseEntity<BaseErrorModel> response = handler.handleGlobalException(
+		ResponseEntity<?> response = handler.handleGlobalException(
 				new IOException("No space left on device"), new MockHttpServletRequest());
 
-		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, SystemErrorMessage.INTERNAL_ERROR);
+		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
 		ILoggingEvent event = onlyEvent();
 		assertThat(event.getLevel()).isEqualTo(Level.ERROR);
 		assertThat(event.getFormattedMessage()).isEqualTo(
@@ -213,12 +238,15 @@ class GlobalServerExceptionHandlerTest {
 		assertThat(event.getThrowableProxy()).isNull();
 	}
 
-	private static void assertFixed(ResponseEntity<BaseErrorModel> response, HttpStatus status, String message) {
+	private static void assertFixed(ResponseEntity<?> response, HttpStatus status, String code, String message) {
 		assertThat(response.getStatusCode()).isEqualTo(status);
-		assertThat(response.getBody()).isNotNull();
-		assertThat(response.getBody().code()).isEqualTo(status.value());
-		assertThat(response.getBody().message()).isEqualTo(message);
-		assertThat(response.getBody().errorTime()).isNotNull();
+		assertBody(response, code, message);
+	}
+
+	/** The whole body (ADR-010): a field more would be a detail that the caller did not get before. */
+	private static void assertBody(ResponseEntity<?> response, String code, String message) {
+		assertThat(JSON.writeValueAsString(response.getBody())).isEqualTo("{\"code\":\"" + code + "\",\"message\":\""
+				+ message + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}");
 	}
 
 	private static final class TestApplicationException extends ApplicationException {
