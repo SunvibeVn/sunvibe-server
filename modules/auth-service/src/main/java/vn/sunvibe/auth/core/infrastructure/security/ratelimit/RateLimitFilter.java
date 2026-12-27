@@ -65,7 +65,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     static final String SERVICE_KEY_HEADER = "X-Sunvibe-Service-Key";
     static final String VISITOR_IP_HEADER = "X-Sunvibe-Visitor-Ip";
 
-    /** Paths under it use the ADR-010 error body and never log the client IP; older paths keep their legacy shape. */
+    /** A 429 on a path under it has the CORS headers, and its log line never names the client IP. */
     private static final String VERSIONED_API_PREFIX = "/api/v1/";
 
     private static final Pattern DUPLICATE_SLASHES = Pattern.compile("/{2,}");
@@ -153,7 +153,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
-        response.getWriter().write(versionedApi ? versionedBody() : legacyBody());
+        response.getWriter().write(objectMapper.writeValueAsString(
+                ErrorResponse.of(ErrorCode.RATE_LIMITED, MESSAGE, List.of())));
     }
 
     /**
@@ -257,15 +258,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
         } catch (UnknownHostException e) {
             return remoteAddr;
         }
-    }
-
-    private String legacyBody() {
-        return "{\"code\":%d,\"message\":\"%s\",\"errorTime\":\"%s\"}"
-                .formatted(HttpStatus.TOO_MANY_REQUESTS.value(), MESSAGE, AppClock.currentUTC());
-    }
-
-    private String versionedBody() {
-        return objectMapper.writeValueAsString(ErrorResponse.of(ErrorCode.RATE_LIMITED, MESSAGE, List.of()));
     }
 
     /** Only an allowed origin gets the headers; a disallowed one must not be answered 403 by the CORS processor. */

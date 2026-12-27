@@ -82,13 +82,14 @@ class OpenApiContractShapesTest {
 	}
 
 	@Test
-	void roleAdmin_401And403_areErrorResponse() {
+	void roleAdmin_401And403And404_areErrorResponse() {
 		JsonNode roles = contract.path("paths").path("/api/v1/staff/users/{userId}/roles");
 		JsonNode role = contract.path("paths").path("/api/v1/staff/users/{userId}/roles/{role}");
 
 		for (JsonNode operation : List.of(roles.path("get"), role.path("put"), role.path("delete"))) {
 			assertEquals(ERROR_RESPONSE, responseSchema(operation, "401").path("$ref").asString(), operation.toString());
 			assertEquals(ERROR_RESPONSE, responseSchema(operation, "403").path("$ref").asString(), operation.toString());
+			assertEquals(ERROR_RESPONSE, responseSchema(operation, "404").path("$ref").asString(), operation.toString());
 		}
 	}
 
@@ -99,8 +100,7 @@ class OpenApiContractShapesTest {
 		assertEquals(ERROR_RESPONSE, responseSchema(create, "401").path("$ref").asString(), create.toString());
 		assertEquals(ERROR_RESPONSE, responseSchema(create, "403").path("$ref").asString(), create.toString());
 		assertEquals(ERROR_RESPONSE, responseSchema(create, "404").path("$ref").asString(), create.toString());
-		assertEquals(2, responseSchema(create, "400").path("anyOf").size(), create.toString());
-		assertFalse(responseSchema(create, "400").has("oneOf"), create.toString());
+		assertEquals(ERROR_RESPONSE, responseSchema(create, "400").path("$ref").asString(), create.toString());
 	}
 
 	/** The wire check found these two: the intake switch answers 404 on every intake path (spec D5-10, intake A-11). */

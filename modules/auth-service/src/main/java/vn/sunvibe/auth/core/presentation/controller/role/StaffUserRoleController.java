@@ -22,7 +22,6 @@ import vn.sunvibe.auth.core.application.usecase.role.UserRoleQueryUseCase;
 import vn.sunvibe.auth.core.presentation.converter.role.RoleConverter;
 import vn.sunvibe.auth.core.presentation.dto.response.role.UserRolesResponse;
 import vn.sunvibe.auth.core.presentation.resolver.RoleActorResolver;
-import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 
 /**
@@ -56,7 +55,7 @@ public class StaffUserRoleController {
             @ApiResponse(responseCode = "403", description = "Caller is not ADMIN or SUPER_ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "No such account",
-                    content = @Content(schema = @Schema(implementation = BaseErrorModel.class)))
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<UserRolesResponse> getRoles(@PathVariable("userId") String userId) {
         return ResponseEntity.ok(roleConverter.toResponse(userRoleQueryUseCase.execute(userId)));
@@ -76,7 +75,7 @@ public class StaffUserRoleController {
                     + "changes their own roles, or is ADMIN and the account holds ADMIN or SUPER_ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "No such account",
-                    content = @Content(schema = @Schema(implementation = BaseErrorModel.class))),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "422", description = "The account is locked or terminated; field userId",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
@@ -100,7 +99,7 @@ public class StaffUserRoleController {
                     + "changes their own roles, or is ADMIN and the account holds ADMIN or SUPER_ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "404", description = "No such account",
-                    content = @Content(schema = @Schema(implementation = BaseErrorModel.class)))
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
     public ResponseEntity<Void> revokeRole(@PathVariable("userId") String userId,
             @Parameter(description = GRANTABLE) @PathVariable("role") String role) {

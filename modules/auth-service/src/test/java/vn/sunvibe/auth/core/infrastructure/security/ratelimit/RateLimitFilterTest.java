@@ -29,7 +29,7 @@ class RateLimitFilterTest {
     private static final RateLimitProperties.Rule LOGIN =
             new RateLimitProperties.Rule("POST", "/api/v1/auth/login", 3, Duration.ofMinutes(1));
 
-    /** A rule outside {@code /api/v1/}: none is configured today, but the filter keeps the older body for one. */
+    /** A rule outside {@code /api/v1/}: none is configured today; the filter still names the client in the log for one. */
     private static final RateLimitProperties.Rule UNVERSIONED =
             new RateLimitProperties.Rule("POST", "/api/unversioned/action", 3, Duration.ofMinutes(1));
 
@@ -197,8 +197,6 @@ class RateLimitFilterTest {
         String body = limited.getContentAsString();
         assertEquals("{\"code\":\"RATE_LIMITED\",\"message\":\"" + RateLimitFilter.MESSAGE
                 + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}", body);
-        assertFalse(body.contains("errorTime"));
-        assertFalse(body.contains("\"code\":429"));
     }
 
     @Test
@@ -241,7 +239,7 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void unversionedPath_limited_keepsTheOldBodyAndStillLogsTheIp() throws Exception {
+    void unversionedPath_limited_hasTheSameBodyAndStillLogsTheIp() throws Exception {
         RateLimitFilter filter = filter(true);
         for (int i = 0; i < 3; i++) {
             send(filter, "POST", UNVERSIONED.path(), "203.0.113.7");
@@ -250,8 +248,10 @@ class RateLimitFilterTest {
         MockHttpServletResponse limited = send(filter, "POST", UNVERSIONED.path(), "203.0.113.7");
 
         assertEquals(429, limited.getStatus());
-        assertTrue(limited.getContentAsString().contains("\"code\":429"));
-        assertTrue(limited.getContentAsString().contains("errorTime"));
+        assertEquals("20", limited.getHeader(HttpHeaders.RETRY_AFTER));
+        assertEquals("application/json;charset=UTF-8", limited.getContentType());
+        assertEquals("{\"code\":\"RATE_LIMITED\",\"message\":\"" + RateLimitFilter.MESSAGE
+                + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}", limited.getContentAsString());
         assertEquals(1, logs.list.size());
         assertTrue(logs.list.get(0).getFormattedMessage().contains("203.0.113.7"));
     }

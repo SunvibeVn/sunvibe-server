@@ -28,8 +28,11 @@ import vn.sunvibe.listing.core.domain.model.listing.PublicListOrder;
 @Import(StatementCounter.Config.class)
 class ListingPublicListStatementsPostgresTest extends ListingPublicationApiTestBase {
 
-	/** E07S13-D10: the count of page 1 with one visible listing, measured on the first green run (2026-12-05). */
-	private static final long MEASURED_LIST = 51;
+	/**
+	 * E07S13-D10: the count of page 1 with one visible listing, measured on the first green run (2026-12-05). SV-362:
+	 * property's read of the units once a chunk instead of twice, 19 statements less.
+	 */
+	private static final long MEASURED_LIST = 32;
 
 	@Autowired
 	private StatementCounter counter;

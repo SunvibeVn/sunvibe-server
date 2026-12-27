@@ -17,6 +17,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
+import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
@@ -115,6 +116,11 @@ class BrokerageUnitAgreementAdapterTest {
 
 		@Override
 		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs) {
+			throw new UnsupportedOperationException();
+		}
+
+		@Override
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
 			throw new UnsupportedOperationException();
 		}
 

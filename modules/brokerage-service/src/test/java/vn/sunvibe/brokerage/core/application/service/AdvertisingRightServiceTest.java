@@ -135,6 +135,73 @@ class AdvertisingRightServiceTest {
         assertEquals(List.of(), assignees.calls());
     }
 
+    /**
+     * SV-362: with the units the caller read, the same answers and no read of the units here; the properties' owners are
+     * still read, only of the units whose agreement is in effect.
+     */
+    @Test
+    void answers_unitsGiven_sameAnswersNoUnitRead() {
+        storeInEffect(A1, "U1");
+        storeDrafting(A2, "U2");
+        List<AdvertisingPair> pairs = List.of(new AdvertisingPair("U1", A1), new AdvertisingPair("U2", A2),
+                new AdvertisingPair("U1", A1), new AdvertisingPair("U9", A3));
+        List<AdvertisingRightView> readHere = service.answers(pairs);
+        int before = unitBases.calls().size();
+
+        List<AdvertisingRightView> given = service.answers(pairs, List.of(usable("U1", "P1"), usable("U2", "P2")));
+
+        assertEquals(List.of(true, false), given.stream().map(AdvertisingRightView::allowed).toList());
+        assertEquals(readHere, given);
+        assertEquals(List.of("ownersOf [P1]"), unitBases.calls().subList(before, unitBases.calls().size()));
+    }
+
+    /**
+     * SV-362: a day begins between the caller's read of the units and the read of the owners here, and with it the home has
+     * a second owner: the units given still say nothing of it, the owners read now do, and the agreement is refused.
+     */
+    @Test
+    void answers_secondOwnerSinceTheUnitsWereRead_refused() {
+        storeInEffect(A1, "U1");
+        unitBases.owner(new PropertyOwnerFacts("P1", OWNER, List.of(
+                new IntakeBasisFacts.Holding(OWNER, "OWNER", "UNVERIFIED"),
+                new IntakeBasisFacts.Holding("ANOTHER", "OWNER", "UNVERIFIED"))));
+
+        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1)),
+                List.of(usable("U1", "P1"))).getFirst();
+
+        assertFalse(answer.allowed());
+        assertEquals(List.of("OWNER"), answer.reasonGroups());
+    }
+
+    /** SV-362: a unit that is not among those given is refused as a unit property does not know, never read again here. */
+    @Test
+    void answers_unitNotAmongThoseGiven_refused() {
+        storeInEffect(A1, "U1");
+
+        AdvertisingRightView answer = service.answers(List.of(new AdvertisingPair("U1", A1)),
+                List.of(usable("U2", "P1"))).getFirst();
+
+        assertFalse(answer.allowed());
+        assertEquals(List.of(), unitBases.calls());
+    }
+
+    /** SV-362: the bound of the set answer holds with the units given, before any read. */
+    @Test
+    void answers_unitsGivenMore250Distinct_refusedBeforeAnyRead() {
+        List<AdvertisingPair> pairs = new ArrayList<>();
+        for (int index = 0; index < 251; index++) {
+            pairs.add(new AdvertisingPair("U" + index, String.format("01JAGREEMENTX%013d", index)));
+        }
+
+        assertThrows(IllegalArgumentException.class, () -> service.answers(pairs, List.of()));
+
+        assertEquals(List.of(), agreements.calls());
+    }
+
+    private static UnitBasisFacts usable(String unitId, String propertyId) {
+        return new UnitBasisFacts(unitId, propertyId, List.of(new UnitBasisFacts.Entry("I1", "USABLE", List.of())));
+    }
+
     /** Review Focus 3, ADR-012 "fails closed": a failing port reaches the caller, never an allowed answer. */
     @Test
     void answers_portFails_exceptionNeverAllowed() {
@@ -201,7 +268,7 @@ class AdvertisingRightServiceTest {
                         OwnerAnswer.confirmed(OWNER, AgreementStatement.VERSION, confirmedAt),
                         ActivationDecision.activated("M", confirmedAt.plusSeconds(60), ActivationStatement.VERSION,
                                 new SignedDocument("HDMG-1", LocalDate.parse("2026-11-01"), "A", "B"))))));
-        unitBases.unit(new UnitBasisFacts(unitId, "P1", List.of(new UnitBasisFacts.Entry("I1", "USABLE", List.of()))))
+        unitBases.unit(usable(unitId, "P1"))
                 .owner(new PropertyOwnerFacts("P1", OWNER, List.of(new IntakeBasisFacts.Holding(OWNER, "OWNER",
                         "UNVERIFIED"))));
     }

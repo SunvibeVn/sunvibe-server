@@ -8,6 +8,8 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
@@ -20,13 +22,15 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
  * Counts the JDBC statements a piece of code executes on the calling thread (E05-S6b SR-4, plan E05S6b-P4): every
  * {@code execute*} call of a {@link Statement}, {@link PreparedStatement} or {@link CallableStatement}, from JPA and
  * {@code JdbcTemplate} alike. Statements of other threads (scheduled jobs of the context) never count. Test support only:
- * {@link Config} wraps the context's {@link DataSource}. It counts the connections that code takes in the same way.
+ * {@link Config} wraps the context's {@link DataSource}. It counts the connections that code takes in the same way, and it
+ * can commit a change of somebody else just before a named statement.
  */
 final class StatementCounter {
 
 	private static final int STATEMENTS = 0;
 	private static final int CONNECTIONS = 1;
 	private static final ThreadLocal<long[]> COUNTING = new ThreadLocal<>();
+	private static final ThreadLocal<Interruption> INTERRUPTED = new ThreadLocal<>();
 
 	/** Runs the action on this thread and answers how many statements it executed. */
 	long count(Runnable action) {
@@ -36,6 +40,43 @@ final class StatementCounter {
 	/** Runs the action on this thread and answers how many times it took a connection from the pool. */
 	long connections(Runnable action) {
 		return counted(action)[CONNECTIONS];
+	}
+
+	/**
+	 * Runs the action on this thread and the change on another one, in transactions of its own, just before the action
+	 * executes the statement that is the {@code number}th (from 1) to hold this text; an empty text is in every statement.
+	 * Answers whether the action came to that statement, so whether the change ran.
+	 */
+	boolean interrupted(Runnable action, String text, int number, Runnable change) {
+		Interruption interruption = new Interruption(text, number, change);
+		INTERRUPTED.set(interruption);
+		try {
+			action.run();
+		} finally {
+			INTERRUPTED.remove();
+		}
+		return interruption.left == 0;
+	}
+
+	/** The change that waits for its statement on one thread. */
+	private static final class Interruption {
+
+		private final String text;
+		private final Runnable change;
+		private int left;
+
+		Interruption(String text, int number, Runnable change) {
+			this.text = text;
+			this.left = number;
+			this.change = change;
+		}
+
+		void before(String sql) {
+			if (left > 0 && sql.contains(text) && --left == 0) {
+				// a change that waits for a lock of the action would wait forever: PostgreSQL sees one waiter only
+				CompletableFuture.runAsync(change).orTimeout(30, TimeUnit.SECONDS).join();
+			}
+		}
 	}
 
 	private static long[] counted(Runnable action) {
@@ -109,11 +150,12 @@ final class StatementCounter {
 					String name = method.getName();
 					boolean creates = name.equals("createStatement") || name.equals("prepareStatement")
 							|| name.equals("prepareCall");
-					return creates && result instanceof Statement statement ? statement(statement) : result;
+					return creates && result instanceof Statement statement
+							? statement(statement, args != null && args[0] instanceof String sql ? sql : "") : result;
 				});
 	}
 
-	private static Statement statement(Statement target) {
+	private static Statement statement(Statement target, String prepared) {
 		Class<?> type = target instanceof CallableStatement ? CallableStatement.class
 				: target instanceof PreparedStatement ? PreparedStatement.class : Statement.class;
 		return (Statement) Proxy.newProxyInstance(StatementCounter.class.getClassLoader(), new Class<?>[] {type},
@@ -122,6 +164,10 @@ final class StatementCounter {
 						return objectMethod(proxy, method, args);
 					}
 					if (method.getName().startsWith("execute")) {
+						Interruption interruption = INTERRUPTED.get();
+						if (interruption != null) {
+							interruption.before(args != null && args[0] instanceof String sql ? sql : prepared);
+						}
 						add(STATEMENTS);
 					}
 					return invoke(target, method, args);

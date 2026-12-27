@@ -40,6 +40,11 @@ public class StubUnitInventoryPort implements UnitInventoryPort {
         return List.copyOf(calls);
     }
 
+    /** The availability set for the units, not recorded as a call: what E05's port answers beside its own facts. */
+    List<UnitAvailabilityFacts> stored(Collection<String> unitIds) {
+        return unitIds.stream().map(availabilities::get).filter(Objects::nonNull).toList();
+    }
+
     @Override
     public List<UnitAvailabilityFacts> availability(Collection<String> unitIds) {
         calls.add("availability " + unitIds);

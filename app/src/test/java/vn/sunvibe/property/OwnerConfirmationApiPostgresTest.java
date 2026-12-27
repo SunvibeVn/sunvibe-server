@@ -132,8 +132,10 @@ class OwnerConfirmationApiPostgresTest extends IntakeApiTestBase {
 			issued(passed.leadId(), "person" + i + "@example.com");
 		}
 
-		assertRefused(429, "OWNER_REQUEST_LIMIT", requestOwner(sale, passed.leadId(), "last@example.com",
-				versionOf(sale, passed.leadId())));
+		Result refusal = requestOwner(sale, passed.leadId(), "last@example.com", versionOf(sale, passed.leadId()));
+
+		assertRefused(429, "OWNER_REQUEST_LIMIT", refusal);
+		assertNull(refusal.header("Retry-After"), "only the limit of the address sends it");
 	}
 
 	/** A new request voids the old one. */
