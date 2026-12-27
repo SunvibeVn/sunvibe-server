@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -734,5 +735,183 @@ class LandlordWithdrawalApiPostgresTest extends LandlordApiTestBase {
 
 		SurveyApiTestSupport.ok(answer);
 		assertStopped(false, true, 1, answer.body());
+	}
+
+	// ==================== what is read before ====================
+
+	private static List<String> scopes(JsonNode read) {
+		List<String> scopes = new ArrayList<>();
+		read.path("scopes").forEach(scope -> scopes.add(scope.asString()));
+		return scopes;
+	}
+
+	/** Nobody learns from the scopes that accepted evidence stands, but a manager, who may read the record anyway. */
+	@Test
+	void withdrawals_scopesByRole() throws Exception {
+		String waiting = waiting("Read Scopes Waiting");
+		String accepted = result("Read Scopes").leadId();
+		String proof = (String) intakeRow(accepted).get("proof_id");
+
+		for (String lead : List.of(waiting, accepted)) {
+			JsonNode ofSale = withdrawalsOk(sale, lead);
+			assertEquals(List.of("PROPERTY"), scopes(ofSale));
+			assertTrue(ofSale.path("landlord").isNull(), ofSale.toString());
+			assertEquals(versionOf(sale, lead), ofSale.path("version").asLong());
+		}
+		for (TestUser caller : List.of(leader, manager, admin)) {
+			JsonNode before = withdrawalsOk(caller, waiting);
+			assertEquals(List.of("PROPERTY"), scopes(before));
+			assertTrue(before.path("landlord").isNull(), before.toString());
+
+			JsonNode read = withdrawalsOk(caller, accepted);
+			assertEquals(List.of("PROPERTY", "LANDLORD"), scopes(read));
+			assertEquals(proof, read.path("landlord").path("proofId").asString());
+			assertEquals(((Number) party(partyOf(accepted)).get("version")).longValue(),
+					read.path("landlord").path("landlordVersion").asLong());
+			assertEquals(1, read.path("landlord").path("affectedProperties").asInt());
+		}
+		assertRefused(404, "NOT_FOUND", withdrawals(otherSale, accepted));
+		assertRefused(404, "NOT_FOUND", withdrawals(leader, UNKNOWN_ID));
+		assertRefused(409, "NOTHING_TO_WITHDRAW", withdrawals(sale, selectedHouse("Read Nothing").leadId()));
+	}
+
+	/** What was read is what the command asks for, also for a leader who works the lead. */
+	@Test
+	void withdrawals_leaderWhoIsAssignee_stopsWithWhatWasRead() throws Exception {
+		String lead = result("Read By Its Leader").leadId();
+		fixture.checklists().reassign(manager, lead, leader);
+
+		JsonNode read = withdrawalsOk(leader, lead);
+		assertEquals(0, read.path("withdrawals").path("total").asInt(-1));
+		Map<String, Object> body = withdrawal(read.path("version").asLong());
+		body.put("scope", "LANDLORD");
+		body.put("proofId", read.path("landlord").path("proofId").asString());
+		body.put("landlordVersion", read.path("landlord").path("landlordVersion").asLong());
+		body.put("affectedProperties", read.path("landlord").path("affectedProperties").asInt());
+
+		SurveyApiTestSupport.ok(withdrawLandlord(leader, lead, body));
+	}
+
+	/** A closed lead whose row is open has no current intake, so there is no version to send back. */
+	@Test
+	void withdrawals_noCurrentIntake_versionNull() throws Exception {
+		String lead = waiting("Read Closed");
+		closed(lead);
+
+		JsonNode read = withdrawalsOk(leader, lead);
+
+		assertTrue(read.path("version").isNull(), read.toString());
+		SurveyApiTestSupport.ok(withdrawLandlord(leader, lead, withdrawal(null)));
+	}
+
+	@Test
+	void withdrawals_listOnlyForManagers() throws Exception {
+		String lead = waiting("Read List");
+		homeWithdrawn(sale, lead);
+		Map<String, Object> second = withdrawal(versionOf(leader, lead));
+		second.put("channel", "OTHER");
+		second.put("informant", "OTHER_PERSON");
+		SurveyApiTestSupport.ok(withdrawLandlord(leader, lead, second));
+
+		assertTrue(withdrawalsOk(sale, lead).path("withdrawals").isNull());
+
+		JsonNode list = withdrawalsOk(manager, lead).path("withdrawals");
+		assertEquals(2, list.path("total").asInt());
+		assertEquals(List.of("OTHER/OTHER_PERSON/Intake Leader", "PHONE_CALL/LANDLORD/Intake Sale"), entries(list));
+		JsonNode latest = list.path("newest").path(0);
+		assertEquals(second.get("toldOn"), latest.path("toldOn").asString());
+		assertEquals(((Timestamp) withdrawalsOf(lead).getLast().get("recorded_at")).toInstant(),
+				Instant.parse(latest.path("recordedAt").asString()));
+	}
+
+	private static List<String> entries(JsonNode list) {
+		List<String> entries = new ArrayList<>();
+		list.path("newest").forEach(entry -> entries.add(entry.path("channel").asString() + "/" + entry.path("informant").asString()
+				+ "/" + entry.path("recordedByName").asString(null)));
+		return entries;
+	}
+
+	@Test
+	void withdrawals_newestFifty() throws Exception {
+		String lead = waiting("Read Fifty");
+		Instant first = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MILLIS);
+		for (int minute = 0; minute < 52; minute++) {
+			paperOwners().withdrawalRecorded(intakeId(lead), first.plusSeconds(minute * 60L));
+		}
+
+		JsonNode list = withdrawalsOk(leader, lead).path("withdrawals");
+
+		assertEquals(52, list.path("total").asInt());
+		List<Instant> times = new ArrayList<>();
+		list.path("newest").forEach(entry -> times.add(Instant.parse(entry.path("recordedAt").asString())));
+		assertEquals(50, times.size());
+		assertEquals(first.plusSeconds(51 * 60L), times.getFirst());
+		assertEquals(first.plusSeconds(2 * 60L), times.getLast());
+	}
+
+	/** An account that is gone leaves what was recorded readable. */
+	@Test
+	void withdrawals_unknownActor_nameNull() throws Exception {
+		String lead = waiting("Read Unknown Actor");
+		homeWithdrawn(sale, lead);
+		homeWithdrawn(sale, lead);
+		jdbc.update("update inventory_owner_withdrawals set recorded_by_user_id = ? where id = ?", UNKNOWN_ID,
+				withdrawalsOf(lead).getLast().get("id"));
+
+		JsonNode list = withdrawalsOk(manager, lead).path("withdrawals");
+
+		assertEquals(List.of("PHONE_CALL/LANDLORD/null", "PHONE_CALL/LANDLORD/Intake Sale"), entries(list));
+		assertTrue(list.path("newest").path(0).path("recordedByName").isNull(), list.toString());
+	}
+
+	/** So it is read without a row in the access log, and while the intake is off. */
+	@Test
+	void withdrawals_namesNoLandlord() throws Exception {
+		String phone = recordPhone();
+		Passed passed = house(unique("Read No Name"));
+		completedOnPaper(passed, NAME, phone);
+		homeWithdrawn(sale, passed.leadId());
+		int logged = count("select count(*) from inventory_access_logs where lead_id = ?", passed.leadId());
+
+		for (TestUser caller : List.of(sale, leader, manager)) {
+			Result answer = withdrawals(caller, passed.leadId());
+			SurveyApiTestSupport.ok(answer);
+			for (String value : List.of(NAME, phone, "0" + phone.substring(3), partyOf(passed.leadId()))) {
+				assertEquals(-1, answer.rawBody().indexOf(value), answer.rawBody());
+			}
+			assertTrue(answer.header("Cache-Control").contains("no-store"), answer.header("Cache-Control"));
+		}
+		assertEquals(Set.of("scopes", "version", "landlord", "withdrawals"),
+				Set.copyOf(withdrawalsOk(manager, passed.leadId()).propertyNames()));
+		assertEquals(logged, count("select count(*) from inventory_access_logs where lead_id = ?", passed.leadId()));
+	}
+
+	@Test
+	void withdrawals_proofOfAnotherLead_404() throws Exception {
+		String elsewhere = (String) intakeRow(result("Read Elsewhere").leadId()).get("proof_id");
+		String lead = result("Read Foreign").leadId();
+		String own = (String) intakeRow(lead).get("proof_id");
+
+		for (String proof : List.of(elsewhere, UNKNOWN_ID, "%00", "", "x".repeat(27))) {
+			assertRefused(404, "NOT_FOUND", withdrawals(leader, lead, proof));
+		}
+		assertEquals(own, withdrawals(leader, lead, own).body().path("landlord").path("proofId").asString());
+		SurveyApiTestSupport.ok(withdrawals(sale, lead, elsewhere));
+
+		String waits = waiting("Read Waiting Proof");
+		assertRefused(404, "NOT_FOUND", withdrawals(leader, waits, proofInForce(waits)));
+	}
+
+	/** An acceptance that was cancelled names nobody any more. */
+	@Test
+	void withdrawals_cancelledAcceptance_noLandlord() throws Exception {
+		String lead = waiting("Read Cancelled");
+		String proof = proofInForce(lead);
+		accepted(manager, lead);
+		assertEquals(0, withdrawalsOk(leader, lead).path("landlord").path("affectedProperties").asInt(-1), "accepted, no home yet");
+		paperCancelled(manager, lead);
+
+		assertEquals(List.of("PROPERTY"), scopes(withdrawalsOk(leader, lead)));
+		assertRefused(404, "NOT_FOUND", withdrawals(leader, lead, proof));
 	}
 }

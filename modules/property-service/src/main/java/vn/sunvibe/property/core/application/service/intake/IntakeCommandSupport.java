@@ -222,9 +222,15 @@ public class IntakeCommandSupport {
         }
     }
 
-    /** Whether an account was ever asked on one of the lead's intakes. */
-    boolean anyOwnerRequest(IntakeState state) {
-        return state.rowIds().stream().anyMatch(id -> !requests.findByIntakeId(id).isEmpty());
+    /**
+     * A withdrawal needs evidence on paper or an account's request on one of the lead's intakes, in whatever state: else nobody
+     * was ever named as the landlord, so there is nobody whose word it could be (property-create paper-owner spec 4.7).
+     */
+    void requireLandlordEverNamed(IntakeState state) {
+        if (!proofs.anyPaperOnLead(state.lead().leadId())
+                && state.rowIds().stream().allMatch(id -> requests.findByIntakeId(id).isEmpty())) {
+            throw new IntakeRefusedException(IntakeError.NOTHING_TO_WITHDRAW);
+        }
     }
 
     /** The snapshot of the proof's request goes with it. */

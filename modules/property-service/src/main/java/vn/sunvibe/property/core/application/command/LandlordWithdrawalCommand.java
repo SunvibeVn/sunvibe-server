@@ -14,4 +14,11 @@ import vn.sunvibe.property.core.domain.model.party.WithdrawalScope;
  */
 public record LandlordWithdrawalCommand(WithdrawalScope scope, WithdrawalReport report, Long expectedVersionOrNull,
                                         String proofIdOrNull, Long landlordVersionOrNull, Integer affectedPropertiesOrNull) {
+
+    /** The scope and the versions only: the rest is what somebody said. */
+    @Override
+    public String toString() {
+        return "LandlordWithdrawalCommand[" + scope + ", " + expectedVersionOrNull + ", " + proofIdOrNull + ", "
+                + landlordVersionOrNull + "]";
+    }
 }

@@ -32,9 +32,11 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -71,13 +73,28 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
 
     @Override
     public LandlordWithdrawalResult withdraw(String leadId, IntakeActor actor, LandlordWithdrawalCommand command) {
-        LocalDate toldOn = command.report().toldOn();
-        if (toldOn.isBefore(EARLIEST_DAY) || toldOn.isAfter(IntakeCommandSupport.today(IntakeCommandSupport.now()))) {
-            throw new IntakeRefusedException(IntakeError.VALIDATION_FAILED, List.of(TOLD_ON_FIELD));
-        }
+        requireValid(command);
         return command.scope() == WithdrawalScope.LANDLORD
                 ? commands.run("landlord stop", () -> stopEveryHome(leadId, actor, command))
                 : commands.run("landlord withdrawal", () -> withdrawHome(leadId, actor, command));
+    }
+
+    /** What the scope makes necessary or senseless, and a day that nobody could have been told on. */
+    private static void requireValid(LandlordWithdrawalCommand command) {
+        Map<String, Object> ofLandlord = new LinkedHashMap<>();
+        ofLandlord.put("proofId", command.proofIdOrNull());
+        ofLandlord.put("landlordVersion", command.landlordVersionOrNull());
+        ofLandlord.put("affectedProperties", command.affectedPropertiesOrNull());
+        boolean needed = command.scope() == WithdrawalScope.LANDLORD;
+        List<String> wrong = new ArrayList<>(ofLandlord.keySet().stream().filter(field -> needed == (ofLandlord.get(field) == null))
+                .toList());
+        LocalDate toldOn = command.report().toldOn();
+        if (toldOn.isBefore(EARLIEST_DAY) || toldOn.isAfter(IntakeCommandSupport.today(IntakeCommandSupport.now()))) {
+            wrong.add(TOLD_ON_FIELD);
+        }
+        if (!wrong.isEmpty()) {
+            throw new IntakeRefusedException(IntakeError.VALIDATION_FAILED, wrong);
+        }
     }
 
     private LandlordWithdrawalResult withdrawHome(String leadId, IntakeActor actor, LandlordWithdrawalCommand command) {
@@ -113,11 +130,11 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
                 .filter(OwnerProof::accepted).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         support.requireVersion(state, command.expectedVersionOrNull());
         LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
-        if (!Objects.equals(party.getVersion(), command.landlordVersionOrNull())) {
+        if (party.getVersion() != command.landlordVersionOrNull()) {
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
         }
         long homes = ownerships.countHomesOf(party.getId(), IntakeCommandSupport.today(IntakeCommandSupport.now()));
-        if (command.affectedPropertiesOrNull() == null || command.affectedPropertiesOrNull() != homes) {
+        if (homes != command.affectedPropertiesOrNull()) {
             throw new IntakeRefusedException(IntakeError.AFFECTED_PROPERTIES_CHANGED);
         }
         // Read under the record's lock: a stop that came before this one had ended them already
@@ -141,10 +158,7 @@ public class LandlordWithdrawalService implements LandlordWithdrawalUseCase {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         requirePart(lead.assigneeOrNull(), actor, scope);
         IntakeState state = support.lockedState(lead, IntakeCommandSupport.now());
-        // Nobody was ever named as the landlord of such a lead, so there is nobody whose word this could be
-        if (!proofs.anyPaperOnLead(leadId) && !support.anyOwnerRequest(state)) {
-            throw new IntakeRefusedException(IntakeError.NOTHING_TO_WITHDRAW);
-        }
+        support.requireLandlordEverNamed(state);
         return state;
     }
 

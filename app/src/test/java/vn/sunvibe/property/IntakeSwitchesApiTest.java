@@ -1,13 +1,19 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -17,12 +23,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.json.JsonMapper;
 import vn.sunvibe.PostgresContainerConfig;
@@ -31,9 +40,17 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.domain.model.user.enums.UserStatus;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
+import vn.sunvibe.property.core.domain.model.intake.IntakeSourceRef;
+import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
+import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
+import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
+import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.infrastructure.config.IntakeSwitchesConfig;
+import vn.sunvibe.property.core.infrastructure.config.RuntimePaperPathSwitch;
 import vn.sunvibe.property.core.presentation.filter.IntakeEnabledFilter;
 import vn.sunvibe.shared.generator.id.IdGenerator;
+import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * The switches of property-create intake A-11, D5-17 on their defaults: the intake is off and so is the legacy direct create
@@ -62,6 +79,15 @@ class IntakeSwitchesApiTest {
 
 	@Autowired
 	private IdGenerator<String> ids;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private InventoryIntakeDomainRepository intakes;
+
+	@Autowired
+	private PlatformTransactionManager transactions;
 
 	private AcquisitionApiTestSupport api;
 	private TestUser sale;
@@ -150,5 +176,109 @@ class IntakeSwitchesApiTest {
 							response, new MockFilterChain());
 					assertEquals(404, response.getStatus());
 				});
+	}
+
+	// ==================== a landlord withdraws while the intake is off ====================
+
+	/** Evidence of a landlord that waits on the lead, from before the intake was turned off; its survey is gone. */
+	private void addEvidence(String lead, Set<String> records) {
+		InventoryIntake row = InventoryIntake.create(ids.generateId(), 1, lead, 1, new IntakeSourceRef(ids.generateId(),
+						"a".repeat(64), RentalLayout.WHOLE, AssetType.HOUSE, SurveyApiTestSupport.WARD, "1 bach dang", 16.07, 108.22),
+				List.of(new SelectedSpace(ids.generateId(), "A1", "Floor 1")), Instant.now());
+		new TransactionTemplate(transactions).executeWithoutResult(status -> intakes.insert(row));
+		PaperOwnerFixture landlords = new PaperOwnerFixture(jdbc, ids, sale.userId(), manager.userId(), records);
+		landlords.waiting(row.getId(), landlords.record("+84990000001"));
+	}
+
+	/** The command or read runs on a lead of the Sale that holds such evidence. */
+	private void inEvidence(Evidence body) throws Exception {
+		SurveyApiTestSupport survey = new SurveyApiTestSupport(api, jdbc, "0996");
+		Set<String> records = new HashSet<>();
+		String lead = survey.lead(manager, sale, "CONTACTED");
+		try {
+			addEvidence(lead, records);
+			body.with(lead);
+		} finally {
+			for (String table : List.of("inventory_owner_withdrawals", "inventory_owner_proofs", "inventory_intakes")) {
+				jdbc.update("delete from " + table + " where lead_id = ?", lead);
+			}
+			survey.cleanUp();
+			records.forEach(record -> jdbc.update("delete from landlord_parties where id = ?", record));
+		}
+	}
+
+	private interface Evidence {
+		void with(String leadId) throws Exception;
+	}
+
+	private static String withdrawalsPath(String leadId) {
+		return "/api/v1/staff/owner-leads/" + leadId + "/inventory-intake/landlord-withdrawals";
+	}
+
+	/** No version: the lead has no current intake. */
+	private static Map<String, Object> withdrawal() {
+		return Map.of("scope", "PROPERTY", "toldOn", "2026-12-20", "channel", "MESSAGE", "informant", "LANDLORD");
+	}
+
+	/** An environment that asks for the paper path without the intake starts, and withdrawals are read there. */
+	@Test
+	void intakeOff_paperOn_starts_withdrawalWorks() throws Exception {
+		new ApplicationContextRunner().withPropertyValues("app.property.intake.enabled=false",
+						"app.property.intake.paper-path.enabled=true", "spring.profiles.active=test")
+				.withUserConfiguration(IntakeSwitchesConfig.class, RuntimePaperPathSwitch.class).run(context -> {
+					assertNull(context.getStartupFailure());
+					assertFalse(context.getBean(RuntimePaperPathSwitch.class).on());
+				});
+
+		inEvidence(lead -> {
+			assertEquals(404, api.get(sale, "/api/v1/staff/owner-leads/" + lead + "/inventory-intake").status());
+			Result read = api.get(sale, withdrawalsPath(lead));
+			assertEquals(200, read.status(), read.rawBody());
+			assertEquals("[\"PROPERTY\"]", read.body().path("scopes").toString());
+			assertTrue(read.body().path("version").isNull(), read.rawBody());
+		});
+	}
+
+	@Test
+	void property_intakeOff_works() throws Exception {
+		inEvidence(lead -> {
+			Result answer = api.post(sale, withdrawalsPath(lead), withdrawal());
+
+			assertEquals(200, answer.status(), answer.rawBody());
+			assertEquals(List.of(sale.userId()), jdbc.queryForList("select recorded_by_user_id from inventory_owner_withdrawals"
+					+ " where lead_id = ?", String.class, lead));
+			assertEquals(1, jdbc.queryForObject("select count(*) from inventory_owner_proofs where lead_id = ? and withdrawn_at is not"
+					+ " null", Integer.class, lead));
+			assertEquals(1, api.get(manager, withdrawalsPath(lead)).body().path("withdrawals").path("total").asInt());
+		});
+	}
+
+	@Test
+	void intakeOff_withdrawalByRole() throws Exception {
+		TestUser otherSale = api.logIn(api.createUser("Switch Other Sale", UserStatus.ACTIVE, "SALE"));
+		inEvidence(lead -> {
+			for (Map.Entry<TestUser, Integer> caller : Map.of(customer, 403, otherSale, 404, sale, 200, manager, 200).entrySet()) {
+				assertEquals(caller.getValue(), api.get(caller.getKey(), withdrawalsPath(lead)).status());
+				assertEquals(caller.getValue(), api.post(caller.getKey(), withdrawalsPath(lead), withdrawal()).status());
+			}
+			assertEquals(401, api.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + withdrawalsPath(lead)))
+					.timeout(Duration.ofSeconds(30)).GET().build()).status());
+		});
+	}
+
+	/** One path and two methods are open; an encoded slash is refused before any path is matched. */
+	@Test
+	void intakeOff_pathsBeside_404() throws Exception {
+		inEvidence(lead -> {
+			for (String path : List.of(withdrawalsPath(lead) + "/", withdrawalsPath(lead) + "/x",
+					"/api/v1/staff/owner-leads/" + lead + "/inventory-intake/landlord")) {
+				assertEquals(404, api.get(sale, path).status(), path);
+				assertEquals(404, api.post(sale, path, withdrawal()).status(), path);
+			}
+			assertEquals(404, api.put(sale, withdrawalsPath(lead), withdrawal()).status());
+			assertEquals(404, api.delete(sale, withdrawalsPath(lead)).status());
+			assertEquals(400, api.post(sale, withdrawalsPath(lead) + "%2Fx", withdrawal()).status());
+			assertEquals(0, jdbc.queryForObject("select count(*) from inventory_owner_withdrawals where lead_id = ?", Integer.class, lead));
+		});
 	}
 }

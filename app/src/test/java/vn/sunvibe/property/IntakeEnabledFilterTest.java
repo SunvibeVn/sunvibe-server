@@ -1,8 +1,12 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -42,6 +46,41 @@ class IntakeEnabledFilterTest {
 				chain);
 
 		assertNotNull(chain.getRequest());
+	}
+
+	private static final String WITHDRAWALS = "/api/v1/staff/owner-leads/01LEAD/inventory-intake/landlord-withdrawals";
+
+	private static boolean reachesTheApplication(String method, String uri) throws Exception {
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		MockFilterChain chain = new MockFilterChain();
+
+		new IntakeEnabledFilter(JSON, false, false).doFilter(new MockHttpServletRequest(method, uri), response, chain);
+
+		assertEquals(chain.getRequest() == null ? 404 : 200, response.getStatus());
+		return chain.getRequest() != null;
+	}
+
+	/** A landlord may withdraw at any time (property-create BR-30). */
+	@ParameterizedTest
+	@ValueSource(strings = { "GET", "POST" })
+	void intakeOff_withdrawals_passTheRequestOn(String method) throws Exception {
+		assertTrue(reachesTheApplication(method, WITHDRAWALS));
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { WITHDRAWALS + "/", WITHDRAWALS + "/x", WITHDRAWALS + "%2Fx", WITHDRAWALS + "x",
+			"/api/v1/staff/owner-leads/01LEAD/inventory-intake/completion/landlord-withdrawals",
+			"/api/v1/staff/owner-leads/01LEAD/inventory-intake/landlord", "/api/v1/staff/inventory-cases/landlord-withdrawals" })
+	void intakeOff_pathsBesideWithdrawals_answer404(String uri) throws Exception {
+		for (String method : List.of("GET", "POST")) {
+			assertFalse(reachesTheApplication(method, uri), method + " " + uri);
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "PUT", "PATCH", "DELETE", "HEAD" })
+	void intakeOff_otherMethodsOfWithdrawals_answer404(String method) throws Exception {
+		assertFalse(reachesTheApplication(method, WITHDRAWALS));
 	}
 
 	private static MockHttpServletRequest create(String uri) {

@@ -2,6 +2,8 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import vn.sunvibe.property.core.application.exception.IntakeError;
+import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
@@ -22,11 +24,15 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** Where the evidence on paper of a lead's current row stands, as its assignee reads it (property-create paper-owner spec 5.3). */
 @Component
 @RequiredArgsConstructor
 class PaperOwnerAssembler {
+
+    /** The form of an id: no other text reaches the database, which refuses a NUL character. */
+    private static final Pattern ID = Pattern.compile("[0-9A-Za-z-]{1,26}");
 
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
@@ -55,6 +61,20 @@ class PaperOwnerAssembler {
     static Optional<OwnerProof> latestAcceptance(List<OwnerProof> ofLead) {
         return ofLead.stream().filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
                 .max(Comparator.comparing(OwnerProof::getOwnerCheckAt).thenComparing(OwnerProof::getId));
+    }
+
+    /**
+     * The lead's evidence that a manager asked for by its id, or its latest acceptance, if it has one.
+     *
+     * @throws IntakeRefusedException NOT_FOUND for an id that names no acceptance of this lead, or a cancelled one
+     */
+    Optional<OwnerProof> acceptance(String leadId, String proofIdOrNull) {
+        if (proofIdOrNull == null) {
+            return latestAcceptance(proofs.findByLeadId(leadId));
+        }
+        return Optional.of(Optional.of(proofIdOrNull).filter(ID.asMatchPredicate()).flatMap(id -> proofs.findOnLead(leadId, id))
+                .filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
+                .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND)));
     }
 
     /** The record is read only for accepted evidence in force: nothing about it shows before. */

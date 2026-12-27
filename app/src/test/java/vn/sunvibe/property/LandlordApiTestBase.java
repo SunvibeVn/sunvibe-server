@@ -306,6 +306,22 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return api.post(caller, base(leadId) + "/landlord-withdrawals", body);
 	}
 
+	/** What this caller reads before a withdrawal on the lead. */
+	Result withdrawals(TestUser caller, String leadId) throws Exception {
+		return api.get(caller, base(leadId) + "/landlord-withdrawals");
+	}
+
+	/** The same, about another accepted evidence of the lead than its latest. */
+	Result withdrawals(TestUser caller, String leadId, String proofId) throws Exception {
+		return api.get(caller, base(leadId) + "/landlord-withdrawals?proofId=" + proofId);
+	}
+
+	JsonNode withdrawalsOk(TestUser caller, String leadId) throws Exception {
+		Result answer = withdrawals(caller, leadId);
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
 	/** This caller records it on the block as it is now; the answer must be 200. */
 	JsonNode homeWithdrawn(TestUser caller, String leadId) throws Exception {
 		Result answer = withdrawLandlord(caller, leadId, withdrawal(versionOf(caller, leadId)));

@@ -20,8 +20,6 @@ import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
-import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - what the assignee and a manager read about the landlord (property-create paper-owner spec 5.3).
@@ -34,8 +32,6 @@ import java.util.regex.Pattern;
 public class LandlordReadService implements LandlordReadUseCase {
 
     private static final String READ = "LANDLORD_READ";
-    /** The form of an id: no other text reaches the database, which refuses a NUL character. */
-    private static final Pattern ID = Pattern.compile("[0-9A-Za-z-]{1,26}");
 
     private final IntakeLeadPort leads;
     private final IntakeEvaluator evaluator;
@@ -55,7 +51,8 @@ public class LandlordReadService implements LandlordReadUseCase {
         PaperOwnerState paperState = paperOwners.state(state, ofRow);
         OwnerProof latest = proofs.latestPaperOnLead(leadId).orElse(null);
         String refusalReason = ofRow == null ? null : PaperOwnerAssembler.refusalReason(paperState, ofRow.evidenceOrNull());
-        OwnerProof accepted = readsAsAssignee(lead, latest, actor) ? null : accepted(leadId, proofIdOrNull);
+        OwnerProof accepted = readsAsAssignee(lead, latest, actor) ? null
+                : paperOwners.acceptance(leadId, proofIdOrNull).orElse(null);
         if (accepted != null) {
             trail.recordLandlordAccess(actor.userId(), leadId, accepted.getIntakeId(), accepted.owner().id(), READ, now);
             return managed(paperState, refusalReason, accepted);
@@ -83,15 +80,6 @@ public class LandlordReadService implements LandlordReadUseCase {
     private static boolean readsAsAssignee(IntakeLead lead, OwnerProof latestOrNull, IntakeActor actor) {
         return !actor.manager() || actor.userId().equals(lead.assigneeOrNull())
                 || latestOrNull != null && actor.userId().equals(latestOrNull.evidenceOrNull().recordedByUserId());
-    }
-
-    /** The acceptance that was asked for, or the latest one; one that was cancelled, or is no acceptance here, is not found. */
-    private OwnerProof accepted(String leadId, String proofIdOrNull) {
-        if (proofIdOrNull == null) {
-            return PaperOwnerAssembler.latestAcceptance(proofs.findByLeadId(leadId)).orElse(null);
-        }
-        return Optional.of(proofIdOrNull).filter(ID.asMatchPredicate()).flatMap(id -> proofs.findOnLead(leadId, id))
-                .filter(OwnerProof::isPaper).filter(OwnerProof::accepted).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
     }
 
     /** The state stays that of the lead's block, whichever acceptance is shown. */
