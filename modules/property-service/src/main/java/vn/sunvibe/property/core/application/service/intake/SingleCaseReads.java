@@ -90,8 +90,8 @@ class SingleCaseReads implements CaseReads {
     }
 
     @Override
-    public Optional<String> originOfHome(String propertyId) {
-        return inventory.property(propertyId).map(InventoryReadRepository.PropertyFacts::intakeIdOrNull);
+    public Optional<InventoryReadRepository.PropertyFacts> home(String propertyId) {
+        return inventory.property(propertyId);
     }
 
     @Override

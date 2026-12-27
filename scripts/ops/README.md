@@ -288,6 +288,12 @@ the API does not start (`cannot both be on`).
 **Check.** `POST /api/v1/properties` with a staff token answers 404. A staff member opens the intake of a QUALIFIED
 lead.
 
+**In the log.** `CASE_SIDE_MISSING` (WARN) comes with a list of duplicate cases: a case with an incomplete side is left out of
+the list, because the home it names has no row in `properties` any more. It cannot be opened, decided or answered. The line
+has the count for the status that was asked for and the ids of the first 20 cases. The application deletes no home, so find
+out who did it by hand. The intake of such a case can wait until the row is back: restore the home from a backup, leave the
+case.
+
 **Go back.** An older server first needs the count of C4, "Before an older server". `PROPERTY_INTAKE_ENABLED=false` and
 restart; leave direct create `false`. Every path of the intake then
 answers 404, for staff and for owners with an open request; nothing is deleted, and `intakes_open` counts what waits. A

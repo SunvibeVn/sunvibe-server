@@ -8,6 +8,7 @@ import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy.SourceFacts;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 
 import java.util.Collection;
 import java.util.List;
@@ -47,8 +48,8 @@ interface CaseReads {
     /** The owner of the home today; null when nobody knows them, or there is no such home. */
     OwnerRef ownerOfHome(String propertyId);
 
-    /** The intake whose result the home was first; none for a home that no intake made. */
-    Optional<String> originOfHome(String propertyId);
+    /** The home as it is stored; none when it has no row. */
+    Optional<PropertyFacts> home(String propertyId);
 
     /** What the work on this lead leaves behind. */
     OwnerCheckerPolicy.Work work(IntakeLead lead);
