@@ -63,17 +63,34 @@ class LandlordStopChecks {
                 parties.lastStopAt(LandlordPartyId.of(partyId)));
     }
 
-    /** Accepted, live, and by a call that came after the last stop of the lead's home: a completion and a restoration may use it. */
+    /**
+     * Accepted, live, and by a call that came after the last stop of the lead's home and of the lead: a completion and a
+     * restoration may use it.
+     */
     boolean standing(IntakeState state, OwnerProof proof) {
+        return calledAfterTheHomeStopped(state, proof) && calledAfterTheLeadStopped(proof);
+    }
+
+    /** The lead's result goes on with this evidence, and nobody has withdrawn on the lead since its call. */
+    boolean keptOnResult(IntakeState state, OwnerProof proof) {
+        return namedAndGoingOn(state, proof) && calledAfterTheLeadStopped(proof);
+    }
+
+    private boolean calledAfterTheHomeStopped(IntakeState state, OwnerProof proof) {
         return acceptedAndLive(state, proof)
                 && homeOf(state).flatMap(this::stopTimeOf).map(proof.getConfirmedAt()::isAfter).orElse(true);
     }
 
+    /** For accepted evidence the time of confirmation is that of the call or the meeting. */
+    boolean calledAfterTheLeadStopped(OwnerProof accepted) {
+        return leadStopTime(accepted.getBinding().leadId()).map(accepted.getConfirmedAt()::isAfter).orElse(true);
+    }
+
     /**
      * Accepted and live evidence that the lead's result names, while no stop of another lead holds the home: one that came later
-     * than the call is over by a later check of the landlord, as readiness reads it. This lead's result goes on with it.
+     * than the call is over by a later check of the landlord, as readiness reads it.
      */
-    boolean keptOnResult(IntakeState state, OwnerProof proof) {
+    private boolean namedAndGoingOn(IntakeState state, OwnerProof proof) {
         InventoryIntake row = state.currentOrNull();
         if (!acceptedAndLive(state, proof) || row.getStatus() != IntakeStatus.COMPLETED || !proof.getId().equals(row.getProofId())) {
             return false;
@@ -92,6 +109,14 @@ class LandlordStopChecks {
     /** The assignee has nothing to record while this holds. */
     boolean held(IntakeState state, OwnerProof proof) {
         return standing(state, proof) || keptOnResult(state, proof);
+    }
+
+    /**
+     * What the state of the evidence tells the assignee. An account that withdrew on this lead after the call does not show in
+     * it, so this never asks the lead's own stop time (property-create paper-owner spec, PL-31).
+     */
+    boolean heldAsShown(IntakeState state, OwnerProof proof) {
+        return calledAfterTheHomeStopped(state, proof) || namedAndGoingOn(state, proof);
     }
 
     /** Live evidence was recorded after the landlord's last stop of everything, so its counter is the record's. */

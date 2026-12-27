@@ -18,6 +18,7 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationItem
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerRequestSnapshot;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
 import vn.sunvibe.property.core.domain.model.intake.OwnerStatement;
@@ -190,9 +191,9 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     @Override
     public void withdraw(String userId, String requestId, String password) {
         OwnerRequest bound = bound(userId, requestId);
-        // A proof withdrawn or voided answers before the password counter can move; one that died another way answers under the
-        // lock, which reads the lead for the first time
-        if (proofs.findByRequestId(requestId).filter(OwnerProof::inForce).isEmpty()) {
+        // A proof withdrawn or voided answers before the password counter can move, unless the lead went to paper; one that died
+        // another way answers under the lock, which reads the lead for the first time
+        if (proofs.findByRequestId(requestId).filter(proof -> proof.inForce() || wentToPaper(proof)).isEmpty()) {
             throw notFound();
         }
         requirePassword(userId, password);
@@ -204,8 +205,12 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         Instant now = IntakeCommandSupport.now();
         OwnerRequest request = locked.request();
         InventoryIntake row = locked.row();
-        OwnerProof proof = liveProof(evaluator.read(locked.lead(), now), request)
-                .flatMap(found -> lockProof(found.getId())).orElseThrow(OwnerConfirmationService::notFound);
+        OwnerProof live = liveProof(evaluator.read(locked.lead(), now), request).orElse(null);
+        if (live == null) {
+            withdrawAfterPaper(userId, row, request.getId());
+            return;
+        }
+        OwnerProof proof = lockProof(live.getId()).orElseThrow(OwnerConfirmationService::notFound);
 
         proof.withdraw(now);
         proofs.save(proof);
@@ -225,6 +230,29 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         intakes.update(row);
         users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWN);
         trail.recordEvent(row.getId(), null, OWNER_WITHDRAWN_EVENT, now);
+    }
+
+    /**
+     * The confirmation is over, and the account's word still counts: it is this lead's last stop, so a call from before it
+     * carries nothing (property-create paper-owner spec 4.7, PL-43). Each time moves it, the first one sends the mail. No row,
+     * case or evidence changes, and nothing tells the assignee.
+     */
+    private void withdrawAfterPaper(String userId, InventoryIntake row, String requestId) {
+        OwnerProof proof = proofs.findByRequestId(requestId).flatMap(found -> lockProof(found.getId())).filter(this::wentToPaper)
+                .orElseThrow(OwnerConfirmationService::notFound);
+        Instant now = IntakeCommandSupport.now();
+        boolean first = proof.getWithdrawnAt() == null;
+        proof.withdraw(now);
+        proofs.save(proof);
+        if (first) {
+            users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWN);
+        }
+        trail.recordEvent(row.getId(), null, OWNER_WITHDRAWN_EVENT, now);
+    }
+
+    /** The lead has evidence on paper, on whatever row, and no manager refused this account's confirmation as a stranger's. */
+    private boolean wentToPaper(OwnerProof proof) {
+        return proof.getOwnerCheck() != OwnerCheckState.REFUSED && proofs.anyPaperOnLead(proof.getBinding().leadId());
     }
 
     /**

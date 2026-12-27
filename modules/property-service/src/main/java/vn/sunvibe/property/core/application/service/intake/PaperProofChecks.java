@@ -47,7 +47,8 @@ class PaperProofChecks {
 
     /**
      * The same, decided for good (spec 4.7, 6.1): the landlord record FOR SHARE until the transaction ends, then the evidence
-     * and the record read again, and for a home a call that is later than its stop time. Only for evidence on paper that
+     * and the record read again, and a call that is later than the stop time of the lead and, for a home, of the home. An account
+     * that withdraws holds the lead, as the caller does, so its word is before this or after it. Only for evidence on paper that
      * {@link #carriesCompletion} let through; the staff phone is left to the caller here too.
      *
      * @param homeOrNull the home that is linked or restored; null for one that is created
@@ -69,7 +70,8 @@ class PaperProofChecks {
 
     /** For accepted evidence the time of confirmation is that of the call or the meeting. */
     private boolean laterThanTheStop(OwnerProof proof, String homeOrNull) {
-        return homeOrNull == null || stops.stopTimeOf(homeOrNull).map(proof.getConfirmedAt()::isAfter).orElse(true);
+        return stops.calledAfterTheLeadStopped(proof)
+                && (homeOrNull == null || stops.stopTimeOf(homeOrNull).map(proof.getConfirmedAt()::isAfter).orElse(true));
     }
 
     private static IntakeRefusedException refused() {

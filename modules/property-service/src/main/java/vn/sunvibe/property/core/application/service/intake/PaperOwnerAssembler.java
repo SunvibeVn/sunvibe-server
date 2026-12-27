@@ -49,8 +49,8 @@ class PaperOwnerAssembler {
 
     Reading read(IntakeState state) {
         OwnerProof latest = latest(state);
-        boolean held = held(state, latest);
-        PaperOwnerState paperState = state(latest, held);
+        boolean held = counts(latest) && stops.held(state, latest);
+        PaperOwnerState paperState = state(state, latest);
         if (latest == null) {
             return new Reading(new IntakeBlockView.PaperOwner(paperState.name(), null, null, null), false);
         }
@@ -86,11 +86,7 @@ class PaperOwnerAssembler {
 
     /** Where the latest evidence of the current row stands. */
     PaperOwnerState state(IntakeState state, OwnerProof latestOrNull) {
-        return state(latestOrNull, held(state, latestOrNull));
-    }
-
-    private boolean held(IntakeState state, OwnerProof latestOrNull) {
-        return counts(latestOrNull) && stops.held(state, latestOrNull);
+        return state(latestOrNull, counts(latestOrNull) && stops.heldAsShown(state, latestOrNull));
     }
 
     private static boolean counts(OwnerProof latestOrNull) {

@@ -233,6 +233,15 @@ class OwnerPathApiPostgresTest extends LandlordApiTestBase {
 		roads.put("the paper was withdrawn", accepted("Road Withdrawn", called,
 				(party, lead) -> paper.withdraw(proofInForce(lead), stop), true));
 
+		Passed left = house(unique("Road Account Left"));
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(left, account));
+		String leftPhone = recordPhone();
+		recorded(left.leadId(), NAME, leftPhone);
+		accepted(manager, left.leadId());
+		assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+		roads.put("paper stands, and the account withdrew after it", new Road(left.leadId(), leftPhone, true));
+
 		String resultPhone = recordPhone();
 		Passed result = house(unique("Road Paper Result"));
 		onAccountPath(() -> createdHouse(result, owner()));

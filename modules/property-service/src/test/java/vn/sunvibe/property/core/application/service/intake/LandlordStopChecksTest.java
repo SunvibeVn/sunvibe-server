@@ -121,6 +121,30 @@ class LandlordStopChecksTest {
         assertHeld("evidence that waits", false, false, state(naming, naming, waiting()), new Stops().home(naming, mine));
         assertHeld("evidence that another one took the place of", false, false, state(naming, naming, called("E", LEAD, 4, null)),
                 mine, new Stops().home(naming, mine));
+
+        // An account's withdrawal on this lead at hour 5, beside the lines above: the assignee reads what they read before
+        IntakeState open = state(row("01ROWZ", LEAD, IntakeStatus.OWNER_CONFIRMED, null, null, null), null, mine);
+        assertShownAlone("an open row", true, open, new Stops().byAccount(5));
+        assertShownAlone("an open row, at the time of the call", true, open, new Stops().byAccount(4));
+        assertHeld("an open row, before the call", true, false, open, new Stops().byAccount(3));
+        assertShownAlone("the result", true, state(naming, naming, mine), new Stops().home(naming, mine).byAccount(5));
+        assertHeld("the result, before the call", true, true, state(naming, naming, mine),
+                new Stops().home(naming, mine).byAccount(3));
+        assertShownAlone("dead by the counter", false, dead(naming, mine), new Stops().home(naming, mine).byAccount(5));
+        assertShownAlone("the home stopped behind the call", false, state(naming, naming, mine),
+                new Stops().home(naming, mine).home(other, othersStop).byAccount(5));
+        assertShownAlone("over by a later check, and the row names this evidence", true, state(naming, naming, mine),
+                new Stops().home(naming, mine).home(other, othersStop).accepted(endedIt).byAccount(5));
+        assertShownAlone("over by a later check, and the row names another", false, state(namingAnother, namingAnother, mine),
+                new Stops().home(namingAnother, called("C", LEAD, 1, at(3))).home(other, othersStop).accepted(endedIt).byAccount(5));
+    }
+
+    /** The evidence carries nothing any more, while the state that is shown may go on. */
+    private static void assertShownAlone(String line, boolean shown, IntakeState state, Stops stops) {
+        LandlordStopChecks checks = stops.checks();
+        OwnerProof asked = state.proofOrNull();
+        assertEquals(List.of(false, false, false, shown), List.of(checks.standing(state, asked), checks.keptOnResult(state, asked),
+                checks.held(state, asked), checks.heldAsShown(state, asked)), "an account withdrew: " + line);
     }
 
     private static void assertHeld(String line, boolean standing, boolean kept, IntakeState state, Stops stops) {
@@ -129,8 +153,8 @@ class LandlordStopChecksTest {
 
     private static void assertHeld(String line, boolean standing, boolean kept, IntakeState state, OwnerProof asked, Stops stops) {
         LandlordStopChecks checks = stops.checks();
-        assertEquals(List.of(standing, kept, standing || kept),
-                List.of(checks.standing(state, asked), checks.keptOnResult(state, asked), checks.held(state, asked)), line);
+        assertEquals(List.of(standing, kept, standing || kept, standing || kept), List.of(checks.standing(state, asked),
+                checks.keptOnResult(state, asked), checks.held(state, asked), checks.heldAsShown(state, asked)), line);
     }
 
     private static Optional<Instant> earliest(IntakeState state, Stops stops) {
