@@ -126,9 +126,10 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 				Timestamp.from(Instant.now()), open(passed, propertyId)));
 	}
 
-	/** A case about a selection that this intake does not have now. */
+	/** A decision about a selection that this intake does not have now. */
 	private void ofAnotherSelection(Passed passed, String propertyId) {
-		assertEquals(1, jdbc.update("update inventory_duplicate_cases set scope_hash = ? where id = ?", "0".repeat(64),
+		assertEquals(1, jdbc.update("update inventory_duplicate_cases set scope_hash = ?, status = 'DECIDED',"
+				+ " outcome = 'SAME_ASSET', decided_at = ? where id = ?", "0".repeat(64), Timestamp.from(Instant.now()),
 				open(passed, propertyId)));
 	}
 
@@ -141,9 +142,9 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 	/** An intake whose owner has lost a sign-in since they confirmed it. */
 	private Passed signedOut(String text) throws Exception {
-		Passed passed = ofAccount(text, owner(), true);
-		assertEquals(1, jdbc.update("update inventory_owner_proofs set sign_in_losses = sign_in_losses + 1 where id = ?",
-				proofInForce(passed.leadId())));
+		TestUser owner = owner();
+		Passed passed = ofAccount(text, owner, true);
+		assertEquals(1, jdbc.update("update users set sign_in_losses = sign_in_losses + 1 where id = ?", owner.userId()));
 		return passed;
 	}
 
