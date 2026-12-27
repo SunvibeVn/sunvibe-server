@@ -75,8 +75,8 @@ public class IntakeEvaluator {
 
     /**
      * The same for an answer that only shows it: the rows behind the cases of the intake are read together, so that more cases
-     * take no more statements. Not after a lock or a write of the same transaction. It lets go of nothing that the transaction
-     * has loaded.
+     * take no more statements, up to {@link SetRead#LIMIT} rows of a kind. Not after a lock or a write of the same transaction.
+     * It lets go of nothing that the transaction has loaded.
      */
     public IntakeState readToShow(IntakeLead lead, Instant now) {
         return read(lead, now, together::of);

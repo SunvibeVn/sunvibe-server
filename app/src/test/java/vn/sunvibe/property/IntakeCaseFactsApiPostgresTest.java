@@ -10,8 +10,11 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
+import org.hibernate.Session;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
@@ -33,7 +36,6 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
-import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.InventoryIntakeEntity;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -198,6 +200,13 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		paper.stopAll(stopped.winnerRecord());
 		paper.active(stopped.winnerRecord());
 		ofRecords("OPEN_OTHER_SIDE_STOPPED", stopped.waiting(), confirmed("NONE"));
+		Pair photoLost = pair("Facts Photo Lost");
+		assertEquals(1, jdbc.update("update survey_media set content_missing_at = ? where id = ?", Timestamp.from(Instant.now()),
+				photoLost.winner().photoIds().getFirst()));
+		ofRecords("OPEN_OTHER_SIDE_PHOTO_LOST", photoLost.waiting(), confirmed("NONE"));
+		Pair takenBack = pair("Facts Taken Back");
+		fixture.requalify(leader, takenBack.winner().checklistId(), "OTHER");
+		ofRecords("OPEN_OTHER_SIDE_TAKEN_BACK", takenBack.waiting(), confirmed("NONE"));
 		Passed selection = ofRecord("Other Selection");
 		ofAnotherSelection(selection, home.propertyId());
 		ofRecords("OTHER_SELECTION", selection, confirmed("NONE"));
@@ -423,20 +432,27 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		assertTrue(cases > ofRecords.size() + ofAccounts.size(), "the leads have cases to compare");
 	}
 
+	/** The rows that the transaction holds, whichever module loaded them. */
+	private Set<String> held() {
+		return entityManager.unwrap(Session.class).getStatistics().getEntityKeys().stream().map(String::valueOf)
+				.collect(Collectors.toSet());
+	}
+
 	/** A block and a check context are read in a transaction that writes the access log, so nothing it holds may be let go. */
 	@Test
 	void readToShow_whatTheTransactionLoaded_staysLoaded() throws Exception {
 		arrangeRecords();
 		String leadId = ofRecords.get("MANY").leadId();
-		String intakeId = intakeId(leadId);
 
-		boolean stillLoaded = inTransaction(lead -> {
-			InventoryIntakeEntity loaded = entityManager.find(InventoryIntakeEntity.class, intakeId);
+		Set<String> letGo = inTransaction(lead -> {
+			Set<String> before = held();
+			assertTrue(before.stream().anyMatch(row -> row.contains(leadId)), "the lead is loaded: " + before);
 			assertTrue(evaluator.readToShow(lead, Instant.now()).cases().size() > 1);
-			return entityManager.contains(loaded);
+			before.removeAll(held());
+			return before;
 		}, leadId);
 
-		assertTrue(stillLoaded);
+		assertEquals(Set.of(), letGo);
 	}
 
 	// ==================== the statements ====================
