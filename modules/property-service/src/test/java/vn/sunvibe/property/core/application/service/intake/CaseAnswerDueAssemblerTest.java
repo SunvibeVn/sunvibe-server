@@ -60,7 +60,7 @@ class CaseAnswerDueAssemblerTest {
         try {
             List<DuplicateCase> read = new CaseAnswerDueAssembler(candidates(candidates.stream()
                     .map(CaseAnswerDueAssemblerTest::item).toList()), new Rule(), new CaseListReads(null, null, null, null, null,
-                    null, null, null, null, null)).due(LIMIT);
+                    null, null, null, null, null, () -> { })).due(LIMIT);
             assertEquals(due, read.stream().map(DuplicateCase::getId).toList());
         } finally {
             logger.detachAppender(log);

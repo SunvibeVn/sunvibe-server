@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import vn.sunvibe.property.core.application.exception.IntakeError;
@@ -40,6 +41,7 @@ import java.util.stream.Stream;
  * Use Case Implementation - cases (property-create intake spec 4.10, 5.4, S-22). A decision locks both leads, then both intakes,
  * in id order, and then the row of the case. Who owns what is read each time, never stored.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class InventoryCaseService implements InventoryCaseUseCase {
@@ -50,6 +52,8 @@ public class InventoryCaseService implements InventoryCaseUseCase {
     /** A status of the list and of no case: the decided cases that wait for an answer about their owners. */
     private static final String ANSWER_DUE = "ANSWER_DUE";
     private static final int ANSWER_DUE_LIMIT = 500;
+    /** From so many cases on, the log says how many a list read. */
+    private static final int LOGGED_FROM = 1000;
     private static final String BASIS_FIELD = "basis";
     private static final String OWNER_ANSWER_FIELD = "ownerAnswer";
 
@@ -76,6 +80,9 @@ public class InventoryCaseService implements InventoryCaseUseCase {
             throw refused("size");
         }
         List<DuplicateCase> listed = answerDue ? answersDue.due(ANSWER_DUE_LIMIT) : cases.findByStatus(status);
+        if (listed.size() >= LOGGED_FROM) {
+            log.info("CASE_LIST_SIZE status={} cases={}", status, listed.size());
+        }
         Map<String, Boolean> workedByLead = new HashMap<>();
         List<DuplicateCase> visible = listReads.keep(listed, (item, reads) -> (status == CaseStatus.DECIDED
                 || CasePolicy.read(evaluator.caseFacts(item, reads)) == Reading.OPEN)

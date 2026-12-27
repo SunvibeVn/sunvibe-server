@@ -5,6 +5,7 @@ import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -15,7 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /** A list is read in parts, so that the rows held at once do not grow with it. */
 class CaseListReadsTest {
 
-    private final CaseListReads lists = new CaseListReads(null, null, null, null, null, null, null, null, null, null);
+    /** How many cases were asked about when the rows were let go, each time. */
+    private final List<Integer> released = new ArrayList<>();
+    private int asked;
+    private final CaseListReads lists = new CaseListReads(null, null, null, null, null, null, null, null, null, null,
+            () -> released.add(asked));
 
     private static DuplicateCase item(int number) {
         String id = String.format("CASE%05d", number);
@@ -36,5 +41,18 @@ class CaseListReadsTest {
         assertEquals(items.stream().filter(item -> !item.getId().endsWith("7")).toList(), kept, "in their order");
         assertEquals(List.of(250, 250, 1), List.copyOf(casesByReads.values()));
         assertEquals(List.of(), lists.keep(List.of(), (item, reads) -> true));
+    }
+
+    /** The last part too: what comes after the list, its page for one, starts without the rows of the parts. */
+    @Test
+    void keep_severalParts_rowsReleasedAfterEachPart() {
+        List<DuplicateCase> items = IntStream.range(0, 2 * CaseListReads.CASES + 1).mapToObj(CaseListReadsTest::item).toList();
+
+        lists.keep(items, (item, reads) -> {
+            asked++;
+            return true;
+        });
+
+        assertEquals(List.of(250, 500, 501), released);
     }
 }

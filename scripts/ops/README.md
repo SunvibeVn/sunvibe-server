@@ -280,7 +280,7 @@ A first start on an empty database skips C1: its index files meet no row. Otherw
   snapshots of expired requests, which no release does yet (SV-012, SV-013, SV-117), and the managers who check an owner
   have the call script.
 - `q property-intake-status.sql`: every line `STOP unless 0` says 0, and `properties_without_ward_code` is at most
-  10,000. Above that an index comes first.
+  10,000. Above that an index comes first. Run this script again once a month while the switch is on.
 
 **Command.** Together: `PROPERTY_INTAKE_ENABLED=true` and `PROPERTY_DIRECT_CREATE_ENABLED=false`, restart. With both on
 the API does not start (`cannot both be on`).

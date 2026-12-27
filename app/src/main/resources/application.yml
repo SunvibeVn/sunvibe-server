@@ -241,6 +241,8 @@ app:
         # Owner confirmations and the owner request (property-create intake spec 7.4)
         - { method: POST, path: "/api/v1/me/property-confirmations/**", limit: 10, window: 15m, bucket: me-property-confirmation }
         - { method: POST, path: "/api/v1/staff/owner-leads/*/inventory-intake/owner-confirmation", limit: 30, window: 1h, bucket: owner-confirmation-request }
+        # The staff list of duplicate cases; one case has no limit
+        - { method: GET, path: /api/v1/staff/inventory-cases, limit: 60, window: 1m, bucket: staff-case-list }
         # The owner's brokerage agreement confirmation (with the password) and rejection (brokerage-agreement E05-S5 spec S5-D4)
         - { method: POST, path: "/api/v1/me/brokerage-agreements/**", limit: 10, window: 15m, bucket: me-brokerage-agreement }
         # The anonymous list of live listings (listing-search E07-S13 spec E07S13-D14, assumption): 60 a minute per

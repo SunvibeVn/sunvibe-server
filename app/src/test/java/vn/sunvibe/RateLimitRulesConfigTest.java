@@ -204,6 +204,17 @@ class RateLimitRulesConfigTest {
 		assertNull(rule.keyLimit());
 	}
 
+	/** The staff list of duplicate cases takes 60 GETs a minute per address, in its own bucket; no other path of a case has a rule. */
+	@Test
+	void staffCaseListRule_getSixtyPerMinuteOwnBucket() throws IOException {
+		List<String> rules = rulesWithBucket(load("application.yml"));
+
+		assertEquals(List.of("GET /api/v1/staff/inventory-cases 60 1m staff-case-list"),
+				rules.stream().filter(rule -> rule.contains("/api/v1/staff/inventory-cases")).toList());
+		assertEquals(1, rules.stream().filter(rule -> rule.endsWith(" staff-case-list")).count(),
+				"bucket staff-case-list is used by its one path only");
+	}
+
 	/** E07S13-D12: the service keys come from their variables only, empty by default (no key). */
 	@Test
 	void serviceKeys_fromTheirVariablesOnly() throws IOException {

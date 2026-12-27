@@ -1,5 +1,6 @@
 -- property-create intake spec 4.10, 7.4, 9 (W21, SV-160): the state after V202611061015, before PROPERTY_INTAKE_ENABLED is
--- turned on and before any rollback. Read-only, counts only. Prints check|value|expected (README section C).
+-- turned on, once a month while it is on, and before any rollback. Read-only, counts only. Prints check|value|expected (README
+-- section C).
 -- Usage: psql "service=<name>" -X -f scripts/ops/property-intake-status.sql
 \set QUIET on
 \set ON_ERROR_STOP on
@@ -27,6 +28,8 @@ UNION ALL SELECT 'code_sequence_behind', count(*)::text, 'STOP unless 0' FROM pr
            FROM properties) >= s.last_value + CASE WHEN s.is_called THEN 1 ELSE 0 END
 UNION ALL SELECT 'intakes', count(*)::text, 'above 0: no server older than W21a any more' FROM inventory_intakes
 UNION ALL SELECT 'intakes_open', count(*)::text, 'closed to people while the switch is off' FROM inventory_intakes
-    WHERE status NOT IN ('ABANDONED', 'COMPLETED');
+    WHERE status NOT IN ('ABANDONED', 'COMPLETED')
+UNION ALL SELECT 'cases_open', count(*)::text, 'information' FROM inventory_duplicate_cases WHERE status = 'OPEN'
+UNION ALL SELECT 'cases_decided', count(*)::text, 'information' FROM inventory_duplicate_cases WHERE status = 'DECIDED';
 
 ROLLBACK;
