@@ -220,15 +220,19 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         }
     }
 
-    /** property-create intake spec 5.3: the ward lock comes first, and a miss is a conflict; a hit is a normal branch before any inventory write. */
+    /**
+     * property-create intake spec 5.3: the ward lock comes first in both modes, because both store surveyed codes that the
+     * signal reads. A miss is a conflict, logged with the ward alone so that misses can be counted (R-2); a hit is a normal
+     * branch before any inventory write.
+     */
     private boolean signalHolds(InventoryIntake row, IntakeTarget target, IntakeSource source, Instant now) {
-        if (target.mode() == TargetMode.LINK) {
-            return gate.holdsLink(row, target.propertyIdOrNull(), now);
-        }
-        if (!wardLock.tryLock(row.getSource().wardCode())) {
+        String wardCode = row.getSource().wardCode();
+        if (!wardLock.tryLock(wardCode)) {
+            log.info("WARD_LOCK_MISS ward={}", wardCode);
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
         }
-        return gate.holdsCreate(row, source.wardName(), now);
+        return target.mode() == TargetMode.LINK ? gate.holdsLink(row, target.propertyIdOrNull(), now)
+                : gate.holdsCreate(row, source.wardName(), now);
     }
 
     private Written create(InventoryIntake row, IntakeSource source, OwnerRef owner, IntakeActor actor, LocalDate today) {
