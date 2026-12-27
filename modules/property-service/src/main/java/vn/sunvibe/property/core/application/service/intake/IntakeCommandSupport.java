@@ -231,6 +231,21 @@ public class IntakeCommandSupport {
         });
     }
 
+    /**
+     * Holds the undecided cases of these intakes until the end of the transaction, in the order in which
+     * {@link #closeUndecidedCases} writes them. A command that locks a landlord record and can close a case afterwards calls
+     * this first: a case belongs to two leads, and another command closes it before it asks for the same record
+     * (property-create paper-owner spec 6.1).
+     */
+    void lockUndecidedCases(Collection<String> intakeIds) {
+        for (DuplicateCase item : cases.findForIntakes(intakeIds)) {
+            if (item.getStatus() == CaseStatus.OPEN) {
+                lockWaits.boundWait();
+                cases.lockById(item.getId());
+            }
+        }
+    }
+
     /** Any exit that is no decision closes the undecided cases of the row, on either side (property-create intake spec 4.10). */
     public void closeUndecidedCases(String intakeId) {
         for (DuplicateCase item : cases.findForIntake(intakeId)) {

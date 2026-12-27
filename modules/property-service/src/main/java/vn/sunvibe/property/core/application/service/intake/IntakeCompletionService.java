@@ -167,6 +167,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
      */
     private LandlordParty landlordOrNull(IntakeState state, IntakeTarget target) {
         if (PaperProofChecks.onPaper(state)) {
+            support.lockUndecidedCases(state.rowIds());
             return paperProofs.requireUnderLock(state, target.mode() == TargetMode.LINK ? target.propertyIdOrNull() : null);
         }
         if (!users.isEligibleOwner(state.proofOrNull().getUserId())) {

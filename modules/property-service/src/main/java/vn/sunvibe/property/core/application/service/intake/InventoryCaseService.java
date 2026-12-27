@@ -180,7 +180,7 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         Optional<CaseFacts> sameAsset = item.decidedAs(CaseOutcome.SAME_ASSET) ? Optional.of(evaluator.answerFacts(item))
                 : Optional.empty();
         Optional<CaseFacts> question = sameAsset.filter(CaseOwnerAnswerPolicy::asks);
-        requireAnswer(item, actor, question.orElse(null), ruling.answerOrNull());
+        requireAnswer(item, actor, question.orElse(null), ruling.answerOrNull(), locked);
         cases.update(item);
         CaseOwnerAnswer given = question.map(facts -> answerSteps.store(item,
                 proofs.findInForce(CasePolicy.waitingIntake(item)).orElseThrow(), facts.otherOwnerOrNull(),
@@ -206,8 +206,10 @@ public class InventoryCaseService implements InventoryCaseUseCase {
      * any more: an answer is about the owners of the question.
      *
      * @param questionOrNull the decided case, when it asks about its two owners
+     * @param locked         the leads of both sides
      */
-    private void requireAnswer(DuplicateCase item, IntakeActor actor, CaseFacts questionOrNull, OwnerAnswer answerOrNull) {
+    private void requireAnswer(DuplicateCase item, IntakeActor actor, CaseFacts questionOrNull, OwnerAnswer answerOrNull,
+                               List<IntakeLead> locked) {
         if (questionOrNull == null) {
             if (answerOrNull != null) {
                 throw refused(OWNER_ANSWER_FIELD);
@@ -218,6 +220,7 @@ public class InventoryCaseService implements InventoryCaseUseCase {
         if (answerOrNull == null) {
             throw new IntakeRefusedException(IntakeError.OWNER_ANSWER_REQUIRED, List.of(OWNER_ANSWER_FIELD));
         }
+        answerSteps.lockUndecidedCases(locked);
         answerChecks.lockRecords(item);
         answerChecks.requireIndependent(item, actor);
         CaseFacts again = evaluator.answerFacts(item);

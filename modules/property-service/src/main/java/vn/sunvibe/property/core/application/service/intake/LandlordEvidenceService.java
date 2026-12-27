@@ -131,6 +131,7 @@ public class LandlordEvidenceService implements LandlordEvidenceUseCase {
             throw new RecordingRefusedException(Outcome.refused(
                     new IntakeRefusedException(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, List.of(PHONE_FIELD)), state, null));
         }
+        support.lockUndecidedCases(state.rowIds());
         if (!locks.tryNumber(typed.phone())) {
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
         }

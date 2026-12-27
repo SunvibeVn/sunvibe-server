@@ -38,9 +38,9 @@ import java.util.function.Supplier;
 
 /**
  * Use Case Implementation - what a checker decides about evidence on paper (property-create paper-owner spec 4.4, 5.2, 6). The
- * locks are taken in the order lead, intakes, evidence, landlord record. No surrounding transaction on purpose: a refusal that
- * leaves an access log row writes it in a second one, after the command has ended. Nobody is told anything, and no intake
- * event makes a checker somebody who worked the lead.
+ * locks are taken in the order lead, intakes, evidence, undecided cases, landlord record. No surrounding transaction on
+ * purpose: a refusal that leaves an access log row writes it in a second one, after the command has ended. Nobody is told
+ * anything, and no intake event makes a checker somebody who worked the lead.
  */
 @Slf4j
 @Service
@@ -115,7 +115,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (state.currentOrNull() == null || !state.proofLive() || !state.proofOrNull().waitsForCheck()) {
             throw refused(IntakeError.INTAKE_STATE);
         }
-        Held held = hold(state.proofOrNull());
+        Held held = hold(state, state.proofOrNull());
         if (!stillAllowed(actor, opened)) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -177,7 +177,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
-        Held held = hold(opened.proof());
+        Held held = hold(opened.state(), opened.proof());
         if (!stillAllowed(actor, opened)) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -224,7 +224,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (!checkers.independentOfBothSides(actor, opened.proof().getIntakeId())) {
             return denied(leadId, opened.proof(), IntakeError.CASE_NOT_ALLOWED);
         }
-        Held held = hold(opened.proof());
+        Held held = hold(opened.state(), opened.proof());
         if (!stillAllowed(actor, opened)) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -263,10 +263,11 @@ public class PaperCheckService implements PaperCheckUseCase {
         return new Opened(state, proof, allowed, now);
     }
 
-    /** The evidence, then its landlord record; what a command decides on is read once both are held. */
-    private Held hold(OwnerProof evidence) {
+    /** The evidence and the undecided cases, then the landlord record; what a command decides on is read once all are held. */
+    private Held hold(IntakeState state, OwnerProof evidence) {
         lockWaits.boundWait();
         proofs.lockById(evidence.getId()).orElseThrow();
+        support.lockUndecidedCases(state.rowIds());
         LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
         return new Held(proofs.findById(evidence.getId()).orElseThrow(), party);
     }

@@ -48,6 +48,11 @@ public record IntakeState(IntakeLead lead, Optional<IntakeSource> source, List<I
         return accountProofLive() && proofOrNull.getOwnerCheck() == OwnerCheckState.DONE;
     }
 
+    /** Every intake of the lead, whatever its status. */
+    List<String> rowIds() {
+        return rows.stream().map(InventoryIntake::getId).toList();
+    }
+
     /** The version a client must name; null with no current row (property-create intake spec 4.1). */
     public Long versionOrNull() {
         return currentOrNull == null ? null : currentOrNull.getVersion();
