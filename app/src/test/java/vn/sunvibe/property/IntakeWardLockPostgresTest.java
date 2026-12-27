@@ -18,14 +18,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.property.core.application.service.intake.IntakeCompletionService;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.IntakeUnitMappingDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
@@ -252,6 +258,31 @@ class IntakeWardLockPostgresTest extends LandlordApiTestBase {
 		assertCompleted(linked);
 		assertEquals(Map.of(), openCases(pair.create()));
 		assertMeetsTheLinkedHome(pair);
+	}
+
+	/** Misses are counted from the log (intake spec R-2): one line each, which names the ward and nothing of the lead. */
+	@Test
+	void lockMiss_eitherKind_409_andOneLineWithTheWardAlone() throws Exception {
+		Pair pair = pair(Path.ACCOUNT);
+		Callable<Result> creating = completion(pair.create());
+		Callable<Result> linking = completion(pair.link());
+		Logger logger = (Logger) LoggerFactory.getLogger(IntakeCompletionService.class);
+		ListAppender<ILoggingEvent> lines = new ListAppender<>();
+		lines.start();
+		logger.addAppender(lines);
+
+		try (Hold ward = new Hold("select pg_advisory_xact_lock(?, hashtext(?))", WARD_LOCK_NAMESPACE, WARD)) {
+			assertRefused(409, "CONCURRENT_MODIFICATION", creating.call());
+			assertRefused(409, "CONCURRENT_MODIFICATION", linking.call());
+		}
+		finally {
+			logger.detachAppender(lines);
+		}
+
+		String line = "WARD_LOCK_MISS ward=" + WARD;
+		assertEquals(List.of(line, line), lines.list.stream().map(ILoggingEvent::getFormattedMessage).toList());
+		assertEquals(List.of(Level.INFO, Level.INFO), lines.list.stream().map(ILoggingEvent::getLevel).toList());
+		assertCompleted(linking.call());
 	}
 
 	// ==================== what does not need the lock ====================
