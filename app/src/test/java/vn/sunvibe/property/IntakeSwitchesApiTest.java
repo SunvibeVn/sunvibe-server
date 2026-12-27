@@ -90,6 +90,7 @@ class IntakeSwitchesApiTest {
 	private PlatformTransactionManager transactions;
 
 	private AcquisitionApiTestSupport api;
+	private SurveyApiTestSupport survey;
 	private TestUser sale;
 	private TestUser manager;
 	private TestUser customer;
@@ -97,6 +98,7 @@ class IntakeSwitchesApiTest {
 	@BeforeAll
 	void setUp() throws Exception {
 		api = new AcquisitionApiTestSupport(port, userRepository, passwordEncoder, ids);
+		survey = new SurveyApiTestSupport(api, jdbc, "0996");
 		sale = api.logIn(api.createUser("Switch Sale", UserStatus.ACTIVE, "SALE"));
 		manager = api.logIn(api.createUser("Switch Manager", UserStatus.ACTIVE, "SALES_MANAGER"));
 		customer = api.logIn(api.createUser("Switch Customer", UserStatus.ACTIVE, "CUSTOMER"));
@@ -192,7 +194,6 @@ class IntakeSwitchesApiTest {
 
 	/** The command or read runs on a lead of the Sale that holds such evidence. */
 	private void inEvidence(Evidence body) throws Exception {
-		SurveyApiTestSupport survey = new SurveyApiTestSupport(api, jdbc, "0996");
 		Set<String> records = new HashSet<>();
 		String lead = survey.lead(manager, sale, "CONTACTED");
 		try {
@@ -202,7 +203,8 @@ class IntakeSwitchesApiTest {
 			for (String table : List.of("inventory_owner_withdrawals", "inventory_owner_proofs", "inventory_intakes")) {
 				jdbc.update("delete from " + table + " where lead_id = ?", lead);
 			}
-			survey.cleanUp();
+			SurveyApiTestSupport.deleteSurveyRows(jdbc, List.of(lead));
+			AcquisitionApiTestSupport.deleteLeads(jdbc, List.of(lead));
 			records.forEach(record -> jdbc.update("delete from landlord_parties where id = ?", record));
 		}
 	}
