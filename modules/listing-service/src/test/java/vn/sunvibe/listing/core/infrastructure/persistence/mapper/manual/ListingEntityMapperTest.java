@@ -216,7 +216,7 @@ class ListingEntityMapperTest {
                         new ListingAccessLog(201L, "user-1", "listing-1", 9, "action-1", at(1)))));
     }
 
-    /** Write only, like the access log. */
+    /** Write only: the history is read by a statement of its own. */
     @Test
     void historyEntry_writesEachColumnItsOwnValue() {
         assertEquals(expected("id", "entry-1", "listing_id", "listing-1", "action", ListingHistoryAction.LISTING_PAUSED,
