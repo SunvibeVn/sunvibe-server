@@ -60,8 +60,8 @@ class ListingListQueryServiceLogTest {
     private static final String LINE = "^LISTING_LIST_WINDOW_FULL limited=(true|false) rows=\\d+ filters=\\d millis=\\d+$";
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
-    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
     private final Logger packageLogger = (Logger) LoggerFactory.getLogger("vn.sunvibe.listing");
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
     private Level levelBefore;

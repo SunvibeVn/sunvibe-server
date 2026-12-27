@@ -125,14 +125,14 @@ class DisplayConditionsAssemblerTest {
     }
 
     @Test
-    void withoutLock_readsReviewAndUnit_noShareLock() {
+    void withoutLock_readsBothHalvesOnce_noShareLock() {
         holdingWorld();
         rights.review(new AdvertisingReviewFacts(UNIT, AGREEMENT, false, false, List.of("SUSPENDED", "OWNER"), null,
                 true, true, snapshotTerms(), null, null));
 
         DisplayConditions conditions = assembler().withoutLock(ROW, ListingState.PUBLISHED, NOW);
 
-        assertEquals(List.of("review", "availability", "findFreshnessSummary"), log);
+        assertEquals(List.of("displayFacts", "findFreshnessSummary"), log);
         assertAll(
                 () -> assertEquals(ListingState.PUBLISHED, conditions.state()),
                 () -> assertFalse(conditions.advertisingAllowed()),
