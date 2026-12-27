@@ -51,6 +51,12 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		jdbc.update("update inventory_owner_proofs set recorded_at = recorded_at - interval '1 day' where lead_id = ?", leadId);
 	}
 
+	/** The evidence of the lead's row, withdrawn by staff, with the row that their command leaves. */
+	private void withdrawnByStaff(String proofId, String leadId, Instant at) {
+		paperOwners().withdraw(proofId, at);
+		paperOwners().withdrawalRecorded(intakeId(leadId), at);
+	}
+
 	/** The block and the read tell the same state. */
 	private void assertState(String state, String leadId) throws Exception {
 		JsonNode paperOwner = blockOk(sale, leadId).path("paperOwner");
@@ -123,7 +129,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		paper.active(record);
 		paper.recheck(record, null);
 		assertState("PROPERTY_PAUSED", lead);
-		paper.withdraw(accepted, Instant.now());
+		withdrawnByStaff(accepted, lead, Instant.now());
 		assertState("WITHDRAWN", lead);
 
 		String waitingAgain = paper.waiting(intakeId(lead), record);
@@ -147,7 +153,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		String proof = paperOwners().paperResult(passed.leadId(), record, Instant.now().minusSeconds(60));
 
 		assertState("CHECKED", passed.leadId());
-		paperOwners().withdraw(proof, Instant.now());
+		withdrawnByStaff(proof, passed.leadId(), Instant.now());
 		assertState("WITHDRAWN", passed.leadId());
 		paperOwners().waiting(intakeId(passed.leadId()), record);
 		assertState("CHECK_REQUIRED", passed.leadId());
@@ -169,7 +175,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertState("CHECKED", lead);
 		}
 
-		paper.withdraw(home.secondProof(), stopped);
+		withdrawnByStaff(home.secondProof(), home.second().leadId(), stopped);
 		assertState("PROPERTY_PAUSED", first);
 		assertState("PROPERTY_PAUSED", linking.leadId());
 		assertState("WITHDRAWN", home.second().leadId());
@@ -267,7 +273,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(phone, accepted.path("phone").asString());
 		assertEquals("CHECKED", accepted.path("state").asString());
 
-		paperOwners().withdraw(proof, Instant.now());
+		withdrawnByStaff(proof, passed.leadId(), Instant.now());
 		JsonNode withdrawn = landlordOk(sale, passed.leadId());
 		assertEquals("WITHDRAWN", withdrawn.path("state").asString());
 		assertTrue(withdrawn.path("fullName").isNull(), withdrawn.toString());
