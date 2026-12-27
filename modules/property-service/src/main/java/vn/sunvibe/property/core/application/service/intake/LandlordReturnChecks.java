@@ -100,7 +100,7 @@ class LandlordReturnChecks {
         List<String> named = completed.stream().map(InventoryIntake::getProofId).filter(Objects::nonNull).distinct().toList();
         List<String> leadIds = completed.stream().map(InventoryIntake::getLeadId).distinct().toList();
         return new Facts(proofs.findByIds(named).stream().collect(Collectors.toMap(OwnerProof::getId, Function.identity())),
-                proofs.findAcceptedByLeadIds(leadIds).stream().collect(Collectors.groupingBy(OwnerProof::getLeadId)));
+                proofs.findAcceptedByLeadIds(leadIds).stream().collect(Collectors.groupingBy(proof -> proof.getBinding().leadId())));
     }
 
     private record Facts(Map<String, OwnerProof> byId, Map<String, List<OwnerProof>> acceptedByLead) {
