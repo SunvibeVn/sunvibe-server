@@ -299,6 +299,100 @@ class ListingEvaluationServiceTest {
                 () -> assertEquals(new PublicFingerprint(false, 7, null), listings.fingerprints().get(listing)));
     }
 
+    /**
+     * listing-detail E07-S4 spec E07S4-D7: two listings last seen hidden and shown now: per listing in id order, the
+     * publication row marked with the run's time before the fingerprint is written, the order the archive takes them in.
+     */
+    @Test
+    void evaluate_hiddenToShown_marksBeforeTheFingerprint() {
+        List<String> ids = firstSight(2);
+        PublicFingerprint hidden = new PublicFingerprint(false, 7);
+        PublicFingerprint shown = new PublicFingerprint(true, 7);
+        ids.forEach(id -> listings.putFingerprint(id, hidden));
+
+        service(250).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of("markPublicChanged " + ids.get(0),
+                        "saveFingerprint " + ids.get(0) + " " + hidden + " " + shown, "markPublicChanged " + ids.get(1),
+                        "saveFingerprint " + ids.get(1) + " " + hidden + " " + shown), listings.calls().stream()
+                        .filter(call -> call.startsWith("markPublicChanged ") || call.startsWith("saveFingerprint "))
+                        .toList()),
+                () -> assertEquals(List.of(now, now), listings.markedTimes()),
+                () -> assertEquals(ids.stream().map(ListingChangedEvent::now).toList(), outbox.events()));
+    }
+
+    /** E07S4-D7: a shown listing whose KT-1 visit date changed, came or went: each marked with the run's time. */
+    @Test
+    void evaluate_visitDateChanged_marks() {
+        List<String> ids = firstSight(3);
+        LocalDate dateA = LocalDate.of(2026, 11, 20);
+        LocalDate dateB = LocalDate.of(2026, 11, 25);
+        listings.putFingerprint(ids.get(0), new PublicFingerprint(true, 7, dateA));
+        listings.putFingerprint(ids.get(1), new PublicFingerprint(true, 7, null));
+        listings.putFingerprint(ids.get(2), new PublicFingerprint(true, 7, dateA));
+        units.availability(new UnitAvailabilityFacts(unitOf(1), "P101", "AVAILABLE", false, List.of("RV1")));
+        units.availability(new UnitAvailabilityFacts(unitOf(2), "P102", "AVAILABLE", false, List.of("RV2")));
+
+        service(listings, rights, units, new StubVisitDatePort().withDate("RV1", dateB).withDate("RV2", dateB),
+                new NoDatabaseTransactions(), outbox, 250).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(ids.stream().map(id -> "markPublicChanged " + id).toList(),
+                        callsNamed(listings, "markPublicChanged")),
+                () -> assertEquals(List.of(now, now, now), listings.markedTimes()),
+                () -> assertEquals(ids.stream().map(ListingChangedEvent::now).toList(), outbox.events()));
+    }
+
+    /** E07S4-D7: a listing hidden now has no public data to date, whatever date its last picture held. */
+    @Test
+    void evaluate_shownToHidden_notMarked() {
+        List<String> ids = storedVisible(2);
+        listings.putFingerprint(ids.get(1), new PublicFingerprint(true, 7, LocalDate.of(2026, 11, 20)));
+        units.availability(new UnitAvailabilityFacts(unitOf(1), "P101", "OCCUPIED", false));
+        units.availability(new UnitAvailabilityFacts(unitOf(2), "P102", "OCCUPIED", false));
+
+        service(250).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(), callsNamed(listings, "markPublicChanged")),
+                () -> assertEquals(Map.of(ids.get(0), new PublicFingerprint(false, 7), ids.get(1),
+                        new PublicFingerprint(false, 7)), listings.fingerprints()),
+                () -> assertEquals(ids.stream().map(ListingChangedEvent::now).toList(), outbox.events()));
+    }
+
+    /**
+     * E07S4-D7, its named limit: without an earlier picture (never evaluated, or deleted by E05's signal) the job cannot
+     * say that the public data changed, so it signals and does not mark, also when the listing has a visit date.
+     */
+    @Test
+    void evaluate_firstSight_notMarked() {
+        List<String> ids = firstSight(2);
+        units.availability(new UnitAvailabilityFacts(unitOf(2), "P102", "AVAILABLE", false, List.of("RV2")));
+
+        service(listings, rights, units, new StubVisitDatePort().withDate("RV2", LocalDate.of(2026, 11, 25)),
+                new NoDatabaseTransactions(), outbox, 250).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(), callsNamed(listings, "markPublicChanged")),
+                () -> assertEquals(Set.copyOf(ids), listings.fingerprints().keySet()),
+                () -> assertEquals(ids.stream().map(ListingChangedEvent::now).toList(), outbox.events()));
+    }
+
+    /** E07S4-D7: an internal edit moves the row version alone: signalled as today, never a public change. */
+    @Test
+    void evaluate_rowVersionAloneChanged_notMarked() {
+        String listing = firstSight(1).getFirst();
+        listings.putFingerprint(listing, new PublicFingerprint(true, 6));
+
+        service(250).runOnceAt(now);
+
+        assertAll(
+                () -> assertEquals(List.of(), callsNamed(listings, "markPublicChanged")),
+                () -> assertEquals(new PublicFingerprint(true, 7), listings.fingerprints().get(listing)),
+                () -> assertEquals(List.of(ListingChangedEvent.now(listing)), outbox.events()));
+    }
+
     /** LJ-16: another run holds the lease: the run claims and reads nothing else. */
     @Test
     void runOnceAt_leaseTaken_nothingRead() {

@@ -37,8 +37,7 @@ class OpenInViewListingSubresourcesConfigTest {
 		assertFalse(openInView.matches(request("POST", revisions + "/1/withdrawal")));
 		assertFalse(openInView.matches(request("GET",
 				"/api/v1/staff/listings/01JGLISTING000000000000000/terms-sources")));
-		assertTrue(openInView.matches(request("GET",
-				"/api/v1/staff/owner-leads/01JLEAD000000000000000000A/inventory-intake")));
+		assertTrue(openInView.matches(request("GET", "/api/v1/me")));
 	}
 
 	private MappedInterceptor openInView() {

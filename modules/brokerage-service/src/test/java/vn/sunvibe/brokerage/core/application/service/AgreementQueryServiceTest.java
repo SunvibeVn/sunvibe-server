@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.brokerage.core.application.exception.AgreementRefusedException;
 import vn.sunvibe.brokerage.core.application.exception.BrokerageNotFoundException;
 import vn.sunvibe.brokerage.core.application.query.AgreementDetailView;
+import vn.sunvibe.brokerage.core.application.query.AgreementDetailView.PhotoConsentWithdrawalView;
 import vn.sunvibe.brokerage.core.application.query.AgreementDetailView.VersionView;
 import vn.sunvibe.brokerage.core.application.query.OwnerAgreementView;
 import vn.sunvibe.brokerage.core.application.query.OwnerAgreementsView;
@@ -38,18 +39,22 @@ import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperDocumentType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PaperRecord;
 import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsent;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawal;
+import vn.sunvibe.brokerage.core.domain.model.agreement.PhotoConsentWithdrawalType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.RecordingStatement;
 import vn.sunvibe.brokerage.core.domain.model.agreement.SignedDocument;
 import vn.sunvibe.brokerage.core.domain.model.agreement.StopAction;
 import vn.sunvibe.brokerage.core.domain.model.agreement.TransactionType;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionStatus;
 import vn.sunvibe.brokerage.core.domain.model.agreement.VersionTerms;
+import vn.sunvibe.brokerage.core.domain.model.agreement.WithdrawalChannel;
 import vn.sunvibe.brokerage.core.testsupport.FixedAgreementSwitches;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryAgreementSuspensionRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryBasisLeadPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryIntakeOriginPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryOwnerEligibilityPort;
+import vn.sunvibe.brokerage.core.testsupport.InMemoryPhotoConsentWithdrawalRepository;
 import vn.sunvibe.brokerage.core.testsupport.InMemorySourceTermsPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryUnitBasisPort;
 import vn.sunvibe.brokerage.core.testsupport.InMemoryUnitLocationPort;
@@ -101,9 +106,10 @@ class AgreementQueryServiceTest {
     private final InMemoryUnitBasisPort unitBases = new InMemoryUnitBasisPort();
     private final InMemoryOwnerEligibilityPort eligibility = new InMemoryOwnerEligibilityPort();
     private final AdvertisingRightAssembler assembler = new AdvertisingRightAssembler(unitBases, eligibility);
+    private final InMemoryPhotoConsentWithdrawalRepository withdrawals = new InMemoryPhotoConsentWithdrawalRepository();
     private final AgreementQueryService service = new AgreementQueryService(agreements, leads, trail, origins,
             sourceTerms, accounts, locations, assembler, new InMemoryAgreementSuspensionRepository(),
-            new FixedAgreementSwitches());
+            new FixedAgreementSwitches(), withdrawals);
 
     @Test
     void detail_visibleBasisLead_viewAndOneAccessRow() {
@@ -115,8 +121,8 @@ class AgreementQueryServiceTest {
                 BrokerageFee.NONE, null, null, null, null, null, null, null)),
                 0L, true, new AdvertisingRightView("U1", AGREEMENT, false, false, List.of("NOT_IN_EFFECT"), null, null,
                 false, false, null, null, null, null), false, null, null, null, List.of(), false,
-                List.of(StopAction.CANCEL, StopAction.TERMINATE_OWNER_WITHDREW, StopAction.TERMINATE_UNIT_LET), null),
-                view);
+                List.of(StopAction.CANCEL, StopAction.TERMINATE_OWNER_WITHDREW, StopAction.TERMINATE_UNIT_LET), null,
+                List.of(), false, true), view);
         assertEquals(1, trail.accesses().size());
         RecordingAgreementTrail.Access access = trail.accesses().get(0);
         assertEquals(new RecordingAgreementTrail.Access(SALE, AGREEMENT, AgreementAccessType.DETAIL_READ, access.at()),
@@ -179,7 +185,7 @@ class AgreementQueryServiceTest {
     void detail_accessWriteFails_noViewAnswered() {
         AgreementQueryService failing = new AgreementQueryService(agreements, leads, trail.failAccess(), origins,
                 sourceTerms, accounts, locations, assembler, new InMemoryAgreementSuspensionRepository(),
-                new FixedAgreementSwitches());
+                new FixedAgreementSwitches(), withdrawals);
 
         assertThrows(IllegalStateException.class, () -> failing.detail(AGREEMENT, VIEWER));
         assertEquals(List.of(), trail.accesses());
@@ -202,7 +208,8 @@ class AgreementQueryServiceTest {
                 "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, "O", LEAD, AgreementStatus.DRAFTING, SALE, CREATED,
                 CREATED, 3L, STORED.getVersions()));
         AgreementQueryService read = new AgreementQueryService(moved, seen, trail, origins, sourceTerms, accounts,
-                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
+                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches(),
+                withdrawals);
 
         AgreementDetailView forSale = read.detail(AGREEMENT, VIEWER);
         AgreementDetailView forManager = read.detail(AGREEMENT, new StaffViewer("M", Set.of("ROLE_SALES_MANAGER")));
@@ -500,7 +507,8 @@ class AgreementQueryServiceTest {
         storeAwaitingActivation(confirmedAt);
         InMemoryBasisLeadPort seen = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "M");
         AgreementQueryService read = new AgreementQueryService(agreements, seen, trail, origins, sourceTerms, accounts,
-                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
+                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches(),
+                withdrawals);
 
         AgreementDetailView view = read.detail(AGREEMENT, new StaffViewer("M", Set.of("ROLE_SALES_MANAGER")));
 
@@ -519,7 +527,8 @@ class AgreementQueryServiceTest {
         storeAwaitingActivation(now().minus(1, ChronoUnit.HOURS));
         InMemoryBasisLeadPort seen = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "E1");
         AgreementQueryService read = new AgreementQueryService(agreements, seen, trail, origins, sourceTerms, accounts,
-                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
+                locations, assembler, new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches(),
+                withdrawals);
 
         AgreementDetailView forSale = read.detail(AGREEMENT, VIEWER);
         AgreementDetailView forAssignee = read.detail(AGREEMENT, new StaffViewer(SALE, Set.of("ROLE_SALE_LEADER")));
@@ -653,7 +662,7 @@ class AgreementQueryServiceTest {
                         List.of(sent(1, VersionStatus.AWAITING_OWNER, now().minus(1, ChronoUnit.HOURS), null))));
         AgreementQueryService closed = new AgreementQueryService(owned, leads, trail, origins, sourceTerms, accounts,
                 locations, assembler, new InMemoryAgreementSuspensionRepository(),
-                FixedAgreementSwitches.onlineAnswersOff());
+                FixedAgreementSwitches.onlineAnswersOff(), withdrawals);
 
         assertThrows(BrokerageNotFoundException.class, () -> closed.ownerAgreements(OWNER));
 
@@ -698,6 +707,103 @@ class AgreementQueryServiceTest {
         assertNull(item.statementOrNull());
     }
 
+    // ==================== E05-S9b: the records of a photo permission withdrawal (S9b-D8, PD-1) ====================
+
+    /** PD-1, S9b-D8: 21 records answer the newest 20, without a user id, and that older ones exist; 20 are all. */
+    @Test
+    void detail_photoConsentWithdrawals_newestFirstTwentyAndMore() {
+        Instant first = now().minus(Duration.ofDays(30));
+        LocalDate day = AgreementVersion.todayInVietnam(first).minusDays(1);
+        for (int index = 1; index <= 20; index++) {
+            withdrawals.record(AGREEMENT, withdrawal(day, "Call " + index, first.plus(Duration.ofHours(index))));
+        }
+        withdrawals.record("01JAGREEMENT00000000000002", withdrawal(day, "Another agreement", now()));
+
+        AgreementDetailView twenty = service.detail(AGREEMENT, VIEWER);
+
+        assertEquals(20, twenty.photoConsentWithdrawals().size());
+        assertEquals(false, twenty.morePhotoConsentWithdrawals());
+
+        withdrawals.record(AGREEMENT, withdrawal(day, "Call 21", first.plus(Duration.ofHours(21))));
+        AgreementDetailView more = service.detail(AGREEMENT, VIEWER);
+
+        assertEquals(20, more.photoConsentWithdrawals().size());
+        assertTrue(more.morePhotoConsentWithdrawals());
+        assertEquals(new PhotoConsentWithdrawalView(PhotoConsentWithdrawalType.INTERIOR, day, WithdrawalChannel.EMAIL,
+                "Call 21", first.plus(Duration.ofHours(21))), more.photoConsentWithdrawals().getFirst());
+        assertEquals("Call 2", more.photoConsentWithdrawals().getLast().source());
+    }
+
+    /**
+     * PD-1, S9b-D5: the hint follows the command's rule on every state that has not ended: the assigned Sale and a
+     * manager may record; a Sale who only sees the lead may not, nor a current assignee who holds no Sale role and is no
+     * manager.
+     */
+    @Test
+    void detail_mayRecordPhotoConsentWithdrawal_assigneeOrManagerOnUnfinished() {
+        AgreementQueryService read = staffService(new FixedAgreementSwitches());
+        StaffViewer otherSale = new StaffViewer(RECORDER, Set.of("ROLE_SALE"));
+        StaffViewer formerSale = new StaffViewer(SALE, Set.of("ROLE_CUSTOMER"));
+        for (BrokerageAgreement unfinished : List.of(STORED, awaitingOwner(), current(AgreementStatus.ACTIVE),
+                current(AgreementStatus.SUSPENDED))) {
+            agreements.store(unfinished);
+            String state = unfinished.getStatus().name();
+
+            assertTrue(read.detail(AGREEMENT, VIEWER).viewerMayRecordPhotoConsentWithdrawal(), state);
+            assertTrue(read.detail(AGREEMENT, MANAGER).viewerMayRecordPhotoConsentWithdrawal(), state);
+            assertEquals(false, read.detail(AGREEMENT, otherSale).viewerMayRecordPhotoConsentWithdrawal(), state);
+            assertEquals(false, read.detail(AGREEMENT, formerSale).viewerMayRecordPhotoConsentWithdrawal(), state);
+        }
+    }
+
+    /**
+     * PD-1: an agreement that has ended keeps its records and takes no more, also one past its end date whose expiry is
+     * not stored yet: the hint reads the effective state, as the command does.
+     */
+    @Test
+    void detail_endedAgreementWithRecords_recordsKeptHintFalse() {
+        LocalDate today = AgreementVersion.todayInVietnam(now());
+        withdrawals.record(AGREEMENT, withdrawal(today.minusDays(3), "The owner called.", now()));
+        BrokerageAgreement pastItsEnd = current(AgreementStatus.ACTIVE,
+                new AgreementPeriod(today.minusMonths(6), today.minusDays(1)));
+        AgreementQueryService read = staffService(new FixedAgreementSwitches());
+        for (BrokerageAgreement ended : List.of(current(AgreementStatus.TERMINATED), current(AgreementStatus.CANCELLED),
+                current(AgreementStatus.EXPIRED), pastItsEnd)) {
+            agreements.store(ended);
+            for (StaffViewer viewer : List.of(VIEWER, MANAGER)) {
+                AgreementDetailView view = read.detail(AGREEMENT, viewer);
+
+                assertEquals(false, view.viewerMayRecordPhotoConsentWithdrawal(), ended.getStatus().name());
+                assertEquals(List.of("The owner called."), view.photoConsentWithdrawals().stream()
+                        .map(PhotoConsentWithdrawalView::source).toList());
+            }
+        }
+    }
+
+    private static PhotoConsentWithdrawal withdrawal(LocalDate reportedOn, String source, Instant recordedAt) {
+        return new PhotoConsentWithdrawal(PhotoConsentWithdrawalType.INTERIOR, reportedOn, WithdrawalChannel.EMAIL, source,
+                SALE, recordedAt);
+    }
+
+    /** {@link #AGREEMENT} waiting for its owner since an hour ago. */
+    private static BrokerageAgreement awaitingOwner() {
+        Instant sentAt = now().minus(1, ChronoUnit.HOURS);
+        return BrokerageAgreement.load(AGREEMENT, "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER, LEAD,
+                AgreementStatus.AWAITING_CONFIRMATION, SALE, CREATED, sentAt, 1L,
+                List.of(sent(1, VersionStatus.AWAITING_OWNER, sentAt, null)));
+    }
+
+    /** {@link #AGREEMENT} in that state, its version in effect since 30 days and until 150 days from today. */
+    private static BrokerageAgreement current(AgreementStatus status) {
+        LocalDate today = AgreementVersion.todayInVietnam(now());
+        return current(status, new AgreementPeriod(today.minusDays(30), today.plusDays(150)));
+    }
+
+    private static BrokerageAgreement current(AgreementStatus status, AgreementPeriod period) {
+        return BrokerageAgreement.load(AGREEMENT, "U1", "P101", "P1", TransactionType.LONG_TERM_RENT, OWNER, LEAD, status,
+                SALE, CREATED, CREATED, 4L, List.of(inEffect(period)));
+    }
+
     /** Version 1 OWNER_CONFIRMED by the paper {@link #RECORDER} recorded at {@code recordedAt}, sent an hour before. */
     private static AgreementVersion recorded(Instant recordedAt) {
         Instant sentAt = recordedAt.minus(1, ChronoUnit.HOURS);
@@ -716,7 +822,7 @@ class AgreementQueryServiceTest {
     private AgreementQueryService staffService(FixedAgreementSwitches switches) {
         InMemoryBasisLeadPort seen = new InMemoryBasisLeadPort(calls).lead(LEAD, SALE, SALE, "M", RECORDER);
         return new AgreementQueryService(agreements, seen, trail, origins, sourceTerms, accounts, locations, assembler,
-                new InMemoryAgreementSuspensionRepository(), switches);
+                new InMemoryAgreementSuspensionRepository(), switches, withdrawals);
     }
 
     /** Stores {@link #AGREEMENT} awaiting confirmation, version 1 confirmed at {@code confirmedAt}, row version 2. */
@@ -750,7 +856,7 @@ class AgreementQueryServiceTest {
 
     private AgreementQueryService ownerService(InMemoryAgreementRepository owned) {
         return new AgreementQueryService(owned, leads, trail, origins, sourceTerms, accounts, locations, assembler,
-                new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches());
+                new InMemoryAgreementSuspensionRepository(), new FixedAgreementSwitches(), withdrawals);
     }
 
     private static BrokerageAgreement owned(String id, String unitId, String unitCode, AgreementStatus status,

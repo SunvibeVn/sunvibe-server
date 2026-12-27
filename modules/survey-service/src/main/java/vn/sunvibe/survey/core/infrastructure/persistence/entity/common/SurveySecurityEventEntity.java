@@ -21,7 +21,7 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class SurveySecurityEventEntity {
+public class SurveySecurityEventEntity extends InsertOnlyEntity {
 
     @Id
     @Column(name = "id")

@@ -81,5 +81,11 @@ public enum AgreementEventType {
      * The assigned Sale recorded that the owner did not sign the version (US-2 AC-3; E05-S11 spec S11-D5, S11-D11): the
      * recorder as actor; the reason stays on the version row (BR-17).
      */
-    OWNER_NOT_SIGNED
+    OWNER_NOT_SIGNED,
+    /**
+     * Staff recorded that the owner withdrew or narrowed the photo permission outside the site (US-7 AC-1, AC-4, BR-9;
+     * E05-S9b spec S9b-D9): one row per record, the recorder as actor, the agreement's latest version. The items, the
+     * date, the channel and the source stay on the record (BR-17).
+     */
+    PHOTO_CONSENT_WITHDRAWN
 }

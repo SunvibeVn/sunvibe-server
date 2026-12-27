@@ -348,9 +348,12 @@ public class IntakeEvaluator {
     }
 
     public static SourceFacts sourceFacts(IntakeLead lead, Optional<IntakeSource> source) {
-        return new SourceFacts(source.map(IntakeSource::revisionId).orElse(null),
-                source.map(IntakeSource::reasonOrNull).filter(EVIDENCE_GONE::equals).isPresent(), lead.intentCycle(),
-                lead.closed());
+        return sourceFacts(lead, source.map(IntakeSource::revisionId).orElse(null),
+                source.map(IntakeSource::reasonOrNull).orElse(null));
+    }
+
+    static SourceFacts sourceFacts(IntakeLead lead, String revisionIdOrNull, String reasonOrNull) {
+        return new SourceFacts(revisionIdOrNull, EVIDENCE_GONE.equals(reasonOrNull), lead.intentCycle(), lead.closed());
     }
 
     /** property-create intake spec 4.11: an unreleased suspension of the whole lead. */

@@ -34,6 +34,7 @@ import vn.sunvibe.survey.core.domain.policy.checklist.ReviewRights;
 import vn.sunvibe.survey.core.domain.policy.checklist.ReviewerExclusion;
 import vn.sunvibe.survey.core.domain.policy.checklist.ReviewerExclusionFacts;
 import vn.sunvibe.survey.core.domain.policy.checklist.Usability;
+import vn.sunvibe.survey.core.domain.repository.checklist.SourceStandingRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDecisionDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistEvidenceDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistRequalificationDomainRepository;
@@ -65,6 +66,7 @@ public class ChecklistReviewReader {
 
     private final SurveyChecklistSubmissionDomainRepository submissions;
     private final SurveyChecklistEvidenceDomainRepository evidence;
+    private final SourceStandingRepository sourceRows;
     private final SurveyChecklistDecisionDomainRepository decisions;
     private final SurveyChecklistRequalificationDomainRepository requalifications;
     private final SurveyMediaDomainRepository media;
@@ -75,6 +77,7 @@ public class ChecklistReviewReader {
 
     public ChecklistReviewReader(SurveyChecklistSubmissionDomainRepository submissions,
                                  SurveyChecklistEvidenceDomainRepository evidence,
+                                 SourceStandingRepository sourceRows,
                                  SurveyChecklistDecisionDomainRepository decisions,
                                  SurveyChecklistRequalificationDomainRepository requalifications,
                                  SurveyMediaDomainRepository media, ReviewerExclusionLoader exclusions,
@@ -82,6 +85,7 @@ public class ChecklistReviewReader {
                                  SurveyorDirectoryPort directory, MediaSwitches switches) {
         this.submissions = submissions;
         this.evidence = evidence;
+        this.sourceRows = sourceRows;
         this.decisions = decisions;
         this.requalifications = requalifications;
         this.media = media;
@@ -181,14 +185,15 @@ public class ChecklistReviewReader {
             return new EarlierRefusals(List.of(), Map.of());
         }
         SurveyRecordReader.CycleRecord record = records.read(checklist.getLeadId(), checklist.getIntentCycle(), ofLead);
+        List<SurveyChecklist> refusing = record.decidedBefore(checklist).stream()
+                .filter(earlier -> !record.decisions().get(earlier.getId()).rejections().isEmpty()).toList();
+        Map<SurveyChecklistId, List<EvidenceEntry>> frozen = sourceRows.findEvidenceOf(refusing.stream()
+                .map(SurveyChecklist::getId).toList());
         List<RefusedPhotoView> refusals = new ArrayList<>();
         Map<SurveyChecklistId, List<EvidenceEntry>> entriesByRevision = new HashMap<>();
-        for (SurveyChecklist earlier : record.decidedBefore(checklist)) {
+        for (SurveyChecklist earlier : refusing) {
             List<EvidenceRejection> marks = record.decisions().get(earlier.getId()).rejections();
-            if (marks.isEmpty()) {
-                continue;
-            }
-            List<EvidenceEntry> entries = evidence.findByChecklistId(earlier.getId());
+            List<EvidenceEntry> entries = frozen.getOrDefault(earlier.getId(), List.of());
             entriesByRevision.put(earlier.getId(), entries);
             Map<String, EvidenceEntry> byPhoto = entries.stream()
                     .collect(Collectors.toMap(EvidenceEntry::mediaId, entry -> entry, (first, second) -> first));

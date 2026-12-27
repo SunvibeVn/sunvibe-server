@@ -21,6 +21,8 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
 
     Optional<OwnerProofEntity> findByIntakeIdAndWithdrawnAtIsNullAndVoidedAtIsNull(String intakeId);
 
+    List<OwnerProofEntity> findByIntakeIdInAndWithdrawnAtIsNullAndVoidedAtIsNull(Collection<String> intakeIds);
+
     boolean existsByIntakeIdAndPartyIdIsNotNull(String intakeId);
 
     boolean existsByPartyIdAndOwnerCheckAndCancelledAtIsNull(String partyId, OwnerCheckState ownerCheck);

@@ -5,6 +5,7 @@ import lombok.*;
 import org.hibernate.annotations.Immutable;
 import vn.sunvibe.survey.core.domain.model.appointment.AppointmentEventType;
 import vn.sunvibe.survey.core.domain.model.appointment.ConfirmationCause;
+import vn.sunvibe.survey.core.infrastructure.persistence.entity.common.InsertOnlyEntity;
 
 import java.time.Instant;
 
@@ -26,7 +27,7 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class SurveyAppointmentEventEntity {
+public class SurveyAppointmentEventEntity extends InsertOnlyEntity {
 
     @Id
     @Column(name = "id")
