@@ -5,7 +5,7 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.shared.external.agreement.UnitAgreementPort;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
-import vn.sunvibe.property.core.domain.model.intake.OwnerRef;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;

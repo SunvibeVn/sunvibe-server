@@ -3,10 +3,10 @@ package vn.sunvibe.property.core.domain.policy.party;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
-import vn.sunvibe.property.core.domain.model.intake.OwnerRef;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy.Statement;
 

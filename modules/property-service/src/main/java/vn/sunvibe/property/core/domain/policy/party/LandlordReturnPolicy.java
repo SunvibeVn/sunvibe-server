@@ -1,7 +1,7 @@
 package vn.sunvibe.property.core.domain.policy.party;
 
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
-import vn.sunvibe.property.core.domain.model.intake.OwnerRef;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy;
 
 import java.time.Instant;
