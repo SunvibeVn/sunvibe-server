@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -393,13 +394,13 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 	// ==================== the two ways to read ====================
 
-	/** What the state holds of the cases, in full. */
-	private static String casesOf(IntakeState state) {
-		List<Object> lines = new ArrayList<>(List.of(String.valueOf(state.effectiveOrNull()), state.forcedPropertyId(), state.readings()));
-		state.cases().forEach(facts -> lines.add(facts.row().getId() + " " + facts.side() + " " + facts.candidateOrNull() + " "
-				+ facts.propertyOwnerOrNull() + " " + facts.otherOwnerOrNull() + " "
-				+ facts.waitingProofs().stream().map(OwnerProof::getId).toList() + " " + facts.answers() + " " + facts.canBind()));
-		return lines.toString();
+	/** What the state holds of the cases, as values: the text of an owner or of an answer leaves out whom it names. */
+	private static List<Object> casesOf(IntakeState state) {
+		List<Object> values = new ArrayList<>(Arrays.asList(state.effectiveOrNull(), state.forcedPropertyId(), state.readings()));
+		state.cases().forEach(facts -> values.add(Arrays.asList(facts.row().getId(), facts.side(), facts.candidateOrNull(),
+				facts.propertyOwnerOrNull(), facts.otherOwnerOrNull(), facts.waitingProofs().stream().map(OwnerProof::getId).toList(),
+				facts.answers(), facts.canBind())));
+		return values;
 	}
 
 	/** Each read in a transaction of its own, so that no row of the one reaches the other. */
@@ -414,7 +415,7 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		Instant now = Instant.now();
 		int cases = 0;
 		for (String leadId : jdbc.queryForList("select distinct lead_id from inventory_intakes order by lead_id", String.class)) {
-			String oneByOne = inTransaction(lead -> casesOf(evaluator.read(lead, now)), leadId);
+			List<Object> oneByOne = inTransaction(lead -> casesOf(evaluator.read(lead, now)), leadId);
 
 			assertEquals(oneByOne, inTransaction(lead -> casesOf(evaluator.readToShow(lead, now)), leadId));
 			cases += inTransaction(lead -> evaluator.readToShow(lead, now).cases().size(), leadId);
