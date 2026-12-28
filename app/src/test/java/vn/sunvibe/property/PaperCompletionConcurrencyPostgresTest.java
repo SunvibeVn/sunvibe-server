@@ -1,6 +1,8 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
@@ -143,6 +146,42 @@ class PaperCompletionConcurrencyPostgresTest extends LandlordApiTestBase {
 		}
 		assertCompleted(completed.leadId(), completion.get(60, TimeUnit.SECONDS));
 		assertEquals("COMPLETED", read.get(60, TimeUnit.SECONDS));
+	}
+
+	/** The account that confirmed before the lead went to paper withdraws, beside the completion. */
+	private Callable<Result> accountLeaves(Passed passed, String phone) throws Exception {
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		recorded(passed.leadId(), NAME, phone);
+		accepted(manager, passed.leadId());
+		readyToComplete(passed);
+		return () -> withdraw(account, issued.requestId(), passwordOf(account));
+	}
+
+	/** The lock of the lead orders them: a completion behind the account's word stores nothing, one before it stays and stops. */
+	@Test
+	void complete_vsAccountsTry_bothOrders() throws Exception {
+		Passed left = house(unique("Race Account Left"));
+		Callable<Result> leaves = accountLeaves(left, recordPhone());
+		Ready refused = readyOn(left.leadId());
+		List<Object> before = writtenBy(left.leadId());
+		Answers leftFirst = inOrder(left.leadId(), leaves, refused.completion());
+		assertEquals(204, leftFirst.first().status(), leftFirst.first().rawBody());
+		assertRefused(409, CLOSED, leftFirst.second());
+		assertNull(intakeRow(left.leadId()).get("proof_id"));
+		assertEquals(before.getFirst(), intakeRow(left.leadId()));
+		assertEquals(before.subList(3, before.size()), writtenBy(left.leadId()).subList(3, before.size()));
+
+		Passed stayed = house(unique("Race Account Left Too"));
+		Callable<Result> leavesLater = accountLeaves(stayed, recordPhone());
+		Ready completed = readyOn(stayed.leadId());
+		Answers completedFirst = inOrder(stayed.leadId(), completed.completion(), leavesLater);
+		assertEquals(200, completedFirst.first().status(), completedFirst.first().rawBody());
+		assertEquals("COMPLETED", intakeRow(stayed.leadId()).get("status"));
+		assertEquals(204, completedFirst.second().status(), completedFirst.second().rawBody());
+		assertNotNull(proofRow(intakeRow(stayed.leadId()).get("proof_id")).get("withdrawn_at"));
+		assertPaperState("PROPERTY_PAUSED", stayed.leadId());
+		assertFalse(usable(stayed.leadId()));
 	}
 
 	@Test

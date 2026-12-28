@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * What an assignee reads about evidence on paper, in the block and at {@code GET /landlord} (property-create paper-owner spec
@@ -47,6 +49,12 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 	/** The fixture's accepted evidence was recorded an hour ago, so what the lead has by now goes back a day. */
 	private void recordedADayEarlier(String leadId) {
 		jdbc.update("update inventory_owner_proofs set recorded_at = recorded_at - interval '1 day' where lead_id = ?", leadId);
+	}
+
+	/** The evidence of the lead's row, withdrawn by staff, with the row that their command leaves. */
+	private void withdrawnByStaff(String proofId, String leadId, Instant at) {
+		paperOwners().withdraw(proofId, at);
+		paperOwners().withdrawalRecorded(intakeId(leadId), at);
 	}
 
 	/** The block and the read tell the same state. */
@@ -121,7 +129,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		paper.active(record);
 		paper.recheck(record, null);
 		assertState("PROPERTY_PAUSED", lead);
-		paper.withdraw(accepted, Instant.now());
+		withdrawnByStaff(accepted, lead, Instant.now());
 		assertState("WITHDRAWN", lead);
 
 		String waitingAgain = paper.waiting(intakeId(lead), record);
@@ -145,10 +153,47 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		String proof = paperOwners().paperResult(passed.leadId(), record, Instant.now().minusSeconds(60));
 
 		assertState("CHECKED", passed.leadId());
-		paperOwners().withdraw(proof, Instant.now());
+		withdrawnByStaff(proof, passed.leadId(), Instant.now());
 		assertState("WITHDRAWN", passed.leadId());
 		paperOwners().waiting(intakeId(passed.leadId()), record);
 		assertState("CHECK_REQUIRED", passed.leadId());
+	}
+
+	/** What pauses a lead's work behind a call, and the one case in which a result goes on with the evidence it names. */
+	@Test
+	void state_propertyPaused_eachRoad() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		Instant called = Instant.now().minusSeconds(7200);
+		Instant stopped = called.plusSeconds(3600);
+		TwoLeads home = twoLeadsOneHome("Read Paused", called);
+		String first = home.first().leadId();
+		Passed linking = house(home.street());
+		selected(linking.leadId(), linking.spaceIds());
+		paper.accepted(intakeId(linking.leadId()), home.party(), called.plusSeconds(600));
+		readyToLink(linking, home.home());
+		for (String lead : List.of(first, linking.leadId())) {
+			assertState("CHECKED", lead);
+		}
+
+		withdrawnByStaff(home.secondProof(), home.second().leadId(), stopped);
+		assertState("PROPERTY_PAUSED", first);
+		assertState("PROPERTY_PAUSED", linking.leadId());
+		assertState("WITHDRAWN", home.second().leadId());
+
+		paper.accepted(intakeId(home.second().leadId()), home.party(), stopped.plusSeconds(600));
+		assertState("CHECKED", first);
+		assertState("PROPERTY_PAUSED", linking.leadId());
+		assertState("CHECKED", home.second().leadId());
+
+		paper.accepted(intakeId(first), home.party(), called.plusSeconds(1200));
+		assertState("PROPERTY_PAUSED", first);
+		paper.accepted(intakeId(first), home.party(), stopped.plusSeconds(1200));
+		assertState("CHECKED", first);
+
+		paper.stopAll(home.party());
+		assertState("STOPPED", first);
+		paper.active(home.party());
+		assertState("PROPERTY_PAUSED", first);
 	}
 
 	@Test
@@ -228,12 +273,43 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(phone, accepted.path("phone").asString());
 		assertEquals("CHECKED", accepted.path("state").asString());
 
-		paperOwners().withdraw(proof, Instant.now());
+		withdrawnByStaff(proof, passed.leadId(), Instant.now());
 		JsonNode withdrawn = landlordOk(sale, passed.leadId());
 		assertEquals("WITHDRAWN", withdrawn.path("state").asString());
 		assertTrue(withdrawn.path("fullName").isNull(), withdrawn.toString());
 		assertTrue(withdrawn.path("phone").isNull(), withdrawn.toString());
 		assertEquals("2020-05-04", withdrawn.path("documentDate").asString());
+	}
+
+	/**
+	 * The answer that another lead's withdrawal of the home leaves on this lead, byte for byte: a missing name would tell the
+	 * assignee what the state does not.
+	 */
+	@Test
+	void landlord_resultStoppedByAccount_showsNameAndPhone() throws Exception {
+		Passed passed = house(unique("Read Stopped By An Account"));
+		String lead = passed.leadId();
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		String phone = recordPhone();
+		recorded(lead, NAME, phone);
+		accepted(manager, lead);
+		readyToComplete(passed);
+		String home = completed(lead).path("propertyId").asString();
+		Passed another = house(streetOf(home));
+		acceptedEvidence(another, NAME, phone);
+		readyToLink(another, home);
+		completed(another.leadId());
+		homeWithdrawn(sale, another.leadId());
+		assertState("PROPERTY_PAUSED", lead);
+		Result paused = landlord(sale, lead);
+		assertValues(paused.body(), NAME, phone, "TITLE_CERTIFICATE", "2020-05-04", "HS-2026-00012");
+		returned(another.leadId(), NAME, phone);
+		assertState("CHECKED", lead);
+
+		assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+
+		assertEquals(paused.rawBody(), landlord(sale, lead).rawBody());
 	}
 
 	/** Accepted on an earlier intake of the lead: the new intake proves nothing yet, so nothing stored is shown. */
@@ -295,7 +371,8 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals("RECHECK_REQUIRED", landlord.path("state").asString());
 			assertEquals("2020-05-04", landlord.path("documentDate").asString());
 			JsonNode managed = landlord.path("managed");
-			assertEquals(Set.of("proofId", "landlordVersion", "recordState", "recheckSince", "pendingName", "pendingPhone"),
+			assertEquals(Set.of("proofId", "landlordVersion", "recordState", "recheckSince", "pendingName", "pendingPhone",
+					"affectedProperties", "stops", "withdrawals"),
 					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(managed)));
 			assertEquals(accepted.proofId(), managed.path("proofId").asString());
 			assertEquals(7, managed.path("landlordVersion").asLong());
@@ -305,6 +382,63 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(pending, managed.path("pendingPhone").asString());
 		}
 		assertReadsAsSale(sale, accepted.leadId());
+	}
+
+	/** What was recorded on the lead, and what was said about the landlord on any lead; the assignee sees none of it. */
+	@Test
+	void landlord_managed_stopsAndWithdrawals() throws Exception {
+		Accepted accepted = accepted("Read Managed Stops");
+		String elsewhere = selectedHouse("Read Managed Stops Elsewhere").leadId();
+		Passed home = house(unique("Read Managed Stops Home"));
+		onAccountPath(() -> createdHouse(home, owner()));
+		paperOwners().paperResult(home.leadId(), accepted.record(), Instant.now());
+		Instant first = Instant.now().minusSeconds(3600).truncatedTo(ChronoUnit.MILLIS);
+		paperOwners().stopAll(accepted.record(), elsewhere, first);
+		paperOwners().stopAll(accepted.record(), accepted.leadId(), first.plusSeconds(60));
+		paperOwners().withdrawalRecorded(intakeId(accepted.leadId()), first.plusSeconds(120));
+		paperOwners().withdrawalRecorded(intakeId(elsewhere), first.plusSeconds(180));
+
+		JsonNode managed = landlordOk(leader, accepted.leadId()).path("managed");
+
+		assertEquals(1, managed.path("affectedProperties").asInt());
+		assertEquals("STOPPED", managed.path("recordState").asString());
+		assertEntries(managed.path("stops"), first.plusSeconds(60), first);
+		assertEntries(managed.path("withdrawals"), first.plusSeconds(120));
+		assertReadsAsSale(sale, accepted.leadId());
+	}
+
+	/** Recorded at these times, the latest first, by the manager after a call of the landlord. */
+	private void assertEntries(JsonNode entries, Instant... times) {
+		assertEquals(times.length, entries.path("total").asInt());
+		List<Instant> shown = new ArrayList<>();
+		for (JsonNode entry : entries.path("newest")) {
+			shown.add(Instant.parse(entry.path("recordedAt").asString()));
+			assertEquals(Set.of("toldOn", "channel", "informant", "recordedAt", "recordedByName"),
+					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(entry)));
+			assertEquals("2026-12-20", entry.path("toldOn").asString());
+			assertEquals("PHONE_CALL", entry.path("channel").asString());
+			assertEquals("LANDLORD", entry.path("informant").asString());
+			assertFalse(entry.path("recordedByName").asString().isBlank());
+		}
+		assertEquals(List.of(times), shown);
+	}
+
+	/** Where else the landlord has a lead is not told: a stop names the day and who recorded it. */
+	@Test
+	void landlord_stops_nameNoLead() throws Exception {
+		Accepted accepted = accepted("Read Stops No Lead");
+		Accepted other = accepted("Read Stops Other Lead");
+		jdbc.update("update inventory_owner_proofs set party_id = ? where id = ?", accepted.record(), other.proofId());
+		everyHomeStopped(leader, other.leadId(), other.proofId());
+
+		Result answer = landlord(manager, accepted.leadId());
+
+		SurveyApiTestSupport.ok(answer);
+		assertEquals(1, answer.body().path("managed").path("stops").path("total").asInt());
+		assertEquals(0, answer.body().path("managed").path("withdrawals").path("total").asInt(-1));
+		for (String hidden : List.of(other.leadId(), other.proofId(), intakeId(other.leadId()), leader.userId())) {
+			assertFalse(answer.rawBody().contains(hidden), hidden);
+		}
 	}
 
 	@Test

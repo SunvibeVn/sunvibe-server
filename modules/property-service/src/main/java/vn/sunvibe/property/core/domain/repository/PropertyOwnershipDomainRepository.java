@@ -25,4 +25,7 @@ public interface PropertyOwnershipDomainRepository {
      * @throws IllegalStateException when there is no such row or more than one; the caller's transaction must not commit
      */
     void verifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today);
+
+    /** How many homes have one OWNER row that is valid on that day, and it names this landlord record. */
+    long countHomesOf(LandlordPartyId party, LocalDate today);
 }

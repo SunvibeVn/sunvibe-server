@@ -341,6 +341,81 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		assertNoValueLeft();
 	}
 
+	/** What staff record when a landlord takes something back, and the check after it: values that somebody typed are refused. */
+	@Test
+	void withdrawals_leaveNoValue() throws Exception {
+		String phone = phone();
+		Passed passed = selectedHouse("Privacy Withdrawal");
+		String lead = passed.leadId();
+		assertFoundIn("The landlord " + NAME + " has a file", NAME);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		readyToComplete(passed);
+		done(complete(sale, lead, versionOf(sale, lead), previewOk(lead).path("previewHash").asString()));
+		String proof = (String) intakeRow(lead).get("proof_id");
+
+		Map<String, Object> home = withdrawal(versionOf(sale, lead));
+		for (String field : List.of("scope", "toldOn", "channel", "informant", "expectedVersion", "proofId", "landlordVersion")) {
+			refused("the phone as " + field, 400, withdrawLandlord(sale, lead, with(home, field, "tel. " + phone)));
+		}
+		refused("an unknown field", 400, withdrawLandlord(sale, lead, with(home, "note", NAME + " " + phone)));
+		refused("the name as a field", 400, withdrawLandlord(sale, lead, with(home, NAME, REFERENCE)));
+		refused("a stale version", 409, withdrawLandlord(sale, lead, with(home, "expectedVersion", 99)));
+		refused("a stranger", 404, withdrawLandlord(otherSale, lead, home));
+		Map<String, Object> everything = landlordStop(proof, versionOf(sale, lead));
+		refused("a Sale stops everything", 403, withdrawLandlord(sale, lead, everything));
+		refused("another number of homes", 409, withdrawLandlord(manager, lead, with(everything, "affectedProperties", 9)));
+		refused("evidence that is not there", 404, withdrawLandlord(manager, lead, with(everything, "proofId", UNKNOWN_ID)));
+
+		ports.allFail();
+		done(withdrawLandlord(sale, lead, withdrawal(withdrawalsOk(sale, lead).path("version").asLong())));
+		done(withdrawLandlord(manager, lead, landlordStop(proof, withdrawalsOk(manager, lead).path("version").asLong())));
+		done(withdrawals(sale, lead));
+		done(withdrawals(manager, lead));
+		ports.reset();
+
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		Map<String, Object> after = noted(with(meeting(checkContextOk(manager, lead)), "contactedAt", Instant.now().toString()));
+		refused("a call before the stop", 400, accept(manager, lead, with(after, "contactedAt", Instant.EPOCH.toString())));
+		refused("another home", 400, accept(manager, lead, with(after, "stoppedPropertyCode", "tel. " + phone)));
+		ports.agreement(LandlordTestPorts.Mode.FAILS);
+		refused("the agreement answer fails", 500, accept(manager, lead, with(after, "stillWantsAdvertising", false)));
+		ports.agreement(LandlordTestPorts.Mode.REAL);
+		done(accept(manager, lead, after));
+		done(restoration(lead));
+
+		assertNoValueLeft();
+		for (String row : jdbc.queryForList("select t::text from inventory_owner_withdrawals t", String.class)) {
+			assertEquals(List.of(), found(row), row);
+		}
+	}
+
+	/** An account that had confirmed the lead stops its result: neither its command nor what staff read after it names the landlord. */
+	@Test
+	void accountsStop_leavesNoValue() throws Exception {
+		String phone = phone();
+		Passed passed = house(unique("Privacy Account Stop"));
+		String lead = passed.leadId();
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		assertFoundIn("The landlord behind the account is " + NAME, NAME);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		readyToComplete(passed);
+		done(complete(sale, lead, versionOf(sale, lead), previewOk(lead).path("previewHash").asString()));
+
+		refused("a wrong password", 400, withdraw(account, issued.requestId(), "wrong-password"));
+		Result withdrawn = withdraw(account, issued.requestId(), passwordOf(account));
+		assertEquals(204, withdrawn.status());
+		assertEquals("", withdrawn.response().body());
+
+		done(block(sale, lead));
+		done(withdrawals(manager, lead));
+		SurveyApiTestSupport.ok(landlord(sale, lead));
+		done(withdrawLandlord(sale, lead, withdrawal(versionOf(sale, lead))));
+		assertNoValueLeft();
+	}
+
 	private Result restoration(String lead) throws Exception {
 		return restoration(lead, versionOf(sale, lead));
 	}

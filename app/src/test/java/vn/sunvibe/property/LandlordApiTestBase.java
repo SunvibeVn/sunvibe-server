@@ -10,7 +10,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -41,7 +43,7 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 abstract class LandlordApiTestBase extends IntakeApiTestBase {
 
 	/** The version of the questions a checker asks. */
-	static final String QUESTIONS = "landlord-check-2026-12";
+	static final String QUESTIONS = "landlord-check-2027-01";
 	/** The access log rows of a check. */
 	static final String READ = "PAPER_CHECK_READ";
 	static final String DENIED = "PAPER_CHECK_DENIED";
@@ -194,9 +196,14 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return body;
 	}
 
-	/** The same about the evidence that a checker has just read. */
+	/** The same about the evidence that a checker has just read; asked about the lead's stopped home, the landlord wants it let. */
 	static Map<String, Object> meeting(JsonNode context) {
-		return meeting(context.path("proofId").asString(), context.path("landlordVersion").asLong(), context.path("version").asLong());
+		Map<String, Object> body = meeting(context.path("proofId").asString(), context.path("landlordVersion").asLong(),
+				context.path("version").asLong());
+		if (context.path("returnAfterWithdrawal").path("ownHome").asBoolean(false)) {
+			body.put("stillWantsAdvertising", true);
+		}
+		return body;
 	}
 
 	/** A call instead of the meeting. */
@@ -287,6 +294,147 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return paths;
 	}
 
+	// ==================== a withdrawal ====================
+
+	/** The landlord withdraws the home of a lead, as a whole body: they said so on the phone yesterday. */
+	static Map<String, Object> withdrawal(Long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("scope", "PROPERTY");
+		body.put("toldOn", today().minusDays(1).toString());
+		body.put("channel", "PHONE_CALL");
+		body.put("informant", "LANDLORD");
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	Result withdrawLandlord(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord-withdrawals", body);
+	}
+
+	/** What this caller reads before a withdrawal on the lead. */
+	Result withdrawals(TestUser caller, String leadId) throws Exception {
+		return api.get(caller, base(leadId) + "/landlord-withdrawals");
+	}
+
+	/** The same, about another accepted evidence of the lead than its latest. */
+	Result withdrawals(TestUser caller, String leadId, String proofId) throws Exception {
+		return api.get(caller, base(leadId) + "/landlord-withdrawals?proofId=" + proofId);
+	}
+
+	JsonNode withdrawalsOk(TestUser caller, String leadId) throws Exception {
+		Result answer = withdrawals(caller, leadId);
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** This caller records it on the block as it is now; the answer must be 200. */
+	JsonNode homeWithdrawn(TestUser caller, String leadId) throws Exception {
+		Result answer = withdrawLandlord(caller, leadId, withdrawal(versionOf(caller, leadId)));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** The landlord of this accepted evidence stops everything, as a whole body with the record and its homes as they are now. */
+	Map<String, Object> landlordStop(String proofId, Long expectedVersion) {
+		Object party = proofRow(proofId).get("party_id");
+		Map<String, Object> body = withdrawal(expectedVersion);
+		body.put("scope", "LANDLORD");
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(party).get("version"));
+		body.put("affectedProperties", count("select count(*) from property_ownerships where party_id = ? and relation_type ="
+				+ " 'OWNER'", party));
+		return body;
+	}
+
+	/** This caller records the stop on the lead, by its accepted evidence; the answer must be 200. */
+	JsonNode everyHomeStopped(TestUser caller, String leadId, String proofId) throws Exception {
+		Result answer = withdrawLandlord(caller, leadId, landlordStop(proofId, versionOf(caller, leadId)));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** This checker meets the landlord right now, after whatever the landlord said before; the answer must be 200. */
+	JsonNode acceptedRightNow(TestUser caller, String leadId) throws Exception {
+		Result answer = accept(caller, leadId, with(meeting(checkContextOk(caller, leadId)), "contactedAt", Instant.now().toString()));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	String homeCode(String propertyId) {
+		return jdbc.queryForObject("select property_code from properties where id = ?", String.class, propertyId);
+	}
+
+	/** New evidence of this landlord on the result of the lead, checked now, and the result restored with it. */
+	void returned(String leadId, String fullName, String phone) throws Exception {
+		recorded(leadId, fullName, phone);
+		acceptedRightNow(manager, leadId);
+		SurveyApiTestSupport.ok(sendRestoration(leadId));
+	}
+
+	void assertPaperState(String state, String leadId) throws Exception {
+		assertEquals(state, blockOk(sale, leadId).path("paperOwner").path("state").asString(), leadId);
+	}
+
+	/** An account confirms on this lead and withdraws by itself; answers when. */
+	Instant withdrawnByAccount(Passed passed) throws Exception {
+		TestUser account = owner();
+		return onAccountPath(() -> {
+			Issued issued = proved(passed, account);
+			assertEquals(204, withdraw(account, issued.requestId(), passwordOf(account)).status());
+			return jdbc.queryForObject("select withdrawn_at from inventory_owner_proofs where request_id = ?", Timestamp.class,
+					issued.requestId()).toInstant();
+		});
+	}
+
+	/** The withdrawals that staff recorded on this lead, the oldest first. */
+	List<Map<String, Object>> withdrawalsOf(String leadId) {
+		return jdbc.queryForList("select * from inventory_owner_withdrawals where lead_id = ? order by recorded_at, id", leadId);
+	}
+
+	/** The History entries that say this lead's result was suspended, the oldest first. */
+	List<Map<String, Object>> suspensionsInHistory(String leadId) {
+		return jdbc.queryForList("select * from owner_lead_activities where lead_id = ? and type = 'INVENTORY_INTAKE_SUSPENDED'"
+				+ " order by occurred_at, id", leadId);
+	}
+
+	int notices(TestUser account, String kind) {
+		return count("select count(*) from auth_email_notifications where user_id = ? and kind = ?", account.userId(), kind);
+	}
+
+	/** Why the lead's result as a whole does not go on; what holds single units is not in it. */
+	static Set<String> readinessReasons(JsonNode block) {
+		Set<String> reasons = new TreeSet<>();
+		block.path("readiness").path("reasons").forEach(reason -> reasons.add(reason.asString()));
+		return reasons;
+	}
+
+	/** The result of the lead goes on, and so does each of its units. */
+	boolean usable(String leadId) throws Exception {
+		JsonNode readiness = blockOk(leader, leadId).path("readiness");
+		boolean usable = "USABLE".equals(readiness.path("state").asString());
+		for (JsonNode unit : readiness.path("units")) {
+			usable &= unit.path("usable").asBoolean(false);
+		}
+		return usable;
+	}
+
+	Map<String, Object> proofRow(Object id) {
+		return jdbc.queryForMap("select * from inventory_owner_proofs where id = ?", id);
+	}
+
+	Result sendRestoration(String leadId) throws Exception {
+		return api.post(sale, base(leadId) + "/restoration", Map.of("expectedVersion", versionOf(sale, leadId)));
+	}
+
+	/** A manager closes the lead. */
+	void closed(String leadId) throws Exception {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("toStatus", "WITHDRAWN");
+		body.put("expectedVersion", survey.version(leadId));
+		body.put("reason", "Told by the owner");
+		SurveyApiTestSupport.ok(api.post(leader, LEADS + "/" + leadId + "/status-changes", body));
+	}
+
 	// ==================== the steps after an acceptance ====================
 
 	/** Every space of the survey selected, and the evidence of this landlord recorded by the Sale and accepted by the manager. */
@@ -323,10 +471,54 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return completed(passed.leadId());
 	}
 
+	/** A home of one landlord with the results of two leads, each on accepted evidence of its own. */
+	record TwoLeads(String street, String home, String party, String phone, Passed first, String firstProof, Passed second,
+			String secondProof) {
+	}
+
+	/** Both by a call at this time. The rows are those of two account results that the fixture turns into the record's. */
+	TwoLeads twoLeadsOneHome(String text, Instant calledAt) throws Exception {
+		String street = unique(text);
+		Passed first = house(street);
+		Passed second = house(street);
+		String home = onAccountPath(() -> {
+			TestUser account = owner();
+			String made = createdHouse(first, account).path("propertyId").asString();
+			checked(second, account);
+			readyToLink(second, made);
+			completed(second.leadId());
+			return made;
+		});
+		String phone = recordPhone();
+		String party = paperOwners().record(phone);
+		return new TwoLeads(street, home, party, phone, first, paperOwners().paperResult(first.leadId(), party, calledAt), second,
+				paperOwners().paperResult(second.leadId(), party, calledAt));
+	}
+
 	/** A manager takes the survey back, and a new one passes at another address, so the next selection makes a row of its own. */
 	Passed newSurvey(Passed before, String text) throws Exception {
 		fixture.requalify(leader, before.checklistId(), "OTHER");
 		return fixture.revisit(leader, sale, before.leadId(), "WHOLE", "HOUSE", unique(text), "A1");
+	}
+
+	/** The home of the lead's result is surveyed again, and this account, which owns it, takes the lead to one more result there. */
+	Passed oneMoreResult(Passed before, TestUser account) throws Exception {
+		String home = (String) intakeRow(before.leadId()).get("result_property_id");
+		fixture.requalify(leader, before.checklistId(), "OTHER");
+		Passed again = fixture.revisit(leader, sale, before.leadId(), "WHOLE", "HOUSE", streetOf(home), "A1");
+		return onAccountPath(() -> {
+			checked(again, account);
+			readyToLink(again, home);
+			completed(again.leadId());
+			return again;
+		});
+	}
+
+	/** This confirmation becomes the one of another account, with its request. */
+	void confirmedBy(TestUser account, String proofId) {
+		jdbc.update("update inventory_owner_requests set target_user_id = ? where id = (select request_id from"
+				+ " inventory_owner_proofs where id = ?)", account.userId(), proofId);
+		jdbc.update("update inventory_owner_proofs set user_id = ? where id = ?", account.userId(), proofId);
 	}
 
 	/** A step of the assignee that asks for a checked proof, sent with this version of the intake. */
@@ -420,6 +612,12 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 			body = body.replace(passed.spaceIds().get(i), "SPACE-" + i);
 		}
 		return List.of(answer.status(), headers, body);
+	}
+
+	/** The same for a lead with a result: no time, and none of the codes and ids of its home. */
+	static String withoutTimes(String text) {
+		return text.replaceAll("\\d{4}-\\d{2}-\\d{2}T[0-9:.]+Z", "TIME")
+				.replaceAll("\"(propertyCode|unitCode|unitId)\":\"[^\"]+\"", "\"$1\":OWN");
 	}
 
 	String proofInForce(String leadId) {

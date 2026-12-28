@@ -101,6 +101,7 @@ public class IntakeRestorationService implements IntakeRestorationUseCase {
         if (!paperProofs.carries(state)) {
             return false;
         }
+        support.lockUndecidedCases(state.rowIds());
         paperProofs.requireUnderLock(state, row.getResultPropertyId());
         return OwnerRef.same(state.proofOrNull().owner(),
                 owners.ownerOf(inventory.property(row.getResultPropertyId()).orElse(null)));

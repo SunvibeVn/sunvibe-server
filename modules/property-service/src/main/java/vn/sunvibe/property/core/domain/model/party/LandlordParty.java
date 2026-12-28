@@ -159,6 +159,36 @@ public final class LandlordParty {
                 : withCheck(fullName, state, firstCountingCheckOrNull, nameByUserId, now);
     }
 
+    // ==================== When the landlord stops everything ====================
+
+    /**
+     * The landlord stops every home (property-create paper-owner spec 4.7): the counter moves, so whatever was made for this
+     * record before now is over. Also for one that is stopped already, because evidence may have been made since.
+     */
+    public LandlordParty stopped(Instant now) {
+        if (discardedAt != null) {
+            throw new IllegalStateException("The landlord record is discarded.");
+        }
+        return withStop(stops + 1, now);
+    }
+
+    /**
+     * The acceptance that ended the last stop was cancelled (spec 4.4): the landlord said nothing new, so the counter stays and
+     * evidence made since goes on waiting.
+     */
+    public LandlordParty stoppedAgain(Instant now) {
+        if (stops == 0) {
+            throw new IllegalStateException("The landlord never stopped anything.");
+        }
+        return withStop(stops, now);
+    }
+
+    private LandlordParty withStop(int newStops, Instant now) {
+        return new LandlordParty(id, fullName, phone, LandlordPartyState.STOPPED, newStops, checkedAt, recheckSince, pendingName,
+                pendingPhone, createdByUserId, nameByUserId, phoneByUserId, pendingNameByUserId, pendingPhoneByUserId, discardedAt,
+                forgottenAt, version + 1, createdAt, now);
+    }
+
     private LandlordParty withCheck(String newFullName, LandlordPartyState newState, Instant newCheckedAt,
                                     String newNameByUserId, Instant now) {
         return new LandlordParty(id, newFullName, phone, newState, stops, newCheckedAt, recheckSince, pendingName, pendingPhone,

@@ -32,7 +32,9 @@ public record IntakeBlockView(
         @Schema(description = "Only for manager roles") List<Suspension> suspensions,
         @Schema(nullable = true, description = "How this intake learns who owns the home; null when that is not known",
                 allowableValues = {"ACCOUNT", "PAPER"}) String ownerPath,
-        @Schema(nullable = true, description = "The evidence on paper; null unless ownerPath is PAPER") PaperOwner paperOwner) {
+        @Schema(nullable = true, description = "The evidence on paper; null unless ownerPath is PAPER") PaperOwner paperOwner,
+        @Schema(description = "True: evidence on paper can be recorded now, as far as the path and the evidence there is decide;"
+                + " a selection and a ready gate are needed besides") boolean takesEvidence) {
 
     /** It names nobody: no name, phone or id (property-create paper-owner spec 7.3). */
     @Schema(name = "IntakePaperOwner")

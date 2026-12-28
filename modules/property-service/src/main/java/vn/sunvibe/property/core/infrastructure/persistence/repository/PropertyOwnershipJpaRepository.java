@@ -24,4 +24,14 @@ public interface PropertyOwnershipJpaRepository extends JpaRepository<PropertyOw
             + " and o.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"
             + " and o.validFrom <= :today and (o.validTo is null or o.validTo >= :today)")
     int verifyOwner(@Param("propertyId") String propertyId, @Param("partyId") String partyId, @Param("today") LocalDate today);
+
+    /** A home with a second OWNER row of that day has no known owner, so it is none of theirs. */
+    @Query("select count(o) from PropertyOwnershipEntity o where o.partyId = :partyId"
+            + " and o.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"
+            + " and o.validFrom <= :today and (o.validTo is null or o.validTo >= :today)"
+            + " and not exists (select other.id from PropertyOwnershipEntity other where other.propertyId = o.propertyId"
+            + " and other.id <> o.id"
+            + " and other.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"
+            + " and other.validFrom <= :today and (other.validTo is null or other.validTo >= :today))")
+    long countHomesOf(@Param("partyId") String partyId, @Param("today") LocalDate today);
 }

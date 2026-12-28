@@ -6,7 +6,6 @@ import vn.sunvibe.property.core.application.shared.external.lead.LeadPhoneFacts;
 import vn.sunvibe.property.core.application.shared.external.lead.LeadPhonePort;
 import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
-import vn.sunvibe.property.core.domain.model.party.LandlordPartyState;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
@@ -34,12 +33,6 @@ class LandlordRecordChecks {
     boolean used(LandlordParty party) {
         return party.getCheckedAt() != null || party.getRecheckSince() != null
                 || proofs.acceptanceCounts(party.getId().getValue());
-    }
-
-    /** The landlord, or the owner on this lead, stopped once: nothing is accepted behind that. */
-    boolean stopped(LandlordParty party, String leadId) {
-        return party.getState() == LandlordPartyState.STOPPED || party.getStops() > 0
-                || proofs.everStopped(party.getId().getValue(), leadId);
     }
 
     /**

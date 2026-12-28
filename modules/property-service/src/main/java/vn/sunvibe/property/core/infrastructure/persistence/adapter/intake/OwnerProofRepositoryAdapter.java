@@ -109,8 +109,13 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
-    public boolean everStopped(String partyId, String leadId) {
-        return jpaRepository.existsStopped(partyId, leadId);
+    public Optional<Instant> latestAccountWithdrawal(String leadId) {
+        return jpaRepository.findLatestAccountWithdrawal(leadId);
+    }
+
+    @Override
+    public boolean anyPaperOnLead(String leadId) {
+        return jpaRepository.existsByLeadIdAndPartyIdIsNotNull(leadId);
     }
 
     @Override

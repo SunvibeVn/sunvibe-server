@@ -267,4 +267,76 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		assertNoAttempt();
 		assertAccepted("documentDate", "1900-01-01");
 	}
+
+	// ==================== the body of a withdrawal ====================
+
+	/** A good body of each scope: its versions are never the current ones, and its evidence was not accepted. */
+	private List<Map<String, Object>> withdrawalBodies() throws Exception {
+		checkBodies();
+		Map<String, Object> ofLandlord = withdrawal(99L);
+		ofLandlord.put("scope", "LANDLORD");
+		ofLandlord.put("proofId", evidenceOfCheck);
+		ofLandlord.put("landlordVersion", 99);
+		ofLandlord.put("affectedProperties", 0);
+		return List.of(withdrawal(99L), ofLandlord);
+	}
+
+	private Result withdrawn(Map<String, Object> body) throws Exception {
+		return withdrawLandlord(leader, passed.leadId(), body);
+	}
+
+	private void assertWithdrawalRead() throws Exception {
+		assertRefused(409, "CONCURRENT_MODIFICATION", withdrawn(withdrawalBodies().getFirst()));
+		assertRefused(404, "NOT_FOUND", withdrawn(withdrawalBodies().getLast()));
+	}
+
+	@Test
+	void withdrawal_unknownField_400() throws Exception {
+		for (Map<String, Object> body : withdrawalBodies()) {
+			for (String field : List.of("basis", "phone", "fullName", "Scope", "landlordId")) {
+				Result answer = withdrawn(with(body, field, "079000000000"));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+				assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+			}
+		}
+		assertWithdrawalRead();
+	}
+
+	@Test
+	void withdrawal_missingEachField_400() throws Exception {
+		for (Map<String, Object> body : withdrawalBodies()) {
+			List<String> needed = new ArrayList<>(List.of("scope", "toldOn", "channel", "informant"));
+			if (body.get("scope").equals("LANDLORD")) {
+				needed.addAll(List.of("proofId", "landlordVersion", "affectedProperties"));
+			}
+			for (String field : needed) {
+				Map<String, Object> absent = new LinkedHashMap<>(body);
+				absent.remove(field);
+				SurveyApiTestSupport.assertError(withdrawn(absent), 400, "VALIDATION_FAILED", field);
+				SurveyApiTestSupport.assertError(withdrawn(with(body, field, null)), 400, "VALIDATION_FAILED", field);
+			}
+			for (String field : List.of("scope", "channel", "informant")) {
+				for (Object value : List.of("ALL", "", 0)) {
+					assertRefused(400, "MALFORMED_REQUEST", withdrawn(with(body, field, value)));
+				}
+			}
+		}
+		assertWithdrawalRead();
+	}
+
+	/** Whoever sends them may mean the other scope, so the home of the lead is not withdrawn in its place. */
+	@Test
+	void withdrawal_landlordFieldsOnProperty_400() throws Exception {
+		Map<String, Object> ofLandlord = withdrawalBodies().getLast();
+		for (String field : List.of("proofId", "landlordVersion", "affectedProperties")) {
+			SurveyApiTestSupport.assertError(withdrawn(with(withdrawalBodies().getFirst(), field, ofLandlord.get(field))), 400,
+					"VALIDATION_FAILED", field);
+		}
+		for (Object proof : List.of("", "x".repeat(27), "HS-2026-00001'")) {
+			SurveyApiTestSupport.assertError(withdrawn(with(ofLandlord, "proofId", proof)), 400, "VALIDATION_FAILED", "proofId");
+		}
+		SurveyApiTestSupport.assertError(withdrawn(with(ofLandlord, "affectedProperties", -1)), 400, "VALIDATION_FAILED",
+				"affectedProperties");
+		assertWithdrawalRead();
+	}
 }

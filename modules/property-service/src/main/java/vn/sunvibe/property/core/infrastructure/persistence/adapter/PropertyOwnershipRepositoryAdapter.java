@@ -15,7 +15,7 @@ import java.time.LocalDate;
  * Repository Implementation - PropertyOwnershipRepositoryAdapter
  * <p>
  * Implements the domain PropertyOwnershipDomainRepository: maps the PropertyOwnership domain model to
- * PropertyOwnershipEntity and saves it, and verifies the row of a landlord record.
+ * PropertyOwnershipEntity and saves it, and verifies and counts the rows of a landlord record.
  */
 @Service
 @RequiredArgsConstructor
@@ -39,5 +39,10 @@ public class PropertyOwnershipRepositoryAdapter implements PropertyOwnershipDoma
         if (rows != 1) {
             throw new IllegalStateException("A home of a landlord record must have one OWNER row of that record, not " + rows + ".");
         }
+    }
+
+    @Override
+    public long countHomesOf(LandlordPartyId party, LocalDate today) {
+        return jpaRepository.countHomesOf(party.getValue(), today);
     }
 }

@@ -208,6 +208,11 @@ public class IntakeCommandSupport {
 
     /** Voids every open request and the proof in force of a row; the snapshots go with them (property-create intake spec 4.6 step 1). */
     public void voidWork(String intakeId, Instant now) {
+        voidOpenRequests(intakeId, now);
+        proofs.findInForce(intakeId).ifPresent(proof -> voidProof(proof, now));
+    }
+
+    void voidOpenRequests(String intakeId, Instant now) {
         lockWaits.boundWait();
         for (OwnerRequest request : requests.findByIntakeId(intakeId)) {
             if (!request.isClosed()) {
@@ -215,13 +220,28 @@ public class IntakeCommandSupport {
                 requests.save(request);
             }
         }
-        proofs.findInForce(intakeId).ifPresent(proof -> voidProof(proof, now));
     }
 
-    /** The snapshot of the proof's request goes with it; evidence on paper has no request. */
+    /**
+     * A withdrawal needs evidence on paper or an account's request on one of the lead's intakes, in whatever state: else nobody
+     * was ever named as the landlord, so there is nobody whose word it could be (property-create paper-owner spec 4.7).
+     */
+    void requireLandlordEverNamed(IntakeState state) {
+        if (!proofs.anyPaperOnLead(state.lead().leadId())
+                && state.rowIds().stream().allMatch(id -> requests.findByIntakeId(id).isEmpty())) {
+            throw new IntakeRefusedException(IntakeError.NOTHING_TO_WITHDRAW);
+        }
+    }
+
+    /** The snapshot of the proof's request goes with it. */
     public void voidProof(OwnerProof proof, Instant now) {
         proof.voidNow(now);
         proofs.save(proof);
+        clearRequestSnapshot(proof);
+    }
+
+    /** A request keeps no address once its proof has ended; evidence on paper has no request. */
+    void clearRequestSnapshot(OwnerProof proof) {
         if (proof.isPaper()) {
             return;
         }
@@ -229,6 +249,21 @@ public class IntakeCommandSupport {
             request.clearSnapshot();
             requests.save(request);
         });
+    }
+
+    /**
+     * Holds the undecided cases of these intakes until the end of the transaction, in the order in which
+     * {@link #closeUndecidedCases} writes them. A command that locks a landlord record and can close a case afterwards calls
+     * this first: a case belongs to two leads, and another command closes it before it asks for the same record
+     * (property-create paper-owner spec 6.1).
+     */
+    void lockUndecidedCases(Collection<String> intakeIds) {
+        for (DuplicateCase item : cases.findForIntakes(intakeIds)) {
+            if (item.getStatus() == CaseStatus.OPEN) {
+                lockWaits.boundWait();
+                cases.lockById(item.getId());
+            }
+        }
     }
 
     /** Any exit that is no decision closes the undecided cases of the row, on either side (property-create intake spec 4.10). */
