@@ -628,7 +628,7 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		}
 	}
 
-	/** Nobody knows the owner of the home any more: its cases are read all the same, in both ways. */
+	/** Nobody knows the owner of the home any more: it is stopped whatever its cases say, and both ways to read answer so. */
 	@Test
 	void blockAndEligibility_casesOfAHomeWithoutOwner_suspended() throws Exception {
 		Home home = answeredAbout("Facts Named No Owner", SAME);
