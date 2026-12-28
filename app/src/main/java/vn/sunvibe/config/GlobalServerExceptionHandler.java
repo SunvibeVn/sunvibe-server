@@ -1,6 +1,5 @@
 package vn.sunvibe.config;
 
-import jakarta.mail.AuthenticationFailedException;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
@@ -92,21 +91,14 @@ public class GlobalServerExceptionHandler {
         return answer(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
     }
 
-    // Handling business logic errors (e.g., BusinessException). The ApplicationException, AuthenticationFailedException
-    // and BaseBusinessException handlers answer with a fixed message code and log only the exception classes: the text
-    // of an exception or of its cause can name a user, a phone number or a SQL detail
+    // Handling business logic errors (e.g., BusinessException). The ApplicationException and BaseBusinessException
+    // handlers answer with a fixed message code and log only the exception classes: the text of an exception or of its
+    // cause can name a user, a phone number or a SQL detail
     @ExceptionHandler(ApplicationException.class)
     public ResponseEntity<ErrorResponse<ValidationError>> handleBusinessException(ApplicationException e) {
         log.error("Business logic violation: {}", exceptionClasses(e));
 
         return answer(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
-    }
-
-    @ExceptionHandler(AuthenticationFailedException.class)
-    public ResponseEntity<ErrorResponse<ValidationError>> handleInternalAuthException(AuthenticationFailedException e) {
-        log.error("Authentication service error: {}", exceptionClasses(e));
-
-        return answer(HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED, SystemErrorMessage.UNAUTHORIZED);
     }
 
     // Handling Validate dto data (400)

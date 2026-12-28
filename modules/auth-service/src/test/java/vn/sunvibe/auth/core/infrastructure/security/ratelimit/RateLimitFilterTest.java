@@ -7,8 +7,12 @@ import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -17,6 +21,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import tools.jackson.databind.json.JsonMapper;
+import vn.sunvibe.auth.core.infrastructure.config.AuthSecurityPropertiesConfig;
 import vn.sunvibe.shared.logging.CorrelationId;
 
 import java.time.Duration;
@@ -28,10 +33,6 @@ class RateLimitFilterTest {
 
     private static final RateLimitProperties.Rule LOGIN =
             new RateLimitProperties.Rule("POST", "/api/v1/auth/login", 3, Duration.ofMinutes(1));
-
-    /** A rule outside {@code /api/v1/}: none is configured today; the filter still names the client in the log for one. */
-    private static final RateLimitProperties.Rule UNVERSIONED =
-            new RateLimitProperties.Rule("POST", "/api/unversioned/action", 3, Duration.ofMinutes(1));
 
     private static final RateLimitProperties.Rule V1 =
             new RateLimitProperties.Rule("POST", "/api/v1/public/owner-intake-requests", 10, Duration.ofHours(1));
@@ -70,7 +71,7 @@ class RateLimitFilterTest {
     }
 
     private RateLimitFilter filter(boolean enabled) {
-        return new RateLimitFilter(new RateLimitProperties(enabled, List.of(LOGIN, V1, UNVERSIONED)), new TokenBucketRateLimiter(),
+        return new RateLimitFilter(new RateLimitProperties(enabled, List.of(LOGIN, V1)), new TokenBucketRateLimiter(),
                 JsonMapper.builder().build(), corsSource());
     }
 
@@ -238,24 +239,6 @@ class RateLimitFilterTest {
         assertFalse(message.contains("203.0.113.7"));
     }
 
-    @Test
-    void unversionedPath_limited_hasTheSameBodyAndStillLogsTheIp() throws Exception {
-        RateLimitFilter filter = filter(true);
-        for (int i = 0; i < 3; i++) {
-            send(filter, "POST", UNVERSIONED.path(), "203.0.113.7");
-        }
-
-        MockHttpServletResponse limited = send(filter, "POST", UNVERSIONED.path(), "203.0.113.7");
-
-        assertEquals(429, limited.getStatus());
-        assertEquals("20", limited.getHeader(HttpHeaders.RETRY_AFTER));
-        assertEquals("application/json;charset=UTF-8", limited.getContentType());
-        assertEquals("{\"code\":\"RATE_LIMITED\",\"message\":\"" + RateLimitFilter.MESSAGE
-                + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}", limited.getContentAsString());
-        assertEquals(1, logs.list.size());
-        assertTrue(logs.list.get(0).getFormattedMessage().contains("203.0.113.7"));
-    }
-
     // ==================== named buckets (auth-browser-session spec §3.8; W10-11) ====================
 
     /** A second path naming the same bucket as {@link #V1_LOGIN_PAIR}; only the bucket matters to the filter. */
@@ -362,6 +345,36 @@ class RateLimitFilterTest {
     void rule_blankBucket_isRejected() {
         assertThrows(IllegalArgumentException.class,
                 () -> new RateLimitProperties.Rule("POST", "/api/v1/auth/login", 10, Duration.ofMinutes(1), " "));
+    }
+
+    /** The application binds the rules as it starts, so a rule for a path the API does not have stops it and is named. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/unversioned/action", "/api/v1", "/api/v10/auth/login", "/actuator/health", "api/v1/me"})
+    void rule_pathOutsideV1_stopsTheStartUp(String path) {
+        for (String enabled : List.of("true", "false")) {
+            startWithRule(path, enabled).run(context -> {
+                Throwable failure = context.getStartupFailure();
+                assertNotNull(failure, path);
+                Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
+                assertInstanceOf(IllegalArgumentException.class, cause);
+                assertTrue(cause.getMessage().contains("POST " + path + " "), cause.getMessage());
+            });
+        }
+    }
+
+    @Test
+    void rule_pathUnderV1_starts() {
+        startWithRule(LOGIN.path(), "true").run(context -> {
+            assertNull(context.getStartupFailure());
+            assertEquals(List.of(LOGIN), context.getBean(RateLimitProperties.class).rules());
+        });
+    }
+
+    private static ApplicationContextRunner startWithRule(String path, String enabled) {
+        return new ApplicationContextRunner().withUserConfiguration(AuthSecurityPropertiesConfig.class)
+                .withPropertyValues("app.security.rate-limit.enabled=" + enabled,
+                        "app.security.rate-limit.rules[0].method=POST", "app.security.rate-limit.rules[0].path=" + path,
+                        "app.security.rate-limit.rules[0].limit=3", "app.security.rate-limit.rules[0].window=1m");
     }
 
     // ==================== the methods of a rule ====================
