@@ -25,6 +25,8 @@ import jakarta.persistence.PersistenceContext;
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.brokerage.core.application.usecase.EligibilityQueryUseCase;
+import vn.sunvibe.brokerage.core.application.usecase.StaffViewer;
 import vn.sunvibe.property.core.application.service.intake.IntakeEvaluator;
 import vn.sunvibe.property.core.application.service.intake.IntakeState;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
@@ -32,7 +34,10 @@ import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeViewer;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeReadUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.LandlordWithdrawalReadUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContextUseCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
@@ -54,6 +59,18 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 	@Autowired
 	private OwnerCheckUseCase ownerChecks;
+
+	@Autowired
+	private PaperCheckContextUseCase checkContexts;
+
+	@Autowired
+	private LandlordWithdrawalReadUseCase withdrawalReads;
+
+	@Autowired
+	private OwnerConfirmationUseCase confirmations;
+
+	@Autowired
+	private EligibilityQueryUseCase eligibilities;
 
 	@Autowired
 	private IntakeEvaluator evaluator;
@@ -727,6 +744,27 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 				List.of(blockStatements(manyOfRecord), blockStatements(manyOfAccount), contextStatements(manyOfAccount)));
 	}
 
+	private IntakeActor checker() {
+		return new IntakeActor(new IntakeViewer(manager.userId(), true), false, true, true);
+	}
+
+	private long checkContextStatements(Passed passed) {
+		String proofId = proofInForce(passed.leadId());
+		return counter.count(() -> assertEquals(proofId, checkContexts.read(passed.leadId(), checker(), null).proofId()));
+	}
+
+	private long withdrawalStatements(Passed passed) {
+		String proofId = proofInForce(passed.leadId());
+		return counter.count(() -> assertEquals(proofId, withdrawalReads.read(passed.leadId(), checker(), null)
+				.landlord().proofId()));
+	}
+
+	/** The one unit of the lead's result, as the assigned Sale reads its eligibility. */
+	private long eligibilityStatements(String leadId) {
+		StaffViewer viewer = new StaffViewer(sale.userId(), Set.of("ROLE_SALE"));
+		return counter.count(() -> assertEquals(1, eligibilities.forLead(leadId, viewer).units().size()));
+	}
+
 	/** A request that waits for the answer of its account. */
 	private record Requested(Passed passed, TestUser account, Issued issued) {
 	}
@@ -748,5 +786,63 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 			paper.pairDecided(intakeId, intakeId(others.winners().get(number).leadId()));
 		}
 		return requested;
+	}
+
+	private long detailStatements(Requested requested) {
+		return counter.count(() -> assertEquals("HOUSE", confirmations.details(requested.account().userId(),
+				requested.issued().requestId(), requested.issued().code()).assetType()));
+	}
+
+	/** A lead with a result whose home was surveyed again elsewhere, so that its cases stand around a later intake. */
+	private Passed afterResult(String text) throws Exception {
+		Passed before = house(unique(text));
+		completedOnPaper(before, "Lê Thị Hồ Sơ", recordPhone());
+		Passed after = newSurvey(before, text + " Again");
+		selected(after.leadId(), after.spaceIds());
+		acceptedNow(after.leadId(), paperOwners().record(recordPhone()));
+		return after;
+	}
+
+	/**
+	 * So many cases of every kind that name this home, none of which puts it in dispute, for the first that did would end the
+	 * read: intakes of other leads were found to be it, by its own address and by the intake it came from, or to be another one.
+	 */
+	private Home named(Home home, Others others, int each) {
+		for (int number = 0; number < each; number++) {
+			Passed one = others.open().get(number);
+			Passed another = others.winners().get(number);
+			answered(decided(one, home.propertyId()), proofInForce(one.leadId()), home.owner(), SAME);
+			answered(paperOwners().pairDecided(intakeId(one.leadId()), intakeId(home.leadId())), proofInForce(one.leadId()),
+					home.owner(), SAME);
+			different(another, home.propertyId());
+		}
+		return home;
+	}
+
+	private long blockStatements(Home home) {
+		return counter.count(() -> assertEquals(List.of(), blocks.block(home.leadId(), checker()).readiness().units().getFirst()
+				.reasons()));
+	}
+
+	/** Each path with one case of every kind and with four. */
+	@Test
+	void otherReads_fewCasesOrMany_sameStatements() throws Exception {
+		Others others = others(4);
+		Map<String, Long> few = new LinkedHashMap<>();
+		Map<String, Long> many = new LinkedHashMap<>();
+		for (int each : List.of(1, 4)) {
+			Map<String, Long> counted = each == 1 ? few : many;
+			Passed waiting = surrounded(ofRecord("Count Read " + each), others, each);
+			counted.put("check context", checkContextStatements(waiting));
+			counted.put("withdrawals", withdrawalStatements(waiting));
+			counted.put("request details", detailStatements(besideCases(requested("Facts Count Request " + each), others, each)));
+			counted.put("eligibility, cases of a later intake", eligibilityStatements(
+					surrounded(afterResult("Facts Count Result " + each), others, each).leadId()));
+			Home home = named(home("Facts Count Named " + each), others, each);
+			counted.put("eligibility, cases of the home", eligibilityStatements(home.leadId()));
+			counted.put("block, cases of the home", blockStatements(home));
+		}
+
+		assertEquals(few, many);
 	}
 }

@@ -29,4 +29,10 @@ public final class InMemoryIntakeBasisPort implements IntakeBasisPort {
         calls.add("basis " + leadId);
         return Optional.ofNullable(bases.get(leadId));
     }
+
+    @Override
+    public Optional<IntakeBasisFacts> latestBasisToShow(String leadId) {
+        calls.add("basis to show " + leadId);
+        return Optional.ofNullable(bases.get(leadId));
+    }
 }

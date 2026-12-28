@@ -67,9 +67,17 @@ class EligibilityQueryServiceTest {
     }
 
     private IntakeBasisPort basis(IntakeBasisFacts factsOrNull) {
-        return leadId -> {
-            calls.add("basis " + leadId);
-            return Optional.ofNullable(factsOrNull);
+        return new IntakeBasisPort() {
+            @Override
+            public Optional<IntakeBasisFacts> latestBasis(String leadId) {
+                throw new UnsupportedOperationException("the eligibility read only shows the basis");
+            }
+
+            @Override
+            public Optional<IntakeBasisFacts> latestBasisToShow(String leadId) {
+                calls.add("basis " + leadId);
+                return Optional.ofNullable(factsOrNull);
+            }
         };
     }
 

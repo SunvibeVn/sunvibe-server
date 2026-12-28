@@ -132,7 +132,7 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         OwnerRequest request = bound(userId, requestId);
         requireCode(request, code);
         return transaction.execute(status -> {
-            requireUsable(request, stateOf(request, IntakeCommandSupport.now()));
+            requireUsable(request, stateToShow(request, IntakeCommandSupport.now()));
             return details(snapshots.read(request.getDisplaySnapshot()));
         });
     }
@@ -407,10 +407,10 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         return state.currentOrNull() != null && state.currentOrNull().getId().equals(request.getIntakeId());
     }
 
-    /** The state with no viewer: the owner side has none. Inside a transaction, as the ports ask. */
-    private IntakeState stateOf(OwnerRequest request, Instant now) {
+    /** The state with no viewer, for a read: the owner side has none. Inside a transaction, as the ports ask. */
+    private IntakeState stateToShow(OwnerRequest request, Instant now) {
         String leadId = leadIdOf(request);
-        return evaluator.read(leads.systemFacts(List.of(leadId)).get(leadId), now);
+        return evaluator.readToShow(leads.systemFacts(List.of(leadId)).get(leadId), now);
     }
 
     private String leadIdOf(OwnerRequest request) {

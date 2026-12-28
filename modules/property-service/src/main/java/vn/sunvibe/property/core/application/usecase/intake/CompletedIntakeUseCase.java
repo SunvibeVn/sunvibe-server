@@ -17,4 +17,10 @@ public interface CompletedIntakeUseCase {
      * readiness is the one {@link InventoryIntakeReadinessUseCase#readiness} computes.
      */
     Optional<CompletedIntakeView> latest(String leadId);
+
+    /**
+     * The same for an answer that only shows it: the rows behind the duplicate cases are read together. Not after a lock or a
+     * write of the caller's transaction; a command asks {@link #latest}.
+     */
+    Optional<CompletedIntakeView> latestToShow(String leadId);
 }
