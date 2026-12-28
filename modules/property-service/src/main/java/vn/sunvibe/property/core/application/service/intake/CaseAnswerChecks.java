@@ -15,6 +15,7 @@ import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
+import vn.sunvibe.property.core.domain.policy.intake.SurveyedPlacePolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
@@ -23,10 +24,12 @@ import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * Who may rule on a case and say something about its two owners (property-create intake spec 4.3, paper-owner spec 5.2, 9.2).
@@ -47,33 +50,62 @@ class CaseAnswerChecks {
     private final LandlordCheckerChecks checkers;
     private final LandlordAttemptChecks attempts;
 
-    /** property-create intake spec 4.3: either side's lead, a property candidate's origin intake included. */
+    /**
+     * An intake on one side of a case. The survey is the one that this intake stands on, also when a manager took it back or another
+     * one of the lead replaced it.
+     */
+    private record SideIntake(String leadId, String revisionId) {
+
+        private static SideIntake of(InventoryIntake row) {
+            return new SideIntake(row.getLeadId(), row.getSourceChecklistId());
+        }
+    }
+
+    /** property-create intake spec 4.3 and 4.10, SP-8: either side's lead or survey, those of every link of a home included. */
     boolean workedEitherSide(DuplicateCase item, IntakeActor actor) {
         return workedEitherSide(item, actor, single, new HashMap<>());
     }
 
-    /** Whether both sides of the case are there. A home that has no row any more is none. */
+    /**
+     * Whether both sides of the case are there, and somebody can say who made each survey that they or their leads stand on. A home
+     * that has no row any more is none.
+     */
     boolean sidesKnown(DuplicateCase item, CaseReads reads) {
-        return !item.onProperty() || reads.home(item.getCandidatePropertyId()).isPresent();
+        if (item.onProperty() && reads.home(item.getCandidatePropertyId()).isEmpty()) {
+            return false;
+        }
+        InventoryIntake asking = reads.row(item.getIntakeId());
+        List<SideIntake> sides = Stream.concat(Stream.of(SideIntake.of(asking)), otherSide(item, asking, reads).stream()).toList();
+        return sides.stream().allMatch(side -> reads.visitorsOf(side.revisionId()).isPresent())
+                && sides.stream().allMatch(side -> reads.work(reads.lead(side.leadId())).isPresent());
     }
 
     /**
-     * Fails when it depends on a home that has no row any more: a list asks {@link #sidesKnown} first.
+     * Fails when it depends on a home that has no row any more: a list asks {@link #sidesKnown} first. A survey of which nobody can say
+     * who made it keeps everybody out.
      *
-     * @param workedByLead what was found out about the leads so far, for a list
+     * @param workedByLead what was found out about the leads so far, for a list; not about surveys, because the intakes of one lead
+     *                     can stand on several
      */
     boolean workedEitherSide(DuplicateCase item, IntakeActor actor, CaseReads reads, Map<String, Boolean> workedByLead) {
-        Predicate<String> worked = intakeId -> workedByLead.computeIfAbsent(reads.row(intakeId).getLeadId(),
-                leadId -> OwnerCheckerPolicy.hasWorked(actor.userId(), reads.work(reads.lead(leadId))));
-        if (worked.test(item.getIntakeId())) {
-            return true;
-        }
+        Predicate<SideIntake> worked = side -> workedByLead.computeIfAbsent(side.leadId(),
+                leadId -> reads.work(reads.lead(leadId)).map(work -> OwnerCheckerPolicy.hasWorked(actor.userId(), work)).orElse(true))
+                || reads.visitorsOf(side.revisionId()).map(visit -> actor.userId().equals(visit.performedBy())
+                || actor.userId().equals(visit.recordedBy())).orElse(true);
+        InventoryIntake asking = reads.row(item.getIntakeId());
+        return worked.test(SideIntake.of(asking)) || otherSide(item, asking, reads).stream().anyMatch(worked);
+    }
+
+    /** The other intake; of a home the one that it came from, if any, and its links. */
+    private static List<SideIntake> otherSide(DuplicateCase item, InventoryIntake asking, CaseReads reads) {
         if (!item.onProperty()) {
-            return worked.test(item.getCandidateIntakeId());
+            return List.of(SideIntake.of(reads.row(item.getCandidateIntakeId())));
         }
         PropertyFacts home = reads.home(item.getCandidatePropertyId())
                 .orElseThrow(() -> new IllegalStateException("A case names a home that does not exist."));
-        return home.intakeIdOrNull() != null && worked.test(home.intakeIdOrNull());
+        return Stream.concat(Stream.ofNullable(home.intakeIdOrNull()).map(reads::row).map(SideIntake::of),
+                SurveyedPlacePolicy.links(asking, reads.linksOfHome(home.id())).stream()
+                        .map(link -> new SideIntake(link.leadId(), link.sourceChecklistId()))).toList();
     }
 
     /** @param answering the caller sent an answer about the two owners, so a refusal is an attempt on somebody's evidence */

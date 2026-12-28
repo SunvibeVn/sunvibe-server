@@ -273,7 +273,7 @@ A first start on an empty database skips C1: its index files meet no row. Otherw
 
 ### C2. The switch
 
-**Conditions** (property-create intake spec 9, T-1 to T-5):
+**Conditions** (property-create intake spec 9, T-1 to T-8):
 
 - B1 and B2 are on. Owners can sign up and confirm: section 8 done where it applies, A3 done, step 7 of A2 passed.
 - The rules for keeping and deleting owner proofs, requests, cases and logs are in force, and something deletes the
@@ -281,6 +281,11 @@ A first start on an empty database skips C1: its index files meet no row. Otherw
   have the call script.
 - `q property-intake-status.sql`: every line `STOP unless 0` says 0, and `properties_without_ward_code` is at most
   10,000. Above that an index comes first. Run this script again once a month while the switch is on.
+- T-6: the case page shows the places at which a home was surveyed.
+- T-7: the decision of the owner that the hub spec names is recorded; the hub session confirms it before the switch goes on.
+- T-8: at least one person with SALES_MANAGER or ADMIN works no lead and makes no survey. Once a month that person looks at
+  the list of open cases: a case older than a week waits for them. `cases_open` can be higher than the list, because it also
+  counts cases that ended and are stored as closed only by the next command.
 
 **Command.** Together: `PROPERTY_INTAKE_ENABLED=true` and `PROPERTY_DIRECT_CREATE_ENABLED=false`, restart. With both on
 the API does not start (`cannot both be on`).
@@ -289,7 +294,9 @@ the API does not start (`cannot both be on`).
 lead.
 
 **In the log.** `CASE_SIDE_MISSING` (WARN) comes with a list of duplicate cases: a case with an incomplete side is left out of
-the list, because the home it names has no row in `properties` any more. It cannot be opened, decided or answered. The line
+the list, because the home it names has no row in `properties` any more. Or a survey of a side has no answer about who made
+it: nobody can rule on that case until survey-service answers again; restore the survey row from the backup, not the home.
+The case cannot be opened, decided or answered. The line
 has the count for the status that was asked for and the ids of the first 20 cases. The application deletes no home, so find
 out who did it by hand. The intake of such a case can wait until the row is back: restore the home from a backup, leave the
 case.

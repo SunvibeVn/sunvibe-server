@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -12,6 +13,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -32,6 +34,8 @@ import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.property.core.application.service.intake.IntakeCompletionService;
+import vn.sunvibe.property.core.application.shared.lock.WardCreateLockPort;
+import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.IntakeUnitMappingDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
@@ -54,6 +58,12 @@ class IntakeWardLockPostgresTest extends LandlordApiTestBase {
 	private static final String BEFORE_THE_CASE = "insertIfAbsent";
 	/** A completion has passed its gate and stores the surveyed codes. */
 	private static final String BEFORE_THE_CODES = "saveAll";
+
+	/** A completion has made its checks and is about to take the lock of its ward. */
+	private static final String BEFORE_THE_WARD = "tryLock";
+
+	/** Every pair of leads is surveyed at a place of its own. */
+	private static final AtomicInteger PLACES = new AtomicInteger();
 
 	private static final AtomicReference<Stop> STOP = new AtomicReference<>();
 
@@ -103,7 +113,7 @@ class IntakeWardLockPostgresTest extends LandlordApiTestBase {
 	static class Config {
 
 		private static final List<Class<?>> STOPPABLE = List.of(InventoryIntakeDomainRepository.class,
-				DuplicateCaseDomainRepository.class, IntakeUnitMappingDomainRepository.class);
+				DuplicateCaseDomainRepository.class, IntakeUnitMappingDomainRepository.class, WardCreateLockPort.class);
 
 		@Bean
 		static BeanPostProcessor stoppableRepositories() {
@@ -146,7 +156,11 @@ class IntakeWardLockPostgresTest extends LandlordApiTestBase {
 	}
 
 	private Passed flat(String address, Landlord landlord) throws Exception {
-		Passed passed = fixture.whole(leader, sale, "APARTMENT", address);
+		return flat(address, landlord, null, null);
+	}
+
+	private Passed flat(String address, Landlord landlord, BigDecimal latitudeOrNull, BigDecimal longitudeOrNull) throws Exception {
+		Passed passed = fixture.whole(leader, sale, "APARTMENT", address, latitudeOrNull, longitudeOrNull);
 		if (landlord.account() == null) {
 			acceptedEvidence(passed, "Nguyễn Thị Khóa Phường", landlord.phone());
 		} else {
@@ -242,7 +256,8 @@ class IntakeWardLockPostgresTest extends LandlordApiTestBase {
 		assertEquals(Map.of("INTAKE", 1), openCases(pair.create()));
 		assertEquals(1, homesAt(pair));
 		assertCompleted(linking.call());
-		assertMeetsTheLinkedHome(pair);
+		assertEquals(1, openCases(pair.create()).get("ADDRESS"));
+		assertRefused(409, "INTAKE_STATE", creating.call());
 	}
 
 	@ParameterizedTest
@@ -258,6 +273,89 @@ class IntakeWardLockPostgresTest extends LandlordApiTestBase {
 		assertCompleted(linked);
 		assertEquals(Map.of(), openCases(pair.create()));
 		assertMeetsTheLinkedHome(pair);
+	}
+
+	// ==================== a link from another place (property-create intake spec 4.10, SP-1, SP-5, SP-10) ====================
+
+	/**
+	 * A home of this landlord at another address, a lead 44 m from it that may complete a link onto it, and another landlord's
+	 * lead at the address of that link, confirmed and without a target.
+	 */
+	private Pair pairFromElsewhere(Path path) throws Exception {
+		// A kilometre from the homes that the tests before this one left there
+		BigDecimal longitude = new BigDecimal("108.1400000").add(BigDecimal.valueOf(PLACES.getAndIncrement(), 2));
+		Landlord landlord = landlord(path);
+		Passed earlier = flat(unique("Ward Lock Stored"), landlord, new BigDecimal("16.2400000"), longitude);
+		readyToComplete(earlier);
+		String home = completed(earlier.leadId()).path("propertyId").asString();
+		String address = unique("Ward Lock Elsewhere");
+		Passed create = flat(address, landlord(path));
+		Passed link = flat(address, landlord, new BigDecimal("16.2404000"), longitude);
+		readyToLink(link, home);
+		assertEquals("OWNER_CONFIRMED", intakeRow(link.leadId()).get("status"));
+		return new Pair(address, create, link);
+	}
+
+	private void assertMeetsTheHomeElsewhere(Pair pair) throws Exception {
+		assertRefused(409, "INTAKE_DUPLICATE_CHECK", completion(pair.create()).call());
+		assertEquals(1, openCases(pair.create()).get("ADDRESS"));
+		assertEquals(0, homesAt(pair));
+	}
+
+	@ParameterizedTest
+	@EnumSource(Path.class)
+	void create_whileALinkFromElsewhereIsStored_409_thenACase(Path path) throws Exception {
+		Pair pair = pairFromElsewhere(path);
+		Callable<Result> linking = completion(pair.link());
+		// Its target is chosen before the other lead's evidence counts, so nothing holds it yet
+		jdbc.update("update inventory_intakes set address_norm = 'elsewhere' where lead_id = ?", pair.link().leadId());
+		readyToComplete(pair.create());
+		jdbc.update("update inventory_intakes set address_norm = ? where lead_id = ?", AddressNormalizer.normalize(pair.address()),
+				pair.link().leadId());
+		Callable<Result> creating = completion(pair.create());
+
+		Result linked = stoppedAt(BEFORE_THE_CODES, linking,
+				() -> assertRefused(409, "CONCURRENT_MODIFICATION", creating.call()));
+
+		assertCompleted(linked);
+		assertEquals(Map.of(), openCases(pair.create()));
+		assertMeetsTheHomeElsewhere(pair);
+	}
+
+	/** The create meets the open intake of a link that is about to commit: that case is over with the link, and the home is asked. */
+	@Test
+	void target_whileALinkFromElsewhereIsStored_completionAsks() throws Exception {
+		Pair pair = pairFromElsewhere(Path.ACCOUNT);
+		String lead = pair.create().leadId();
+
+		Result linked = stoppedAt(BEFORE_THE_CODES, completion(pair.link()),
+				() -> assertEquals("CASE_OPEN", createTarget(lead, null).body().path("status").asString()));
+
+		assertCompleted(linked);
+		assertEquals(Map.of("INTAKE", 1), openCases(pair.create()));
+		assertEquals("OWNER_CONFIRMED", blockOk(sale, lead).path("status").asString());
+		available(lead, pair.create().spaceIds(), "VACANT");
+		assertMeetsTheHomeElsewhere(pair);
+	}
+
+	/** The create chose its target while the link ran, and met both the home at its own address and the link. */
+	@Test
+	void link_completesWhileTheHomeIsAskedAlready_oneCase() throws Exception {
+		String address = unique("Ward Lock Asked");
+		Landlord landlord = landlord(Path.ACCOUNT);
+		Passed earlier = flat(address, landlord);
+		readyToComplete(earlier);
+		String home = completed(earlier.leadId()).path("propertyId").asString();
+		Passed create = flat(address, landlord(Path.ACCOUNT));
+		Passed link = flat(address, landlord);
+		readyToLink(link, home);
+
+		Result linked = stoppedAt(BEFORE_THE_WARD, completion(link),
+				() -> assertEquals("CASE_OPEN", createTarget(create.leadId(), null).body().path("status").asString()));
+
+		assertCompleted(linked);
+		assertEquals(Map.of("ADDRESS", 1, "INTAKE", 1), openCases(create));
+		assertEquals("CASE_OPEN", blockOk(sale, create.leadId()).path("status").asString());
 	}
 
 	/** Misses are counted from the log (intake spec R-2): one line each, which names the ward and nothing of the lead. */

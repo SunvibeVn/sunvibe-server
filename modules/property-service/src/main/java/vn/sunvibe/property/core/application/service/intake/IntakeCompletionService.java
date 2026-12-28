@@ -146,11 +146,13 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         }
 
         InventoryIntake row = support.settle(state, now);
-        if (signalHolds(row, target, source, now)) {
+        if (signalHolds(state, row, target, source, now)) {
             row.openCase(now);
             intakes.update(row);
             return new Outcome(row.getId(), true, null);
         }
+        List<InventoryIntake> waiting = target.mode() == TargetMode.LINK ? gate.waitingFor(row, target.propertyIdOrNull())
+                : List.of();
         OwnerRef owner = state.proofOrNull().owner();
         LocalDate today = IntakeCommandSupport.today(now);
         Written written = target.mode() == TargetMode.CREATE ? create(row, source, owner, actor, today)
@@ -158,6 +160,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         mappings.saveAll(written.mappings());
         row.complete(written.propertyId(), state.proofOrNull().getId(), versions, hash, actor.userId(), now);
         intakes.update(row);
+        gate.askLinkedHome(written.propertyId(), waiting, now);
         support.event(row.getId(), actor, IntakeEventAction.COMPLETION, now);
         leads.recordActivity(leadId, new IntakeHistoryEntry(IntakeHistoryEntry.Type.INVENTORY_INTAKE_COMPLETED, actor.userId(),
                 row.getId(), row.getIntakeNo(), now));
@@ -226,13 +229,13 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
      * signal reads. A miss is a conflict, logged with the ward alone so that misses can be counted (R-2); a hit is a normal
      * branch before any inventory write.
      */
-    private boolean signalHolds(InventoryIntake row, IntakeTarget target, IntakeSource source, Instant now) {
+    private boolean signalHolds(IntakeState state, InventoryIntake row, IntakeTarget target, IntakeSource source, Instant now) {
         String wardCode = row.getSource().wardCode();
         if (!wardLock.tryLock(wardCode)) {
             log.info("WARD_LOCK_MISS ward={}", wardCode);
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
         }
-        return target.mode() == TargetMode.LINK ? gate.holdsLink(row, target.propertyIdOrNull(), now)
+        return target.mode() == TargetMode.LINK ? gate.holdsLink(row, state.cases(), target.propertyIdOrNull(), now)
                 : gate.holdsCreate(row, source.wardName(), now);
     }
 

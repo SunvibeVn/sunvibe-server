@@ -17,6 +17,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CaseOwnerAnswerPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
+import vn.sunvibe.property.core.domain.policy.intake.SurveyedPlacePolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.EvidenceFacts;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.RecordFacts;
@@ -24,6 +25,7 @@ import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
+import vn.sunvibe.property.core.domain.repository.LinkedPlaceRow;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
@@ -140,13 +142,21 @@ class LandlordCheckerChecks {
         return sides(item).map(sides -> sides.stream().allMatch(row -> independentOfSide(actor, row))).orElse(false);
     }
 
-    /** A home stands for the intake it came from. One that came from none was worked by nobody; one that is gone is not known. */
+    /**
+     * A home stands for the intake it came from and for its links (property-create intake spec 4.10, SP-8). One that has none of them
+     * was worked by nobody; one that is gone is not known.
+     */
     private Optional<List<InventoryIntake>> sides(DuplicateCase item) {
         if (!item.onProperty()) {
             return Optional.of(List.of(rowOf(item.getIntakeId()), rowOf(item.getCandidateIntakeId())));
         }
-        return inventory.property(item.getCandidatePropertyId()).map(home -> Stream.of(item.getIntakeId(), home.intakeIdOrNull())
-                .filter(Objects::nonNull).map(this::rowOf).toList());
+        InventoryIntake asking = rowOf(item.getIntakeId());
+        return inventory.property(item.getCandidatePropertyId()).map(home -> {
+            Stream<String> links = SurveyedPlacePolicy.links(asking, intakes.findLinkedPlacesOfHomes(List.of(home.id()))).stream()
+                    .map(LinkedPlaceRow::intakeId);
+            return Stream.concat(Stream.of(asking),
+                    Stream.concat(Stream.ofNullable(home.intakeIdOrNull()), links).map(this::rowOf)).toList();
+        });
     }
 
     private boolean independentOfSide(IntakeActor actor, InventoryIntake row) {

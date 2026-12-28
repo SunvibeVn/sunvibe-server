@@ -11,12 +11,15 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerPath;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
@@ -294,6 +297,36 @@ class IntakeContractTest {
 	}
 
 	private static final String CASE = "/api/v1/staff/inventory-cases/{caseId}";
+
+	private static List<String> required(String name) throws IOException {
+		List<String> required = new ArrayList<>();
+		contract().path("components").path("schemas").path(name).path("required").forEach(field -> required.add(field.asString()));
+		return required;
+	}
+
+	/** Both lists are always there, empty when there is nothing to show, and every entry has all of its fields (SP-7). */
+	@Test
+	void case_surveyedPlacesAndEarlierRulings_requiredLists() throws IOException {
+		JsonNode candidate = schema("InventoryCaseCandidate");
+		assertTrue(required("InventoryCaseCandidate").containsAll(List.of("surveyedPlaces", "earlierRulings")));
+		assertEquals("#/components/schemas/InventoryCaseSurveyedPlace",
+				candidate.path("surveyedPlaces").path("items").path("$ref").asString());
+		assertEquals("#/components/schemas/InventoryCaseEarlierRuling",
+				candidate.path("earlierRulings").path("items").path("$ref").asString());
+		assertEquals("The places at which completed links to this home were surveyed, by intake id; empty when there is none or the"
+				+ " candidate is an intake.", candidate.path("surveyedPlaces").path("description").asString());
+		assertEquals("The other decisions made before this one on this intake and this home, or on this intake and one that"
+				+ " completed on this home, the oldest first.", candidate.path("earlierRulings").path("description").asString());
+
+		assertEquals(Set.of("leadCode", "addressText", "codes", "atIntakePlace", "markedWrongAsset", "surveyCurrent", "ruledOut"),
+				Set.copyOf(required("InventoryCaseSurveyedPlace")));
+		assertEquals(Set.of("caseId", "signal", "outcome", "decidedAt"), Set.copyOf(required("InventoryCaseEarlierRuling")));
+		assertEquals(names(CaseSignal.values()), values(schema("InventoryCaseEarlierRuling").path("signal")));
+		assertEquals(names(CaseOutcome.values()), values(schema("InventoryCaseEarlierRuling").path("outcome")));
+		assertEquals("Whether the lead still stands on this survey. When false, the survey cannot be marked any more. True does not say"
+				+ " that it can be: a closed lead takes no mark.",
+				schema("InventoryCaseSurveyedPlace").path("surveyCurrent").path("description").asString());
+	}
 
 	/** What the pages of a case label, in the order of the enums; who the owners are can always be missing. */
 	@Test

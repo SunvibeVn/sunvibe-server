@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -59,6 +60,7 @@ import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.Proper
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
+import vn.sunvibe.property.core.domain.repository.LinkedPlaceRow;
 
 /**
  * The intake rows through their repositories on a real PostgreSQL (property-create intake spec 5.2, 5.3): every field reads
@@ -391,6 +393,77 @@ class InventoryIntakeRepositoryPostgresTest {
 		assertEquals(List.of(ofUser), page(user, null, null, 0, 20));
 		assertEquals(Optional.empty(), inventory.ownedByCode(user, codeOf(ofParty)));
 		assertEquals(Optional.empty(), inventory.ownedByCode(party, codeOf(ofUser)));
+	}
+
+	// ==================== the links of a home (property-create intake spec 4.10, SP-2) ====================
+
+	/** An intake of this ward with its owner confirmed, one stored step before its target. */
+	private InventoryIntake confirmed(String wardCode, String addressNorm, Double latitude, Double longitude) {
+		InventoryIntake intake = InventoryIntake.create(id(), 1, id(), 1, new IntakeSourceRef(id(), "a".repeat(64),
+				RentalLayout.WHOLE, AssetType.HOUSE, wardCode, addressNorm, latitude, longitude),
+				List.of(new SelectedSpace(SPACE, "A1", "Floor 1")), NOW);
+		run(() -> intakes.insert(intake));
+		intake.awaitOwner(NOW);
+		intake.confirmOwner(NOW);
+		return intake;
+	}
+
+	private InventoryIntake linking(String wardCode, String addressNorm, String propertyId) {
+		InventoryIntake intake = confirmed(wardCode, addressNorm, 16.07, 108.22);
+		intake.target(new IntakeTarget(TargetMode.LINK, propertyId, null, List.of(new SpaceUnitMapping(SPACE, id()))), NOW);
+		run(() -> intakes.update(intake));
+		return intake;
+	}
+
+	private InventoryIntake completed(InventoryIntake intake, String propertyId) {
+		OwnerRequest request = OwnerRequest.create(id(), intake.getId(), id(), "h".repeat(64), "{}", NOW.plusSeconds(600), id(), NOW);
+		run(() -> requests.save(request));
+		OwnerProof proof = OwnerProof.create(id(), intake.getId(), request.getId(), new ProofBinding(intake.getLeadId(), 1,
+				intake.getSourceChecklistId(), intake.scopeHash()), id(), "owner-link-2026-11", 0, NOW);
+		run(() -> proofs.save(proof));
+		intake.complete(propertyId, proof.getId(), Map.of(), "h".repeat(64), id(), NOW);
+		run(() -> intakes.update(intake));
+		return intake;
+	}
+
+	private static LinkedPlaceRow placeOf(InventoryIntake link) {
+		return new LinkedPlaceRow(link.getId(), link.getLeadId(), link.getSourceChecklistId(), link.getResultPropertyId(),
+				link.getSource().wardCode(), link.getAssetType(), link.getSource().addressNorm(), link.getSource().latitude(),
+				link.getSource().longitude());
+	}
+
+	@Test
+	void linkedPlacesOfWard_completedLinksOnly() {
+		String ward = "20951";
+		String home = id();
+		InventoryIntake first = linking(ward, "5 tran phu", home);
+		InventoryIntake created = confirmed(ward, "5 tran phu", null, null);
+		created.target(new IntakeTarget(TargetMode.CREATE, null, null, List.of()), NOW);
+		completed(created, id());
+		linking(ward, "5 tran phu", home);
+		completed(linking("20952", "5 tran phu", home), home);
+		InventoryIntake withoutPin = confirmed(ward, "7 tran phu", null, null);
+		withoutPin.target(new IntakeTarget(TargetMode.LINK, home, null, List.of(new SpaceUnitMapping(SPACE, id()))), NOW);
+		completed(withoutPin, home);
+		completed(first, home);
+
+		assertEquals(List.of(placeOf(first), placeOf(withoutPin)), tx(() -> intakes.findLinkedPlacesOfWard(ward)));
+	}
+
+	@Test
+	void linkedPlacesOfHomes_eachHome() {
+		String home = id();
+		String other = id();
+		InventoryIntake first = linking("20953", "9 tran phu", home);
+		InventoryIntake second = completed(linking("20953", "11 tran phu", other), other);
+		InventoryIntake third = completed(linking("20954", "13 tran phu", home), home);
+		completed(first, home);
+		String notNamed = id();
+		completed(linking("20953", "15 tran phu", notNamed), notNamed);
+
+		assertEquals(List.of(placeOf(first), placeOf(second), placeOf(third)),
+				tx(() -> intakes.findLinkedPlacesOfHomes(List.of(other, home))));
+		assertEquals(List.of(), tx(() -> intakes.findLinkedPlacesOfHomes(List.of())));
 	}
 
 	private InventoryIntake inserted(String lead, int no) {

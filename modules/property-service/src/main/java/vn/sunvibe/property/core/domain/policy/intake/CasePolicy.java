@@ -201,6 +201,17 @@ public final class CasePolicy {
                 .map(CasePolicy::namedProperty);
     }
 
+    /**
+     * Whether a ruling on this home itself forces the intake to it now (property-create intake spec 4.10, SP-6). Such a ruling answers
+     * every other question about the two. A pair of intakes whose winner completed there does not: that manager compared two leads.
+     *
+     * @param cases the cases of the intake on its selection
+     */
+    public static boolean forcedByRulingOnHome(List<CaseFacts> cases, String propertyId) {
+        return cases.stream().anyMatch(facts -> facts.row().onProperty() && propertyId.equals(facts.row().getCandidatePropertyId())
+                && read(facts) == Reading.FORCED);
+    }
+
     /** What the block shows; CLOSED readings count as no case. */
     public static CaseState caseState(List<Reading> readings) {
         if (readings.contains(Reading.OPEN)) {

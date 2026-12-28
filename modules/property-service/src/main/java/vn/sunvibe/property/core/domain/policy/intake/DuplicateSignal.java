@@ -31,6 +31,10 @@ public final class DuplicateSignal {
     public record Place(AssetType assetTypeOrNull, String addressNorm, Double latitude, Double longitude,
                         Set<String> codes) {
 
+        public Place withCodes(Set<String> known) {
+            return new Place(assetTypeOrNull, addressNorm, latitude, longitude, known);
+        }
+
         @Override
         public String toString() {
             return "Place[hidden]";

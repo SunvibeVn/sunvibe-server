@@ -150,5 +150,6 @@ class LandlordPrintTest {
                 InventoryCaseView.OwnerAnswer.class, InventoryCaseView.Owner.class)) {
             assertPrintsNothingPrivate(type, "caseId", "kind");
         }
+        assertPrintsNothingPrivate(InventoryCaseView.SurveyedPlace.class, "leadCode");
     }
 }
