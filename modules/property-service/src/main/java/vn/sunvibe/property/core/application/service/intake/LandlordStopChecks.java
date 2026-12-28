@@ -63,6 +63,12 @@ class LandlordStopChecks {
                 parties.lastStopAt(LandlordPartyId.of(partyId)));
     }
 
+    /** The same for this evidence: what a manager typed over accepted evidence is checked by a call that came after that. */
+    Optional<Instant> earliestAfter(IntakeState state, OwnerProof evidence) {
+        LandlordPartyId party = LandlordPartyId.of(evidence.owner().id());
+        return latest(earliestAfter(state, party.getValue()), parties.correctionOf(party, evidence.getId()));
+    }
+
     /**
      * Accepted, live, and by a call that came after the last stop of the lead's home and of the lead: a completion and a
      * restoration may use it.

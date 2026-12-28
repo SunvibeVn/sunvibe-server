@@ -151,6 +151,11 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
+    public Optional<Instant> correctionOf(LandlordPartyId id, String proofId) {
+        return historyJpaRepository.findLatestAbout(id.getValue(), LandlordPartyHistoryType.EVIDENCE_CORRECTED, proofId);
+    }
+
+    @Override
     public LeadPhoneMarks leadPhoneMarks(String leadId) {
         return jdbc.queryForObject(LEAD_PHONE_MARKS, (row, number) -> new LeadPhoneMarks(row.getBoolean("staff_sent_lead"),
                 row.getBoolean("dropped")), leadId, leadId, leadId);

@@ -5,7 +5,9 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.shared.external.lead.LeadPhoneFacts;
 import vn.sunvibe.property.core.application.shared.external.lead.LeadPhonePort;
 import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
@@ -42,6 +44,11 @@ class LandlordRecordChecks {
     boolean phoneNotAccepted(LandlordParty party) {
         String phone = party.getPhone();
         return phone != null && !Boolean.FALSE.equals(staffContacts.standings(Set.of(phone)).get(phone));
+    }
+
+    /** A manager typed this evidence over an accepted one: its recorder is no assignee, and nobody typed a phone (BR-29). */
+    boolean correction(OwnerProof evidence) {
+        return parties.correctionOf(LandlordPartyId.of(evidence.owner().id()), evidence.getId()).isPresent();
     }
 
     /** What is known about the lead's phone as an independent number, beside the phone the record has now. */

@@ -119,6 +119,45 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** Only SALES_MANAGER and ADMIN correct, SUPER_ADMIN by the hierarchy; who works the lead records again instead. */
+	@Test
+	void corrections_byRole() throws Exception {
+		String lead = selectedHouse("Role Correct").leadId();
+		String party = paperOwners().record(recordPhone());
+		paperOwners().accepted(intakeId(lead), party, Instant.now().minusSeconds(3600));
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, correct(survey.user("Correct " + role, role), lead, correction(lead)).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, correct(caller, lead, correction(lead)).status(), caller.userId());
+		}
+		assertEquals(401, correct(null, lead, correction(lead)).status());
+		assertEquals(1, evidences(lead));
+
+		for (TestUser caller : List.of(manager, admin, staff("Correct Super", "SUPER_ADMIN"))) {
+			assertEquals(caller.userId(), proofRow(corrected(caller, lead)).get("recorded_by_user_id"));
+			paperOwners().accepted(intakeId(lead), party, Instant.now());
+		}
+	}
+
+	@Test
+	void contactPaths_roleBeforeBody() throws Exception {
+		String lead = selectedHouse("Role Contact Body").leadId();
+		TestUser outside = survey.user("Contact Body Outside", "TENANT");
+
+		for (Map.Entry<String, String> path : MANAGER_PATHS.entrySet()) {
+			for (TestUser caller : List.of(sale, leader, outside)) {
+				Result answer = notJson(caller, base(lead) + "/" + path.getKey(), path.getValue());
+				assertEquals(403, answer.status(), path.getKey() + " " + answer.rawBody());
+				assertFalse(answer.rawBody().contains("MALFORMED_REQUEST"), answer.rawBody());
+			}
+			for (TestUser caller : List.of(manager, admin)) {
+				assertRefused(400, "MALFORMED_REQUEST", notJson(caller, base(lead) + "/" + path.getKey(), path.getValue()));
+			}
+		}
+	}
+
 	@Test
 	void evidence_afterReassignment_404() throws Exception {
 		Passed passed = selectedHouse("Role Evidence Reassigned");

@@ -294,6 +294,45 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return paths;
 	}
 
+	// ==================== a correction and the contact ====================
+
+	/** The commands of a manager about a landlord, by path, each with its method: who is refused by role never gets to the body. */
+	static final Map<String, String> MANAGER_PATHS = managerPaths();
+
+	private static Map<String, String> managerPaths() {
+		Map<String, String> paths = new LinkedHashMap<>();
+		paths.put("landlord-evidence/corrections", "POST");
+		return paths;
+	}
+
+	/** What the paper of the same landlord says after all, as a whole body. */
+	static Map<String, Object> correction(String proofId, long landlordVersion, Long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("fullName", "Nguyễn Thị Sửa");
+		body.put("documentType", "SALE_CONTRACT");
+		body.put("documentDate", "2021-03-09");
+		body.put("fileReference", "HS-2026-00034");
+		body.put("landlordVersion", landlordVersion);
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	/** The same about the evidence in force on the lead's current intake, with the versions as they are now. */
+	Map<String, Object> correction(String leadId) throws Exception {
+		return correction(proofInForce(leadId), (Long) party(partyOf(leadId)).get("version"), versionOf(leader, leadId));
+	}
+
+	Result correct(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord-evidence/corrections", body);
+	}
+
+	/** This manager corrects the evidence in force; the answer must be 200. Answers the id of the new evidence. */
+	String corrected(TestUser caller, String leadId) throws Exception {
+		SurveyApiTestSupport.ok(correct(caller, leadId, correction(leadId)));
+		return proofInForce(leadId);
+	}
+
 	// ==================== a withdrawal ====================
 
 	/** The landlord withdraws the home of a lead, as a whole body: they said so on the phone yesterday. */

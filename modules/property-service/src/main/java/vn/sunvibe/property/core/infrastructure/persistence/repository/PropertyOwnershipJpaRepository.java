@@ -25,6 +25,14 @@ public interface PropertyOwnershipJpaRepository extends JpaRepository<PropertyOw
             + " and o.validFrom <= :today and (o.validTo is null or o.validTo >= :today)")
     int verifyOwner(@Param("propertyId") String propertyId, @Param("partyId") String partyId, @Param("today") LocalDate today);
 
+    @Modifying(flushAutomatically = true)
+    @Query("update PropertyOwnershipEntity o set o.verificationState ="
+            + " vn.sunvibe.property.core.domain.model.ownership.OwnershipVerificationState.UNVERIFIED"
+            + " where o.propertyId = :propertyId and o.partyId = :partyId"
+            + " and o.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"
+            + " and o.validFrom <= :today and (o.validTo is null or o.validTo >= :today)")
+    void unverifyOwner(@Param("propertyId") String propertyId, @Param("partyId") String partyId, @Param("today") LocalDate today);
+
     /** A home with a second OWNER row of that day has no known owner, so it is none of theirs. */
     @Query("select count(o) from PropertyOwnershipEntity o where o.partyId = :partyId"
             + " and o.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"

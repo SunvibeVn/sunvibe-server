@@ -130,7 +130,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         return new PaperCheckContext(proof.getId(), row.getVersion(), party.getVersion(), PaperCheckPolicy.QUESTION_VERSION,
                 proof.accepted(), onCurrentRow(state, proof),
                 state.gateReasons().isEmpty(), party.getRecheckSince() != null, !proof.sameCounter(party.getStops()),
-                stopTimes.earliestAfter(state, party.getId().getValue()).orElse(null),
+                stopTimes.earliestAfter(state, proof).orElse(null),
                 state.latestCompletedOrNull() != null ? null : inventory.latestStopOnHomes(party.getId().getValue()).orElse(null),
                 trail.latestOnLead(leadId, OwnerConfirmationService.OWNER_WITHDRAWN_EVENT).orElse(null),
                 stopEntries.withdrawals(leadId), party.getStops() > 0,

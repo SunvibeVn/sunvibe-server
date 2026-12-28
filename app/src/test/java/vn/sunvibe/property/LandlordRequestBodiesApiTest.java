@@ -268,6 +268,52 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		assertAccepted("documentDate", "1900-01-01");
 	}
 
+	// ==================== the body of a correction ====================
+
+	/** A good body: its versions are never the current ones, and the evidence it names was not accepted. */
+	private Map<String, Object> correctionBody() throws Exception {
+		checkBodies();
+		return correction(evidenceOfCheck, 99, 99L);
+	}
+
+	private Result correctionSent(Map<String, Object> body) throws Exception {
+		return correct(manager, passed.leadId(), body);
+	}
+
+	/** The landlord stays who they are, so a phone is no field of it. */
+	@Test
+	void correction_unknownField_400() throws Exception {
+		for (String field : List.of("phone", "identityNumber", "basis", "FullName", "landlordId")) {
+			Result answer = correctionSent(with(correctionBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		assertRefused(409, "INTAKE_STATE", correctionSent(correctionBody()));
+	}
+
+	/** The words of the paper keep the rules that they have where a Sale records them. */
+	@Test
+	void correction_digitInName_400() throws Exception {
+		for (String name : List.of("Nguyễn Thị 079000000000", "Nguyễn ² Mẫu", "A", " ", "N".repeat(101))) {
+			SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), "fullName", name)), 400, "VALIDATION_FAILED",
+					"fullName");
+		}
+		SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), "documentDate", today().plusDays(1).toString())), 400,
+				"VALIDATION_FAILED", "documentDate");
+		SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), "fileReference", "HS-2026-0001")), 400,
+				"VALIDATION_FAILED", "fileReference");
+	}
+
+	@Test
+	void correction_missingEachField_400() throws Exception {
+		for (String field : correctionBody().keySet()) {
+			Map<String, Object> absent = new LinkedHashMap<>(correctionBody());
+			absent.remove(field);
+			SurveyApiTestSupport.assertError(correctionSent(absent), 400, "VALIDATION_FAILED", field);
+			SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+	}
+
 	// ==================== the body of a withdrawal ====================
 
 	/** A good body of each scope: its versions are never the current ones, and its evidence was not accepted. */

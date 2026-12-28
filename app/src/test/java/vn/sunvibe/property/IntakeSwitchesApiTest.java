@@ -255,6 +255,19 @@ class IntakeSwitchesApiTest {
 		});
 	}
 
+	/** What a manager does about a landlord waits until the intake is on again; a withdrawal does not. */
+	@Test
+	void intakeOff_contactAndCorrection_404() throws Exception {
+		inEvidence(lead -> {
+			for (Map.Entry<String, String> path : LandlordApiTestBase.MANAGER_PATHS.entrySet()) {
+				String url = "/api/v1/staff/owner-leads/" + lead + "/inventory-intake/" + path.getKey();
+				Result answer = "PUT".equals(path.getValue()) ? api.put(manager, url, Map.of()) : api.post(manager, url, Map.of());
+				assertEquals(404, answer.status(), path.getKey());
+				assertEquals("NOT_FOUND", answer.body().path("code").asString(), path.getKey());
+			}
+		});
+	}
+
 	@Test
 	void intakeOff_withdrawalByRole() throws Exception {
 		TestUser otherSale = api.logIn(api.createUser("Switch Other Sale", UserStatus.ACTIVE, "SALE"));

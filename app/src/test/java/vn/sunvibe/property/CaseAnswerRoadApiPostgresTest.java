@@ -124,4 +124,18 @@ class CaseAnswerRoadApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals("CHECK_REQUIRED", paperState(pair.winner().leadId()));
 		assertWaits(pair.waiting().leadId());
 	}
+
+	/** The same through the command, and the winner goes on once somebody else has checked what the manager typed. */
+	@Test
+	void winnerCorrects_byCommand_holdsLoser() throws Exception {
+		Pair pair = decidedPair("Road Winner Corrects Command", OTHER);
+
+		corrected(manager, pair.winner().leadId());
+
+		assertEquals("CHECK_REQUIRED", paperState(pair.winner().leadId()));
+		assertWaits(pair.waiting().leadId());
+		acceptedRightNow(admin, pair.winner().leadId());
+		assertEquals("CHECKED", paperState(pair.winner().leadId()));
+		assertWaits(pair.waiting().leadId());
+	}
 }

@@ -73,6 +73,9 @@ public interface LandlordPartyDomainRepository {
     /** When this landlord stopped everything last. */
     Optional<Instant> lastStopAt(LandlordPartyId id);
 
+    /** When a manager typed this evidence over an accepted one; empty for evidence that an assignee recorded. */
+    Optional<Instant> correctionOf(LandlordPartyId id, String proofId);
+
     /** What was said about this lead's phone, whatever record it was said about (property-create paper-owner spec 4.4). */
     LeadPhoneMarks leadPhoneMarks(String leadId);
 }

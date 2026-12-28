@@ -42,6 +42,11 @@ public class PropertyOwnershipRepositoryAdapter implements PropertyOwnershipDoma
     }
 
     @Override
+    public void unverifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today) {
+        jpaRepository.unverifyOwner(propertyId.getValue(), party.getValue(), today);
+    }
+
+    @Override
     public long countHomesOf(LandlordPartyId party, LocalDate today) {
         return jpaRepository.countHomesOf(party.getValue(), today);
     }

@@ -136,6 +136,11 @@ public class LandlordRecordSteps {
         recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTED, waiting, basis, check, userId, now);
     }
 
+    /** This evidence of the locked record takes the place of an accepted one that was typed wrong; the record stays as it is. */
+    void evidenceCorrected(LandlordParty party, OwnerProof evidence, String userId, Instant now) {
+        recordCheck(party.getId(), LandlordPartyHistoryType.EVIDENCE_CORRECTED, evidence, null, null, userId, now);
+    }
+
     /** The landlord of this locked record stops every home. Each entry counts one step of the counter. */
     void stop(LandlordParty party, WithdrawalReport report, String leadId, String userId, Instant now) {
         parties.update(party.stopped(now));
@@ -169,10 +174,10 @@ public class LandlordRecordSteps {
         }
     }
 
-    private void recordCheck(LandlordPartyId id, LandlordPartyHistoryType type, OwnerProof evidence, String basis,
+    private void recordCheck(LandlordPartyId id, LandlordPartyHistoryType type, OwnerProof evidence, String basisOrNull,
                              ContactCheck checkOrNull, String userId, Instant now) {
         parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, userId,
-                evidence.getBinding().leadId(), evidence.getId(), basis, checkOrNull, null, now));
+                evidence.getBinding().leadId(), evidence.getId(), basisOrNull, checkOrNull, null, now));
     }
 
     private LandlordParty correct(LandlordParty mine, String fullName, String phone, String userId, String leadId, Instant now) {

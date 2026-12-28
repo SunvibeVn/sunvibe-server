@@ -144,9 +144,9 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (recordChecks.phoneNotAccepted(party)) {
             return new Outcome(null, refused(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, PHONE_FIELD), proof);
         }
-        // Null after a release: nobody could have called the landlord on it
+        // Null after a release: nobody could have called the landlord on it. The phone of a correction was typed by nobody
         if (party.getPhone() == null || !party.getPhone().equals(proof.evidenceOrNull().typedPhoneOrNull())
-                && !caseAnswers.binds(state, proof)) {
+                && !recordChecks.correction(proof) && !caseAnswers.binds(state, proof)) {
             throw refused(IntakeError.LANDLORD_PHONE_DIFFERS);
         }
         StoppedHomes stopped = returns.of(state, party);
@@ -154,7 +154,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         List<String> aboutHome = LandlordReturnPolicy.violations(new Statement(stopped.ownHome(),
                 command.stoppedPropertyCodeOrNull() != null, homeOrNull != null, command.stillWantsAdvertisingOrNull()));
         requireEnough(input, recordChecks.leadPhone(leadId, party), now,
-                stops.earliestAfter(state, party.getId().getValue()).orElse(null), aboutHome);
+                stops.earliestAfter(state, proof).orElse(null), aboutHome);
         // Last, because it asks another module: what other leads built on the home would go on against the landlord's word
         if (Boolean.FALSE.equals(command.stillWantsAdvertisingOrNull()) && returns.agreementOpen(homeOrNull)) {
             throw refused(IntakeError.LANDLORD_AGREEMENT_OPEN);

@@ -29,6 +29,11 @@ public class InMemoryPropertyOwnershipDomainRepository implements PropertyOwners
     }
 
     @Override
+    public void unverifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today) {
+        throw new UnsupportedOperationException("Not used by a unit test yet.");
+    }
+
+    @Override
     public long countHomesOf(LandlordPartyId party, LocalDate today) {
         throw new UnsupportedOperationException("Not used by a unit test yet.");
     }

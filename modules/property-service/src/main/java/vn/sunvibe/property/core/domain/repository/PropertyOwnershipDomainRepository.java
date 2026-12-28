@@ -26,6 +26,12 @@ public interface PropertyOwnershipDomainRepository {
      */
     void verifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today);
 
+    /**
+     * Marks the OWNER row of this landlord record on the home that is valid on that day as UNVERIFIED: nothing in force says any
+     * more that the home is theirs. A row that names somebody else is never touched. Runs in the caller's transaction.
+     */
+    void unverifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today);
+
     /** How many homes have one OWNER row that is valid on that day, and it names this landlord record. */
     long countHomesOf(LandlordPartyId party, LocalDate today);
 }

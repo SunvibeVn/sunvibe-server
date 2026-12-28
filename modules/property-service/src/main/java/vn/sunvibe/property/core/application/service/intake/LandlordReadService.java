@@ -20,6 +20,7 @@ import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
+import java.util.Comparator;
 
 /**
  * Use Case Implementation - what the assignee and a manager read about the landlord (property-create paper-owner spec 5.3).
@@ -37,6 +38,7 @@ public class LandlordReadService implements LandlordReadUseCase {
     private final IntakeEvaluator evaluator;
     private final PaperOwnerAssembler paperOwners;
     private final LandlordStopAssembler stops;
+    private final LandlordRecordChecks records;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final IntakeTrailDomainRepository trail;
@@ -78,9 +80,18 @@ public class LandlordReadService implements LandlordReadUseCase {
     }
 
     /** The assignee now, and whoever recorded the latest evidence, also with a manager role: what they may learn is spec 5.3. */
-    private static boolean readsAsAssignee(IntakeLead lead, OwnerProof latestOrNull, IntakeActor actor) {
+    private boolean readsAsAssignee(IntakeLead lead, OwnerProof latestOrNull, IntakeActor actor) {
         return !actor.manager() || actor.userId().equals(lead.assigneeOrNull())
-                || latestOrNull != null && actor.userId().equals(latestOrNull.evidenceOrNull().recordedByUserId());
+                || latestOrNull != null && actor.userId().equals(lastRecorderOrNull(lead.leadId(), latestOrNull));
+    }
+
+    /** What a manager typed over accepted evidence was not recorded for the lead, so it is passed over (PL-18). */
+    private String lastRecorderOrNull(String leadId, OwnerProof latest) {
+        OwnerProof recorded = !records.correction(latest) ? latest
+                : proofs.findByLeadId(leadId).stream().filter(proof -> proof.isPaper() && !records.correction(proof))
+                        .max(Comparator.comparing((OwnerProof proof) -> proof.evidenceOrNull().recordedAt())
+                                .thenComparing(OwnerProof::getId)).orElse(null);
+        return recorded == null ? null : recorded.evidenceOrNull().recordedByUserId();
     }
 
     /** The state stays that of the lead's block, whichever acceptance is shown. */
