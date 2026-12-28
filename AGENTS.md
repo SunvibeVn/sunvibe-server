@@ -30,8 +30,8 @@ Gradle 9.7.1 wrapper, Kotlin DSL, multi-module modular monolith.
   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -v target=local -v customer_password="$E2E_CUSTOMER_PASSWORD"
   -v sale_password="$E2E_SALE_PASSWORD" -v leader_password="$E2E_LEADER_PASSWORD"
   -v admin_password="$E2E_ADMIN_PASSWORD" -f scripts/dev/seed-e2e-accounts.sql (re-run resets passwords and roles;
-  creates the CUSTOMER, SALE, SALE_LEADER 0900000103 and ADMIN 0900000104 accounts with verified e2e.*@sunvibe.test emails,
-  and the phone-only CUSTOMER 0900000105),
+  creates the CUSTOMER, SALE, SALE_LEADER 0900000103, ADMIN 0900000104 and SALES_MANAGER 0900000106 accounts with verified
+  e2e.*@sunvibe.test emails, the manager with the admin's password, and the phone-only CUSTOMER 0900000105),
   then npm run e2e in sunvibe-ui with the same env vars. Never commit the passwords. Both seed scripts refuse a
   server that is not on this machine (psql host other than localhost, 127.0.0.1, ::1 or a socket), even with target=local.
 - E2E lead fixtures (local DB only; run AFTER the accounts seed, which it needs): fifteen owner leads (L13, L14 and L15

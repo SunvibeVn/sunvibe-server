@@ -1,18 +1,19 @@
 -- E2E seed accounts for a LOCAL development database (auth-browser-session spec §3.13).
 -- Not a Flyway migration: never copy it under db/migration and never run it against a shared or production database.
 --
--- Creates or resets five ACTIVE accounts with a verified phone and their canonical keys; the first four have a verified
--- email too, the fifth has no email (auth-email-access plan PD-10; the backfill never sees these rows):
+-- Creates or resets six ACTIVE accounts with a verified phone and their canonical keys; all have a verified email too, but
+-- for the fifth, which has none (auth-email-access plan PD-10; the backfill never sees these rows):
 --   01JE2EACCT0000000000000001  0900000101  e2e.customer@sunvibe.test  "E2E Customer"      roles TENANT, CUSTOMER
 --   01JE2EACCT0000000000000002  0900000102  e2e.sale@sunvibe.test      "E2E Sale"          role  SALE
 --   01JE2EACCT0000000000000003  0900000103  e2e.leader@sunvibe.test    "E2E Trưởng nhóm"   role  SALE_LEADER
 --   01JE2EACCT0000000000000004  0900000104  e2e.admin@sunvibe.test     "E2E Admin"         role  ADMIN
 --   01JE2EACCT0000000000000005  0900000105  (no email)                 "E2E Phone Only"    role  CUSTOMER, password of the customer
+--   01JE2EACCT0000000000000006  0900000106  e2e.manager@sunvibe.test   "E2E Manager"       role  SALES_MANAGER, password of the admin
 -- Idempotent: a re-run resets the passwords, the lockout counters and the roles.
 -- The passwords come only from psql variables, filled from the env vars the UI E2E tests read (at least 8 characters
 -- each); the script hashes them first, so the INSERT carries only the bcrypt hashes (pgcrypto, $2a$, cost 10), which
 -- Spring's BCrypt encoder reads.
--- Fails before any change when one of the five phones already belongs to another account, or when the server is
+-- Fails before any change when one of the six phones already belongs to another account, or when the server is
 -- not on this machine (psql host other than localhost, 127.0.0.1, ::1 or a Unix socket), whatever -v target says.
 --
 -- Run (bash; DATABASE_URL is a libpq URL such as postgresql://sunvibe@localhost:5432/sunvibe, not the JDBC DB_URL):
@@ -151,6 +152,20 @@ END
 $$;
 \endif
 
+SELECT count(*) = 0 AS seed_manager_phone_free
+FROM users
+WHERE username = '0900000106'
+  AND deleted_at IS NULL
+  AND id <> '01JE2EACCT0000000000000006' \gset
+\if :seed_manager_phone_free
+\else
+DO $$
+BEGIN
+    RAISE EXCEPTION 'seed-e2e-accounts.sql refused: 0900000106 already belongs to another account';
+END
+$$;
+\endif
+
 BEGIN;
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -176,7 +191,10 @@ VALUES ('01JE2EACCT0000000000000001', 'E2E Customer', '0900000101', '+8490000010
         'e2e.admin@sunvibe.test', 'e2e.admin@sunvibe.test', now(),
         :'admin_hash', 'ACTIVE', now(), 0, NULL, now(), now(), NULL),
        ('01JE2EACCT0000000000000005', 'E2E Phone Only', '0900000105', '+84900000105', NULL, NULL, NULL,
-        :'customer_hash', 'ACTIVE', now(), 0, NULL, now(), now(), NULL)
+        :'customer_hash', 'ACTIVE', now(), 0, NULL, now(), now(), NULL),
+       ('01JE2EACCT0000000000000006', 'E2E Manager', '0900000106', '+84900000106',
+        'e2e.manager@sunvibe.test', 'e2e.manager@sunvibe.test', now(),
+        :'admin_hash', 'ACTIVE', now(), 0, NULL, now(), now(), NULL)
 ON CONFLICT (id) DO UPDATE SET
     full_name = EXCLUDED.full_name,
     username = EXCLUDED.username,
@@ -195,7 +213,7 @@ ON CONFLICT (id) DO UPDATE SET
 -- Roles are replaced, not merged, so a role granted by hand since the last run is removed.
 DELETE FROM user_roles WHERE user_id IN ('01JE2EACCT0000000000000001', '01JE2EACCT0000000000000002',
                                          '01JE2EACCT0000000000000003', '01JE2EACCT0000000000000004',
-                                         '01JE2EACCT0000000000000005');
+                                         '01JE2EACCT0000000000000005', '01JE2EACCT0000000000000006');
 
 INSERT INTO user_roles (user_id, role_id)
 SELECT seed.user_id, roles.id
@@ -204,7 +222,8 @@ FROM (VALUES ('01JE2EACCT0000000000000001', 'TENANT'),
              ('01JE2EACCT0000000000000002', 'SALE'),
              ('01JE2EACCT0000000000000003', 'SALE_LEADER'),
              ('01JE2EACCT0000000000000004', 'ADMIN'),
-             ('01JE2EACCT0000000000000005', 'CUSTOMER')) AS seed (user_id, role_name)
+             ('01JE2EACCT0000000000000005', 'CUSTOMER'),
+             ('01JE2EACCT0000000000000006', 'SALES_MANAGER')) AS seed (user_id, role_name)
 JOIN roles ON roles.name = seed.role_name;
 
 -- Every role must exist (the Flyway role seed must have run); otherwise roll everything back.
@@ -213,8 +232,8 @@ BEGIN
     IF (SELECT count(*) FROM user_roles
         WHERE user_id IN ('01JE2EACCT0000000000000001', '01JE2EACCT0000000000000002',
                           '01JE2EACCT0000000000000003', '01JE2EACCT0000000000000004',
-                          '01JE2EACCT0000000000000005')) <> 6 THEN
-        RAISE EXCEPTION 'seed-e2e-accounts.sql: role TENANT, CUSTOMER, SALE, SALE_LEADER or ADMIN is missing; run the Flyway migrations first';
+                          '01JE2EACCT0000000000000005', '01JE2EACCT0000000000000006')) <> 7 THEN
+        RAISE EXCEPTION 'seed-e2e-accounts.sql: role TENANT, CUSTOMER, SALE, SALE_LEADER, SALES_MANAGER or ADMIN is missing; run the Flyway migrations first';
     END IF;
 END
 $$;
