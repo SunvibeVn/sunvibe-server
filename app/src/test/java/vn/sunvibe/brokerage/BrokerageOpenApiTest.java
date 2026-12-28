@@ -658,6 +658,25 @@ class BrokerageOpenApiTest {
 	}
 
 	/**
+	 * brokerage-agreement BR-8, E-16 (E05-S9b spec S9b-D11): the lock and the activation, and no other operation, name the
+	 * refusal of an old English fee name with the form of its entries.
+	 */
+	@Test
+	void openApi_feeNameRefusal_namedOnSendAndActivation() {
+		List<String> naming = new ArrayList<>();
+		contract.path("paths").properties().forEach(entry -> entry.getValue().properties().forEach(operation -> {
+			String conflict = operation.getValue().path("responses").path("409").path("description").asString("");
+			if (conflict.contains("AGREEMENT_FEE_NAME_NOT_ALLOWED")) {
+				assertTrue(conflict.contains("terms.mandatoryFees[i].name"), conflict);
+				naming.add(operation.getValue().path("operationId").asString());
+			}
+		}));
+
+		assertEquals(List.of("activateBrokerageAgreementVersion", "submitBrokerageAgreementDraft"),
+				naming.stream().sorted().toList());
+	}
+
+	/**
 	 * E05-S6 spec S6-D8, S6-D21, SD-2: the detail's and the version's new properties and the four new schemas are in no
 	 * required list; each nullable property says so and each closed string lists its values.
 	 */
@@ -856,7 +875,7 @@ class BrokerageOpenApiTest {
 		assertEquals("[\"CREATED\",\"DRAFT_EDITED\",\"VERSION_SENT\",\"OWNER_CONFIRMED\",\"OWNER_REJECTED\","
 				+ "\"VERSION_LAPSED\",\"DRAFT_OPENED\",\"ACTIVATED\",\"ACTIVATION_REFUSED\",\"VERSION_STARTED\",\"SUSPENDED\","
 				+ "\"SUSPENSION_RELEASED\",\"TERMINATED\",\"EXPIRED\",\"CANCELLED\",\"PAPER_RECORDED\",\"OWNER_NOT_SIGNED\","
-				+ "\"OTHER\"]",
+				+ "\"PHOTO_CONSENT_WITHDRAWN\",\"OTHER\"]",
 				entry.path("type").path("enum").toString());
 		assertEquals("[\"STAFF\",\"OWNER\",\"SYSTEM\"]", entry.path("actorType").path("enum").toString());
 		assertEquals("[\"integer\",\"null\"]", entry.path("versionNo").path("type").toString());
@@ -1152,6 +1171,86 @@ class BrokerageOpenApiTest {
 			assertTrue(operation.path("responses").path("404").path("description").asString().contains("NOT_FOUND"),
 					owner);
 		}
+	}
+
+	// ==================== E05-S9b (API-1) ====================
+
+	/**
+	 * E05-S9b spec 4.1, API-1: the operation that records a withdrawal of the photo permission, every code of its table in
+	 * the text of its answer, the 503's header, and its request schema: four required fields, two closed lists, a date and
+	 * the bound of the source.
+	 */
+	@Test
+	void openApi_photoConsentWithdrawal_operationSchemaAndCodes() {
+		String path = "/api/v1/staff/brokerage-agreements/{agreementId}/photo-consent-withdrawals";
+		JsonNode responses = commandOperation(path, "recordBrokerageAgreementPhotoConsentWithdrawal",
+				"BrokerageAgreementPhotoConsentWithdrawalRequest").path("responses");
+		Map<String, List<String>> codes = Map.of(
+				"400", List.of("VALIDATION_FAILED", "MALFORMED_REQUEST"),
+				"401", List.of("UNAUTHORIZED"),
+				"403", List.of("FORBIDDEN"),
+				"404", List.of("NOT_FOUND"),
+				"409", List.of("AGREEMENT_ENDED", "CONCURRENT_MODIFICATION"),
+				"413", List.of("PAYLOAD_TOO_LARGE"),
+				"500", List.of("INTERNAL_ERROR"),
+				"503", List.of("CHANGE_IN_PROGRESS"));
+		codes.forEach((status, expected) -> {
+			for (String code : expected) {
+				assertTrue(responses.path(status).path("description").asString().contains(code), status + " " + code);
+			}
+		});
+		JsonNode termination = contract.path("paths").path("/api/v1/staff/brokerage-agreements/{agreementId}/termination")
+				.path("post").path("responses").path("503");
+		assertEquals("integer", responses.path("503").path("headers").path("Retry-After").path("schema").path("type")
+				.asString());
+		assertEquals(termination, responses.path("503"));
+
+		JsonNode request = contract.path("components").path("schemas")
+				.path("BrokerageAgreementPhotoConsentWithdrawalRequest");
+		assertEquals(List.of("channel", "reportedOn", "source", "type"), requiredOf(request));
+		JsonNode properties = request.path("properties");
+		assertEquals(List.of("channel", "reportedOn", "source", "type"), names(properties).stream().sorted().toList());
+		assertEquals("[\"INTERIOR\",\"EXTERIOR\",\"BOTH\"]", properties.path("type").path("enum").toString());
+		assertEquals("[\"PHONE_CALL\",\"IN_PERSON\",\"MESSAGE\",\"EMAIL\",\"OTHER\"]",
+				properties.path("channel").path("enum").toString());
+		assertEquals("string", properties.path("reportedOn").path("type").asString());
+		assertEquals("date", properties.path("reportedOn").path("format").asString());
+		assertEquals("string", properties.path("source").path("type").asString());
+		assertEquals(500, properties.path("source").path("maxLength").asInt());
+	}
+
+	/**
+	 * E05-S9b spec 4.2, S9b-D4, S9b-D8, API-1: the detail's three new properties are in no required list, the record's
+	 * schema lists its closed values and no user id, and the photo answer says that each item is answered on its own.
+	 */
+	@Test
+	void openApi_detailPhotoConsent_fieldsAndSchemas() {
+		JsonNode schemas = contract.path("components").path("schemas");
+		JsonNode detail = schemas.path("BrokerageAgreementDetail");
+		assertTrue(detail.path("required").isMissingNode(), detail.toString());
+		JsonNode properties = detail.path("properties");
+		assertEquals("array", properties.path("photoConsentWithdrawals").path("type").asString());
+		assertEquals("#/components/schemas/BrokerageAgreementPhotoConsentWithdrawal",
+				properties.path("photoConsentWithdrawals").path("items").path("$ref").asString());
+		assertEquals("boolean", properties.path("morePhotoConsentWithdrawals").path("type").asString());
+		assertEquals("boolean", properties.path("viewerMayRecordPhotoConsentWithdrawal").path("type").asString());
+
+		JsonNode record = schemas.path("BrokerageAgreementPhotoConsentWithdrawal");
+		assertTrue(record.isObject(), schemas.toString());
+		assertTrue(record.path("required").isMissingNode(), record.toString());
+		JsonNode fields = record.path("properties");
+		assertEquals(List.of("channel", "recordedAt", "reportedOn", "source", "type"),
+				names(fields).stream().sorted().toList());
+		assertEquals("[\"INTERIOR\",\"EXTERIOR\",\"BOTH\"]", fields.path("type").path("enum").toString());
+		assertEquals("[\"PHONE_CALL\",\"IN_PERSON\",\"MESSAGE\",\"EMAIL\",\"OTHER\"]",
+				fields.path("channel").path("enum").toString());
+		assertEquals("date", fields.path("reportedOn").path("format").asString());
+		assertEquals("date-time", fields.path("recordedAt").path("format").asString());
+		assertEquals("string", fields.path("source").path("type").asString());
+
+		String photo = schemas.path("BrokerageAgreementAdvertisingPhotoConsent").path("description").asString("");
+		assertTrue(photo.contains("Each item is answered on its own: after a withdrawal the exterior may be on while the"
+				+ " interior is off"), photo);
 	}
 
 	/** A staff command operation: its one method, id, tag, bearerAuth, request schema and seven answers. */

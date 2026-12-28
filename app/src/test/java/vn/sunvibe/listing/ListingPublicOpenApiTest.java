@@ -92,9 +92,24 @@ class ListingPublicOpenApiTest {
 		assertEquals(List.of(), wrong);
 		assertEquals(List.of("NOT_FOUND", "RATE_LIMITED", "INTERNAL_ERROR"), List.of(
 				firstWord(responses.path("404")), firstWord(responses.path("429")), firstWord(responses.path("500"))));
-		JsonNode parameter = operation.path("parameters").get(0);
-		assertEquals(List.of("code", "path", "true"), List.of(parameter.path("name").asString(),
-				parameter.path("in").asString(), parameter.path("required").asString()));
+		List<String> parameters = new ArrayList<>();
+		operation.path("parameters").forEach(parameter -> parameters.add(parameter.path("name").asString() + " "
+				+ parameter.path("in").asString() + " required " + parameter.path("required").asBoolean(false) + " "
+				+ parameter.path("schema").path("type").asString()));
+		assertEquals(List.of("X-Sunvibe-Service-Key header required false string", "code path required true string"),
+				parameters.stream().sorted().toList());
+	}
+
+	/** SV-497: the rate rule of the path has a budget per address and one for the key; the 429 names both, as the list's. */
+	@Test
+	void publicRead_tooManyReads_namesTheBudgetsOfAddressAndKey() {
+		JsonNode paths = contract.path("paths");
+		String one = paths.path(PUBLIC_PATH).path("get").path("responses").path("429").path("description").asString();
+
+		assertEquals("RATE_LIMITED: too many reads from this address or with this key; the Retry-After header gives the"
+				+ " seconds to wait", one);
+		assertEquals(paths.path("/api/v1/public/listings").path("get").path("responses").path("429").path("description")
+				.asString(), one);
 	}
 
 	/**

@@ -3,8 +3,10 @@ package vn.sunvibe.property.core.application.service.intake;
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
 import vn.sunvibe.property.core.application.usecase.intake.IntakePreviewView;
+import vn.sunvibe.property.core.application.usecase.intake.InventoryCaseView;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
+import vn.sunvibe.property.core.presentation.dto.request.intake.CaseDecisionRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
 
 import java.io.IOException;
@@ -100,7 +102,7 @@ class LandlordPrintTest {
         List<Class<?>> records = new ArrayList<>();
         records.addAll(recordsBeside(LandlordEvidenceRequest.class, name -> true));
         records.addAll(recordsBeside(LandlordEvidenceCommand.class,
-                name -> name.startsWith("Landlord") || name.startsWith("Paper")));
+                name -> Stream.of("Landlord", "Paper", "CaseOwner").anyMatch(name::startsWith)));
         records.add(LandlordView.class);
         records.add(LandlordView.Managed.class);
         records.addAll(List.of(PaperCheckContext.class, PaperCheckContext.Signals.class, PaperCheckContext.Refusal.class));
@@ -110,10 +112,10 @@ class LandlordPrintTest {
         }
     }
 
-    private static void assertPrintsNothingPrivate(Class<?> type) throws Exception {
+    private static void assertPrintsNothingPrivate(Class<?> type, String... alsoPrinted) throws Exception {
         String printed = filled(type).toString();
         String rest = printed;
-        for (String name : MAY_BE_PRINTED) {
+        for (String name : Stream.concat(MAY_BE_PRINTED.stream(), Stream.of(alsoPrinted)).toList()) {
             rest = rest.replace(MARK + name, "");
         }
         for (String value : List.of(MARK, MARKED_DATE.toString(), MARKED_TIME.toString())) {
@@ -125,5 +127,19 @@ class LandlordPrintTest {
     void preview_print_hidesTheLandlord() throws Exception {
         assertPrintsNothingPrivate(IntakePreviewView.class);
         assertPrintsNothingPrivate(IntakePreviewView.Landlord.class);
+    }
+
+    /** The words of a decision that carries an answer are about the landlords. */
+    @Test
+    void caseDecision_print_hidesItsWords() throws Exception {
+        assertPrintsNothingPrivate(CaseDecisionRequest.class, "outcome", "proceedingIntakeId", "ownerAnswer");
+    }
+
+    @Test
+    void caseView_print_hidesNames() throws Exception {
+        for (Class<?> type : List.of(InventoryCaseView.class, InventoryCaseView.OwnerSide.class,
+                InventoryCaseView.OwnerAnswer.class, InventoryCaseView.Owner.class)) {
+            assertPrintsNothingPrivate(type, "caseId", "kind");
+        }
     }
 }

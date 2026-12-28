@@ -5,9 +5,9 @@ import vn.sunvibe.property.core.domain.exception.IntakeConflictException;
 import java.util.function.Supplier;
 
 /**
- * Serializes the creates of a ward, so two parallel completions cannot both pass the duplicate signal (property-create intake spec
- * 5.3, E-9). A lock lives until the end of the current transaction, so both methods need an active transaction and throw
- * {@link IllegalStateException} without one.
+ * Serializes the completions of a ward, a create or a link, so two parallel ones cannot both pass the duplicate signal
+ * (property-create intake spec 5.3, E-9). A lock lives until the end of the current transaction, so both methods need an
+ * active transaction and throw {@link IllegalStateException} without one.
  */
 public interface WardCreateLockPort {
 

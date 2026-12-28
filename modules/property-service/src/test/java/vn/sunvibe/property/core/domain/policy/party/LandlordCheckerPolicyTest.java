@@ -11,6 +11,8 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** property-create paper-owner spec 5.2: who may not check evidence on paper. Each row has one reason and no other. */
 class LandlordCheckerPolicyTest {
@@ -59,5 +61,15 @@ class LandlordCheckerPolicyTest {
         }
 
         assertAll(rows);
+    }
+
+    /** The record that a corrected answer names: only who made it, or typed a contact that nobody has verified. */
+    @Test
+    void madeOrTyped_eachPart() {
+        assertTrue(LandlordCheckerPolicy.madeOrTyped(CHECKER, CHECKER, true, "01TYPER", "01TYPER"));
+        assertTrue(LandlordCheckerPolicy.madeOrTyped(CHECKER, "01CREATOR", false, CHECKER, "01TYPER"));
+        assertTrue(LandlordCheckerPolicy.madeOrTyped(CHECKER, "01CREATOR", false, "01TYPER", CHECKER));
+        assertFalse(LandlordCheckerPolicy.madeOrTyped(CHECKER, "01CREATOR", true, CHECKER, CHECKER));
+        assertFalse(LandlordCheckerPolicy.madeOrTyped(CHECKER, null, false, null, null));
     }
 }

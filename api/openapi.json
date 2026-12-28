@@ -1382,7 +1382,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -1515,7 +1524,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -2096,7 +2114,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2228,7 +2255,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2350,7 +2386,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2469,7 +2514,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2601,7 +2655,16 @@
                 }
               }
             },
-            "description" : "Too many requests"
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -2911,11 +2974,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "anyOf" : [ {
-                    "$ref" : "#/components/schemas/ErrorResponse"
-                  }, {
-                    "$ref" : "#/components/schemas/BaseErrorModel"
-                  } ]
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -3039,7 +3098,16 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many reports from this address; the Retry-After header gives the seconds to wait"
+            "description" : "RATE_LIMITED: too many reports from this address; the Retry-After header gives the seconds to wait",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -3215,7 +3283,16 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many reads from this address or with this key; the Retry-After header gives the seconds to wait"
+            "description" : "RATE_LIMITED: too many reads from this address or with this key; the Retry-After header gives the seconds to wait",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -3241,10 +3318,138 @@
         "tags" : [ "Public listing" ]
       }
     },
+    "/api/v1/public/listings/sitemap-entries" : {
+      "get" : {
+        "operationId" : "listPublicListingSitemapEntries",
+        "parameters" : [ {
+          "description" : "The web server's key for the feed; a caller without it is limited per address",
+          "in" : "header",
+          "name" : "X-Sunvibe-Service-Key",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Only the listings after this code, which need not be that of a listing",
+          "in" : "query",
+          "name" : "after",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "pattern" : "^TD-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ListingSitemapEntriesResponse"
+                }
+              }
+            },
+            "description" : "Up to 250 shown listings after the code given, by code, and the code to ask on with while more follow",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: after is not one listing code (an empty one included); one entry names the parameter, never the value; MALFORMED_REQUEST: the query cannot be read",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the public read is switched off",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many reads from this address or with this key; the Retry-After header gives the seconds to wait",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR: a read failed, a listing's facts could not be read, or a ward is not in the catalog's province; no list is shown",
+            "headers" : {
+              "Cache-Control" : {
+                "description" : "no-store on every answer of the path",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "summary" : "The shown listings by code, for the sitemap: their addresses' parts and when they last changed",
+        "tags" : [ "Public listing" ]
+      }
+    },
     "/api/v1/public/listings/{code}" : {
       "get" : {
         "operationId" : "getPublicListing",
         "parameters" : [ {
+          "description" : "The web server's key for the read of one listing; a caller without it is limited per address",
+          "in" : "header",
+          "name" : "X-Sunvibe-Service-Key",
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
           "in" : "path",
           "name" : "code",
           "required" : true,
@@ -3299,7 +3504,16 @@
                 }
               }
             },
-            "description" : "RATE_LIMITED: too many reads from this address; the Retry-After header gives the seconds to wait"
+            "description" : "RATE_LIMITED: too many reads from this address or with this key; the Retry-After header gives the seconds to wait",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "500" : {
             "content" : {
@@ -3989,7 +4203,7 @@
                 }
               }
             },
-            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry), AGREEMENT_PAPER_RECORD_REQUIRED (an ownerCalledAt for a version of the old path, so, where online answers are switched off, every activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
+            "description" : "AGREEMENT_NOT_AWAITING_ACTIVATION (the version is not the one awaiting activation, or its 14 days have passed; no entry), AGREEMENT_PAPER_RECORD_REQUIRED (an ownerCalledAt for a version of the old path, so, where online answers are switched off, every activation of such a version; no entry), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_STATEMENT_OUTDATED (not the activation statement of the version's basis; no entry), AGREEMENT_VERSION_PERIOD_ENDED (the end date has passed; no entry), AGREEMENT_FEE_NAME_NOT_ALLOWED (one terms.mandatoryFees[i].name entry, i from 0, per fee with an old English prefill name) or AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER)"
           },
           "413" : {
             "content" : {
@@ -4598,7 +4812,7 @@
                 }
               }
             },
-            "description" : "AGREEMENT_NOT_DRAFT (the agreement has no draft), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_VERSION_INCOMPLETE (one entry per missing part, in the order photoConsent, terms.monthlyRent, terms.deposit, terms.minimumTermMonths, terms.paymentPeriodMonths, terms.mandatoryFees, feePolicy.formula, feePolicy.dueDays, feePolicy.renewal, feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no entry)"
+            "description" : "AGREEMENT_NOT_DRAFT (the agreement has no draft), CONCURRENT_MODIFICATION (entry expectedDataVersion for a stale value, none for a change committed in between), AGREEMENT_VERSION_INCOMPLETE (one entry per missing part, in the order photoConsent, terms.monthlyRent, terms.deposit, terms.minimumTermMonths, terms.paymentPeriodMonths, terms.mandatoryFees, feePolicy.formula, feePolicy.dueDays, feePolicy.renewal, feePolicy.earlyLeaseEnd, feePolicy.protectionDays), AGREEMENT_FEE_NAME_NOT_ALLOWED (one terms.mandatoryFees[i].name entry, i from 0, per fee with an old English prefill name), AGREEMENT_NOT_ELIGIBLE (one reasonGroups.<GROUP> entry per group, in the order BASIS, PROPERTY, UNIT, OWNER) or AGREEMENT_SENDING_NOT_AVAILABLE (sending to owners is not open on this server; no entry)"
           },
           "413" : {
             "content" : {
@@ -4870,6 +5084,128 @@
           "bearerAuth" : [ ]
         } ],
         "summary" : "Record that the owner did not sign the version locked for signing, with an optional private reason, against the data version read",
+        "tags" : [ "Brokerage agreement" ]
+      }
+    },
+    "/api/v1/staff/brokerage-agreements/{agreementId}/photo-consent-withdrawals" : {
+      "post" : {
+        "operationId" : "recordBrokerageAgreementPhotoConsentWithdrawal",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "agreementId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BrokerageAgreementPhotoConsentWithdrawalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Recorded: from now each item it names is off for every version signed on or before the reported date; the agreement's status, versions and terms stay; no body (read the detail again)"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED (one entry: type or channel with its allowedValues, reportedOn (2000-01-01 to today in Vietnam) or source) or MALFORMED_REQUEST (the body or the date cannot be read)"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "UNAUTHORIZED: authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "FORBIDDEN: the caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: the agreement does not exist, the id is malformed, its basis lead is not visible or the caller is neither the lead's assigned Sale nor a manager: one answer for all four"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "AGREEMENT_ENDED (it has ended) or CONCURRENT_MODIFICATION (no entry: the agreement's basis lead changed, or a change committed at the same time)"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "500" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Record that the owner withdrew or narrowed the photo permission outside the site, on an agreement that has not ended",
         "tags" : [ "Brokerage agreement" ]
       }
     },
@@ -5323,6 +5659,7 @@
       "get" : {
         "operationId" : "list_3",
         "parameters" : [ {
+          "description" : "OPEN (also when it is left out), DECIDED, or ANSWER_DUE: the decided cases that wait for an answer about their owners, the longest waiting first",
           "in" : "query",
           "name" : "status",
           "required" : false,
@@ -5398,6 +5735,25 @@
               }
             },
             "description" : "NOT_FOUND: the intake switch is off"
+          },
+          "429" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many requests from this address",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           }
         },
         "security" : [ {
@@ -5507,7 +5863,7 @@
                 }
               }
             },
-            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
+            "description" : "VALIDATION_FAILED, MALFORMED_REQUEST; OWNER_ANSWER_REQUIRED at ownerAnswer: two different owners meet, one of them a landlord on paper"
           },
           "401" : {
             "content" : {
@@ -5547,7 +5903,7 @@
                 }
               }
             },
-            "description" : "INTAKE_STATE or CONCURRENT_MODIFICATION"
+            "description" : "CONCURRENT_MODIFICATION; INTAKE_STATE, with an entry case.<id> when that case ties the intake to another home"
           },
           "413" : {
             "content" : {
@@ -5583,6 +5939,125 @@
           "bearerAuth" : [ ]
         } ],
         "summary" : "Rule on a case: DIFFERENT_ASSET or SAME_ASSET",
+        "tags" : [ "Inventory cases" ]
+      }
+    },
+    "/api/v1/staff/inventory-cases/{caseId}/owner-answers" : {
+      "post" : {
+        "operationId" : "answer",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "caseId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CaseOwnerAnswerRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/InventoryCaseView"
+                }
+              }
+            },
+            "description" : "The case"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED or MALFORMED_REQUEST"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CASE_NOT_ALLOWED: the caller had a part in a side or its evidence, or gave the answer that they would correct; or the caller is no SALES_MANAGER or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: no such case, or the waiting intake never had this proof accepted"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CONCURRENT_MODIFICATION: the case or a proof is not what the caller read; INTAKE_STATE: nothing is asked about these owners, or the same answer stands and would end nothing"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Say whether the two owners of a case decided SAME_ASSET are one person, or correct another manager's answer; it can end the evidence of the intake that waits",
         "tags" : [ "Inventory cases" ]
       }
     },
@@ -11801,7 +12276,16 @@
                 }
               }
             },
-            "description" : "OWNER_REQUEST_LIMIT, or too many requests from this address"
+            "description" : "OWNER_REQUEST_LIMIT, without a Retry-After; or RATE_LIMITED: too many requests from this address, with a Retry-After",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait; sent with RATE_LIMITED only",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "503" : {
             "content" : {
@@ -17659,7 +18143,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BaseErrorModel"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -17731,7 +18215,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BaseErrorModel"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -17801,7 +18285,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BaseErrorModel"
+                  "$ref" : "#/components/schemas/ErrorResponse"
                 }
               }
             },
@@ -18001,22 +18485,6 @@
           }
         },
         "required" : [ "userId" ]
-      },
-      "BaseErrorModel" : {
-        "type" : "object",
-        "properties" : {
-          "code" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "errorTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "message" : {
-            "type" : "string"
-          }
-        }
       },
       "BasisRequest" : {
         "type" : "object",
@@ -18258,6 +18726,7 @@
       },
       "BrokerageAgreementAdvertisingPhotoConsent" : {
         "type" : "object",
+        "description" : "Which photos of the unit may be public now. Each item is answered on its own: after a withdrawal the exterior may be on while the interior is off",
         "properties" : {
           "exterior" : {
             "type" : "boolean",
@@ -18457,6 +18926,10 @@
             "format" : "date-time",
             "description" : "When the agreement ended: the end of its version for an expiry, the moment of a termination or a cancellation; null while it has not ended"
           },
+          "morePhotoConsentWithdrawals" : {
+            "type" : "boolean",
+            "description" : "Whether older withdrawals of the photo permission exist; their events stay in the paged history"
+          },
           "moreSuspensions" : {
             "type" : "boolean",
             "description" : "Whether older suspension records exist; their events stay in the paged history"
@@ -18468,6 +18941,13 @@
               "type" : "null"
             } ],
             "description" : "The statement the basis lead's assigned Sale makes to record the signed paper of the latest version, while that version is locked for signing within its 7 days; null otherwise. Sent to every reader: the text is not private"
+          },
+          "photoConsentWithdrawals" : {
+            "type" : "array",
+            "description" : "The recorded withdrawals of the photo permission, newest first, at most 20; kept after the agreement ended; an absent list reads as none",
+            "items" : {
+              "$ref" : "#/components/schemas/BrokerageAgreementPhotoConsentWithdrawal"
+            }
           },
           "status" : {
             "type" : "string",
@@ -18513,6 +18993,10 @@
           "viewerMayDecideActivation" : {
             "type" : "boolean",
             "description" : "Whether the caller holds SALE_LEADER, SALES_MANAGER or ADMIN and is neither the basis lead's assignee nor an author of the version awaiting activation; a hint, the server decides; always sent"
+          },
+          "viewerMayRecordPhotoConsentWithdrawal" : {
+            "type" : "boolean",
+            "description" : "Whether the caller may record a withdrawal of the photo permission now: the basis lead's assigned Sale or a caller holding SALE_LEADER, SALES_MANAGER or ADMIN, while the agreement has not ended; a hint, the server decides"
           },
           "viewerStopActions" : {
             "type" : "array",
@@ -18926,7 +19410,7 @@
           "type" : {
             "type" : "string",
             "description" : "The event; OTHER for one this version of the server does not know",
-            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "PAPER_RECORDED", "OWNER_NOT_SIGNED", "OTHER" ]
+            "enum" : [ "CREATED", "DRAFT_EDITED", "VERSION_SENT", "OWNER_CONFIRMED", "OWNER_REJECTED", "VERSION_LAPSED", "DRAFT_OPENED", "ACTIVATED", "ACTIVATION_REFUSED", "VERSION_STARTED", "SUSPENDED", "SUSPENSION_RELEASED", "TERMINATED", "EXPIRED", "CANCELLED", "PAPER_RECORDED", "OWNER_NOT_SIGNED", "PHOTO_CONSENT_WITHDRAWN", "OTHER" ]
           },
           "versionNo" : {
             "type" : [ "integer", "null" ],
@@ -19274,6 +19758,68 @@
           }
         },
         "required" : [ "document", "statementVersion", "versions" ]
+      },
+      "BrokerageAgreementPhotoConsentWithdrawal" : {
+        "type" : "object",
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "description" : "How the owner said it",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When staff recorded it"
+          },
+          "reportedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date the owner said it, a calendar date in Vietnam"
+          },
+          "source" : {
+            "type" : "string",
+            "description" : "Who said it and how it was checked; private"
+          },
+          "type" : {
+            "type" : "string",
+            "description" : "What the owner no longer allows. INTERIOR: photos of the interior and common areas; EXTERIOR: photos of the exterior; BOTH: neither",
+            "enum" : [ "INTERIOR", "EXTERIOR", "BOTH" ]
+          }
+        }
+      },
+      "BrokerageAgreementPhotoConsentWithdrawalRequest" : {
+        "type" : "object",
+        "example" : {
+          "type" : "INTERIOR",
+          "reportedOn" : "2026-12-20",
+          "channel" : "PHONE_CALL",
+          "source" : "The owner called the office line."
+        },
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "description" : "How the owner said it",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "reportedOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The date the owner said it, a calendar date in Vietnam from 2000-01-01 to today"
+          },
+          "source" : {
+            "type" : "string",
+            "description" : "Private: who said it and how it was checked; at most 500 characters as sent, trimmed, not blank; no control or bidirectional formatting character",
+            "maxLength" : 500,
+            "minLength" : 0
+          },
+          "type" : {
+            "type" : "string",
+            "description" : "What the owner no longer allows. INTERIOR: photos of the interior and common areas; EXTERIOR: photos of the exterior; BOTH: neither",
+            "enum" : [ "INTERIOR", "EXTERIOR", "BOTH" ]
+          }
+        },
+        "required" : [ "channel", "reportedOn", "source", "type" ]
       },
       "BrokerageAgreementRejectionRequest" : {
         "type" : "object",
@@ -19817,6 +20363,13 @@
             "maxLength" : 40,
             "minLength" : 0
           },
+          "ownerAnswer" : {
+            "type" : "string",
+            "description" : "Whether the two owners are one person; only where the decision needs it",
+            "enum" : [ "SAME_PERSON", "OTHER_PERSON" ],
+            "maxLength" : 40,
+            "minLength" : 0
+          },
           "proceedingIntakeId" : {
             "type" : "string",
             "maxLength" : 26,
@@ -19824,6 +20377,42 @@
             "pattern" : "[0-9A-Za-z]*"
           }
         }
+      },
+      "CaseOwnerAnswerRequest" : {
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "type" : "string",
+            "description" : "Whether the two owners are one person",
+            "enum" : [ "SAME_PERSON", "OTHER_PERSON" ]
+          },
+          "basis" : {
+            "type" : "string",
+            "description" : "Why, at most 2000 characters and without an identity number",
+            "maxLength" : 4000,
+            "minLength" : 0
+          },
+          "expectedVersion" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "The version of the case"
+          },
+          "otherProofId" : {
+            "type" : [ "string", "null" ],
+            "description" : "The proof of the other side; null where the case shows none",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The accepted proof of the waiting intake whose owner the answer is about",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          }
+        },
+        "required" : [ "answer", "basis", "expectedVersion", "proofId" ]
       },
       "ChangeAppointmentRequest" : {
         "type" : "object",
@@ -25965,8 +26554,94 @@
           "leadCode" : {
             "type" : "string"
           },
+          "ownerAnswerDue" : {
+            "type" : "boolean",
+            "description" : "A manager has to say whether the two owners are one person; never on an open case"
+          },
           "wardName" : {
             "type" : "string"
+          }
+        }
+      },
+      "InventoryCaseOwner" : {
+        "type" : "object",
+        "properties" : {
+          "documentDate" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "documentType" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION", null ]
+          },
+          "fullName" : {
+            "type" : [ "string", "null" ]
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "ACCOUNT", "PAPER" ]
+          }
+        }
+      },
+      "InventoryCaseOwnerAnswer" : {
+        "type" : "object",
+        "properties" : {
+          "answer" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "SAME_PERSON", "OTHER_PERSON", null ]
+          },
+          "answeredAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time"
+          },
+          "due" : {
+            "type" : "boolean"
+          },
+          "mayAnswer" : {
+            "type" : "boolean"
+          },
+          "otherOwner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InventoryCaseOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null without an answer, and where the owner is null"
+          },
+          "owner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InventoryCaseOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null while no answer about the owners is possible, and for a caller who is not independent of both sides"
+          },
+          "proofId" : {
+            "type" : "string"
+          }
+        }
+      },
+      "InventoryCaseOwnerSide" : {
+        "type" : "object",
+        "properties" : {
+          "answerNeeded" : {
+            "type" : "boolean"
+          },
+          "intakeId" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for a home"
+          },
+          "owner" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/InventoryCaseOwner"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "Null while nobody knows them, while no answer about the owners is possible, and for a caller who is not independent of both sides"
+          },
+          "proofId" : {
+            "type" : [ "string", "null" ],
+            "description" : "Null for a home, and while the owner of an open intake is not known"
           }
         }
       },
@@ -25997,7 +26672,8 @@
         "type" : "object",
         "properties" : {
           "basis" : {
-            "type" : [ "string", "null" ]
+            "type" : [ "string", "null" ],
+            "description" : "Null until a decision. Once an answer about the owners is stored, null whenever the owners are not shown: people write names there"
           },
           "candidate" : {
             "$ref" : "#/components/schemas/InventoryCaseCandidate"
@@ -26016,6 +26692,24 @@
             "type" : [ "string", "null" ],
             "enum" : [ "DIFFERENT_ASSET", "SAME_ASSET", null ]
           },
+          "ownerAnswerDue" : {
+            "type" : "boolean",
+            "description" : "A manager has to say whether two owners are one person"
+          },
+          "ownerAnswers" : {
+            "type" : "array",
+            "description" : "One entry per owner of the waiting intake that counts for the case; empty unless both sides were ruled to be one home",
+            "items" : {
+              "$ref" : "#/components/schemas/InventoryCaseOwnerAnswer"
+            }
+          },
+          "ownerSides" : {
+            "type" : "array",
+            "description" : "The case's intake, then the other side",
+            "items" : {
+              "$ref" : "#/components/schemas/InventoryCaseOwnerSide"
+            }
+          },
           "signal" : {
             "type" : "string",
             "enum" : [ "ADDRESS", "PIN", "INTAKE", "LINK_PLACE" ]
@@ -26027,6 +26721,10 @@
           "version" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "waitingIntakeId" : {
+            "type" : [ "string", "null" ],
+            "description" : "The intake that waits for the other side; only when both sides were ruled to be one home"
           }
         }
       },
@@ -28577,6 +29275,51 @@
         },
         "required" : [ "advertising", "checklist", "code", "dataVersion", "freshness", "listingId", "notEligibleReasons", "revisionNo", "status", "termsMatch", "unit", "viewerMayReview" ]
       },
+      "ListingSitemapEntriesResponse" : {
+        "type" : "object",
+        "properties" : {
+          "entries" : {
+            "type" : "array",
+            "description" : "The first 250 shown listings after the code asked with, by code, or all of them when there are fewer",
+            "items" : {
+              "$ref" : "#/components/schemas/ListingSitemapEntryResponse"
+            },
+            "maxItems" : 250
+          },
+          "nextAfter" : {
+            "type" : [ "string", "null" ],
+            "description" : "The code of the last entry when more shown listings follow it: ask again with it; null on the last page"
+          }
+        },
+        "required" : [ "entries", "nextAfter" ]
+      },
+      "ListingSitemapEntryResponse" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "description" : "The public code, TD- and two groups of four"
+          },
+          "lastChangedAt" : {
+            "type" : "string",
+            "format" : "date-time",
+            "description" : "When the listing's public data last changed or it was last shown again"
+          },
+          "provinceCode" : {
+            "type" : [ "string", "null" ]
+          },
+          "urlWords" : {
+            "type" : "string",
+            "description" : "The URL words: type, bedrooms and ward, lower-case ASCII; empty when no part has a value",
+            "pattern" : "^([a-z0-9]+(-[a-z0-9]+)*)?$"
+          },
+          "wardCode" : {
+            "type" : [ "string", "null" ],
+            "description" : "The province and ward codes are set together from the catalog, or both null"
+          }
+        },
+        "required" : [ "code", "lastChangedAt", "provinceCode", "urlWords", "wardCode" ]
+      },
       "ListingStateChange" : {
         "type" : "object",
         "properties" : {
@@ -29762,6 +30505,10 @@
           "accepted" : {
             "type" : "boolean",
             "description" : "True for an acceptance, which can only be cancelled; false for evidence that waits"
+          },
+          "boundByAnswer" : {
+            "type" : "boolean",
+            "description" : "True: a manager said that the lead's landlord is the person of this record, so a typed number that differs does not hold the acceptance; a call has to reach the stored phone"
           },
           "countingRefusalUsed" : {
             "type" : "boolean",

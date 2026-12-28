@@ -32,6 +32,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import tools.jackson.databind.node.ObjectNode;
+import vn.sunvibe.HibernateStatementCounter;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.domain.repository.user.UserDomainRepository;
@@ -279,6 +280,28 @@ class SurveyIntakeSourcePostgresTest extends MediaApiTestBase {
 		assertEquals(List.of(new IntakeSourceView.MarkedRevision(passed.checklistId(), "WRONG_ASSET",
 				requalifiedAt(passed.checklistId()))),
 				marked(passed.leadId()));
+	}
+
+	/** Each of three marked revisions with its own kind, by number, in as many statements as one marked revision. */
+	@Test
+	void markedRevisions_ofThree_eachWithItsKind_sameStatementsAsForOne() throws Exception {
+		Passed first = fixture.whole(leader, sale, "HOUSE", "9 Nguyễn Văn Linh");
+		fixture.requalify(leader, first.checklistId(), "WRONG_SCOPE");
+		long forOne = HibernateStatementCounter.onThisThread(() -> marked(first.leadId())).statements();
+
+		Passed second = fixture.revisit(leader, sale, first.leadId(), "WHOLE", "HOUSE", "9 Nguyễn Văn Linh", "A1");
+		fixture.requalify(leader, second.checklistId(), "PHOTO_PROBLEM");
+		Passed third = fixture.revisit(leader, sale, first.leadId(), "WHOLE", "HOUSE", "9 Nguyễn Văn Linh", "A1");
+		fixture.requalify(leader, third.checklistId(), "WRONG_SCOPE");
+
+		assertEquals(List.of(mark(first, "WRONG_SCOPE"), mark(second, "PHOTO_PROBLEM"), mark(third, "WRONG_SCOPE")),
+				marked(first.leadId()));
+		assertTrue(forOne > 0, "the statements of the read are counted");
+		assertEquals(forOne, HibernateStatementCounter.onThisThread(() -> marked(first.leadId())).statements());
+	}
+
+	private IntakeSourceView.MarkedRevision mark(Passed revision, String kind) {
+		return new IntakeSourceView.MarkedRevision(revision.checklistId(), kind, requalifiedAt(revision.checklistId()));
 	}
 
 	/** SV-215: each marked revision carries the time of its mark, the revision's requalified_at. */

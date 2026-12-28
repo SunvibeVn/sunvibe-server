@@ -12,6 +12,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
+import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
@@ -32,7 +33,10 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreeme
 class BrokerageAdvertisingRightAdapterReviewTest {
 
 	private final FakeAdvertisingRights rights = new FakeAdvertisingRights();
-	private final BrokerageAdvertisingRightAdapter adapter = new BrokerageAdvertisingRightAdapter(rights);
+	private final BrokerageAdvertisingRightAdapter adapter = new BrokerageAdvertisingRightAdapter(rights,
+			unitIds -> {
+				throw new UnsupportedOperationException("only the display facts read the units");
+			});
 
 	@Test
 	void review_viewFieldsCopied() {
@@ -114,7 +118,8 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 	private static AdvertisingReviewFacts reviewOf(AdvertisingRightView view) {
 		FakeAdvertisingRights single = new FakeAdvertisingRights();
 		single.answers = List.of(view);
-		return new BrokerageAdvertisingRightAdapter(single).review(view.unitId(), view.agreementId()).orElseThrow();
+		return new BrokerageAdvertisingRightAdapter(single, unitIds -> List.of())
+				.review(view.unitId(), view.agreementId()).orElseThrow();
 	}
 
 	/** Records each call and answers what the test set; the unit read is not listing's and fails. */
@@ -134,6 +139,11 @@ class BrokerageAdvertisingRightAdapterReviewTest {
 		@Override
 		public List<UnfinishedAgreementView> unfinishedOf(Collection<String> unitIds, String transactionType) {
 			throw new UnsupportedOperationException("listing reads by agreement, never by unit");
+		}
+
+		@Override
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
+			throw new UnsupportedOperationException();
 		}
 
 		@Override

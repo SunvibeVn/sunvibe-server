@@ -11,6 +11,7 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 
+import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
@@ -27,7 +28,10 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTe
 class BrokerageAdvertisingRightAdapterTermsTest {
 
 	private final FakeAdvertisingRights rights = new FakeAdvertisingRights();
-	private final BrokerageAdvertisingRightAdapter adapter = new BrokerageAdvertisingRightAdapter(rights);
+	private final BrokerageAdvertisingRightAdapter adapter = new BrokerageAdvertisingRightAdapter(rights,
+			unitIds -> {
+				throw new UnsupportedOperationException("only the display facts read the units");
+			});
 
 	@Test
 	void terms_inEffectAndPending_copiedAsTheyAre() {
@@ -94,6 +98,11 @@ class BrokerageAdvertisingRightAdapterTermsTest {
 		@Override
 		public List<UnfinishedAgreementView> unfinishedOf(Collection<String> unitIds, String transactionType) {
 			throw new UnsupportedOperationException("listing reads by agreement, never by unit");
+		}
+
+		@Override
+		public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
+			throw new UnsupportedOperationException();
 		}
 
 		@Override

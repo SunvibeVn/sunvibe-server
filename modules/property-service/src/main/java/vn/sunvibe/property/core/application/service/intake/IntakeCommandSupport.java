@@ -99,7 +99,7 @@ public class IntakeCommandSupport {
         }
     }
 
-    /** Takes the lock of every open row of the lead and of the latest result, then reads the state on fresh rows. */
+    /** Takes the lock of every open row and every result of the lead, then reads the state on fresh rows. */
     public IntakeState lockedState(IntakeLead lead, Instant now) {
         for (InventoryIntake row : intakes.findByLeadId(lead.leadId())) {
             if (row.getStatus().isOpen() || row.getStatus() == IntakeStatus.COMPLETED) {
@@ -239,6 +239,19 @@ public class IntakeCommandSupport {
                 cases.update(item);
             }
         }
+    }
+
+    /** What the row was built on is gone. A dead row was abandoned with the rest of its lead's work, which is stored already. */
+    void letGo(InventoryIntake row, Instant now) {
+        if (row.getStatus() == IntakeStatus.COMPLETED) {
+            row.recordChange(now);
+        } else if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
+            closeUndecidedCases(row.getId());
+            row.backToDraft(now);
+        } else {
+            return;
+        }
+        intakes.update(row);
     }
 
     private void clearDeadRequestSnapshots(String intakeId, Instant now) {

@@ -46,9 +46,14 @@ public class LandlordAttemptChecks {
 
     /** Somebody who may not check this evidence tried to, on whichever path: one row per user, lead and hour. */
     void logDenial(String userId, String leadId, OwnerProof evidence, Instant now) {
+        logDenial(userId, leadId, evidence.getIntakeId(), evidence.owner().id(), now);
+    }
+
+    /** The same for an answer about the owners of a case, whose waiting intake can stand on an account's confirmation. */
+    void logDenial(String userId, String leadId, String intakeId, String partyIdOrNull, Instant now) {
         locks.lockAttemptsOf(userId);
         if (!trail.deniedSince(userId, leadId, now.minus(ONE_ROW_FOR))) {
-            trail.recordLandlordAccess(userId, leadId, evidence.getIntakeId(), evidence.owner().id(), CHECK_DENIED, now);
+            trail.recordLandlordAccess(userId, leadId, intakeId, partyIdOrNull, CHECK_DENIED, now);
         }
     }
 

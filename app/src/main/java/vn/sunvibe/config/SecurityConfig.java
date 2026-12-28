@@ -95,10 +95,12 @@ public class SecurityConfig {
             "/api/v1/public/provinces",
             "/api/v1/public/provinces/*/wards",
             // The anonymous listing reads (ADR-012 decision 4): the list of shown listings, by its exact path
-            // (listing-search E07-S13 spec E07S13-D11), and one listing by its public code (listing-publish E06-S7 spec
-            // E06S7-D8). A token, valid or not, changes nothing; ListingPublicReadFilter holds both paths' switch, the
-            // code's form and the 405 answer to HEAD, and each path has its own rate rule
+            // (listing-search E07-S13 spec E07S13-D11), the sitemap feed, by its exact path (listing-detail E07-S4 spec
+            // 5.2), and one listing by its public code (listing-publish E06-S7 spec E06S7-D8). A token, valid or not,
+            // changes nothing; ListingPublicReadFilter holds the three paths' switch, the code's form and the 405 answer
+            // to HEAD, and each path has its own rate rule
             "/api/v1/public/listings",
+            "/api/v1/public/listings/sitemap-entries",
             "/api/v1/public/listings/*"
     };
 
@@ -109,6 +111,7 @@ public class SecurityConfig {
     private static final String CHECKLIST_REQUALIFICATION_PATH = "/api/v1/staff/survey-checklists/*/requalification";
     private static final String LANDLORD_EVIDENCE_PATH = "/api/v1/staff/owner-leads/*/inventory-intake/landlord-evidence";
     private static final String PAPER_CHECK_PATH = "/api/v1/staff/owner-leads/*/inventory-intake/paper-check";
+    private static final String CASE_OWNER_ANSWERS_PATH = "/api/v1/staff/inventory-cases/*/owner-answers";
 
     // ── Beans ────────────────────────────────────────────────
 
@@ -214,7 +217,7 @@ public class SecurityConfig {
                                 RoleName.ADMIN.name())
                         // The same for what a checker says about a landlord; only these two roles check (its spec 5.1)
                         .requestMatchers(HttpMethod.POST, PAPER_CHECK_PATH, PAPER_CHECK_PATH + "/refusal",
-                                PAPER_CHECK_PATH + "/cancellation")
+                                PAPER_CHECK_PATH + "/cancellation", CASE_OWNER_ANSWERS_PATH)
                         .hasAnyRole(RoleName.SALES_MANAGER.name(), RoleName.ADMIN.name())
                         // The signed-in user's own account: every /api/v1/me operation needs a valid access token.
                         .requestMatchers("/api/v1/me/**").authenticated()

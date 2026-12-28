@@ -20,6 +20,7 @@ import org.springframework.web.util.pattern.PathPatternParser;
 import tools.jackson.databind.ObjectMapper;
 import vn.sunvibe.listing.core.domain.model.listing.ListingCode;
 import vn.sunvibe.listing.core.presentation.controller.ListingPublicController;
+import vn.sunvibe.listing.core.presentation.controller.ListingSitemapController;
 import vn.sunvibe.listing.core.presentation.exception.ListingExceptionHandler;
 import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
@@ -30,12 +31,13 @@ import java.util.List;
 
 /**
  * The edge of the anonymous public reads (ADR-012 decision 4): one listing by its code,
- * {@link ListingPublicController#PATH} (listing-publish E06-S7 spec E06S7-D7, D8), and the list of shown listings,
- * {@link ListingPublicController#LIST_PATH} (listing-search E07-S13 spec E07S13-D11). For a GET or a HEAD of either path
- * only, it sets {@code Cache-Control: no-store} before anything else, so every answer of both paths carries it, whoever
- * writes it later. A HEAD of either path is answered 405 with {@code Allow: GET} and no body, the switch on or off
+ * {@link ListingPublicController#PATH} (listing-publish E06-S7 spec E06S7-D7, D8), the list of shown listings,
+ * {@link ListingPublicController#LIST_PATH} (listing-search E07-S13 spec E07S13-D11), and the sitemap feed,
+ * {@link ListingSitemapController#PATH} (listing-detail E07-S4 spec E07S4-D12). For a GET or a HEAD of the three paths
+ * only, it sets {@code Cache-Control: no-store} before anything else, so every answer of them carries it, whoever
+ * writes it later. A HEAD of any of them is answered 405 with {@code Allow: GET} and no body, the switch on or off
  * (SV-338 (1)); an anonymous HEAD never gets here, since the security chain answers it 401 first. While the switch
- * {@code app.listing.public-read.enabled} is off (the default), a GET of either path, or a GET of a code not of the
+ * {@code app.listing.public-read.enabled} is off (the default), a GET of any of them, or a GET of a code not of the
  * code's form ({@link ListingCode#isWellFormed}), gets the one 404 written here, the body of a hidden listing. In none of
  * these cases is the chain called: no controller, transaction or connection is reached. The switch is read once, at
  * start-up.
@@ -50,6 +52,8 @@ public class ListingPublicReadFilter extends OncePerRequestFilter {
     private static final PathPattern PUBLIC_PATH = PathPatternParser.defaultInstance.parse(ListingPublicController.PATH);
     private static final PathPattern LIST_PATH =
             PathPatternParser.defaultInstance.parse(ListingPublicController.LIST_PATH);
+    private static final PathPattern SITEMAP_PATH =
+            PathPatternParser.defaultInstance.parse(ListingSitemapController.PATH);
     private static final String CODE = "code";
 
     private final ObjectMapper objectMapper;
@@ -61,7 +65,7 @@ public class ListingPublicReadFilter extends OncePerRequestFilter {
         this.enabled = enabled;
     }
 
-    /** GET and HEAD only, and only the two public paths as MVC and Security match them. */
+    /** GET and HEAD only, and only the three public paths as MVC and Security match them. */
     @Override
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
         String method = request.getMethod();
@@ -69,7 +73,7 @@ public class ListingPublicReadFilter extends OncePerRequestFilter {
             return true;
         }
         PathContainer path = pathOf(request);
-        return !PUBLIC_PATH.matches(path) && !LIST_PATH.matches(path);
+        return !PUBLIC_PATH.matches(path) && !LIST_PATH.matches(path) && !SITEMAP_PATH.matches(path);
     }
 
     @Override
@@ -83,7 +87,9 @@ public class ListingPublicReadFilter extends OncePerRequestFilter {
             return;
         }
         PathContainer path = pathOf(request);
-        boolean readable = LIST_PATH.matches(path) || ListingCode.isWellFormed(codeOf(path));
+        // the feed's last segment also matches the detail's {code}; it is no code, so it is asked first
+        boolean readable = LIST_PATH.matches(path) || SITEMAP_PATH.matches(path)
+                || ListingCode.isWellFormed(codeOf(path));
         if (enabled && readable) {
             filterChain.doFilter(request, response);
             return;

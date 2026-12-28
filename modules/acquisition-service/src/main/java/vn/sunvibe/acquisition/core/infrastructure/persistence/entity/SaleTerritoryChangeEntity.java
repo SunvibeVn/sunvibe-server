@@ -24,7 +24,7 @@ import java.time.Instant;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class SaleTerritoryChangeEntity {
+public class SaleTerritoryChangeEntity extends InsertOnlyEntity {
 
     @Id
     @Column(name = "id")

@@ -2,6 +2,8 @@ package vn.sunvibe.integration;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
@@ -12,6 +14,9 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 
 import java.util.Collection;
 import java.util.List;
@@ -21,13 +26,18 @@ import java.util.Optional;
  * Cross-module composition (listing-publish E06-S1 spec E06S1-D9, ADR-009): answers listing-service's advertising port
  * with brokerage-service's published, viewer-less {@link AdvertisingRightUseCase}, after listing checked its caller.
  * It forwards each call, the locked one to the locked read (ADR-012 decision 2), and copies the fields; the reason and
- * type codes pass as E05 sends them, unmapped. It joins the caller's transaction.
+ * type codes pass as E05 sends them, unmapped. It joins the caller's transaction. For {@link #displayFacts} it reads
+ * the units from property-service's {@link UnitIntakeUseCase} itself and gives them to both (SV-362).
  */
 @Component
 @RequiredArgsConstructor
 public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
 
+    /** The isolation at which every statement of a transaction reads one snapshot. */
+    private static final Integer SNAPSHOT = TransactionDefinition.ISOLATION_REPEATABLE_READ;
+
     private final AdvertisingRightUseCase rights;
+    private final UnitIntakeUseCase intakes;
 
     @Override
     public List<AgreementStandingFacts> standings(Collection<String> agreementIds) {
@@ -79,10 +89,35 @@ public class BrokerageAdvertisingRightAdapter implements AdvertisingRightPort {
         if (pairs.isEmpty()) {
             return List.of();
         }
-        return rights.answers(pairs.stream().map(pair -> new AdvertisingPair(pair.unitId(), pair.agreementId()))
-                        .toList()).stream()
+        return rights.answers(toPairs(pairs)).stream()
                 .map(BrokerageAdvertisingRightAdapter::toReviewFacts)
                 .toList();
+    }
+
+    /**
+     * SV-362: one read of the units for E05's answers and for listing's availability. In one snapshot only the clock could
+     * tell two reads apart: an ownership row counts from its first day on. E05 reads the owners after the units, so when
+     * a day begins in between, a second owner of that day still refuses the unit.
+     */
+    @Override
+    public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+        if (pairs.isEmpty()) {
+            return new UnitDisplayFacts(List.of(), List.of());
+        }
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !SNAPSHOT.equals(TransactionSynchronizationManager.getCurrentTransactionIsolationLevel())) {
+            throw new IllegalStateException("one read of the units needs a transaction at REPEATABLE_READ");
+        }
+        List<String> unitIds = pairs.stream().map(UnitAgreementPair::unitId).distinct().toList();
+        List<UnitIntakeView> units = intakes.forUnits(unitIds);
+        List<AdvertisingRightView> answers = rights.answers(toPairs(pairs),
+                units.stream().map(PropertyUnitBasisAdapter::toBasis).toList());
+        return new UnitDisplayFacts(answers.stream().map(BrokerageAdvertisingRightAdapter::toReviewFacts).toList(),
+                units.stream().map(PropertyUnitInventoryAdapter::toAvailability).toList());
+    }
+
+    private static List<AdvertisingPair> toPairs(Collection<UnitAgreementPair> pairs) {
+        return pairs.stream().map(pair -> new AdvertisingPair(pair.unitId(), pair.agreementId())).toList();
     }
 
     private static AdvertisingReviewFacts toReviewFacts(AdvertisingRightView view) {

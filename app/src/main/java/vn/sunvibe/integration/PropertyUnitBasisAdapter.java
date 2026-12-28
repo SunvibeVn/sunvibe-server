@@ -8,6 +8,7 @@ import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisF
 import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisPort;
 import vn.sunvibe.property.core.application.usecase.intake.PropertyOwnershipUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.UnitIntakeView;
 
 import java.util.Collection;
 import java.util.List;
@@ -27,11 +28,14 @@ public class PropertyUnitBasisAdapter implements UnitBasisPort {
 
     @Override
     public List<UnitBasisFacts> forUnits(Collection<String> unitIds) {
-        return unitIntakes.forUnits(unitIds).stream()
-                .map(unit -> new UnitBasisFacts(unit.unitId(), unit.propertyId(), unit.intakes().stream()
-                        .map(entry -> new UnitBasisFacts.Entry(entry.intakeId(), entry.state(), entry.unitReasons()))
-                        .toList()))
-                .toList();
+        return unitIntakes.forUnits(unitIds).stream().map(PropertyUnitBasisAdapter::toBasis).toList();
+    }
+
+    /** One unit of property's read as brokerage reads its basis. */
+    static UnitBasisFacts toBasis(UnitIntakeView unit) {
+        return new UnitBasisFacts(unit.unitId(), unit.propertyId(), unit.intakes().stream()
+                .map(entry -> new UnitBasisFacts.Entry(entry.intakeId(), entry.state(), entry.unitReasons()))
+                .toList());
     }
 
     @Override

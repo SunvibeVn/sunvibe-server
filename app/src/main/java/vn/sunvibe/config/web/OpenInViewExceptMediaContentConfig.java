@@ -10,12 +10,17 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import vn.sunvibe.shared.web.MediaContentPaths;
 
 /**
- * Open-in-view for every endpoint except those of survey-service and the endpoints E05 to E07 add (ADR-012 decision 8:
- * each path pattern is listed in this class, with a test, in the change that adds the endpoint). With
- * {@code spring.jpa.open-in-view=false} this interceptor gives every other endpoint today's behaviour, while an excluded
- * endpoint loads everything it returns inside its own transactions: no EntityManager, and so no pooled connection, is
- * bound outside them, neither while a body is read or checked nor while the answer is written. Turning open-in-view off
- * for the whole server is a separate decision.
+ * Open-in-view for every endpoint except those of survey-service, acquisition-service and property-service and the
+ * endpoints E05 to E07 add (ADR-012 decision 8: each path pattern is listed in this class, with a test, in the change
+ * that adds the endpoint). With {@code spring.jpa.open-in-view=false} this interceptor gives every other endpoint today's
+ * behaviour, while an excluded endpoint loads everything it returns inside its own transactions: no EntityManager, and so
+ * no pooled connection, is bound outside them, neither while a body is read or checked nor while the answer is written.
+ * Turning open-in-view off for the whole server is a separate decision.
+ * <p>
+ * One path of property-service keeps it: the direct create, {@code POST /api/v1/properties}. It stores the property and
+ * then reads it back in a second transaction, and with open-in-view that read answers what the session still holds. Without
+ * it the read would answer the row, whose {@code createdAt} is rounded to the microsecond, so the answer would change
+ * (SV-173).
  */
 @Configuration(proxyBeanMethods = false)
 public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
@@ -79,6 +84,10 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 	 */
 	static final String BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN = "/api/v1/staff/brokerage-agreements/*/owner-refusal";
 
+	/** The record of a withdrawal or narrowing of the photo permission (E05-S9b spec S9b-D10). */
+	static final String BROKERAGE_AGREEMENT_PHOTO_CONSENT_WITHDRAWALS_PATTERN =
+			"/api/v1/staff/brokerage-agreements/*/photo-consent-withdrawals";
+
 	/** The listing create (listing-publish E06-S1 spec E06S1-D11). */
 	static final String LISTINGS_PATTERN = "/api/v1/staff/listings";
 
@@ -114,9 +123,54 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 
 	/**
 	 * The survey block of a lead, its bookings, overlaps and resumptions (SV-173): the paths of a lead that begin with
-	 * {@code survey}. The other paths of the lead belong to other modules and keep open-in-view.
+	 * {@code survey}.
 	 */
 	static final String LEAD_SURVEY_PATTERN = "/api/v1/staff/owner-leads/*/survey*";
+
+	/** The public owner form (SV-173). */
+	static final String OWNER_INTAKE_PATTERN = "/api/v1/public/owner-intake-requests";
+
+	/** The list of the owner leads (SV-173). */
+	static final String OWNER_LEADS_PATTERN = "/api/v1/staff/owner-leads";
+
+	/** The read of a lead and the bulk assignment, {@code /assignments} (SV-173). */
+	static final String OWNER_LEAD_PATTERN = "/api/v1/staff/owner-leads/*";
+
+	/**
+	 * The assignment of a lead (SV-173). The sub-paths of a lead are listed one by one, because other modules have some of
+	 * them.
+	 */
+	static final String OWNER_LEAD_ASSIGN_PATTERN = "/api/v1/staff/owner-leads/*/assign";
+
+	/** The status change of a lead (SV-173). */
+	static final String OWNER_LEAD_STATUS_CHANGES_PATTERN = "/api/v1/staff/owner-leads/*/status-changes";
+
+	/** The requirement change of a lead (SV-173). */
+	static final String OWNER_LEAD_INTENT_CHANGES_PATTERN = "/api/v1/staff/owner-leads/*/intent-changes";
+
+	/** The history of a lead and its notes (SV-173). */
+	static final String OWNER_LEAD_ACTIVITIES_PATTERN = "/api/v1/staff/owner-leads/*/activities";
+
+	/** The staff a lead or a ward may be given to (SV-173). */
+	static final String OWNER_LEAD_ASSIGNEES_PATTERN = "/api/v1/staff/owner-lead-assignees";
+
+	/** The ward territories: their list and the commands of one ward (SV-173). */
+	static final String SALE_TERRITORIES_PATTERN = "/api/v1/staff/sale-territories/**";
+
+	/**
+	 * The inventory intake of a lead: its block, commands and reads, the landlord and the checks of paper (SV-173); a later
+	 * sub-path falls under it.
+	 */
+	static final String LEAD_INVENTORY_INTAKE_PATTERN = "/api/v1/staff/owner-leads/*/inventory-intake/**";
+
+	/** The duplicate cases of the inventory intake: their list, one case and its commands (SV-173). */
+	static final String INVENTORY_CASES_PATTERN = "/api/v1/staff/inventory-cases/**";
+
+	/** What an owner is asked to confirm, and their answers (SV-173). */
+	static final String ME_PROPERTY_CONFIRMATIONS_PATTERN = "/api/v1/me/property-confirmations/**";
+
+	/** The public catalog of provinces and their wards (SV-173). */
+	static final String PUBLIC_PROVINCES_PATTERN = "/api/v1/public/provinces/**";
 
 	private final EntityManagerFactory entityManagerFactory;
 
@@ -140,9 +194,15 @@ public class OpenInViewExceptMediaContentConfig implements WebMvcConfigurer {
 						BROKERAGE_AGREEMENT_HISTORY_PATTERN, BROKERAGE_AGREEMENT_SUSPENSION_PATTERN,
 						BROKERAGE_AGREEMENT_SUSPENSION_RELEASE_PATTERN, BROKERAGE_AGREEMENT_TERMINATION_PATTERN,
 						BROKERAGE_AGREEMENT_CANCELLATION_PATTERN, BROKERAGE_AGREEMENT_OWNER_REFUSAL_PATTERN,
+						BROKERAGE_AGREEMENT_PHOTO_CONSENT_WITHDRAWALS_PATTERN,
 						LISTINGS_PATTERN, LISTING_PATTERN,
 						LISTINGS_BY_AGREEMENT_PATTERN, LISTING_SUBRESOURCES_PATTERN, PUBLIC_LISTING_PATTERN,
 						PUBLIC_LISTINGS_PATTERN, PUBLIC_LISTING_REPORTS_PATTERN, SURVEY_CHECKLISTS_PATTERN,
-						SURVEY_MEDIA_PATTERN, SURVEY_APPOINTMENTS_PATTERN, LEAD_SURVEY_PATTERN);
+						SURVEY_MEDIA_PATTERN, SURVEY_APPOINTMENTS_PATTERN, LEAD_SURVEY_PATTERN,
+						OWNER_INTAKE_PATTERN, OWNER_LEADS_PATTERN, OWNER_LEAD_PATTERN, OWNER_LEAD_ASSIGN_PATTERN,
+						OWNER_LEAD_STATUS_CHANGES_PATTERN, OWNER_LEAD_INTENT_CHANGES_PATTERN,
+						OWNER_LEAD_ACTIVITIES_PATTERN, OWNER_LEAD_ASSIGNEES_PATTERN, SALE_TERRITORIES_PATTERN,
+						LEAD_INVENTORY_INTAKE_PATTERN, INVENTORY_CASES_PATTERN, ME_PROPERTY_CONFIRMATIONS_PATTERN,
+						PUBLIC_PROVINCES_PATTERN);
 	}
 }

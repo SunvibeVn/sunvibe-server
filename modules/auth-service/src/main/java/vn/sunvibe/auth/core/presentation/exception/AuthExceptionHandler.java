@@ -9,11 +9,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import vn.sunvibe.auth.core.application.exception.role.InactiveAccountException;
 import vn.sunvibe.auth.core.application.exception.role.RoleNotGrantableException;
 import vn.sunvibe.auth.core.domain.exception.user.UserNotFoundException;
+import vn.sunvibe.shared.constant.error.ErrorCode;
 import vn.sunvibe.shared.constant.error.SystemErrorMessage;
-import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.dto.response.error.ValidationError;
-import vn.sunvibe.shared.time.AppClock;
 
 import java.util.List;
 
@@ -32,9 +31,9 @@ public class AuthExceptionHandler {
      * or email puts the phone number or the address in the exception message.
      */
     @ExceptionHandler(UserNotFoundException.class)
-    public ResponseEntity<BaseErrorModel> handleUserNotFound(UserNotFoundException e) {
+    public ResponseEntity<ErrorResponse<ValidationError>> handleUserNotFound(UserNotFoundException e) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(new BaseErrorModel(HttpStatus.NOT_FOUND.value(), USER_NOT_FOUND, AppClock.currentUTC()));
+                .body(ErrorResponse.of(ErrorCode.NOT_FOUND, USER_NOT_FOUND, List.of()));
     }
 
     /** Role admin API: SUPER_ADMIN, an old role or an unknown name (auth-roles E-6). */

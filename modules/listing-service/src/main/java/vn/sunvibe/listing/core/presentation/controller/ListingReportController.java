@@ -53,6 +53,8 @@ public class ListingReportController {
                     content = @Content(schema = @Schema(implementation = ListingReportResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many reports from this address; the"
                     + " Retry-After header gives the seconds to wait",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: the report could not be handled",
                     headers = @Header(name = "Cache-Control", description = NO_STORE,

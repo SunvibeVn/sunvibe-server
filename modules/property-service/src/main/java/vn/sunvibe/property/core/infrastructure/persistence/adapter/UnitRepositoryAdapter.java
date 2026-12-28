@@ -44,7 +44,7 @@ public class UnitRepositoryAdapter implements UnitDomainRepository {
             saved = jpaRepository.saveAndFlush(entity);
         } catch (DataIntegrityViolationException e) {
             if (violatesUnitCode(e)) {
-                throw new UnitCodeTakenException(e);
+                throw new UnitCodeTakenException();
             }
             throw e;
         }

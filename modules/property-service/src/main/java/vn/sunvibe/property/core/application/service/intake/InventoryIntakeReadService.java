@@ -30,7 +30,7 @@ public class InventoryIntakeReadService implements IntakeReadUseCase {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         trail.recordAccess(actor.userId(), leadId, state.currentOrNull() == null ? null : state.currentOrNull().getId(), null,
                 "BLOCK_READ", now);
         return assembler.block(state, actor, now);

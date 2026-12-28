@@ -3,8 +3,8 @@ package vn.sunvibe.brokerage.core.testsupport;
 import vn.sunvibe.brokerage.core.application.shared.AgreementSwitches;
 
 /**
- * The agreement switches fixed at construction: sending to owners and the landlord's online answers on, unless built
- * with {@link #off()} (sending off) or {@link #onlineAnswersOff()} (online answers off).
+ * The agreement switches fixed at construction: sending to owners and the landlord's online answers on, unless built with
+ * {@link #off()} (sending off) or {@link #onlineAnswersOff()} (online answers off).
  */
 public final class FixedAgreementSwitches implements AgreementSwitches {
 

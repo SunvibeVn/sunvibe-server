@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import vn.sunvibe.LogLines;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 
 /** What the two tests of the listing commands' lock waits share (SV-472): the clock of a held lock, and the checks. */
@@ -94,7 +95,7 @@ final class ListingLockWaits implements AutoCloseable {
 	/** One line for operations, which tells this 503 from a fault; no value of the request. */
 	static void assertOneWarning(String output, String logged, List<String> values) {
 		assertFalse(output.contains("Caused by:"), "no stack trace");
-		List<String> lines = output.lines().filter(line -> line.contains("WARN") || line.contains("ERROR")).toList();
+		List<String> lines = LogLines.warningsAndErrors(output);
 		assertEquals(1, lines.stream().filter(line -> line.contains("A " + logged + " was refused: a row it needs was held"
 				+ " for too long")).count(), lines.toString());
 		for (String line : lines) {

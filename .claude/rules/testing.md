@@ -9,6 +9,8 @@ paths:
 - Service logic: unit tests with the in-memory fakes in <module>/src/test/.../testsupport/
   (InMemory*Repository, Recording*). Prefer fakes over Mockito; Spring Boot 4 has no @MockBean.
 - Persistence adapters: @DataJpaTest-style slice tests on the H2 test profile for the mapping.
+- Helpers for the tests of several modules live in `src/testFixtures` of shared-service, for example `StoredColumns`,
+  which compares a mapped row by column name; a module takes them with `testImplementation(testFixtures(...))`.
 - PostgreSQL behavior (constraints, native SQL, Flyway): test it on PostgreSQL with Testcontainers through
   vn.sunvibe.PostgresContainerConfig (@Import it with spring.flyway.enabled=true and ddl-auto=validate, like
   FlywayPostgresMigrationTest). Docker must run locally and in CI; these tests are never skipped without it.

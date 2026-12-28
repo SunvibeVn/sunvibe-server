@@ -75,10 +75,29 @@ public final class DuplicateCase {
         version++;
     }
 
+    /** The case as it would be once somebody ruled that both sides are one home; this one stays as it is. */
+    public DuplicateCase ifSameAsset(String proceedingIntakeIdOrNull) {
+        DuplicateCase ruled = new DuplicateCase(id, intakeId, candidatePropertyId, candidateIntakeId, pairKey, scopeHash,
+                candidateScopeHash, signal, status, outcome, proceedingIntakeId, basis, decidedByUserId, decidedAt, version,
+                createdAt);
+        ruled.decide(CaseOutcome.SAME_ASSET, proceedingIntakeIdOrNull, null, null, createdAt);
+        return ruled;
+    }
+
     /** An exit that is no decision (property-create intake spec 4.10): a CLOSED pair that meets again opens a new case. */
     public void close() {
         status = CaseStatus.CLOSED;
         version++;
+    }
+
+    /** An answer about its two owners was stored beside it: whoever read the case before has to read it again. */
+    public void answered() {
+        version++;
+    }
+
+    /** Whether a manager decided the case this way. */
+    public boolean decidedAs(CaseOutcome ruling) {
+        return status == CaseStatus.DECIDED && outcome == ruling;
     }
 
     public boolean onProperty() {

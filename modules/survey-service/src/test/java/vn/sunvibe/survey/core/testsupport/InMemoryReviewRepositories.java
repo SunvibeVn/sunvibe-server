@@ -4,9 +4,11 @@ import vn.sunvibe.survey.core.domain.model.checklist.ChecklistDecision;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistRequalification;
 import vn.sunvibe.survey.core.domain.model.checklist.ChecklistSubmission;
 import vn.sunvibe.survey.core.domain.model.checklist.EvidenceEntry;
+import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklist;
 import vn.sunvibe.survey.core.domain.model.checklist.SurveyChecklistId;
 import vn.sunvibe.survey.core.domain.model.media.MediaSelection;
 import vn.sunvibe.survey.core.domain.model.media.SurveyMediaId;
+import vn.sunvibe.survey.core.domain.repository.checklist.SourceStandingRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistDecisionDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistEvidenceDomainRepository;
 import vn.sunvibe.survey.core.domain.repository.checklist.SurveyChecklistRequalificationDomainRepository;
@@ -80,6 +82,28 @@ public final class InMemoryReviewRepositories {
             Set<String> wanted = mediaIds.stream().map(SurveyMediaId::getValue).collect(Collectors.toSet());
             return stored.values().stream().flatMap(List::stream).map(EvidenceEntry::mediaId)
                     .filter(wanted::contains).collect(Collectors.toSet());
+        }
+    }
+
+    /** The set reads over the evidence and the requalifications of the same test; leads are not read here. */
+    public record SourceRows(Evidence evidence, Requalifications requalifications) implements SourceStandingRepository {
+
+        @Override
+        public List<SurveyChecklist> findChecklistsOfLeads(Collection<String> leadIds) {
+            throw new UnsupportedOperationException("The source standing has its PostgreSQL tests.");
+        }
+
+        @Override
+        public Map<SurveyChecklistId, List<EvidenceEntry>> findEvidenceOf(Collection<SurveyChecklistId> checklistIds) {
+            return checklistIds.stream().filter(id -> !evidence.findByChecklistId(id).isEmpty())
+                    .collect(Collectors.toMap(id -> id, evidence::findByChecklistId));
+        }
+
+        @Override
+        public Map<SurveyChecklistId, ChecklistRequalification> findRequalificationsOf(
+                Collection<SurveyChecklistId> checklistIds) {
+            return checklistIds.stream().filter(id -> requalifications.findByChecklistId(id).isPresent())
+                    .collect(Collectors.toMap(id -> id, id -> requalifications.findByChecklistId(id).orElseThrow()));
         }
     }
 

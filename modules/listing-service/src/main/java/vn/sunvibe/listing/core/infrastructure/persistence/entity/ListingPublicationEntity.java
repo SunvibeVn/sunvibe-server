@@ -22,8 +22,10 @@ import java.time.Instant;
 /**
  * JPA Entity - the publication of a listing (listing-publish E06-S7 spec 5.3, E06S7-D2): the public data of its live
  * revision and the internal columns {@code listing_id}, {@code unit_id}, {@code agreement_id}, {@code terms_digest} and
- * {@code row_version}. Written only by the put live, as a delete and an insert, never merged; its fee rows are
- * {@link ListingPublicationFeeEntity}. {@link #toString()} shows the listing id only.
+ * {@code row_version}. Written with each put live, resume and reinstatement, as a delete and an insert, never merged;
+ * its fee rows are {@link ListingPublicationFeeEntity}. {@code public_changed_at} is the time of the last public change
+ * (listing-detail E07-S4 spec E07S4-D7), empty on a row a release before it wrote. {@link #toString()} shows the listing
+ * id only.
  */
 @Entity
 @Table(name = "listing_publications")
@@ -135,6 +137,9 @@ public class ListingPublicationEntity {
 
     @Column(name = "went_live_at", nullable = false)
     private Instant wentLiveAt;
+
+    @Column(name = "public_changed_at")
+    private Instant publicChangedAt;
 
     @Column(name = "unit_id", nullable = false, length = 26)
     private String unitId;

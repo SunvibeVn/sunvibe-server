@@ -92,7 +92,7 @@ public class ListingPublicationQueryService implements ListingPublicationQueryUs
             return new ListingPublicationView(row.listingId(), state, row.rowVersion(), null, null, false, false);
         }
         Listing listing = listings.findForPutLive(row.listingId(), null).orElseThrow(ListingNotFoundException::new);
-        DisplayConditions conditions = assembler.withoutLock(row, state, now);
+        DisplayConditions conditions = assembler.fromOneRead(row, state, now);
         ListingPublicationView.Live live = revisionWith(listing, RevisionStatus.LIVE)
                 .map(revision -> new ListingPublicationView.Live(revision.revisionNo(), wentLiveAt(revision),
                         answerOf(ListingDisplayPolicy.liveReasons(conditions, revision.termsOrNull(), now), conditions)))

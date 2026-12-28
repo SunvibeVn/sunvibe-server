@@ -10,6 +10,7 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 import vn.sunvibe.shared.outbox.ListingChangedEvent;
+import vn.sunvibe.shared.outbox.ListingPagesRefreshEvent;
 import vn.sunvibe.shared.outbox.OutboxEvent;
 import vn.sunvibe.shared.outbox.UnitAdvertisingChangedEvent;
 
@@ -105,16 +106,19 @@ public final class OutboxSubscriptions {
      * The list of this release: E05's event with its unit id and the listing's event with its listing id (E06-S6 spec
      * E06S6-D9), each bound to its aggregate (listing-publish E06-S7 spec E06S7-D14): E05's event to (unit, unitId), the
      * listing's to (listing, listingId). E05's event goes to listing's consumer {@code listing-unit-advertising}
-     * (E06S7-D13), named here by its literal, as this package uses no integration class; the listing event has no
-     * consumer yet.
+     * (E06S7-D13), the listing event to {@code listing-page}, which keeps the web app's stored pages true (listing-detail
+     * E07-S4 spec E07S4-D1); both are named here by their literal, as this package uses no integration class. The refresh of
+     * all listing pages goes to {@code listing-page} too; it is about no single aggregate, so it has no payload key and no
+     * binding, and an operator's script writes its rows (E07S4-D10).
      */
     public static OutboxSubscriptions production() {
         return of(Map.of(UnitAdvertisingChangedEvent.TYPE,
                 new Subscription(Set.of(UnitAdvertisingChangedEvent.UNIT_ID), List.of("listing-unit-advertising"),
                         new Binding(UnitAdvertisingChangedEvent.AGGREGATE_TYPE, UnitAdvertisingChangedEvent.UNIT_ID)),
                 ListingChangedEvent.TYPE,
-                new Subscription(Set.of(ListingChangedEvent.LISTING_ID), List.of(),
-                        new Binding(ListingChangedEvent.AGGREGATE_TYPE, ListingChangedEvent.LISTING_ID))));
+                new Subscription(Set.of(ListingChangedEvent.LISTING_ID), List.of("listing-page"),
+                        new Binding(ListingChangedEvent.AGGREGATE_TYPE, ListingChangedEvent.LISTING_ID)),
+                ListingPagesRefreshEvent.TYPE, new Subscription(Set.of(), List.of("listing-page"))));
     }
 
     /**

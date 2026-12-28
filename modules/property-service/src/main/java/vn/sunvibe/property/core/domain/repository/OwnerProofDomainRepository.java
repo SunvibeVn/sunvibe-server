@@ -11,6 +11,9 @@ import java.util.Set;
 /** Owner proofs (property-create intake I-3). Reads answer the stored row as it stands now. */
 public interface OwnerProofDomainRepository {
 
+    /** The most leads of one {@link #findByLeadIds}. */
+    int MAX_LEADS = 250;
+
     /** Inserts or writes the row and flushes. */
     void save(OwnerProof proof);
 
@@ -21,6 +24,9 @@ public interface OwnerProofDomainRepository {
 
     /** The one proof of the intake neither withdrawn nor voided, live or not. */
     Optional<OwnerProof> findInForce(String intakeId);
+
+    /** {@link #findInForce} of each of these intakes in one statement; an empty input reads nothing. */
+    List<OwnerProof> findInForceOf(Collection<String> intakeIds);
 
     /** Whether the intake has evidence on paper, in any state. */
     boolean paperProofOnRow(String intakeId);
@@ -65,6 +71,14 @@ public interface OwnerProofDomainRepository {
 
     /** The proofs of the lead, by the time they were recorded or confirmed, then by id. */
     List<OwnerProof> findByLeadId(String leadId);
+
+    /**
+     * The proofs of these leads in one statement, by lead and then as {@link #findByLeadId} orders them. An empty input reads
+     * nothing; a caller with more leads splits its set.
+     *
+     * @throws IllegalArgumentException for more than {@link #MAX_LEADS} leads, before any statement
+     */
+    List<OwnerProof> findByLeadIds(Collection<String> leadIds);
 
     /** The proofs of these ids that exist, in one statement; an empty input reads nothing. */
     List<OwnerProof> findByIds(Collection<String> ids);
