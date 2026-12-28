@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -225,6 +226,44 @@ class LandlordPartyRepositoryPostgresTest {
 		String alone = id("LEAD");
 		recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, alone, NOW, null);
 		assertEquals(new LeadPhoneMarks(true, false), marks(alone));
+	}
+
+	/** Several leads in one read, each with its own marks; a lead that nothing was said about has none. */
+	@Test
+	void leadPhoneMarks_ofLeads_eachItsOwn() {
+		LandlordPartyId party = inserted(phone()).getId();
+		String dropped = id("LEAD");
+		String sentByStaff = id("LEAD");
+		String neither = id("LEAD");
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_DROPPED, party, dropped, NOW, null);
+		recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, sentByStaff, NOW, null);
+
+		assertEquals(Map.of(dropped, new LeadPhoneMarks(false, true), sentByStaff, new LeadPhoneMarks(true, false), neither,
+				new LeadPhoneMarks(false, false)), tx(() -> parties.leadPhoneMarks(List.of(dropped, sentByStaff, neither))));
+		assertEquals(Map.of(), tx(() -> parties.leadPhoneMarks(List.of())));
+	}
+
+	/** Who changed, released or corrected since the mark, its own moment included; before it, or anything else, is not asked. */
+	@Test
+	void contactActorsSince_eachTypeFromTheMark() {
+		LandlordPartyId party = inserted(phone()).getId();
+		LandlordPartyId other = inserted(phone()).getId();
+		Map<String, LandlordPartyHistoryType> asked = Map.of("01CHANGED", LandlordPartyHistoryType.CONTACT_CHANGED, "01RELEASED",
+				LandlordPartyHistoryType.PHONE_RELEASED, "01CORRECTED", LandlordPartyHistoryType.EVIDENCE_CORRECTED);
+		asked.forEach((actor, type) -> {
+			actedBy(actor, type, party, NOW);
+			actedBy(actor + "EARLY", type, party, NOW.minus(1, ChronoUnit.MICROS));
+			actedBy(actor + "ELSEWHERE", type, other, NOW);
+		});
+		actedBy("01DROPPED", LandlordPartyHistoryType.LEAD_PHONE_DROPPED, party, NOW);
+
+		assertEquals(asked.keySet(), tx(() -> parties.contactActorsSince(party, NOW)));
+	}
+
+	private void actedBy(String actor, LandlordPartyHistoryType type, LandlordPartyId party, Instant at) {
+		boolean proof = type.needsProof();
+		run(() -> parties.recordHistory(new LandlordPartyHistoryEntry((long) SEQUENCE.incrementAndGet(), party, type, actor,
+				id("LEAD"), proof ? id("PROF") : null, type.needsBasis() ? "The landlord asked for it" : null, null, null, at)));
 	}
 
 	// ==================== one live record per phone ====================

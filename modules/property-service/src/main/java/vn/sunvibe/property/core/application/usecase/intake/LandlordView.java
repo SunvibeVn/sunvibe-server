@@ -40,13 +40,24 @@ public record LandlordView(
                           @Schema(description = "When the landlord stopped everything, on whatever lead it was recorded")
                           LandlordWithdrawalsView.Entries stops,
                           @Schema(description = "The withdrawals that staff recorded on this lead")
-                          LandlordWithdrawalsView.Entries withdrawals) {
+                          LandlordWithdrawalsView.Entries withdrawals,
+                          @Schema(nullable = true, description = "After a change of the name or phone; null for a SALE_LEADER, who"
+                                  + " changes neither") CheckLeft change,
+                          @Schema(nullable = true, description = "After a release of the phone; null for a SALE_LEADER, and when"
+                                  + " the landlord has no phone") CheckLeft release) {
 
         /** The evidence and the state only: the rest is the landlord's. */
         @Override
         public String toString() {
             return "Managed[" + proofId + ", " + recordState + "]";
         }
+    }
+
+    /** Who and what would be left to check the landlord's contact again (property-create paper-owner spec 4.6). */
+    @Schema(name = "LandlordCheckLeft", description = "When one of the two is 0, the command wants deadEndConfirmed")
+    public record CheckLeft(
+            @Schema(description = "Managers who would have no part in the landlord's record") int checkersLeft,
+            @Schema(description = "Leads whose own phone could be called as an independent number") int leadNumbersLeft) {
     }
 
     /** The state only: the rest is the landlord's. */

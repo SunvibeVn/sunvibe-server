@@ -39,6 +39,7 @@ public class LandlordReadService implements LandlordReadUseCase {
     private final PaperOwnerAssembler paperOwners;
     private final LandlordStopAssembler stops;
     private final LandlordRecordChecks records;
+    private final LandlordDeadEndChecks deadEnds;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final IntakeTrailDomainRepository trail;
@@ -58,7 +59,7 @@ public class LandlordReadService implements LandlordReadUseCase {
                 : paperOwners.acceptance(leadId, proofIdOrNull).orElse(null);
         if (accepted != null) {
             trail.recordLandlordAccess(actor.userId(), leadId, accepted.getIntakeId(), accepted.owner().id(), READ, now);
-            return managed(leadId, paperState, refusalReason, accepted, now);
+            return managed(leadId, paperState, refusalReason, accepted, actor, now);
         }
         OwnerProof shown = ofRow != null ? ofRow : latest;
         String currentRow = state.currentOrNull() == null ? null : state.currentOrNull().getId();
@@ -96,14 +97,24 @@ public class LandlordReadService implements LandlordReadUseCase {
 
     /** The state stays that of the lead's block, whichever acceptance is shown. */
     private LandlordView managed(String leadId, PaperOwnerState paperState, String refusalReason, OwnerProof accepted,
-                                 Instant now) {
+                                 IntakeActor actor, Instant now) {
         PaperEvidence evidence = accepted.evidenceOrNull();
         LandlordParty party = partyOf(accepted);
         return new LandlordView(paperState.name(), refusalReason, party.getFullName(), party.getPhone(),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(),
                 new LandlordView.Managed(accepted.getId(), party.getVersion(), party.getState().name(), party.getRecheckSince(),
                         party.getPendingName(), party.getPendingPhone(), stops.affectedProperties(party.getId(), now),
-                        stops.stops(party.getId()), stops.withdrawals(leadId)));
+                        stops.stops(party.getId()), stops.withdrawals(leadId), leftOrNull(party, leadId, actor, false),
+                        leftOrNull(party, leadId, actor, true)));
+    }
+
+    /** Null for whom the command is not, and where there is no phone to release. */
+    private LandlordView.CheckLeft leftOrNull(LandlordParty party, String leadId, IntakeActor actor, boolean release) {
+        if (!actor.checkerRole() || release && party.getPhone() == null) {
+            return null;
+        }
+        LandlordDeadEndChecks.DeadEnd left = deadEnds.after(party, leadId, actor.userId(), release);
+        return new LandlordView.CheckLeft(left.checkersLeft(), left.leadNumbersLeft());
     }
 
     private LandlordParty partyOf(OwnerProof proof) {

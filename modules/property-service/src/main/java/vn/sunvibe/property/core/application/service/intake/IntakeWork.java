@@ -8,7 +8,11 @@ import vn.sunvibe.property.core.application.shared.external.survey.IntakeSourceP
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /** Whether a user has worked a lead (property-create intake spec 4.3, D5-7, D5-15). Inside a transaction, as the port asks. */
 @Component
@@ -24,9 +28,19 @@ public class IntakeWork {
 
     /** What the work on this lead leaves behind; of its surveys the current one only. */
     OwnerCheckerPolicy.Work of(IntakeLead lead) {
+        return of(lead, trail.actorsOfLead(lead.leadId()));
+    }
+
+    /** {@link #of} for each of these leads: who acted on them is one read, the survey one for each lead. */
+    List<OwnerCheckerPolicy.Work> ofEach(Collection<IntakeLead> leads) {
+        Map<String, Set<String>> actors = trail.actorsOfLeads(leads.stream().map(IntakeLead::leadId).toList());
+        return leads.stream().map(lead -> of(lead, actors.getOrDefault(lead.leadId(), Set.of()))).toList();
+    }
+
+    private OwnerCheckerPolicy.Work of(IntakeLead lead, Set<String> actors) {
         Optional<IntakeSource> source = sources.currentSource(lead.leadId(), lead.intentCycle());
         return new OwnerCheckerPolicy.Work(lead.assigneeOrNull(), lead.earlierAssignees(),
                 source.map(IntakeSource::performedBy).orElse(null), source.map(IntakeSource::recordedBy).orElse(null),
-                trail.actorsOfLead(lead.leadId()));
+                actors);
     }
 }

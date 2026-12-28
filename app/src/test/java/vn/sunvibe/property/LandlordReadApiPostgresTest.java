@@ -373,7 +373,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals("2020-05-04", landlord.path("documentDate").asString());
 			JsonNode managed = landlord.path("managed");
 			assertEquals(Set.of("proofId", "landlordVersion", "recordState", "recheckSince", "pendingName", "pendingPhone",
-					"affectedProperties", "stops", "withdrawals"),
+					"affectedProperties", "stops", "withdrawals", "change", "release"),
 					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(managed)));
 			assertEquals(accepted.proofId(), managed.path("proofId").asString());
 			assertEquals(7, managed.path("landlordVersion").asLong());
@@ -429,6 +429,142 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 				assertEquals(expected.getValue(), answer);
 			}
 		}
+	}
+
+	// ==================== who could still check (spec 4.6, 5.2) ====================
+
+	/** Checkers and leads that would be left after a change, then after a release. */
+	private List<Integer> left(TestUser reader, String leadId) throws Exception {
+		JsonNode managed = landlordOk(reader, leadId).path("managed");
+		List<Integer> numbers = new ArrayList<>();
+		for (String command : List.of("change", "release")) {
+			for (String field : List.of("checkersLeft", "leadNumbersLeft")) {
+				numbers.add(managed.path(command).path(field).asInt(-1));
+			}
+		}
+		return numbers;
+	}
+
+	private void assertCheckersLeft(int expected, String leadId) throws Exception {
+		List<Integer> numbers = left(manager, leadId);
+		assertEquals(List.of(expected, expected), List.of(numbers.get(0), numbers.get(2)));
+	}
+
+	private void assertNumbersLeft(int afterChange, int afterRelease, String leadId) throws Exception {
+		List<Integer> numbers = left(manager, leadId);
+		assertEquals(List.of(afterChange, afterRelease), List.of(numbers.get(1), numbers.get(3)));
+	}
+
+	/** Other classes have managers of their own in this database, so the test counts from what it finds. */
+	@Test
+	void landlord_whoCanStillCheck_numbers() throws Exception {
+		Accepted accepted = accepted("Read Left");
+		String lead = accepted.leadId();
+		int others = left(manager, lead).get(0);
+		assertTrue(others >= 1, "the admin");
+		assertCheckersLeft(others, lead);
+		assertEquals(others, left(admin, lead).get(0), "whoever asks would be the one who changes it");
+
+		TestUser first = staff("Read Left First", "SALES_MANAGER");
+		TestUser second = staff("Read Left Second", "ADMIN");
+		TestUser third = staff("Read Left Third", "SALES_MANAGER");
+		staff("Read Left Leader", "SALE_LEADER");
+		assertCheckersLeft(others + 3, lead);
+		workedOn(lead, first);
+		assertCheckersLeft(others + 2, lead);
+
+		String elsewhere = selectedHouse("Read Left Elsewhere").leadId();
+		workedOn(elsewhere, second);
+		String waiting = paperOwners().waiting(intakeId(elsewhere), accepted.record());
+		assertCheckersLeft(others + 2, lead);
+		recordedBy(waiting, third);
+		assertCheckersLeft(others + 1, lead);
+		String mistaken = paperOwners().accepted(intakeId(elsewhere), accepted.record(), Instant.now());
+		assertCheckersLeft(others + 1, lead);
+		paperOwners().cancel(mistaken, Instant.now());
+		assertCheckersLeft(others + 1, lead);
+
+		jdbc.update("update landlord_parties set phone_by_user_id = ? where id = ?", third.userId(), accepted.record());
+		assertEquals(List.of(others, others + 1), List.of(left(manager, lead).get(0), left(manager, lead).get(2)),
+				"a release takes the phone and who typed it");
+		ports.visitor(LandlordTestPorts.Mode.LEAVES_OUT);
+		assertCheckersLeft(0, lead);
+	}
+
+	/** Leads whose own phone could still be called for a check; what is unknown is none. */
+	@Test
+	void landlord_whoCanStillCheck_leadNumbers() throws Exception {
+		Accepted accepted = accepted("Read Numbers");
+		String lead = accepted.leadId();
+		assertNumbersLeft(1, 1, lead);
+		String second = selectedHouse("Read Numbers Second").leadId();
+		String ofSecond = paperOwners().accepted(intakeId(second), accepted.record(), Instant.now());
+		assertNumbersLeft(2, 2, lead);
+
+		jdbc.update("update owner_leads set phone_normalized = ? where id = ?", accepted.phone(), second);
+		assertNumbersLeft(2, 1, lead);
+		paperOwners().recheck(accepted.record(), CHANGED);
+		assertNumbersLeft(0, 0, lead);
+		jdbc.update("update inventory_owner_proofs set owner_check_at = ? where id = ?", Timestamp.from(CHANGED.minusSeconds(1)),
+				ofSecond);
+		assertNumbersLeft(1, 0, lead);
+		paperOwners().recheck(accepted.record(), null);
+		ports.leadPhone(LandlordTestPorts.Mode.LEAVES_OUT);
+		assertNumbersLeft(0, 0, lead);
+		ports.leadPhone(LandlordTestPorts.Mode.REAL);
+
+		jdbc.update("insert into landlord_party_history (id, party_id, type, actor_user_id, lead_id, occurred_at) values (?, ?,"
+				+ " 'LEAD_PHONE_DROPPED', ?, ?, ?)", (long) SEQUENCE.incrementAndGet(), accepted.record(), admin.userId(), lead,
+				Timestamp.from(CHANGED));
+		assertNumbersLeft(1, 0, lead);
+		String third = selectedHouse("Read Numbers Third").leadId();
+		String ofThird = paperOwners().accepted(intakeId(third), accepted.record(), Instant.now());
+		assertNumbersLeft(2, 1, lead);
+		jdbc.update("update inventory_owner_proofs set lead_sent_by = 'STAFF' where id = ?", ofThird);
+		assertNumbersLeft(1, 0, lead);
+		paperOwners().cancel(ofSecond, Instant.now());
+		assertNumbersLeft(0, 0, lead);
+	}
+
+	@Test
+	void landlord_whoCanStillCheck_staffPhone() throws Exception {
+		Accepted accepted = accepted("Read Numbers Staff");
+		assertNumbersLeft(1, 1, accepted.leadId());
+
+		becomesStaffPhone(survey.phone(accepted.leadId()));
+
+		assertNumbersLeft(0, 0, accepted.leadId());
+	}
+
+	/** A SALE_LEADER changes no contact, and a landlord without a phone has none to release. */
+	@Test
+	void landlord_whoCanStillCheck_managersOnly() throws Exception {
+		Accepted accepted = accepted("Read Left Roles");
+		ports.reset();
+		JsonNode ofLeader = landlordOk(leader, accepted.leadId()).path("managed");
+		assertTrue(ofLeader.has("change") && ofLeader.path("change").isNull(), ofLeader.toString());
+		assertTrue(ofLeader.has("release") && ofLeader.path("release").isNull(), ofLeader.toString());
+		assertEquals(0, ports.calls(), "nothing is asked for them");
+
+		paperOwners().recheck(accepted.record(), CHANGED);
+		paperOwners().phone(accepted.record(), null);
+		for (TestUser reader : List.of(manager, admin)) {
+			JsonNode managed = landlordOk(reader, accepted.leadId()).path("managed");
+			assertEquals(Set.of("checkersLeft", "leadNumbersLeft"),
+					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(managed.path("change"))));
+			assertTrue(managed.has("release") && managed.path("release").isNull(), managed.toString());
+		}
+	}
+
+	/** An answer without the numbers would be read as "nobody left", so the read ends; who needs none reads on. */
+	@Test
+	void landlord_checkersPortThrows_readEnds() throws Exception {
+		Accepted accepted = accepted("Read Left Fails");
+		ports.checker(LandlordTestPorts.Mode.FAILS);
+
+		assertRefused(500, "INTERNAL_ERROR", landlord(manager, accepted.leadId()));
+
+		assertEquals(accepted.proofId(), landlordOk(leader, accepted.leadId()).path("managed").path("proofId").asString());
 	}
 
 	/** What was recorded on the lead, and what was said about the landlord on any lead; the assignee sees none of it. */

@@ -9,8 +9,10 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyHistoryEntity;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** Spring Data access to the history of landlord records, used by its adapter only. */
 @Repository
@@ -30,4 +32,9 @@ public interface LandlordPartyHistoryJpaRepository extends JpaRepository<Landlor
             + " and h.proofId = :proofId")
     Optional<Instant> findLatestAbout(@Param("partyId") String partyId, @Param("type") LandlordPartyHistoryType type,
                                       @Param("proofId") String proofId);
+
+    @Query("select distinct h.actorUserId from LandlordPartyHistoryEntity h where h.partyId = :partyId and h.type in :types"
+            + " and h.occurredAt >= :since")
+    Set<String> findActorsSince(@Param("partyId") String partyId, @Param("types") Collection<LandlordPartyHistoryType> types,
+                                @Param("since") Instant since);
 }

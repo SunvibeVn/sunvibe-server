@@ -10,7 +10,9 @@ import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Landlord records and their history (property-create paper-owner spec 4.2). Reads answer the stored row as it stands
@@ -76,6 +78,12 @@ public interface LandlordPartyDomainRepository {
     /** When a manager typed this evidence over an accepted one; empty for evidence that an assignee recorded. */
     Optional<Instant> correctionOf(LandlordPartyId id, String proofId);
 
+    /** Who changed or released this landlord's contact, or corrected evidence of it, from this moment on. */
+    Set<String> contactActorsSince(LandlordPartyId id, Instant since);
+
     /** What was said about this lead's phone, whatever record it was said about (property-create paper-owner spec 4.4). */
     LeadPhoneMarks leadPhoneMarks(String leadId);
+
+    /** {@link #leadPhoneMarks(String)} of each of these leads in one statement; an empty input reads nothing. */
+    Map<String, LeadPhoneMarks> leadPhoneMarks(Collection<String> leadIds);
 }

@@ -25,7 +25,9 @@ import vn.sunvibe.property.core.infrastructure.persistence.repository.party.Land
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -43,15 +45,18 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
             """;
     /** A check that was refused or cancelled counts too: what the landlord said about the sender stays said. */
     private static final String LEAD_PHONE_MARKS = """
-            select exists (select 1 from inventory_owner_proofs p where p.lead_id = ? and p.lead_sent_by = 'STAFF')
+            select l.id, exists (select 1 from inventory_owner_proofs p where p.lead_id = l.id and p.lead_sent_by = 'STAFF')
                 or exists (select 1 from landlord_party_history h
-                    where h.lead_id = ? and (h.lead_sent_by = 'STAFF' or h.type = 'LEAD_SENT_BY_STAFF')) as staff_sent_lead,
+                    where h.lead_id = l.id and (h.lead_sent_by = 'STAFF' or h.type = 'LEAD_SENT_BY_STAFF')) as staff_sent_lead,
                 exists (select 1 from landlord_party_history d
-                    where d.lead_id = ? and d.type = 'LEAD_PHONE_DROPPED'
+                    where d.lead_id = l.id and d.type = 'LEAD_PHONE_DROPPED'
                         and not exists (select 1 from landlord_party_history r
                             where r.party_id = d.party_id and r.lead_id = d.lead_id and r.type = 'LEAD_PHONE_RESTORED'
                                 and (r.occurred_at, r.id) > (d.occurred_at, d.id))) as dropped
+            from unnest(?::varchar[]) as l(id)
             """;
+    private static final Set<LandlordPartyHistoryType> CONTACT_ACTS = Set.of(LandlordPartyHistoryType.CONTACT_CHANGED,
+            LandlordPartyHistoryType.PHONE_RELEASED, LandlordPartyHistoryType.EVIDENCE_CORRECTED);
     private static final Set<String> PHONE_INDEXES = Set.of("uq_landlord_parties_phone",
             "uq_landlord_parties_pending_phone");
 
@@ -156,9 +161,24 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
+    public Set<String> contactActorsSince(LandlordPartyId id, Instant since) {
+        return historyJpaRepository.findActorsSince(id.getValue(), CONTACT_ACTS, since);
+    }
+
+    @Override
     public LeadPhoneMarks leadPhoneMarks(String leadId) {
-        return jdbc.queryForObject(LEAD_PHONE_MARKS, (row, number) -> new LeadPhoneMarks(row.getBoolean("staff_sent_lead"),
-                row.getBoolean("dropped")), leadId, leadId, leadId);
+        return leadPhoneMarks(Set.of(leadId)).get(leadId);
+    }
+
+    @Override
+    public Map<String, LeadPhoneMarks> leadPhoneMarks(Collection<String> leadIds) {
+        Map<String, LeadPhoneMarks> marks = new HashMap<>();
+        if (!leadIds.isEmpty()) {
+            jdbc.query(LEAD_PHONE_MARKS, row -> {
+                marks.put(row.getString("id"), new LeadPhoneMarks(row.getBoolean("staff_sent_lead"), row.getBoolean("dropped")));
+            }, (Object) leadIds.toArray(String[]::new));
+        }
+        return marks;
     }
 
     private LandlordParty read(LandlordPartyEntity entity) {
