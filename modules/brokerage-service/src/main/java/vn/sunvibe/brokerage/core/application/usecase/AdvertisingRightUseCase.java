@@ -1,5 +1,7 @@
 package vn.sunvibe.brokerage.core.application.usecase;
 
+import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
+
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,16 @@ public interface AdvertisingRightUseCase {
      * @throws IllegalArgumentException for more than {@link #MAX_PAIRS} distinct pairs, before any statement
      */
     List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs);
+
+    /**
+     * As {@link #answers(Collection)}, from the units the caller already read by read 1 of ADR-012 decision 2 instead
+     * of reading them here (SV-362), for a caller that needs that read itself. The caller read them in the same
+     * transaction at {@code REPEATABLE_READ}, so that they and the reads made here are one snapshot. A unit that is not
+     * among them is answered as one property does not know (fail closed).
+     *
+     * @throws IllegalArgumentException for more than {@link #MAX_PAIRS} distinct pairs, before any statement
+     */
+    List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units);
 
     /**
      * The unfinished agreement of each of those units and that transaction type code (brokerage-agreement BR-1: at most

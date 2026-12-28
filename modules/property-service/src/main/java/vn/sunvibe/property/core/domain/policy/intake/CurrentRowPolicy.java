@@ -66,6 +66,15 @@ public final class CurrentRowPolicy {
                 .max(Comparator.comparingInt(InventoryIntake::getIntakeNo));
     }
 
+    /**
+     * Whether an answer about two owners can bind the row (property-create paper-owner spec 4.10, PL-37): it is the lead's
+     * current open row, on the selection its case was decided with, and the lead has no result.
+     */
+    public static boolean answerCanBind(InventoryIntake row, String caseScope, List<InventoryIntake> rows, SourceFacts facts) {
+        return row.getStatus().isOpen() && sourceLive(row, facts) && caseScope.equals(row.scopeHash())
+                && latestCompleted(rows).isEmpty();
+    }
+
     /** First match wins (property-create intake spec 4.1); empty reads as none. */
     public static Optional<IntakeStatus> effectiveStatus(IntakeStatus stored, RowFacts facts) {
         if (!stored.isOpen()) {

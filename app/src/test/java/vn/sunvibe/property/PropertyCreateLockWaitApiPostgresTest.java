@@ -32,6 +32,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
+import vn.sunvibe.LogLines;
 import vn.sunvibe.PostgresContainerConfig;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
@@ -129,8 +130,7 @@ class PropertyCreateLockWaitApiPostgresTest {
 		for (String table : List.of("properties", "units", "property_ownerships")) {
 			assertEquals(0, jdbc.queryForObject("select count(*) from " + table, Integer.class), table);
 		}
-		List<String> lines = output.getAll().substring(logged).lines()
-				.filter(line -> line.contains("WARN") || line.contains("ERROR")).toList();
+		List<String> lines = LogLines.warningsAndErrors(output.getAll().substring(logged));
 		assertEquals(1, lines.stream().filter(line -> line.contains(
 				"A property creation was refused: a row it needs was held for too long")).count(), lines.toString());
 		assertTrue(lines.stream().noneMatch(line -> line.contains("Unexpected error") || line.contains(CODE) || line.contains(TITLE)),

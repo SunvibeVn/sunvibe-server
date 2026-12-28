@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.application.service.intake;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeHistoryEntry;
@@ -58,9 +59,9 @@ import java.util.stream.Collectors;
 /**
  * Use Case Implementation - completion (property-create intake spec 5.3, S-12..S-18). No surrounding transaction on purpose: a
  * duplicate found here commits its case and CASE_OPEN, and only then answers 409; a landlord's phone that is a staff phone by now
- * leaves an access log row in a second transaction (property-create paper-owner spec 6.2); and the answer is built after the
- * commit. Any other failure stores nothing. It reuses nothing of the legacy create, because an intake property has no legacy
- * columns.
+ * leaves an access log row in a second transaction (property-create paper-owner spec 6.2); and the answer is read after the
+ * commit, in a transaction of its own. Any other failure stores nothing. It reuses nothing of the legacy create, because an
+ * intake property has no legacy columns.
  */
 @Slf4j
 @Service
@@ -69,6 +70,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
 
     private static final String PHONE_FIELD = "phone";
 
+    /** Of the answer; what changes something runs in a transaction of {@link #commands}. */
+    private final TransactionTemplate transaction;
     private final CommandTransaction commands;
     private final LockWaitPort lockWaits;
     private final IntakeCommandSupport support;
@@ -106,12 +109,12 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         if (outcome.held()) {
             throw new IntakeRefusedException(IntakeError.INTAKE_DUPLICATE_CHECK);
         }
-        return result(outcome.intakeId());
+        return transaction.execute(status -> result(outcome.intakeId()));
     }
 
     private Outcome completeLocked(String leadId, IntakeActor actor, Long expectedVersion, String previewHash) {
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         Optional<String> repeat = repeat(state, previewHash);
@@ -217,15 +220,19 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         }
     }
 
-    /** property-create intake spec 5.3: the ward lock comes first, and a miss is a conflict; a hit is a normal branch before any inventory write. */
+    /**
+     * property-create intake spec 5.3: the ward lock comes first in both modes, because both store surveyed codes that the
+     * signal reads. A miss is a conflict, logged with the ward alone so that misses can be counted (R-2); a hit is a normal
+     * branch before any inventory write.
+     */
     private boolean signalHolds(InventoryIntake row, IntakeTarget target, IntakeSource source, Instant now) {
-        if (target.mode() == TargetMode.LINK) {
-            return gate.holdsLink(row, target.propertyIdOrNull(), now);
-        }
-        if (!wardLock.tryLock(row.getSource().wardCode())) {
+        String wardCode = row.getSource().wardCode();
+        if (!wardLock.tryLock(wardCode)) {
+            log.info("WARD_LOCK_MISS ward={}", wardCode);
             throw new IntakeRefusedException(IntakeError.CONCURRENT_MODIFICATION);
         }
-        return gate.holdsCreate(row, source.wardName(), now);
+        return target.mode() == TargetMode.LINK ? gate.holdsLink(row, target.propertyIdOrNull(), now)
+                : gate.holdsCreate(row, source.wardName(), now);
     }
 
     private Written create(InventoryIntake row, IntakeSource source, OwnerRef owner, IntakeActor actor, LocalDate today) {

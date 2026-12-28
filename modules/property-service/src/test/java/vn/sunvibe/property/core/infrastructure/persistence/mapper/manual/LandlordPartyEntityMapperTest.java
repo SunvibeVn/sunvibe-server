@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.infrastructure.persistence.mapper.manual;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static vn.sunvibe.shared.testsupport.StoredColumns.expected;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -25,6 +26,7 @@ import vn.sunvibe.property.core.domain.model.party.WithdrawalInformant;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalReport;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyHistoryEntity;
+import vn.sunvibe.shared.testsupport.StoredColumns;
 
 /**
  * A landlord record and its history keep every value in its own field through the row and back: each parameter has a
@@ -33,6 +35,11 @@ import vn.sunvibe.property.core.infrastructure.persistence.entity.party.Landlord
 class LandlordPartyEntityMapperTest {
 
     private static final LandlordPartyId ID = LandlordPartyId.of("party-1");
+
+    private static final ContactCheck CHECK = new ContactCheck(at(1), CheckMethod.CALL,
+            Set.of(CheckNumber.LANDLORD_PHONE, CheckNumber.LEAD_PHONE), LeadSender.OTHER_NOT_STAFF, "questions-1");
+    private static final WithdrawalReport WITHDRAWAL = new WithdrawalReport(LocalDate.of(2026, 12, 3),
+            WithdrawalChannel.MESSAGE, WithdrawalInformant.OTHER_PERSON);
 
     private final LandlordPartyEntityMapper mapper = new LandlordPartyEntityMapper();
 
@@ -63,14 +70,7 @@ class LandlordPartyEntityMapperTest {
 
     @Test
     void entry_everyFieldDistinct_survivesTheMapperRoundTrip() {
-        ContactCheck check = new ContactCheck(at(1), CheckMethod.CALL,
-                Set.of(CheckNumber.LANDLORD_PHONE, CheckNumber.LEAD_PHONE), LeadSender.OTHER_NOT_STAFF, "questions-1");
-        WithdrawalReport withdrawal = new WithdrawalReport(LocalDate.of(2026, 12, 3), WithdrawalChannel.MESSAGE,
-                WithdrawalInformant.OTHER_PERSON);
-        LandlordPartyHistoryEntry stored = new LandlordPartyHistoryEntry(9L, ID, LandlordPartyHistoryType.ACCEPTED,
-                "actor-1", "lead-1", "proof-1", "basis-1", check, withdrawal, at(2));
-
-        LandlordPartyHistoryEntry back = mapper.toDomain(mapper.toEntity(stored));
+        LandlordPartyHistoryEntry back = mapper.toDomain(mapper.toEntity(entry()));
 
         assertEquals(9L, back.id());
         assertEquals(ID, back.partyId());
@@ -79,9 +79,32 @@ class LandlordPartyEntityMapperTest {
         assertEquals("lead-1", back.leadIdOrNull());
         assertEquals("proof-1", back.proofIdOrNull());
         assertEquals("basis-1", back.basisOrNull());
-        assertEquals(check, back.checkOrNull());
-        assertEquals(withdrawal, back.withdrawalOrNull());
+        assertEquals(CHECK, back.checkOrNull());
+        assertEquals(WITHDRAWAL, back.withdrawalOrNull());
         assertEquals(at(2), back.occurredAt());
+    }
+
+    /** A round trip does not notice two columns that both ways swap (SV-280). */
+    @Test
+    void toEntity_everyFieldDistinct_writesEachColumnItsOwnValue() {
+        assertEquals(expected("id", "party-1", "full_name", "name-1", "phone", "phone-1",
+                "state", LandlordPartyState.STOPPED, "stops", 2, "checked_at", at(1), "recheck_since", at(2),
+                "pending_name", "pending-name-1", "pending_phone", "pending-phone-1", "created_by_user_id", "creator-1",
+                "name_by_user_id", "name-typer-1", "phone_by_user_id", "phone-typer-1",
+                "pending_name_by_user_id", "pending-name-typer-1", "pending_phone_by_user_id", "pending-phone-typer-1",
+                "discarded_at", at(3), "forgotten_at", at(4), "version", 7L, "created_at", at(5), "updated_at", at(6)),
+                StoredColumns.of(mapper.toEntity(record())));
+    }
+
+    @Test
+    void entryToEntity_everyFieldDistinct_writesEachColumnItsOwnValue() {
+        assertEquals(expected("id", 9L, "party_id", "party-1", "type", LandlordPartyHistoryType.ACCEPTED,
+                "actor_user_id", "actor-1", "lead_id", "lead-1", "proof_id", "proof-1", "basis", "basis-1",
+                "contacted_at", at(1), "check_method", CheckMethod.CALL, "numbers_used", "LEAD_PHONE,LANDLORD_PHONE",
+                "lead_sent_by", LeadSender.OTHER_NOT_STAFF, "question_version", "questions-1",
+                "told_on", LocalDate.of(2026, 12, 3), "channel", WithdrawalChannel.MESSAGE,
+                "informant", WithdrawalInformant.OTHER_PERSON, "occurred_at", at(2)),
+                StoredColumns.of(mapper.toEntity(entry())));
     }
 
     @Test
@@ -145,6 +168,11 @@ class LandlordPartyEntityMapperTest {
         return LandlordParty.load(ID, "name-1", "phone-1", LandlordPartyState.STOPPED, 2, at(1), at(2),
                 "pending-name-1", "pending-phone-1", "creator-1", "name-typer-1", "phone-typer-1",
                 "pending-name-typer-1", "pending-phone-typer-1", at(3), at(4), 7L, at(5), at(6));
+    }
+
+    private static LandlordPartyHistoryEntry entry() {
+        return new LandlordPartyHistoryEntry(9L, ID, LandlordPartyHistoryType.ACCEPTED, "actor-1", "lead-1", "proof-1",
+                "basis-1", CHECK, WITHDRAWAL, at(2));
     }
 
     private static LandlordPartyHistoryEntry checked(ContactCheck check) {

@@ -57,8 +57,8 @@ public class OwnerRequestService implements OwnerRequestUseCase {
     }
 
     private IssuedRequest requestLocked(String leadId, IntakeActor actor, String ownerEmail, Long expectedVersion) {
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         ownerPaths.requireAccount(state);

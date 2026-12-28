@@ -170,6 +170,24 @@ class CurrentRowPolicyTest {
                 new RowFacts(true, true, false, false, false, false)));
     }
 
+    /** property-create paper-owner spec 4.10: the open, current row with the selection of its case, of a lead without a result. */
+    @Test
+    void answerCanBind_eachCondition() {
+        InventoryIntake open = row(2, "01PASSED", 1);
+        String scope = open.scopeHash();
+
+        assertTrue(CurrentRowPolicy.answerCanBind(open, scope, List.of(open), LIVE));
+        assertFalse(CurrentRowPolicy.answerCanBind(open, "b".repeat(64), List.of(open), LIVE), "another selection by now");
+        assertFalse(CurrentRowPolicy.answerCanBind(open, scope, List.of(open), new SourceFacts("01NEXT", false, 1, false)),
+                "the row is over");
+        assertFalse(CurrentRowPolicy.answerCanBind(open, scope, List.of(open), new SourceFacts("01PASSED", false, 1, true)),
+                "the lead is closed");
+        assertFalse(CurrentRowPolicy.answerCanBind(open, scope, List.of(completed(1, "01EARLIER", 1), open), LIVE),
+                "the lead has a result");
+        InventoryIntake done = completed(1, "01PASSED", 1);
+        assertFalse(CurrentRowPolicy.answerCanBind(done, done.scopeHash(), List.of(done), LIVE), "the row is a result");
+    }
+
     private static Optional<IntakeStatus> effective(IntakeStatus stored, RowFacts facts) {
         return CurrentRowPolicy.effectiveStatus(stored, facts);
     }

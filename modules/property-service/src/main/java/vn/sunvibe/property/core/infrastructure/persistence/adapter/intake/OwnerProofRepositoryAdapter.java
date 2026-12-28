@@ -62,6 +62,12 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     }
 
     @Override
+    public List<OwnerProof> findInForceOf(Collection<String> intakeIds) {
+        return intakeIds.isEmpty() ? List.of()
+                : jpaRepository.findByIntakeIdInAndWithdrawnAtIsNullAndVoidedAtIsNull(intakeIds).stream().map(this::read).toList();
+    }
+
+    @Override
     public boolean paperProofOnRow(String intakeId) {
         return jpaRepository.existsByIntakeIdAndPartyIdIsNotNull(intakeId);
     }
@@ -130,6 +136,14 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     @Override
     public List<OwnerProof> findByLeadId(String leadId) {
         return jpaRepository.findByLeadId(leadId).stream().map(this::read).toList();
+    }
+
+    @Override
+    public List<OwnerProof> findByLeadIds(Collection<String> leadIds) {
+        if (leadIds.size() > MAX_LEADS) {
+            throw new IllegalArgumentException("At most " + MAX_LEADS + " leads are read at once.");
+        }
+        return leadIds.isEmpty() ? List.of() : jpaRepository.findByLeadIds(leadIds).stream().map(this::read).toList();
     }
 
     @Override

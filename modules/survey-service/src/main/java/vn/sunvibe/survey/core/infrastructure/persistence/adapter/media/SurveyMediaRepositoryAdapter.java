@@ -96,6 +96,12 @@ public class SurveyMediaRepositoryAdapter implements SurveyMediaDomainRepository
     }
 
     @Override
+    public List<SurveyMedia> findForChecklists(Collection<String> checklistIds) {
+        return checklistIds.isEmpty() ? List.of()
+                : withVariants(jpaRepository.findByChecklistIdInOrderByChecklistIdAscMediaNoAsc(checklistIds));
+    }
+
+    @Override
     public List<ChecklistPerson> findUploaders(Collection<String> checklistIds) {
         return checklistIds.isEmpty() ? List.of() : jpaRepository.findUploaders(checklistIds);
     }

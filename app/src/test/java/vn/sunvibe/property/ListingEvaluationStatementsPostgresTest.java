@@ -30,7 +30,9 @@ class ListingEvaluationStatementsPostgresTest extends ListingPublicationApiTestB
 	 * the claim, the pages, the candidates and their fees, E05's and property's set reads, the release; plus the archive
 	 * pass of listing-publish E06-S9 (spec E06S9-D9, measured on its first green run, 2026-11-29): its page statement and
 	 * E05's standings read, six statements together; plus survey's read 3 of the chunk's visible listings, the KT-1 dates
-	 * (listing-detail E07-S3 spec E07S3-D11, LE-7: one statement a chunk).
+	 * (listing-detail E07-S3 spec E07S3-D11, LE-7: one statement a chunk). Property's read of the units is in it twice on
+	 * purpose (SV-362): a chunk reads no snapshot, and the second read sees a unit taken after the first
+	 * ({@link ListingDisplayFactsPostgresTest}).
 	 */
 	private static final long MEASURED = 57;
 	/** Spec A-2: the statements one changed listing adds, its write and its append, measured on the first green run. */

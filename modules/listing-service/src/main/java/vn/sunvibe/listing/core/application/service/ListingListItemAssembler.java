@@ -65,7 +65,7 @@ final class ListingListItemAssembler {
         List<ListingRow> rows = inScope.stream().map(ListingListCandidate::row).toList();
         Map<String, FreshnessSummary> freshness = new HashMap<>();
         inScope.forEach(candidate -> freshness.put(candidate.row().listingId(), candidate.freshness()));
-        List<ListingConditions> entries = assembler.withoutLock(rows, freshness, now);
+        List<ListingConditions> entries = assembler.fromOneRead(rows, freshness, now);
         Set<String> marked = listings.findMarkedListingIds(rows.stream().map(ListingRow::listingId).toList());
         List<ListingListView.Item> items = new ArrayList<>(inScope.size());
         for (int index = 0; index < inScope.size(); index++) {

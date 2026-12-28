@@ -52,17 +52,6 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 		return new Hold("select id from landlord_parties where id = ? for no key update", recordId);
 	}
 
-	private void awaitWaiters(int count) throws InterruptedException {
-		long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-		while (System.nanoTime() < deadline) {
-			if (count("select count(*) from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()") >= count) {
-				return;
-			}
-			Thread.sleep(10);
-		}
-		throw new AssertionError(count + " commands never waited on a lock");
-	}
-
 	private record Answers(Result first, Result second) {
 	}
 
@@ -590,7 +579,7 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 				intakeId(lead), intakeId(rival), "I:" + id, evidenceInForce(lead).get("scope_hash"),
 				evidenceInForce(rival).get("scope_hash"));
 		Map<String, Object> decision = Map.of("outcome", "SAME_ASSET", "proceedingIntakeId", intakeId(rival), "basis",
-				"Checked both files", "expectedVersion", 0);
+				"Checked both files", "ownerAnswer", "OTHER_PERSON", "expectedVersion", 0);
 
 		Answers decidedFirst = inOrder(leadHeld(lead), () -> api.post(manager, CASES + "/" + id + "/decision", decision),
 				cancelling(worker, lead));

@@ -9,7 +9,6 @@ import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
-import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
 import vn.sunvibe.property.core.domain.policy.intake.DuplicateSignal;
@@ -26,8 +25,10 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -60,12 +61,19 @@ public class IntakeDuplicateGate {
         Place place = place(row);
         boolean held = false;
         String ward = row.getSource().wardCode();
-        for (PropertyFacts property : inventory.propertiesOfWard(ward, AddressNormalizer.normalize(wardName))) {
-            Optional<CaseSignal> signal = signal(place, property);
+        List<PropertyFacts> homes = inventory.propertiesOfWard(ward, AddressNormalizer.normalize(wardName)).stream()
+                .filter(home -> DuplicateSignal.samePlace(place, place(home, Set.of()))).toList();
+        SetRead<String, Set<String>> codes = codes(place, homes);
+        for (int index = 0; index < homes.size(); index++) {
+            PropertyFacts property = homes.get(index);
+            Optional<CaseSignal> signal = DuplicateSignal.hit(place,
+                    place(property, needsCodes(place, property) ? codes.find(property.id()).orElse(Set.of()) : Set.of()));
             if (signal.isPresent()) {
                 String scope = row.scopeHash();
                 held |= answer(row.getId(), DuplicateCase.open(ulidGenerator.generateId(), row.getId(), property.id(), null,
                         PairKey.property(property.id(), row.getId(), scope), scope, null, signal.get(), now));
+                // The answer may have waited for a lock, and a code may have been stored meanwhile
+                codes = codes(place, homes.subList(index + 1, homes.size()));
             }
         }
         for (InventoryIntake other : intakes.findOpenOfWard(ward)) {
@@ -112,16 +120,26 @@ public class IntakeDuplicateGate {
         return reading == Reading.OPEN || reading == Reading.WAITING;
     }
 
-    /** The place first: only a row that shares it needs its unit codes read. */
-    private Optional<CaseSignal> signal(Place place, PropertyFacts property) {
-        if (!DuplicateSignal.samePlace(place, place(property, Set.of()))) {
-            return Optional.empty();
-        }
-        List<UnitFacts> units = inventory.unitsOf(property.id());
-        Set<String> codes = units.stream().map(UnitFacts::code).collect(Collectors.toCollection(HashSet::new));
+    private static boolean needsCodes(Place place, PropertyFacts home) {
+        return DuplicateSignal.needsEqualCode(place, place(home, Set.of()));
+    }
+
+    /** The codes of those homes whose signal needs one, read together when the first of them is asked for. */
+    private SetRead<String, Set<String>> codes(Place place, List<PropertyFacts> homes) {
+        SetRead<String, Set<String>> codes = new SetRead<>(this::readCodes);
+        homes.stream().filter(home -> needsCodes(place, home)).map(PropertyFacts::id).forEach(codes::name);
+        return codes;
+    }
+
+    private Map<String, Set<String>> readCodes(List<String> propertyIds) {
+        List<UnitFacts> units = inventory.unitsOfEach(propertyIds).values().stream().flatMap(List::stream).toList();
+        Map<String, Set<String>> codes = new HashMap<>();
+        units.forEach(unit -> codes.computeIfAbsent(unit.propertyId(), id -> new HashSet<>()).add(unit.code()));
+        Map<String, String> homeOfUnit = units.stream().collect(Collectors.toMap(UnitFacts::id, UnitFacts::propertyId));
         // The canonical unit of a result carries the code of the property; the surveyed code stays in its mapping (D5-14)
-        mappings.findByUnitIds(units.stream().map(UnitFacts::id).toList()).stream().map(UnitMapping::spaceCode).forEach(codes::add);
-        return DuplicateSignal.hit(place, place(property, codes));
+        mappings.findByUnitIds(homeOfUnit.keySet())
+                .forEach(mapping -> codes.get(homeOfUnit.get(mapping.unitId())).add(mapping.spaceCode()));
+        return codes;
     }
 
     private static Place place(InventoryIntake row) {

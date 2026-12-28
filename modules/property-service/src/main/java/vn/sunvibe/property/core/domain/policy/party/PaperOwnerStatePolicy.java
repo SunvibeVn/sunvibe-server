@@ -21,9 +21,22 @@ public final class PaperOwnerStatePolicy {
      * @param recheckDue             the landlord's contact has to be checked again
      * @param standing               the evidence is accepted and live
      * @param keptByCompletedRow     a completed row names this evidence, and it is accepted and live
+     * @param endedByAnswer          a manager's answer about the two owners of a case ended this evidence (spec 4.10)
      */
     public record StateFacts(OwnerProof latestPaperOfRowOrNull, boolean recordStopped, boolean recheckDue, boolean standing,
-                             boolean keptByCompletedRow) {
+                             boolean keptByCompletedRow, boolean endedByAnswer) {
+
+        /** Evidence that no answer ended. */
+        public StateFacts(OwnerProof latestPaperOfRowOrNull, boolean recordStopped, boolean recheckDue, boolean standing,
+                          boolean keptByCompletedRow) {
+            this(latestPaperOfRowOrNull, recordStopped, recheckDue, standing, keptByCompletedRow, false);
+        }
+    }
+
+    /** Whether an answer can be what ended this evidence: it is voided, and nobody refused, withdrew or cancelled it. */
+    public static boolean answerCanHaveEnded(OwnerProof evidence) {
+        return evidence.getVoidedAt() != null && evidence.getOwnerCheck() != OwnerCheckState.REFUSED
+                && evidence.getWithdrawnAt() == null && evidence.evidenceOrNull().cancelledAtOrNull() == null;
     }
 
     /** First match wins. */
@@ -40,6 +53,9 @@ public final class PaperOwnerStatePolicy {
         }
         if (latest.getWithdrawnAt() != null) {
             return PaperOwnerState.WITHDRAWN;
+        }
+        if (facts.endedByAnswer() && answerCanHaveEnded(latest)) {
+            return PaperOwnerState.CASE_ANSWERED;
         }
         if (!latest.accepted() || !latest.inForce()) {
             return PaperOwnerState.NONE;

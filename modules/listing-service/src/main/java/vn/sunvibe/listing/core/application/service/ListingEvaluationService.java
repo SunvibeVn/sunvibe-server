@@ -29,6 +29,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -209,6 +210,12 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
      * guarded fingerprint write and its signal. The reads are the candidates, their display facts, and the KT-1 dates of
      * the visible ones in one read of survey (listing-detail E07-S3 spec E07S3-D10; none when no listing is visible or
      * none has a usable source); a failure of that read fails the chunk, as a failed set read does (E07S3-D8).
+     *
+     * <p>A listing shown now that its stored fingerprint held hidden, or with another KT-1 date, also gets the run's time
+     * as its last public change (listing-detail E07-S4 spec E07S4-D7), before its fingerprint is written. Lock order:
+     * per listing in id order its publication row, then its fingerprint, as an archive takes them; no command locks the
+     * publication rows of two listings. Without a stored fingerprint nothing says that the data changed, so none is
+     * marked.
      */
     private ChunkResult evaluate(List<String> page, Instant now) {
         List<PublicationCandidate> candidates = listings.findPublicationCandidates(page).stream()
@@ -241,12 +248,21 @@ public class ListingEvaluationService implements ListingEvaluationUseCase {
             PublicFingerprint current = new PublicFingerprint(visible[index], candidate.row().rowVersion(),
                     visible[index] ? datesOfVisible.get(listingId) : null);
             if (current.differsFrom(candidate.storedOrNull())) {
+                if (publicChange(candidate.storedOrNull(), current)) {
+                    listings.markPublicChanged(listingId, now);
+                }
                 listings.saveFingerprint(listingId, candidate.storedOrNull(), current, now);
                 outbox.append(ListingChangedEvent.now(listingId));
                 changed++;
             }
         }
         return new ChunkResult(changed, unreadable);
+    }
+
+    /** E07S4-D7: shown now, and either last seen hidden or with another KT-1 date; a row version alone is internal. */
+    private static boolean publicChange(PublicFingerprint storedOrNull, PublicFingerprint current) {
+        return storedOrNull != null && current.visible() && (!storedOrNull.visible()
+                || !Objects.equals(storedOrNull.visitedOnOrNull(), current.visitedOnOrNull()));
     }
 
     /** E06S7c-D10, E06S9-D9: counts only. */

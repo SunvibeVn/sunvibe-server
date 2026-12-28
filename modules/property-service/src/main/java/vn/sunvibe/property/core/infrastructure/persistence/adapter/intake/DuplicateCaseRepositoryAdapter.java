@@ -13,6 +13,7 @@ import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.IntakeE
 import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.DuplicateCaseJpaRepository;
 
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -88,6 +89,11 @@ public class DuplicateCaseRepositoryAdapter implements DuplicateCaseDomainReposi
     @Override
     public List<DuplicateCase> findByStatus(CaseStatus status) {
         return jpaRepository.findByStatusOrderByCreatedAtAscIdAsc(status).stream().map(this::read).toList();
+    }
+
+    @Override
+    public List<DuplicateCase> findAnswerDueCandidates(LocalDate today, int limit) {
+        return jpaRepository.findAnswerDueCandidates(today, limit).stream().map(this::read).toList();
     }
 
     private DuplicateCase read(DuplicateCaseEntity entity) {
