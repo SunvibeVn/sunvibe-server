@@ -31,11 +31,17 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 	private static final List<String> CHECKS = List.of("landlord_records", "paper_proofs", "properties_without_user_owner",
 			"withdrawal_notices_unsent", "completed_on_paper_not_accepted", "properties_without_a_known_owner",
 			"completed_with_another_owner", "evidence_in_force_on_discarded_record",
-			"evidence_with_more_stops_than_its_record", "deleted_staff_accounts_with_a_role", "landlord_phone_held_and_pending");
+			"evidence_with_more_stops_than_its_record", "deleted_staff_accounts_with_a_role", "landlord_phone_held_and_pending",
+			"forgotten_with_a_value", "corrected_not_voided", "typed_value_alone");
 	/** The migrated database every test database is copied from; it holds no row of a test. */
 	private static final String MIGRATED = "sunvibe_template";
 	private static final String EMPTY = "landlord_path_empty";
 	private static final long NOTICE = 99_000_000_000_848L;
+	/** What a constraint refuses, once the database has it, a line counts before that. */
+	private static final String CONSTRAINTS = "select conrelid::regclass::text as of_table, conname, pg_get_constraintdef(oid) as"
+			+ " definition from pg_constraint where conname in ('chk_landlord_parties_forgotten_empty',"
+			+ " 'chk_inventory_owner_proofs_corrected_voided', 'chk_inventory_owner_proofs_typed_pair')";
+	private static final String AT = "'2026-12-01T00:00:00Z'";
 
 	@Autowired
 	private PostgresTestDatabase database;
@@ -133,6 +139,54 @@ class LandlordPathStatusScriptPostgresTest extends LandlordApiTestBase {
 			notice(NOTICE + 1, "OWNER_WITHDRAWN");
 		});
 		jdbc.update("delete from auth_email_notifications where id in (?, ?)", NOTICE, NOTICE + 1);
+	}
+
+	/** These values of the row move this line by one, and those bring it back. */
+	private void assertCounted(String check, String row, String wrong, String right) throws Exception {
+		Map<String, Integer> before = counts(database.name());
+		assertMoves(List.of(check), () -> jdbc.update(row.formatted(wrong)));
+		jdbc.update(row.formatted(right));
+		assertEquals(before, counts(database.name()));
+	}
+
+	/** The constraints that refuse such rows are away while one stands. */
+	@Test
+	void script_countsWhatAConstraintRefuses() throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String landlord = paper.record(recordPhone());
+		String proof = "update inventory_owner_proofs set %s where id = '";
+		String corrected = proof + paper.accepted(intakeId(selectedHouse("Status Corrected").leadId()), landlord,
+				Instant.now().minusSeconds(3600)) + "'";
+		String typedProof = paper.waiting(intakeId(selectedHouse("Status Typed").leadId()), landlord);
+		Map<String, Object> typedValues = proofRow(typedProof);
+		String typed = proof + typedProof + "'";
+		String forgotten = "update landlord_parties set %s where id = '" + paper.record(recordPhone()) + "'";
+		String empty = "forgotten_at = " + AT + ", full_name = null, phone = null, pending_name = null, pending_phone = null";
+		String ended = "voided_at = " + AT;
+		List<Map<String, Object>> constraints = jdbc.queryForList(CONSTRAINTS);
+		constraints.forEach(one -> jdbc.execute("alter table " + one.get("of_table") + " drop constraint " + one.get("conname")));
+		try {
+			assertMoves(List.of(), () -> jdbc.update(forgotten.formatted(empty + ", recheck_since = " + AT
+					+ ", pending_name_by_user_id = created_by_user_id, pending_phone_by_user_id = created_by_user_id")));
+			for (String name : List.of("full_name", "pending_name")) {
+				assertCounted("forgotten_with_a_value", forgotten, name + " = 'Somebody'", empty);
+			}
+			for (String phone : List.of("phone", "pending_phone")) {
+				assertCounted("forgotten_with_a_value", forgotten, phone + " = '" + recordPhone() + "'", empty);
+			}
+			assertCounted("corrected_not_voided", corrected, "corrected_at = " + AT, ended);
+			jdbc.update(typed.formatted(ended));
+			for (String value : List.of("name_on_document", "typed_phone")) {
+				assertCounted("typed_value_alone", typed, value + " = null", value + " = '" + typedValues.get(value) + "'");
+			}
+			assertMoves(List.of(), () -> jdbc.update(typed.formatted("name_on_document = null, typed_phone = null")));
+		} finally {
+			jdbc.update(forgotten.formatted(empty));
+			jdbc.update(corrected.formatted(ended));
+			jdbc.update(typed.formatted(ended + ", name_on_document = null, typed_phone = null"));
+			constraints.forEach(one -> jdbc.execute("alter table " + one.get("of_table") + " add constraint " + one.get("conname")
+					+ " " + one.get("definition")));
+		}
 	}
 
 	/** The owner of a home without an account is its one landlord record whose OWNER row is valid today. */
