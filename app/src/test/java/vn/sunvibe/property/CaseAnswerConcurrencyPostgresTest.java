@@ -303,6 +303,35 @@ class CaseAnswerConcurrencyPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(answered.home().record(), partyOf(answered.leadId()));
 	}
 
+	/** The evidence of either side as its manager read it, corrected. */
+	private Callable<Result> correcting(String leadId) throws Exception {
+		Map<String, Object> body = correction(leadId);
+		return () -> correct(manager, leadId, body);
+	}
+
+	/** An answer is about the evidence its author read, on both sides; one that ended the evidence leaves none to correct. */
+	@Test
+	void correction_vsAnswerOnTheCase() throws Exception {
+		for (boolean winnerSide : List.of(false, true)) {
+			Pair pair = decidedPair("Race Correction Answer", OTHER);
+			String lead = (winnerSide ? pair.winner() : pair.waiting()).leadId();
+			Answers correctedFirst = inOrder(leadHeld(lead), correcting(lead),
+					answering(admin, pair.caseId(), pair.waitingProof(), pair.winnerProof(), SAME));
+			SurveyApiTestSupport.ok(correctedFirst.first());
+			assertRefused(409, MOVED_ON, correctedFirst.second());
+			assertEquals(List.of(OTHER), given(pair.caseId()));
+		}
+
+		Pair answered = decidedPair("Race Answer Correction", OTHER);
+		String waiting = answered.waiting().leadId();
+		Answers answeredFirst = inOrder(leadHeld(waiting),
+				answering(admin, answered.caseId(), answered.waitingProof(), answered.winnerProof(), SAME), correcting(waiting));
+		SurveyApiTestSupport.ok(answeredFirst.first());
+		assertRefused(409, "INTAKE_STATE", answeredFirst.second());
+		assertEquals(List.of(OTHER, SAME), given(answered.caseId()));
+		assertNull(proofRow(answered.waitingProof()).get("corrected_at"));
+	}
+
 	// ==================== what the caller read about the other side ====================
 
 	@Test

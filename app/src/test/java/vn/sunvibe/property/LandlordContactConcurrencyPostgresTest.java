@@ -1,0 +1,505 @@
+package vn.sunvibe.property;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
+import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
+
+/**
+ * What a manager does about a landlord's contact against each command it can meet (property-create paper-owner spec 6.1, 6.3).
+ * Another connection holds the row both commands need; they queue behind it in a known order, so each race has one outcome.
+ * Needs Docker.
+ */
+class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
+
+	private static final String NAME = "Nguyễn Thị Đồng Thời";
+	private static final String MOVED_ON = "CONCURRENT_MODIFICATION";
+	private static final String NO_GOOD_EVIDENCE = "OWNER_PROOF_REQUIRED";
+	private static final String TAKEN = "LANDLORD_NUMBER_TAKEN";
+
+	@Override
+	String phonePrefix() {
+		return "0799";
+	}
+
+	// ==================== the queue ====================
+
+	private Hold recordHeld(String... recordIds) throws Exception {
+		return new Hold(() -> List.of(recordIds).stream().sorted().forEach(id -> jdbc.queryForList(
+				"select id from landlord_parties where id = ? for no key update", id)));
+	}
+
+	private record Answers(Result first, Result second) {
+	}
+
+	/** Both wait behind what is held, in this order; then it is let go. */
+	private Answers inOrder(Hold held, Callable<Result> first, Callable<Result> second) throws Exception {
+		return ports.withRecordWaitOfTheCommand(() -> {
+			Future<Result> one;
+			Future<Result> two;
+			try (held) {
+				one = executor.submit(first);
+				awaitWaiters(1);
+				two = executor.submit(second);
+				awaitWaiters(2);
+			}
+			return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+		});
+	}
+
+	/** The first one waits and has its number by then; the second one, which needs the same number, is answered meanwhile. */
+	private Answers whileItWaits(Hold held, Callable<Result> first, Callable<Result> second) throws Exception {
+		return ports.withRecordWaitOfTheCommand(() -> {
+			Future<Result> one;
+			Result two;
+			try (held) {
+				one = executor.submit(first);
+				awaitWaiters(1);
+				two = second.call();
+			}
+			return new Answers(one.get(60, TimeUnit.SECONDS), two);
+		});
+	}
+
+	/** What the command about the contact and the other command answered, whichever of them came first. */
+	private record Outcome(Result contact, Result other) {
+	}
+
+	private Outcome race(Hold held, boolean contactFirst, Callable<Result> contact, Callable<Result> other) throws Exception {
+		Answers answers = inOrder(held, contactFirst ? contact : other, contactFirst ? other : contact);
+		return contactFirst ? new Outcome(answers.first(), answers.second()) : new Outcome(answers.second(), answers.first());
+	}
+
+	private static void assertNoDeadlock(CapturedOutput output) {
+		assertFalse(output.getAll().contains("40P01"));
+		assertFalse(output.getAll().contains("deadlock detected"));
+	}
+
+	// ==================== the commands, with what their callers read before the race ====================
+
+	/** Accepted evidence of a landlord on an open intake: its lead, its id, the record and the phone the record has. */
+	private record Known(String leadId, String proofId, String record, String phone) {
+	}
+
+	private Known known(String text) throws Exception {
+		String phone = recordPhone();
+		return knownAs(paperOwners().record(phone), phone, text);
+	}
+
+	private Known knownAs(String record, String phone, String text) throws Exception {
+		String lead = selectedHouse(text).leadId();
+		return new Known(lead, paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600)), record, phone);
+	}
+
+	/** The same with another phone that waits for a recheck, typed by this manager. */
+	private Known changed(String text, TestUser typer, String newPhone) throws Exception {
+		Known known = known(text);
+		contactChanged(typer, known.leadId(), null, newPhone);
+		return known;
+	}
+
+	private Callable<Result> changing(TestUser caller, String leadId, String proofId, String fullName, String phone) {
+		Map<String, Object> body = with(contact(proofId, fullName, phone), "deadEndConfirmed", true);
+		return () -> changeContact(caller, leadId, body);
+	}
+
+	private Callable<Result> changing(TestUser caller, Known known, String phone) {
+		return changing(caller, known.leadId(), known.proofId(), null, phone);
+	}
+
+	private Callable<Result> releasing(TestUser caller, Known known) {
+		Map<String, Object> body = with(phoneRelease(known.proofId()), "deadEndConfirmed", true);
+		return () -> releasePhone(caller, known.leadId(), body);
+	}
+
+	private Callable<Result> rechecking(TestUser caller, Known known) {
+		Map<String, Object> body = contactCheck(known.proofId(), "NEW_CONTACT");
+		return () -> checkContact(caller, known.leadId(), body);
+	}
+
+	private Callable<Result> recording(String leadId, String phone) throws Exception {
+		Map<String, Object> body = evidence(NAME, phone, versionOf(sale, leadId));
+		return () -> record(sale, leadId, body);
+	}
+
+	/** The checker meets the landlord when it is sent. */
+	private Callable<Result> accepting(String leadId) throws Exception {
+		Map<String, Object> body = meeting(checkContextOk(manager, leadId));
+		return () -> accept(manager, leadId, with(body, "contactedAt", Instant.now().toString()));
+	}
+
+	private Callable<Result> completing(String leadId) throws Exception {
+		Long version = versionOf(sale, leadId);
+		String hash = previewOk(leadId).path("previewHash").asString();
+		return () -> complete(sale, leadId, version, hash);
+	}
+
+	private Callable<Result> restoring(String leadId) throws Exception {
+		Map<String, Object> body = Map.of("expectedVersion", versionOf(sale, leadId));
+		return () -> api.post(sale, base(leadId) + "/restoration", body);
+	}
+
+	private int historyOf(String record, String type) {
+		return (int) historyOf(record).stream().filter(type::equals).count();
+	}
+
+	/** The records that have this phone, or have it waiting. */
+	private int holdersOf(String phone) {
+		return count("select count(*) from landlord_parties where discarded_at is null and (phone = ? or pending_phone = ?)", phone,
+				phone);
+	}
+
+	// ==================== one number ====================
+
+	/** Whoever has the lock of the number first gets it; the other one finds the holder when it is sent again. */
+	@Test
+	void change_vsEvidenceWithTheNumber_bothOrders() throws Exception {
+		Known known = known("Race Contact Number");
+		String recordingLead = selectedHouse("Race Contact Number Evidence").leadId();
+		String phone = recordPhone();
+		Callable<Result> evidence = recording(recordingLead, phone);
+		Answers changedFirst = whileItWaits(recordHeld(known.record()), changing(admin, known, phone), evidence);
+		SurveyApiTestSupport.ok(changedFirst.first());
+		assertRefused(409, MOVED_ON, changedFirst.second());
+		SurveyApiTestSupport.ok(evidence.call());
+		assertEquals(known.record(), partyOf(recordingLead));
+		assertEquals(1, holdersOf(phone));
+
+		Known other = known("Race Contact Number Too");
+		String recordedLead = selectedHouse("Race Contact Number Evidence Too").leadId();
+		String taken = recordPhone();
+		Callable<Result> change = changing(admin, other, taken);
+		// The evidence has its number and its record when it comes to the history
+		Answers recordedFirst = whileItWaits(new Hold(() -> jdbc.execute("lock table landlord_party_history in share mode")),
+				recording(recordedLead, taken), change);
+		SurveyApiTestSupport.ok(recordedFirst.first());
+		assertRefused(409, MOVED_ON, recordedFirst.second());
+		assertRefused(409, TAKEN, change.call());
+		assertEquals(List.of(partyOf(recordedLead)), recordsWith(taken).stream().map(row -> row.get("id")).toList());
+		assertEquals(1, holdersOf(taken));
+		assertNull(party(other.record()).get("recheck_since"));
+	}
+
+	/** Each manager types the number of the other landlord: neither gets it, and neither waits for the other. */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void change_twoRecordsSwapNumbers_noDeadlock(CapturedOutput output) throws Exception {
+		Known first = known("Race Contact Swap");
+		Known second = known("Race Contact Swap Too");
+		List<Map<String, Object>> before = List.of(party(first.record()), party(second.record()));
+
+		Answers answers = inOrder(recordHeld(first.record(), second.record()), changing(admin, first, second.phone()),
+				changing(manager, second, first.phone()));
+
+		assertRefused(409, TAKEN, answers.first());
+		assertRefused(409, TAKEN, answers.second());
+		assertNoDeadlock(output);
+		assertEquals(before, List.of(party(first.record()), party(second.record())));
+	}
+
+	@Test
+	void change_twoRecordsOneNumber_oneWins() throws Exception {
+		Known first = known("Race Contact One Number");
+		Known second = known("Race Contact One Number Too");
+		String phone = recordPhone();
+		Callable<Result> late = changing(manager, second, phone);
+
+		Answers answers = whileItWaits(recordHeld(first.record()), changing(admin, first, phone), late);
+
+		SurveyApiTestSupport.ok(answers.first());
+		assertRefused(409, MOVED_ON, answers.second());
+		assertRefused(409, TAKEN, late.call());
+		assertEquals(phone, party(first.record()).get("pending_phone"));
+		assertEquals(1, holdersOf(phone));
+		assertNull(party(second.record()).get("recheck_since"));
+	}
+
+	// ==================== one record ====================
+
+	/**
+	 * A checker who read the contact before the change reads it again. An acceptance that changes the record, here one that ends
+	 * a stop, sends the manager back too; one that changes nothing on it does not, and its evidence waits for the recheck.
+	 */
+	@Test
+	void change_vsAccept_bothOrders() throws Exception {
+		for (boolean changeFirst : List.of(true, false)) {
+			for (boolean stopped : List.of(true, false)) {
+				Known known = known("Race Contact Accept");
+				if (stopped) {
+					paperOwners().stopAll(known.record());
+				}
+				String waiting = selectedHouse("Race Contact Accept Elsewhere").leadId();
+				recorded(waiting, NAME, known.phone());
+
+				Outcome outcome = race(recordHeld(known.record()), changeFirst, changing(admin, known, recordPhone()),
+						accepting(waiting));
+
+				if (changeFirst) {
+					SurveyApiTestSupport.ok(outcome.contact());
+					assertRefused(409, MOVED_ON, outcome.other());
+					assertEquals("REQUIRED", evidenceInForce(waiting).get("owner_check"));
+					continue;
+				}
+				SurveyApiTestSupport.ok(outcome.other());
+				assertEquals("DONE", evidenceInForce(waiting).get("owner_check"));
+				if (stopped) {
+					assertRefused(409, MOVED_ON, outcome.contact());
+					assertNull(party(known.record()).get("recheck_since"));
+				} else {
+					SurveyApiTestSupport.ok(outcome.contact());
+					assertPaperState("RECHECK_REQUIRED", waiting);
+				}
+			}
+		}
+	}
+
+	@Test
+	void change_twice_atOnce() throws Exception {
+		Known known = known("Race Contact Twice");
+		String phone = recordPhone();
+
+		Answers answers = inOrder(recordHeld(known.record()), changing(admin, known, phone), changing(manager, known, recordPhone()));
+
+		SurveyApiTestSupport.ok(answers.first());
+		assertRefused(409, MOVED_ON, answers.second());
+		assertEquals(phone, party(known.record()).get("pending_phone"));
+		assertEquals(admin.userId(), party(known.record()).get("pending_phone_by_user_id"));
+		assertEquals(1, historyOf(known.record(), "CONTACT_CHANGED"));
+	}
+
+	/** Whoever changes the contact has read how many homes that pauses; a home completed meanwhile is one more. */
+	@Test
+	void change_vsCompletion_bothOrders() throws Exception {
+		for (boolean changeFirst : List.of(true, false)) {
+			Known known = known("Race Contact Completion");
+			Passed passed = house(unique("Race Contact Completion Elsewhere"));
+			acceptedEvidence(passed, NAME, known.phone());
+			readyToComplete(passed);
+			String elsewhere = passed.leadId();
+			int homes = count("select count(*) from properties");
+
+			Outcome outcome = race(recordHeld(known.record()), changeFirst, changing(admin, known, recordPhone()),
+					completing(elsewhere));
+
+			if (changeFirst) {
+				SurveyApiTestSupport.ok(outcome.contact());
+				assertRefused(409, NO_GOOD_EVIDENCE, outcome.other());
+				assertEquals(homes, count("select count(*) from properties"));
+				assertEquals("OWNER_CONFIRMED", intakeRow(elsewhere).get("status"));
+			} else {
+				assertEquals(200, outcome.other().status(), outcome.other().rawBody());
+				assertRefused(409, "AFFECTED_PROPERTIES_CHANGED", outcome.contact());
+				assertNull(party(known.record()).get("recheck_since"));
+				assertTrue(usable(elsewhere));
+				SurveyApiTestSupport.ok(changing(admin, known, recordPhone()).call());
+				assertEquals(Set.of("UNVERIFIED"), Set.copyOf(ownersOf(known.record()).values()));
+				assertFalse(usable(elsewhere));
+			}
+		}
+	}
+
+	/** A restoration makes no home, so the count stays; what it verified, a change that comes second pauses again. */
+	@Test
+	void change_vsRestoration_bothOrders() throws Exception {
+		for (boolean changeFirst : List.of(true, false)) {
+			TwoLeads home = twoLeadsOneHome("Race Contact Restoration " + changeFirst, Instant.now().minusSeconds(7200));
+			String back = home.second().leadId();
+			homeWithdrawn(sale, back);
+			recorded(back, NAME, home.phone());
+			acceptedRightNow(manager, back);
+			Map<String, Object> row = intakeRow(back);
+
+			Outcome outcome = race(recordHeld(home.party()), changeFirst,
+					changing(admin, home.first().leadId(), home.firstProof(), null, recordPhone()), restoring(back));
+
+			SurveyApiTestSupport.ok(outcome.contact());
+			if (changeFirst) {
+				assertRefused(409, NO_GOOD_EVIDENCE, outcome.other());
+				assertEquals(row, intakeRow(back));
+			} else {
+				SurveyApiTestSupport.ok(outcome.other());
+				assertEquals(proofInForce(back), intakeRow(back).get("proof_id"));
+			}
+			assertEquals(Map.of(home.home(), "UNVERIFIED"), ownersOf(home.party()));
+			assertFalse(usable(back));
+		}
+	}
+
+	// ==================== the release ====================
+
+	/** Evidence with the number finds the landlord who has it, or a new one once it was given up: never two with one number. */
+	@Test
+	void release_vsEvidenceWithTheNumber() throws Exception {
+		for (boolean releaseFirst : List.of(true, false)) {
+			Known known = known("Race Release");
+			String lead = selectedHouse("Race Release Evidence").leadId();
+
+			Outcome outcome = race(recordHeld(known.record()), releaseFirst, releasing(admin, known), recording(lead, known.phone()));
+
+			SurveyApiTestSupport.ok(outcome.contact());
+			SurveyApiTestSupport.ok(outcome.other());
+			assertNull(party(known.record()).get("phone"));
+			if (releaseFirst) {
+				assertNotEquals(known.record(), partyOf(lead));
+				assertEquals(List.of(partyOf(lead)), recordsWith(known.phone()).stream().map(row -> row.get("id")).toList());
+			} else {
+				assertEquals(known.record(), partyOf(lead));
+				assertEquals(List.of(), recordsWith(known.phone()));
+			}
+		}
+	}
+
+	// ==================== the recheck ====================
+
+	/** Who may check is asked again under the lock: a manager whose own change came first is no checker of it any more. */
+	@Test
+	void recheck_vsChange_bothOrders() throws Exception {
+		String checkedPhone = recordPhone();
+		Known checked = changed("Race Recheck First", admin, checkedPhone);
+		Answers checkedFirst = inOrder(recordHeld(checked.record()), rechecking(manager, checked),
+				changing(admin, checked, recordPhone()));
+		SurveyApiTestSupport.ok(checkedFirst.first());
+		assertRefused(409, MOVED_ON, checkedFirst.second());
+		assertEquals(checkedPhone, party(checked.record()).get("phone"));
+		assertNull(party(checked.record()).get("recheck_since"));
+
+		for (boolean sameManager : List.of(false, true)) {
+			Known known = changed("Race Change First", admin, recordPhone());
+			String phone = recordPhone();
+			TestUser changer = sameManager ? manager : admin;
+			Answers changedFirst = inOrder(recordHeld(known.record()), changing(changer, known, phone), rechecking(manager, known));
+			SurveyApiTestSupport.ok(changedFirst.first());
+			if (sameManager) {
+				assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", changedFirst.second());
+				assertEquals(1, accessRows(known.leadId(), "PAPER_CHECK_DENIED"));
+			} else {
+				assertRefused(409, MOVED_ON, changedFirst.second());
+			}
+			assertEquals(known.phone(), party(known.record()).get("phone"));
+			assertEquals(phone, party(known.record()).get("pending_phone"));
+			assertNotNull(party(known.record()).get("recheck_since"));
+		}
+	}
+
+	/** The second one finds no recheck that is due. */
+	@Test
+	void recheck_twice_oneStored() throws Exception {
+		TestUser changer = staff("Race Contact Changer", "SALES_MANAGER");
+		Known known = changed("Race Recheck Twice", changer, recordPhone());
+
+		Answers answers = inOrder(recordHeld(known.record()), rechecking(manager, known), rechecking(admin, known));
+
+		SurveyApiTestSupport.ok(answers.first());
+		assertRefused(409, "LANDLORD_RECHECK_STATE", answers.second());
+		assertEquals(1, historyOf(known.record(), "CONTACT_ACCEPTED"));
+		assertEquals(manager.userId(), lastHistory(known.record()).get("actor_user_id"));
+	}
+
+	/** Behind the recheck the number is nobody's any more, so the evidence is of a landlord of its own. */
+	@Test
+	void recheck_vsEvidenceWithTheOldNumber() throws Exception {
+		for (boolean recheckFirst : List.of(true, false)) {
+			String phone = recordPhone();
+			Known known = changed("Race Recheck Evidence", admin, phone);
+			String lead = selectedHouse("Race Recheck Evidence Elsewhere").leadId();
+
+			Outcome outcome = race(recordHeld(known.record()), recheckFirst, rechecking(manager, known),
+					recording(lead, known.phone()));
+
+			SurveyApiTestSupport.ok(outcome.contact());
+			SurveyApiTestSupport.ok(outcome.other());
+			assertEquals(phone, party(known.record()).get("phone"));
+			assertEquals(recheckFirst, !known.record().equals(partyOf(lead)));
+			assertEquals(recheckFirst ? 1 : 0, recordsWith(known.phone()).size());
+		}
+	}
+
+	// ==================== the limits of a wait ====================
+
+	/** Each command about a landlord, as a manager would send it now. */
+	private Map<String, Callable<Result>> commandsOn(Known known) throws Exception {
+		Map<String, Callable<Result>> commands = new LinkedHashMap<>();
+		commands.put("change", changing(admin, known, recordPhone()));
+		commands.put("release", releasing(admin, known));
+		commands.put("lead phone", commandOf(leadPhoneRestoration(known.proofId()),
+				body -> restoreLeadPhone(manager, known.leadId(), body)));
+		commands.put("recheck", rechecking(manager, known));
+		commands.put("correction", commandOf(correction(known.leadId()), body -> correct(admin, known.leadId(), body)));
+		return commands;
+	}
+
+	private interface Sender {
+		Result send(Map<String, Object> body) throws Exception;
+	}
+
+	/** The body is what was read before anything is held. */
+	private static Callable<Result> commandOf(Map<String, Object> body, Sender sender) {
+		return () -> sender.send(body);
+	}
+
+	/** All of them wait at once, each answers this, and none stores anything. */
+	private void assertEachEnds(int status, String code, Hold held, Map<String, Callable<Result>> commands, List<String> leads)
+			throws Exception {
+		List<List<Object>> before = leads.stream().map(this::storedOf).toList();
+		Map<String, Future<Result>> sent = new LinkedHashMap<>();
+		long started = System.nanoTime();
+
+		try (held) {
+			commands.forEach((name, command) -> sent.put(name, executor.submit(command)));
+			for (Map.Entry<String, Future<Result>> answer : sent.entrySet()) {
+				Result result = answer.getValue().get(60, TimeUnit.SECONDS);
+				assertEquals(status + " " + code, result.status() + " " + result.body().path("code").asString(), answer.getKey());
+			}
+		}
+
+		assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(40), "each waits for its limit, not for the holder");
+		assertEquals(before, leads.stream().map(this::storedOf).toList());
+	}
+
+	/** One lead for each command, so that they wait for nothing but the landlord. */
+	@Test
+	void contactCommands_recordLockHeld_409After3s() throws Exception {
+		Known first = changed("Race Record Wait", admin, recordPhone());
+		Map<String, Callable<Result>> commands = new LinkedHashMap<>();
+		List<String> leads = new ArrayList<>();
+		for (String name : commandsOn(first).keySet()) {
+			Known known = knownAs(first.record(), first.phone(), "Race Record Wait " + name);
+			commands.put(name, commandsOn(known).get(name));
+			leads.add(known.leadId());
+		}
+
+		assertEachEnds(409, MOVED_ON, recordHeld(first.record()), commands, leads);
+	}
+
+	/** A wait for the lead has the limit of every command: the caller has nothing to read again. */
+	@Test
+	void contactCommands_leadLockHeld_503() throws Exception {
+		Known known = changed("Race Lead Wait", admin, recordPhone());
+
+		assertEachEnds(503, "CHANGE_IN_PROGRESS",
+				new Hold("select id from owner_leads where id = ? for no key update", known.leadId()), commandsOn(known),
+				List.of(known.leadId()));
+	}
+}

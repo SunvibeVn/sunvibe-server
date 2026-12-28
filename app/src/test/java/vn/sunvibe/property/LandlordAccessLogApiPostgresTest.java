@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 
 	private static final String NAME = "Nguyễn Thị Nhật Ký";
+	private static final String TRIED = "LANDLORD_CONTACT_TRIED";
 
 	@Override
 	String phonePrefix() {
@@ -220,6 +223,61 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 		List<Map<String, Object>> rows = rows(passed.leadId(), "LANDLORD_NOT_OF_RESULT");
 		assertEquals(1, rows.size());
 		assertEquals(record, rows.getFirst().get("party_id"));
+	}
+
+	private List<Object> recordsOfRows(String leadId, String action) {
+		return rows(leadId, action).stream().map(row -> row.get("party_id")).toList();
+	}
+
+	/**
+	 * What each command about a contact leaves: the counted attempt without a record, a refusal that says why, and one read of
+	 * the record that the answer shows. A typed number names no record, for the row would say whose it is.
+	 */
+	@Test
+	void contactCommands_eachActionOneRow() throws Exception {
+		String lead = selectedHouse("Log Contact").leadId();
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+		leadPhone(lead, phone);
+		String holder = recordPhone();
+		paperOwners().record(holder);
+		String staffPhone = recordPhone();
+		becomesStaffPhone(staffPhone);
+		TestUser worker = staff("Log Contact Worker", "SALES_MANAGER");
+		workedOn(lead, worker);
+
+		assertRefused(409, "LANDLORD_NUMBER_TAKEN", changeContact(admin, lead, contact(proof, null, holder)));
+		assertRefused(400, "LANDLORD_CONTACT_NOT_ACCEPTED", changeContact(admin, lead, contact(proof, null, staffPhone)));
+		assertOneRow(admin, lead, record, "LANDLORD_NUMBER_TAKEN");
+		assertEquals(Arrays.asList((Object) null), recordsOfRows(lead, "LANDLORD_PHONE_REFUSED"));
+		assertEquals(Arrays.asList(null, null), recordsOfRows(lead, TRIED));
+		assertEquals(0, rows(lead, "LANDLORD_READ").size());
+
+		contactChanged(admin, lead, null, recordPhone());
+		assertEquals(3, rows(lead, TRIED).size());
+		assertOneRow(admin, lead, record, "LANDLORD_READ");
+
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", checkContact(worker, lead, contactCheck(proof, "NEW_CONTACT")));
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", restoreLeadPhone(worker, lead, leadPhoneRestoration(proof)));
+		assertOneRow(worker, lead, record, DENIED);
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+		for (int twice = 0; twice < 2; twice++) {
+			assertRefused(400, "LANDLORD_CONTACT_NOT_ACCEPTED", checkContact(manager, lead, contactCheck(proof, "NEW_CONTACT")));
+		}
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+		assertEquals(Arrays.asList(null, record), recordsOfRows(lead, "LANDLORD_PHONE_REFUSED"));
+
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		leadPhone(lead, (String) party(record).get("phone"));
+		phoneReleased(admin, lead);
+		SurveyApiTestSupport.ok(restoreLeadPhone(manager, lead, leadPhoneRestoration(proof)));
+		assertEquals(List.of(admin.userId(), manager.userId(), admin.userId(), manager.userId()),
+				rows(lead, "LANDLORD_READ").stream().map(row -> row.get("user_id")).toList());
+		assertEquals(Set.of(record), Set.copyOf(recordsOfRows(lead, "LANDLORD_READ")));
+		assertEquals(4, rows(lead, TRIED).size(), "a check and a number taken back count for no limit");
+		assertEquals(1, rows(lead, "LANDLORD_NUMBER_TAKEN").size());
+		assertEquals(1, rows(lead, DENIED).size());
 	}
 
 	/** BR-27, BR-31: a landlord on paper gets no message, and nobody else does either. */
