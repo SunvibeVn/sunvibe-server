@@ -179,7 +179,7 @@ public class LandlordContactService implements LandlordContactUseCase {
 
     private LandlordView checkLocked(String leadId, IntakeActor actor, LandlordContactCheckCommand command, String basis) {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
-        OwnerProof evidence = paperOwners.acceptance(leadId, command.proofId()).orElseThrow();
+        OwnerProof evidence = paperOwners.accepted(leadId, command.proofId());
         Predicate<LandlordParty> allowed = party -> checkers.mayCheckRecord(actor, party, leadId);
         requireAllowed(allowed, parties.findById(recordOf(evidence)).orElseThrow(), evidence, actor);
         ContactCheckOutcome outcome = command.outcome();
@@ -230,7 +230,7 @@ public class LandlordContactService implements LandlordContactUseCase {
     /** The lead, its accepted evidence, and the record in the version that the manager read, once it is held. */
     private Opened open(String leadId, IntakeActor actor, String proofId, String numberOrNull, long landlordVersion) {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
-        OwnerProof evidence = paperOwners.acceptance(leadId, proofId).orElseThrow();
+        OwnerProof evidence = paperOwners.accepted(leadId, proofId);
         if (numberOrNull != null && !locks.tryNumber(numberOrNull)) {
             throw refused(IntakeError.CONCURRENT_MODIFICATION);
         }

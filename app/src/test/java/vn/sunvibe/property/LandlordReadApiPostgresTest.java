@@ -689,6 +689,58 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		assertEquals("CHECKED", asked.body().path("state").asString(), "of the current intake's latest evidence");
 	}
 
+	private List<String> otherLandlords(String leadId, String proofId) throws Exception {
+		Result answer = landlord(manager, leadId, proofId);
+		SurveyApiTestSupport.ok(answer);
+		JsonNode managed = answer.body().path("managed");
+		assertEquals(proofId, managed.path("proofId").asString());
+		assertTrue(managed.path("otherLandlords").isArray(), managed.toString());
+		List<String> others = new ArrayList<>();
+		for (JsonNode other : managed.path("otherLandlords")) {
+			assertEquals(List.of("proofId"), List.copyOf(AcquisitionApiTestSupport.fieldNames(other)));
+			others.add(other.path("proofId").asString());
+		}
+		return others;
+	}
+
+	/** A lead that spoke for two landlords says so, by the latest acceptance of each and nothing else (PL-46). */
+	@Test
+	void landlord_otherLandlords_latestOfEach() throws Exception {
+		Accepted first = accepted("Read Others");
+		String lead = first.leadId();
+		assertEquals(List.of(), otherLandlords(lead, first.proofId()));
+		String again = paperOwners().accepted(intakeId(lead), first.record(), Instant.now().plusSeconds(1));
+		assertEquals(List.of(), otherLandlords(lead, again), "of the same landlord");
+
+		String second = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().plusSeconds(2));
+		String third = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().plusSeconds(3));
+
+		assertEquals(List.of(second, again), otherLandlords(lead, third));
+		assertEquals(List.of(third, second), otherLandlords(lead, first.proofId()));
+		assertEquals(List.of(third, again), otherLandlords(lead, second));
+		paperOwners().cancel(third, Instant.now());
+		assertEquals(List.of(again), otherLandlords(lead, second));
+	}
+
+	@Test
+	void landlord_otherLandlords_managersOnly() throws Exception {
+		Accepted first = accepted("Read Others Managers");
+		String lead = first.leadId();
+		jdbc.update("update landlord_parties set full_name = 'Nguyễn Thị Khác' where id = ?", first.record());
+		String second = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().plusSeconds(1));
+
+		for (TestUser reader : List.of(leader, manager, admin)) {
+			Result answer = landlord(reader, lead);
+			SurveyApiTestSupport.ok(answer);
+			assertEquals(first.proofId(),
+					answer.body().path("managed").path("otherLandlords").path(0).path("proofId").asString());
+			assertFalse(answer.rawBody().contains("Nguyễn Thị Khác") || answer.rawBody().contains(first.phone()), answer.rawBody());
+		}
+		assertEquals(second, landlordOk(leader, lead).path("managed").path("proofId").asString());
+		assertReadsAsSale(sale, lead);
+		assertTrue(landlordOk(sale, lead).path("managed").isNull());
+	}
+
 	@Test
 	void landlord_foreignProofId_404() throws Exception {
 		Accepted accepted = accepted("Read Managed Own");

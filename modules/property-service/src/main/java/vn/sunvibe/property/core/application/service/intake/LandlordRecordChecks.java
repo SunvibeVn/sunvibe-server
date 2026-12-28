@@ -58,8 +58,13 @@ class LandlordRecordChecks {
      * without a phone does not.
      */
     boolean phoneNotAccepted(LandlordParty party) {
-        String phone = party.getPhone();
-        return phone != null && !Boolean.FALSE.equals(staffContacts.standings(Set.of(phone)).get(phone));
+        return phoneNotAccepted(party.getPhone());
+    }
+
+    /** The same for a phone in use or one that waits. */
+    boolean phoneNotAccepted(String phoneOrNull) {
+        return phoneOrNull != null
+                && !Boolean.FALSE.equals(staffContacts.standings(Set.of(phoneOrNull)).get(phoneOrNull));
     }
 
     /** A manager typed this evidence over an accepted one: its recorder is no assignee, and nobody typed a phone (BR-29). */

@@ -4,15 +4,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
+import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
@@ -324,5 +328,348 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		SurveyApiTestSupport.ok(contextOf(manager, lead, older));
 		JsonNode latest = checkContextOk(recorder, lead);
 		assertEquals(proofInForce(lead), latest.path("proofId").asString());
+	}
+
+	// ==================== a recheck of the contact (spec 4.6, 5.1, 7.2) ====================
+
+	private static final Set<String> OF_THE_CHECK = Set.of("gateReady", "stopped", "earliestContactAfter", "latestStopOnAnyHome",
+			"accountWithdrawnAt", "withdrawals", "landlordStoppedBefore", "countingRefusalUsed", "boundByAnswer", "recordedAt",
+			"typedName", "typedPhone", "nameDiffers", "phoneDiffers", "recordInUse", "nameAfterCheck", "leadPhoneUsable",
+			"leadPhoneReason", "returnAfterWithdrawal", "signals", "refusals", "correction");
+
+	/** A lead whose evidence of a landlord of its own was accepted an hour ago. */
+	private record Landlord(String leadId, String record, String proofId, String phone) {
+	}
+
+	private Landlord landlordOf(String text) throws Exception {
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		return ofRecord(text, record, phone);
+	}
+
+	private Landlord ofRecord(String text, String record, String phone) throws Exception {
+		String lead = selectedHouse(text).leadId();
+		return new Landlord(lead, record, paperOwners().accepted(intakeId(lead), record, anHourAgo()), phone);
+	}
+
+	private Instant lastAt(Object record, String type) {
+		return jdbc.queryForObject("select max(occurred_at) from landlord_party_history where party_id = ? and type = ?",
+				Timestamp.class, record, type).toInstant();
+	}
+
+	private static Set<String> notNull(JsonNode context) {
+		Set<String> fields = new TreeSet<>();
+		for (String field : AcquisitionApiTestSupport.fieldNames(context)) {
+			if (!context.path(field).isNull()) {
+				fields.add(field);
+			}
+		}
+		return fields;
+	}
+
+	private static void assertLeadPhone(boolean usable, String reasonOrNull, JsonNode recheck) {
+		assertEquals(usable, recheck.path("leadPhoneUsable").asBoolean(!usable), recheck.toString());
+		assertEquals(reasonOrNull, recheck.path("leadPhoneReason").isNull() ? null : recheck.path("leadPhoneReason").asString());
+	}
+
+	@Test
+	void context_recheck_whatItNeeds() throws Exception {
+		Landlord landlord = landlordOf("Context Recheck");
+		Landlord second = ofRecord("Context Recheck Second", landlord.record(), landlord.phone());
+		String newPhone = recordPhone();
+		leadPhone(landlord.leadId(), newPhone);
+		leadPhone(second.leadId(), landlord.phone());
+		contactChanged(admin, landlord.leadId(), null, newPhone);
+		String later = selectedHouse("Context Recheck Later").leadId();
+		paperOwners().accepted(intakeId(later), landlord.record(), Instant.now());
+
+		JsonNode context = checkContextOk(manager, landlord.leadId());
+
+		assertFalse(context.path("recheckOnly").asBoolean(true));
+		assertTrue(context.path("recheckDue").asBoolean());
+		assertEquals(null, time(context, "earliestContactAfter"), "a check of the evidence is no recheck");
+		JsonNode recheck = context.path("recheck");
+		assertEquals(Set.of("mayRecheck", "earliestContactAfter", "newPhoneSameAsLeadPhone", "leadPhoneUsable", "leadPhoneReason",
+				"evidences"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(recheck)));
+		assertTrue(recheck.path("mayRecheck").asBoolean());
+		assertEquals(lastAt(landlord.record(), "CONTACT_CHANGED"), time(recheck, "earliestContactAfter"));
+		assertTrue(recheck.path("newPhoneSameAsLeadPhone").asBoolean());
+		assertFalse(context.path("sameAsLeadPhone").asBoolean(true));
+		assertLeadPhone(true, null, recheck);
+		assertTrue(recheck.path("evidences").isNull(), "the name did not change");
+
+		JsonNode ofSecond = checkContextOk(manager, second.leadId());
+		assertFalse(ofSecond.path("recheck").path("newPhoneSameAsLeadPhone").asBoolean(true));
+		assertTrue(ofSecond.path("sameAsLeadPhone").asBoolean());
+		assertLeadPhone(true, null, ofSecond.path("recheck"));
+		JsonNode ofLater = checkContextOk(manager, later);
+		assertLeadPhone(false, "NO_EARLIER_EVIDENCE", ofLater.path("recheck"));
+		assertTrue(ofLater.path("leadPhoneUsable").asBoolean(), "for a check of the evidence it may serve");
+		paperOwners().leadPhoneDropped(landlord.record(), second.leadId(), admin.userId());
+		assertLeadPhone(false, "DROPPED", checkContextOk(manager, second.leadId()).path("recheck"));
+
+		assertFalse(checkContextOk(admin, landlord.leadId()).path("recheck").path("mayRecheck").asBoolean(true), "who changed it");
+	}
+
+	/** A new name is compared with every paper that was accepted, not with those of the lead alone (BR-29). */
+	@Test
+	void context_recheck_nameChanged_everyPaper() throws Exception {
+		Landlord landlord = landlordOf("Context Papers");
+		Landlord second = ofRecord("Context Papers Second", landlord.record(), landlord.phone());
+		jdbc.update("update inventory_owner_proofs set document_type = 'SALE_CONTRACT', document_date = '2021-03-09',"
+				+ " owner_check_at = owner_check_at + interval '1 second' where id = ?", second.proofId());
+		Landlord cancelled = ofRecord("Context Papers Cancelled", landlord.record(), landlord.phone());
+		paperOwners().cancel(cancelled.proofId(), Instant.now());
+		paperOwners().waiting(intakeId(selectedHouse("Context Papers Waiting").leadId()), landlord.record());
+		contactChanged(admin, landlord.leadId(), "Nguyễn Thị Giấy Tờ", null);
+
+		JsonNode recheck = checkContextOk(manager, landlord.leadId()).path("recheck");
+
+		assertTrue(recheck.path("newPhoneSameAsLeadPhone").isNull(), "no phone waits");
+		JsonNode papers = recheck.path("evidences");
+		assertEquals(2, papers.path("total").asInt(), papers.toString());
+		assertPaper("SALE_CONTRACT", "2021-03-09", second.proofId(), papers.path("newest").path(0));
+		assertPaper("TITLE_CERTIFICATE", "2020-05-04", landlord.proofId(), papers.path("newest").path(1));
+		assertEquals(2, papers.path("newest").size());
+
+		copies(251, "inventory_owner_proofs", "id = ?", "'id', 'MANYPAPER' || n, 'voided_at', original.owner_check_at", landlord.proofId());
+		try {
+			JsonNode many = checkContextOk(manager, landlord.leadId()).path("recheck").path("evidences");
+			assertEquals(253, many.path("total").asInt());
+			assertEquals(250, many.path("newest").size());
+		} finally {
+			jdbc.update("delete from inventory_owner_proofs where id like 'MANYPAPER%'");
+		}
+	}
+
+	private void assertPaper(String type, String date, String proofId, JsonNode paper) {
+		assertEquals(Set.of("documentType", "documentDate", "fileReference"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(paper)));
+		assertEquals(type, paper.path("documentType").asString());
+		assertEquals(date, paper.path("documentDate").asString());
+		assertEquals(proofRow(proofId).get("file_reference"), paper.path("fileReference").asString());
+	}
+
+	@Test
+	void context_releasesWithBasis() throws Exception {
+		Landlord landlord = landlordOf("Context Releases");
+		Landlord second = ofRecord("Context Releases Second", landlord.record(), landlord.phone());
+		leadPhone(landlord.leadId(), landlord.phone());
+		JsonNode before = checkContextOk(manager, landlord.leadId());
+		assertNotes(before.path("phoneReleases"), 0, null, null, false);
+		assertNotes(before.path("phoneRestorations"), 0, null, null, false);
+		phoneReleased(admin, landlord.leadId());
+		SurveyApiTestSupport.ok(restoreLeadPhone(manager, landlord.leadId(), leadPhoneRestoration(landlord.proofId())));
+		Instant released = lastAt(landlord.record(), "PHONE_RELEASED");
+		Instant restored = lastAt(landlord.record(), "LEAD_PHONE_RESTORED");
+
+		for (Landlord each : List.of(landlord, second)) {
+			JsonNode context = checkContextOk(manager, each.leadId());
+			boolean ofThisLead = each == landlord;
+			assertNotes(context.path("phoneReleases"), 1, released, "The number belongs to somebody else now", ofThisLead);
+			assertNotes(context.path("phoneRestorations"), 1, restored, "The owner of the lead answered on it", ofThisLead);
+		}
+
+		copies(60, "landlord_party_history", "party_id = ? and type = 'PHONE_RELEASED'",
+				"'id', original.id + n, 'occurred_at', original.occurred_at - n * interval '1 minute'", landlord.record());
+		JsonNode many = checkContextOk(manager, landlord.leadId()).path("phoneReleases");
+		assertEquals(61, many.path("total").asInt());
+		assertEquals(50, many.path("newest").size());
+		assertEquals(released, time(many.path("newest").path(0), "recordedAt"));
+	}
+
+	private static void assertNotes(JsonNode notes, int total, Instant at, String basis, boolean ofThisLead) {
+		assertEquals(total, notes.path("total").asInt(-1), notes.toString());
+		assertEquals(total, notes.path("newest").size());
+		if (total > 0) {
+			JsonNode newest = notes.path("newest").path(0);
+			assertEquals(Set.of("recordedAt", "basis", "ofThisLead"), new TreeSet<>(AcquisitionApiTestSupport.fieldNames(newest)));
+			assertEquals(at, time(newest, "recordedAt"));
+			assertEquals(basis, newest.path("basis").asString());
+			assertEquals(ofThisLead, newest.path("ofThisLead").asBoolean(!ofThisLead));
+		}
+	}
+
+	@Test
+	void context_correction_saysSo() throws Exception {
+		Landlord landlord = landlordOf("Context Correction");
+		assertFalse(checkContextOk(manager, landlord.leadId()).path("correction").asBoolean(true));
+
+		String correction = corrected(admin, landlord.leadId());
+
+		JsonNode context = checkContextOk(manager, landlord.leadId());
+		assertEquals(correction, context.path("proofId").asString());
+		assertTrue(context.path("correction").asBoolean());
+		Result original = contextOf(manager, landlord.leadId(), landlord.proofId());
+		SurveyApiTestSupport.ok(original);
+		assertFalse(original.body().path("correction").asBoolean(true));
+	}
+
+	@Test
+	void context_pendingPhoneBecameStaff_noRefusalRow() throws Exception {
+		Landlord landlord = landlordOf("Context Pending Staff");
+		String newPhone = recordPhone();
+		assertFalse(checkContextOk(manager, landlord.leadId()).path("pendingPhoneNotAccepted").asBoolean(true), "nothing waits");
+		contactChanged(admin, landlord.leadId(), null, newPhone);
+		assertFalse(checkContextOk(manager, landlord.leadId()).path("pendingPhoneNotAccepted").asBoolean(true));
+
+		becomesStaffPhone(newPhone);
+
+		JsonNode context = checkContextOk(manager, landlord.leadId());
+		assertTrue(context.path("pendingPhoneNotAccepted").asBoolean());
+		assertFalse(context.path("storedPhoneNotAccepted").asBoolean(true));
+		assertEquals(0, accessRows(landlord.leadId(), "LANDLORD_PHONE_REFUSED"));
+	}
+
+	@Test
+	void context_noMark_recheckNull() throws Exception {
+		Landlord landlord = landlordOf("Context No Mark");
+		String waits = waiting("Context No Mark Waiting", recordPhone());
+
+		for (String lead : List.of(landlord.leadId(), waits)) {
+			JsonNode context = checkContextOk(manager, lead);
+			assertTrue(context.has("recheck") && context.path("recheck").isNull(), context.toString());
+			assertFalse(context.path("recheckOnly").asBoolean(true));
+		}
+	}
+
+	/** A manager who corrected this evidence, so that they check it no more, but may still check the landlord's contact. */
+	private TestUser corrector(String fullName, Landlord landlord) throws Exception {
+		TestUser corrector = staff(fullName, "SALES_MANAGER");
+		corrected(corrector, landlord.leadId());
+		return corrector;
+	}
+
+	/** Whoever may only check the contact reads what that needs, and no sign of what the evidence went through (PL-45). */
+	@Test
+	void context_recheckOnly_whatItHolds() throws Exception {
+		Passed passed = house(unique("Context Recheck Only"));
+		String lead = passed.leadId();
+		Instant saidNo = withdrawnByAccount(passed);
+		String phone = recordPhone();
+		for (String reason : List.of("DOCUMENT_MISSING", "PHONE_OUTDATED")) {
+			recorded(lead, NAME, phone);
+			paperRefused(manager, lead, reason);
+		}
+		String record = paperOwners().record(phone);
+		Landlord landlord = new Landlord(lead, record, paperOwners().accepted(intakeId(lead), record, Instant.now()), phone);
+		TestUser corrector = corrector("Context Corrector", landlord);
+		acceptedRightNow(manager, lead);
+		phoneReleased(admin, lead);
+		String between = recordPhone();
+		contactChanged(admin, lead, null, between);
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		contactChanged(admin, lead, "Nguyễn Thị Kiểm Lại", recordPhone());
+		int before = accessRows(lead, READ);
+
+		Result answer = checkContext(corrector, lead);
+
+		SurveyApiTestSupport.ok(answer);
+		JsonNode context = answer.body();
+		assertEquals(Set.of("proofId", "version", "landlordVersion", "questionVersion", "accepted", "onCurrentIntake", "recheckDue",
+				"documentType", "documentDate", "fileReference", "storedName", "storedPhone", "pendingName", "pendingPhone",
+				"sameAsLeadPhone", "storedPhoneNotAccepted", "pendingPhoneNotAccepted", "otherEvidence", "recheckOnly", "recheck",
+				"phoneReleases", "phoneRestorations"), notNull(context));
+		for (String field : OF_THE_CHECK) {
+			assertTrue(context.has(field) && context.path(field).isNull(), field);
+		}
+		assertTrue(context.path("recheckOnly").asBoolean());
+		assertTrue(context.path("accepted").asBoolean());
+		assertEquals(proofInForce(lead), context.path("proofId").asString());
+		assertEquals("SALE_CONTRACT", context.path("documentType").asString());
+		assertEquals(between, context.path("storedPhone").asString());
+		assertEquals("Nguyễn Thị Kiểm Lại", context.path("pendingName").asString());
+		assertTrue(context.path("recheck").path("mayRecheck").asBoolean());
+		assertEquals(lastAt(record, "CONTACT_CHANGED"), time(context.path("recheck"), "earliestContactAfter"));
+		assertEquals(2, context.path("recheck").path("evidences").path("total").asInt());
+		assertEquals(1, context.path("phoneReleases").path("total").asInt());
+		assertEquals("The number belongs to somebody else now",
+				context.path("phoneReleases").path("newest").path(0).path("basis").asString());
+		for (String gone : List.of("The checker noted this", "DOCUMENT_MISSING", "PHONE_OUTDATED",
+				saidNo.truncatedTo(ChronoUnit.MILLIS).toString().replace("Z", ""))) {
+			assertFalse(answer.rawBody().contains(gone), gone);
+		}
+		assertEquals(before + 1, accessRows(lead, READ));
+		assertEquals(0, accessRows(lead, DENIED));
+
+		SurveyApiTestSupport.ok(checkContact(corrector, lead, contactCheck(context.path("proofId").asString(), "NEW_CONTACT")));
+	}
+
+	/** Their correction was refused and newer evidence waits: without an id they read about the latest acceptance. */
+	@Test
+	void context_recheckOnly_latestAcceptance() throws Exception {
+		Landlord landlord = landlordOf("Context Recheck Older");
+		String lead = landlord.leadId();
+		TestUser corrector = corrector("Context Refused Corrector", landlord);
+		paperRefused(manager, lead, "DOCUMENT_MISSING");
+		recorded(lead, NAME, landlord.phone());
+		String waits = proofInForce(lead);
+		SurveyApiTestSupport.ok(changeContact(admin, lead,
+				with(contact(landlord.proofId(), "Nguyễn Thị Kiểm Lại", null), "deadEndConfirmed", true)));
+
+		JsonNode context = checkContextOk(corrector, lead);
+
+		assertTrue(context.path("recheckOnly").asBoolean());
+		assertEquals(landlord.proofId(), context.path("proofId").asString());
+		JsonNode other = context.path("otherEvidence").path(0);
+		assertEquals(waits, other.path("proofId").asString());
+		assertTrue(other.path("sameRecord").asBoolean());
+		assertEquals(waits, checkContextOk(manager, lead).path("proofId").asString());
+	}
+
+	@Test
+	void context_recheckOnly_closedOtherwise() throws Exception {
+		Landlord landlord = landlordOf("Context Closed");
+		String lead = landlord.leadId();
+		TestUser corrector = corrector("Context Closed Corrector", landlord);
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", contextOf(corrector, lead, landlord.proofId()));
+		paperRefused(manager, lead, "DOCUMENT_MISSING");
+		recorded(lead, NAME, landlord.phone());
+		String waits = proofInForce(lead);
+		SurveyApiTestSupport.ok(changeContact(admin, lead,
+				with(contact(landlord.proofId(), "Nguyễn Thị Đóng", null), "deadEndConfirmed", true)));
+		SurveyApiTestSupport.ok(contextOf(corrector, lead, landlord.proofId()));
+
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", contextOf(corrector, lead, waits));
+		assertEquals(403, checkContext(leader, lead).status());
+		TestUser assignee = staff("Context Closed Assignee", "SALES_MANAGER");
+		jdbc.update("update owner_leads set assigned_user_id = ? where id = ?", assignee.userId(), lead);
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", checkContext(assignee, lead));
+		jdbc.update("update owner_leads set assigned_user_id = ? where id = ?", sale.userId(), lead);
+
+		Object version = party(landlord.record()).get("version");
+		long intake = versionOf(leader, lead);
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", accept(corrector, lead, meeting(landlord.proofId(), (Long) version, intake)));
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", refusePaper(corrector, lead, refusal(landlord.proofId(), "OTHER", intake)));
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED",
+				cancelPaper(corrector, lead, cancellation(landlord.proofId(), (Long) version, intake)));
+		SurveyApiTestSupport.ok(contextOf(corrector, lead, landlord.proofId()));
+
+		SurveyApiTestSupport.ok(changeContact(corrector, lead,
+				with(contact(landlord.proofId(), null, recordPhone()), "deadEndConfirmed", true)));
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", contextOf(corrector, lead, landlord.proofId()));
+	}
+
+	/** The fields that became nullable are null for nobody who checks the evidence. */
+	@Test
+	void context_checkerOfTheEvidence_getsEverything() throws Exception {
+		Landlord landlord = landlordOf("Context Everything");
+		contactChanged(admin, landlord.leadId(), "Nguyễn Thị Đầy Đủ", null);
+
+		JsonNode context = checkContextOk(manager, landlord.leadId());
+
+		assertFalse(context.path("recheckOnly").asBoolean(true));
+		Set<String> always = new TreeSet<>(OF_THE_CHECK);
+		always.removeAll(Set.of("earliestContactAfter", "latestStopOnAnyHome", "accountWithdrawnAt", "typedName", "typedPhone",
+				"leadPhoneReason"));
+		assertEquals(Set.of(), missing(always, notNull(context)));
+		String waits = waiting("Context Everything Waiting", recordPhone());
+		always.addAll(Set.of("typedName", "typedPhone"));
+		assertEquals(Set.of(), missing(always, notNull(checkContextOk(manager, waits))));
+	}
+
+	private static Set<String> missing(Set<String> expected, Set<String> found) {
+		Set<String> missing = new TreeSet<>(expected);
+		missing.removeAll(found);
+		return missing;
 	}
 }

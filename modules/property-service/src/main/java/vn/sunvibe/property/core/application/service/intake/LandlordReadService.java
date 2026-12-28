@@ -21,6 +21,7 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.List;
 
 /**
  * Use Case Implementation - what the assignee and a manager read about the landlord (property-create paper-owner spec 5.3).
@@ -68,11 +69,12 @@ public class LandlordReadService implements LandlordReadUseCase {
         PaperOwnerState paperState = paperOwners.state(state, ofRow);
         OwnerProof latest = proofs.latestPaperOnLead(leadId).orElse(null);
         String refusalReason = ofRow == null ? null : PaperOwnerAssembler.refusalReason(paperState, ofRow.evidenceOrNull());
-        OwnerProof accepted = readsAsAssignee(lead, latest, actor) ? null
-                : paperOwners.acceptance(leadId, proofIdOrNull).orElse(null);
+        boolean asAssignee = readsAsAssignee(lead, latest, actor);
+        List<OwnerProof> ofLead = asAssignee ? List.of() : proofs.findByLeadId(leadId);
+        OwnerProof accepted = asAssignee ? null : PaperOwnerAssembler.acceptance(ofLead, proofIdOrNull).orElse(null);
         if (accepted != null) {
             trail.recordLandlordAccess(actor.userId(), leadId, accepted.getIntakeId(), accepted.owner().id(), READ, now);
-            return managed(leadId, paperState, refusalReason, accepted, actor, now);
+            return managed(leadId, paperState, refusalReason, accepted, ofLead, actor, now);
         }
         OwnerProof shown = ofRow != null ? ofRow : latest;
         String currentRow = state.currentOrNull() == null ? null : state.currentOrNull().getId();
@@ -110,7 +112,7 @@ public class LandlordReadService implements LandlordReadUseCase {
 
     /** The state stays that of the lead's block, whichever acceptance is shown. */
     private LandlordView managed(String leadId, PaperOwnerState paperState, String refusalReason, OwnerProof accepted,
-                                 IntakeActor actor, Instant now) {
+                                 List<OwnerProof> ofLead, IntakeActor actor, Instant now) {
         PaperEvidence evidence = accepted.evidenceOrNull();
         LandlordParty party = partyOf(accepted);
         return new LandlordView(paperState.name(), refusalReason, party.getFullName(), party.getPhone(),
@@ -118,7 +120,8 @@ public class LandlordReadService implements LandlordReadUseCase {
                 new LandlordView.Managed(accepted.getId(), party.getVersion(), party.getState().name(), party.getRecheckSince(),
                         party.getPendingName(), party.getPendingPhone(), stops.affectedProperties(party.getId(), now),
                         stops.stops(party.getId()), stops.withdrawals(leadId), leftOrNull(party, leadId, actor, false),
-                        leftOrNull(party, leadId, actor, true)));
+                        leftOrNull(party, leadId, actor, true), PaperOwnerAssembler.acceptancesOfOthers(ofLead, accepted).stream()
+                                .map(proof -> new LandlordView.OtherRecord(proof.getId())).toList()));
     }
 
     /** Null for whom the command is not, and where there is no phone to release. */

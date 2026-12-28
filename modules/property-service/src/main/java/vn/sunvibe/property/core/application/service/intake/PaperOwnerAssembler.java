@@ -24,7 +24,10 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BinaryOperator;
+import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Where the evidence on paper of a lead's current row stands, as its assignee reads it (property-create paper-owner spec 5.3). */
 @Component
@@ -33,6 +36,9 @@ class PaperOwnerAssembler {
 
     /** The form of an id: no other text reaches the database, which refuses a NUL character. */
     private static final Pattern ID = Pattern.compile("[0-9A-Za-z-]{1,26}");
+
+    private static final Comparator<OwnerProof> BY_ACCEPTANCE = Comparator.comparing(OwnerProof::getOwnerCheckAt)
+            .thenComparing(OwnerProof::getId);
 
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
@@ -67,20 +73,39 @@ class PaperOwnerAssembler {
     /** The acceptance of these proofs that was made last and was not cancelled, whether or not it is still in force. */
     static Optional<OwnerProof> latestAcceptance(List<OwnerProof> ofLead) {
         return ofLead.stream().filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
-                .max(Comparator.comparing(OwnerProof::getOwnerCheckAt).thenComparing(OwnerProof::getId));
+                .max(BY_ACCEPTANCE);
     }
 
     /**
-     * The lead's evidence that a manager asked for by its id, or its latest acceptance, if it has one.
+     * Of these proofs of a lead the one that a manager asked for by its id, or the latest acceptance, if there is one.
      *
-     * @throws IntakeRefusedException NOT_FOUND for an id that names no acceptance of this lead, or a cancelled one
+     * @throws IntakeRefusedException NOT_FOUND for an id that names no acceptance among them, or a cancelled one
      */
-    Optional<OwnerProof> acceptance(String leadId, String proofIdOrNull) {
+    static Optional<OwnerProof> acceptance(List<OwnerProof> ofLead, String proofIdOrNull) {
         if (proofIdOrNull == null) {
-            return latestAcceptance(proofs.findByLeadId(leadId));
+            return latestAcceptance(ofLead);
         }
-        return Optional.of(Optional.of(evidence(leadId, proofIdOrNull)).filter(OwnerProof::accepted)
+        return Optional.of(ofLead.stream().filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
+                .filter(proof -> proof.getId().equals(proofIdOrNull)).findFirst()
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND)));
+    }
+
+    /** The latest acceptance of each landlord that this lead spoke for beside the one of {@code shown}, the last one first. */
+    static List<OwnerProof> acceptancesOfOthers(List<OwnerProof> ofLead, OwnerProof shown) {
+        return ofLead.stream().filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
+                .filter(proof -> !proof.owner().equals(shown.owner()))
+                .collect(Collectors.toMap(OwnerProof::owner, Function.identity(), BinaryOperator.maxBy(BY_ACCEPTANCE)))
+                .values().stream().sorted(BY_ACCEPTANCE.reversed()).toList();
+    }
+
+    /**
+     * The lead's acceptance with this id, for a command about its landlord.
+     *
+     * @throws IntakeRefusedException NOT_FOUND for an id that names none of this lead, or a cancelled one
+     */
+    OwnerProof accepted(String leadId, String proofId) {
+        return Optional.of(evidence(leadId, proofId)).filter(OwnerProof::accepted)
+                .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
     }
 
     /**

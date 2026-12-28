@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * The landlord as staff read them (property-create paper-owner spec 5.3). An assignee gets what was typed on this lead, and the
@@ -44,13 +45,20 @@ public record LandlordView(
                           @Schema(nullable = true, description = "After a change of the name or phone; null for a SALE_LEADER, who"
                                   + " changes neither") CheckLeft change,
                           @Schema(nullable = true, description = "After a release of the phone; null for a SALE_LEADER, and when"
-                                  + " the landlord has no phone") CheckLeft release) {
+                                  + " the landlord has no phone") CheckLeft release,
+                          @Schema(description = "The other landlords that this lead spoke for, the last accepted first; empty for"
+                                  + " a lead with one") List<OtherRecord> otherLandlords) {
 
         /** The evidence and the state only: the rest is the landlord's. */
         @Override
         public String toString() {
             return "Managed[" + proofId + ", " + recordState + "]";
         }
+    }
+
+    /** Another landlord of the lead, by its latest acceptance that was not cancelled; proofId of the query shows them. */
+    @Schema(name = "LandlordOtherRecord")
+    public record OtherRecord(String proofId) {
     }
 
     /** Who and what would be left to check the landlord's contact again (property-create paper-owner spec 4.6). */

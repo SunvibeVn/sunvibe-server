@@ -171,6 +171,7 @@ class IntakeContractTest {
 	@Test
 	void leadPhoneReason_sameAsTheEnum() throws IOException {
 		assertEquals(names(LeadPhoneReason.values()), values(schema("PaperCheckContext").path("leadPhoneReason")));
+		assertEquals(names(LeadPhoneReason.values()), values(schema("PaperCheckRecheck").path("leadPhoneReason")));
 	}
 
 	/** What each operation of the check can answer beside 200, by status. */
@@ -258,8 +259,9 @@ class IntakeContractTest {
 				schema("LandlordWithdrawalsView").path("withdrawals"))) {
 			assertTrue(sometimes.path("anyOf").toString().contains("{\"type\":\"null\"}"), sometimes.toString());
 		}
-		assertEquals("#/components/schemas/PaperCheckReturn",
-				schema("PaperCheckContext").path("returnAfterWithdrawal").path("$ref").asString());
+		JsonNode returned = schema("PaperCheckContext").path("returnAfterWithdrawal").path("anyOf");
+		assertEquals("#/components/schemas/PaperCheckReturn", returned.path(0).path("$ref").asString());
+		assertEquals("null", returned.path(1).path("type").asString(), "who only rechecks a contact reads nothing of the check");
 		assertEquals("boolean", schema("IntakeBlockView").path("takesEvidence").path("type").asString());
 	}
 

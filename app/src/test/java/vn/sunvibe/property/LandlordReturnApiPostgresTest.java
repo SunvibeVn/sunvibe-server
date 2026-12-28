@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -313,6 +314,9 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 				Instant.now().toString())));
 		String accepted = paperOwners().accepted(intake, party, Instant.now());
 		assertRefused(409, "INTAKE_GATE_FAILED", sendRestoration(lead));
+		assertRefused(409, "INTAKE_GATE_FAILED", correct(admin, lead, correction(lead)));
+		contactChanged(admin, lead, "Nguyễn Thị Không Cổng", null);
+		assertNotNull(party(party).get("recheck_since"));
 		everyHomeStopped(leader, lead, accepted);
 		homeWithdrawn(sale, lead);
 		assertEquals("STOPPED", party(party).get("state"));
