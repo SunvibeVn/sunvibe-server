@@ -546,7 +546,7 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		String lead = passed.leadId();
 		Instant saidNo = withdrawnByAccount(passed);
 		String phone = recordPhone();
-		for (String reason : List.of("DOCUMENT_MISSING", "PHONE_OUTDATED")) {
+		for (String reason : List.of("DOCUMENT_MISSING", "OUT_OF_SCOPE")) {
 			recorded(lead, NAME, phone);
 			paperRefused(manager, lead, reason);
 		}
@@ -584,7 +584,7 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(1, context.path("phoneReleases").path("total").asInt());
 		assertEquals("The number belongs to somebody else now",
 				context.path("phoneReleases").path("newest").path(0).path("basis").asString());
-		for (String gone : List.of("The checker noted this", "DOCUMENT_MISSING", "PHONE_OUTDATED",
+		for (String gone : List.of("The checker noted this", "DOCUMENT_MISSING", "OUT_OF_SCOPE",
 				saidNo.truncatedTo(ChronoUnit.MILLIS).toString().replace("Z", ""))) {
 			assertFalse(answer.rawBody().contains(gone), gone);
 		}
