@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy.Work;
 import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.EvidenceFacts;
+import vn.sunvibe.property.core.domain.policy.party.LandlordCheckerPolicy.RecordFacts;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -61,6 +62,47 @@ class LandlordCheckerPolicyTest {
         }
 
         assertAll(rows);
+    }
+
+    private static RecordFacts record(Work secondLead, Set<String> visitors, String waiting, String creator, String typer,
+                                      String changedIt) {
+        return new RecordFacts(List.of(OTHERS, secondLead), visitors, Set.of(waiting), creator, Set.of("01TYPER", typer),
+                Set.of(changedIt));
+    }
+
+    /** Spec 5.2, second row: of every lead of the record one that somebody worked is enough. */
+    @Test
+    void excludedFromRecord_eachRow() {
+        List<Executable> cases = new ArrayList<>();
+        cases.add(() -> assertFalse(LandlordCheckerPolicy.excluded(CHECKER,
+                record(OTHERS, VISITORS, "01WAITS", "01CREATOR", "01OTHER", "01MANAGER")), "a stranger"));
+        cases.add(() -> assertFalse(LandlordCheckerPolicy.excluded(CHECKER,
+                new RecordFacts(List.of(), Set.of(), Set.of(), "01CREATOR", Set.of(), Set.of())), "nothing is known of anybody"));
+        for (Work worked : List.of(work(CHECKER, "01EARLIER", "01SURVEYOR", "01RECORDER", "01ACTOR"),
+                work("01SALE", CHECKER, "01SURVEYOR", "01RECORDER", "01ACTOR"),
+                work("01SALE", "01EARLIER", CHECKER, "01RECORDER", "01ACTOR"),
+                work("01SALE", "01EARLIER", "01SURVEYOR", CHECKER, "01ACTOR"),
+                work("01SALE", "01EARLIER", "01SURVEYOR", "01RECORDER", CHECKER))) {
+            cases.add(() -> assertTrue(LandlordCheckerPolicy.excluded(CHECKER,
+                    record(worked, VISITORS, "01WAITS", "01CREATOR", "01OTHER", "01MANAGER")), "worked one lead, " + worked));
+        }
+        cases.add(() -> assertTrue(LandlordCheckerPolicy.excluded(CHECKER,
+                record(OTHERS, Set.of("01SURVEYOR", CHECKER), "01WAITS", "01CREATOR", "01OTHER", "01MANAGER")), "an earlier survey"));
+        cases.add(() -> assertTrue(LandlordCheckerPolicy.excluded(CHECKER,
+                record(OTHERS, VISITORS, CHECKER, "01CREATOR", "01OTHER", "01MANAGER")), "recorded what waits"));
+        cases.add(() -> assertTrue(LandlordCheckerPolicy.excluded(CHECKER,
+                record(OTHERS, VISITORS, "01WAITS", CHECKER, "01OTHER", "01MANAGER")), "made the record"));
+        cases.add(() -> assertTrue(LandlordCheckerPolicy.excluded(CHECKER,
+                record(OTHERS, VISITORS, "01WAITS", "01CREATOR", CHECKER, "01MANAGER")), "typed the contact"));
+        cases.add(() -> assertTrue(LandlordCheckerPolicy.excluded(CHECKER,
+                record(OTHERS, VISITORS, "01WAITS", "01CREATOR", "01OTHER", CHECKER)), "changed it since the mark"));
+
+        assertAll(cases);
+    }
+
+    @Test
+    void excludedFromRecord_unknownVisitor_everybody() {
+        assertTrue(LandlordCheckerPolicy.excluded(CHECKER, record(OTHERS, null, "01WAITS", "01CREATOR", "01OTHER", "01MANAGER")));
     }
 
     /** The record that a corrected answer names: only who made it, or typed a contact that nobody has verified. */

@@ -660,6 +660,48 @@ class OwnerConfirmationApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(after.get("id"), entry.get("reference_id"));
 	}
 
+	/** Checked by the manager and completed as a home of its own. */
+	private Issued ownedHome(Passed passed, TestUser owner) throws Exception {
+		Issued issued = checked(passed, owner);
+		SurveyApiTestSupport.ok(createTarget(passed.leadId(), null));
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+		completed(passed.leadId());
+		return issued;
+	}
+
+	private List<Map<String, Object>> ownershipsOf(TestUser owner) {
+		return jdbc.queryForList("select * from property_ownerships where user_id = ? order by id", owner.userId());
+	}
+
+	/** Pin (property-create paper-owner): what an account does about one of its homes leaves the ownership rows of both alone. */
+	@Test
+	void ownership_accountRows_untouched() throws Exception {
+		TestUser owner = owner();
+		Passed first = house(unique("Ownership First"));
+		Issued ofFirst = ownedHome(first, owner);
+		ownedHome(house(unique("Ownership Second")), owner);
+		List<Map<String, Object>> before = ownershipsOf(owner);
+		assertEquals(2, before.size());
+		for (Map<String, Object> row : before) {
+			assertEquals("OWNER", row.get("relation_type"));
+			assertEquals("UNVERIFIED", row.get("verification_state"));
+			assertNull(row.get("valid_to"));
+		}
+
+		assertEquals(204, withdraw(owner, ofFirst.requestId(), passwordOf(owner)).status());
+		assertEquals(before, ownershipsOf(owner), "after the withdrawal");
+
+		Issued again = issued(first.leadId(), address(owner));
+		confirmed(owner, again);
+		assertEquals(before, ownershipsOf(owner), "after the new confirmation");
+		assertEquals(204, enter(owner, again.requestId(), started(manager, first.leadId())).status());
+
+		SurveyApiTestSupport.ok(api.post(sale, base(first.leadId()) + "/restoration",
+				Map.of("expectedVersion", versionOf(sale, first.leadId()))));
+		assertEquals("USABLE", blockOk(sale, first.leadId()).path("readiness").path("state").asString());
+		assertEquals(before, ownershipsOf(owner), "after the restoration");
+	}
+
 	/** Pin (property-create paper-owner): a confirmation that a manager refused is not found, before a password is counted. */
 	@Test
 	void withdraw_refusedConfirmation_404() throws Exception {

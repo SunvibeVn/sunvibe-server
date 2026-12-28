@@ -62,6 +62,8 @@ class SeedE2eAccountsPostgresTest {
 	private static final String ADMIN_PHONE = "0900000104";
 	private static final String PHONE_ONLY_ID = "01JE2EACCT0000000000000005";
 	private static final String PHONE_ONLY_PHONE = "0900000105";
+	private static final String MANAGER_ID = "01JE2EACCT0000000000000006";
+	private static final String MANAGER_PHONE = "0900000106";
 
 	@Value("${local.server.port}")
 	private int port;
@@ -81,8 +83,8 @@ class SeedE2eAccountsPostgresTest {
 
 	@AfterEach
 	void removeSeededAccounts() {
-		jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?, ?)", CUSTOMER_ID, SALE_ID, LEADER_ID, ADMIN_ID,
-				PHONE_ONLY_ID);
+		jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?, ?, ?)", CUSTOMER_ID, SALE_ID, LEADER_ID, ADMIN_ID,
+				PHONE_ONLY_ID, MANAGER_ID);
 	}
 
 	@AfterAll
@@ -231,7 +233,7 @@ class SeedE2eAccountsPostgresTest {
 		assertEquals("e2e.customer@sunvibe.test", customer.get("email"));
 		assertEquals("e2e.customer@sunvibe.test", customer.get("email_key"));
 		assertTrue(customer.get("email_verified_at") != null, "email verified");
-		assertEquals(4, jdbc.queryForObject("SELECT count(*) FROM users WHERE email_key LIKE 'e2e.%@sunvibe.test'",
+		assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM users WHERE email_key LIKE 'e2e.%@sunvibe.test'",
 				Integer.class));
 	}
 
@@ -277,6 +279,26 @@ class SeedE2eAccountsPostgresTest {
 		assertTrue(admin.path("user").path("phoneVerified").asBoolean());
 		assertEquals(5, jdbc.queryForObject("SELECT count(*) FROM user_roles WHERE user_id IN (?, ?, ?, ?)",
 				Integer.class, CUSTOMER_ID, SALE_ID, LEADER_ID, ADMIN_ID), "TENANT, CUSTOMER, SALE, SALE_LEADER, ADMIN");
+	}
+
+	/** The second checker of the workspace suites: a manager who is no admin, with the password of the admin. */
+	@Test
+	void seed_manager_signsInWithTheAdminsPassword() throws Exception {
+		ExecResult first = runSeed("local", randomPassword(), randomPassword());
+		assertEquals(0, first.getExitCode(), "first run failed: " + first.getStderr());
+		// a role granted by hand between the runs is removed by the re-run
+		jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'ADMIN'", MANAGER_ID);
+		String adminPassword = randomPassword();
+		ExecResult second = runSeed("local", randomPassword(), randomPassword(), randomPassword(), adminPassword);
+		assertEquals(0, second.getExitCode(), "second run failed: " + second.getStderr());
+
+		JsonNode manager = logIn(MANAGER_PHONE, adminPassword);
+
+		assertEquals(MANAGER_ID, manager.path("user").path("userId").asString());
+		assertEquals("E2E Manager", manager.path("user").path("fullName").asString());
+		assertEquals("e2e.manager@sunvibe.test", manager.path("user").path("email").asString());
+		assertEquals(List.of("SALES_MANAGER"), strings(manager.path("user").path("roles")));
+		assertTrue(manager.path("user").path("phoneVerified").asBoolean());
 	}
 
 	/** Each of the two new passwords is required and at least 8 characters; the refusal comes before any change. */
@@ -333,6 +355,29 @@ class SeedE2eAccountsPostgresTest {
 			} finally {
 				jdbc.update("DELETE FROM users WHERE id = ?", otherId);
 			}
+		}
+	}
+
+	/** The phone of the manager has a guard of its own: another account that holds it fails the seed before any change. */
+	@Test
+	void seed_managerPhoneTaken_failsAndChangesNothing() throws Exception {
+		String otherId = "01JE2EOTHER000000000000003";
+		jdbc.update("INSERT INTO users (id, full_name, username, password, user_status, failed_login_attempts, "
+				+ "created_date, last_update) VALUES (?, 'Someone else', ?, 'not-a-hash', 'ACTIVE', 0, now(), now())",
+				otherId, MANAGER_PHONE);
+		try {
+			ExecResult result = runSeed("local", randomPassword(), randomPassword());
+
+			assertNotEquals(0, result.getExitCode(), "a taken phone number must fail");
+			assertTrue(result.getStderr().contains("refused: 0900000106 already belongs to another account"),
+					"the refusal names the conflict");
+			assertNothingSeeded();
+			assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM users WHERE id IN (?, ?, ?, ?)", Integer.class,
+					LEADER_ID, ADMIN_ID, PHONE_ONLY_ID, MANAGER_ID));
+			assertEquals("Someone else", jdbc.queryForObject("SELECT full_name FROM users WHERE id = ?",
+					String.class, otherId), "the other account is untouched");
+		} finally {
+			jdbc.update("DELETE FROM users WHERE id = ?", otherId);
 		}
 	}
 

@@ -54,6 +54,12 @@ public record PaperEvidence(String partyId, int partyStops, PaperDocumentType do
                 correctedAtOrNull, cancelledAtOrNull, cancelledByUserIdOrNull, cancelBasisOrNull, typedClearedAtOrNull);
     }
 
+    PaperEvidence corrected(Instant now) {
+        return new PaperEvidence(partyId, partyStops, documentType, documentDate, fileReference, nameOnDocumentOrNull,
+                typedPhoneOrNull, recordedByUserId, recordedAt, checkMethodOrNull, numbersUsed, leadSentByOrNull,
+                refusalReasonOrNull, now, cancelledAtOrNull, cancelledByUserIdOrNull, cancelBasisOrNull, typedClearedAtOrNull);
+    }
+
     PaperEvidence cancelled(String userId, String basis, Instant now) {
         return new PaperEvidence(partyId, partyStops, documentType, documentDate, fileReference, nameOnDocumentOrNull,
                 typedPhoneOrNull, recordedByUserId, recordedAt, checkMethodOrNull, numbersUsed, leadSentByOrNull,

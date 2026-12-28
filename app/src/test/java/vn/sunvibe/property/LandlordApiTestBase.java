@@ -294,6 +294,164 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		return paths;
 	}
 
+	// ==================== a correction and the contact ====================
+
+	/** The commands of a manager about a landlord, by path, each with its method: who is refused by role never gets to the body. */
+	static final Map<String, String> MANAGER_PATHS = managerPaths();
+
+	private static Map<String, String> managerPaths() {
+		Map<String, String> paths = new LinkedHashMap<>();
+		paths.put("landlord-evidence/corrections", "POST");
+		paths.put("landlord/contact", "PUT");
+		paths.put("landlord/phone-release", "POST");
+		paths.put("landlord/lead-phone-restoration", "POST");
+		paths.put("landlord/contact-check", "POST");
+		return paths;
+	}
+
+	/** What the paper of the same landlord says after all, as a whole body. */
+	static Map<String, Object> correction(String proofId, long landlordVersion, Long expectedVersion) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("fullName", "Nguyễn Thị Sửa");
+		body.put("documentType", "SALE_CONTRACT");
+		body.put("documentDate", "2021-03-09");
+		body.put("fileReference", "HS-2026-00034");
+		body.put("landlordVersion", landlordVersion);
+		body.put("expectedVersion", expectedVersion);
+		return body;
+	}
+
+	/** The same about the evidence in force on the lead's current intake, with the versions as they are now. */
+	Map<String, Object> correction(String leadId) throws Exception {
+		return correction(proofInForce(leadId), (Long) party(partyOf(leadId)).get("version"), versionOf(leader, leadId));
+	}
+
+	Result correct(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord-evidence/corrections", body);
+	}
+
+	/** This manager corrects the evidence in force; the answer must be 200. Answers the id of the new evidence. */
+	String corrected(TestUser caller, String leadId) throws Exception {
+		SurveyApiTestSupport.ok(correct(caller, leadId, correction(leadId)));
+		return proofInForce(leadId);
+	}
+
+	/** The landlord of this accepted evidence, with the version and the homes that a manager would have read just now. */
+	Map<String, Object> aboutLandlord(String proofId) {
+		Object party = proofRow(proofId).get("party_id");
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(party).get("version"));
+		body.put("affectedProperties", ownersOf(party).size());
+		body.put("deadEndConfirmed", false);
+		return body;
+	}
+
+	/** This name and phone are what a manager types now, as a whole body; null leaves the value as it is. */
+	Map<String, Object> contact(String proofId, String fullName, String phone) {
+		return with(with(aboutLandlord(proofId), "fullName", fullName), "phone", phone);
+	}
+
+	Result changeContact(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.put(caller, base(leadId) + "/landlord/contact", body);
+	}
+
+	/** This manager changes the contact of the landlord whose evidence is in force, whoever is left; the answer must be 200. */
+	JsonNode contactChanged(TestUser caller, String leadId, String fullName, String phone) throws Exception {
+		Result answer = changeContact(caller, leadId,
+				with(contact(proofInForce(leadId), fullName, phone), "deadEndConfirmed", true));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** The landlord of this accepted evidence gives up the phone, as a whole body. */
+	Map<String, Object> phoneRelease(String proofId) {
+		return with(aboutLandlord(proofId), "basis", "The number belongs to somebody else now");
+	}
+
+	Result releasePhone(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord/phone-release", body);
+	}
+
+	/** This manager releases the phone of the landlord whose evidence is in force, whoever is left; the answer must be 200. */
+	JsonNode phoneReleased(TestUser caller, String leadId) throws Exception {
+		Result answer = releasePhone(caller, leadId, with(phoneRelease(proofInForce(leadId)), "deadEndConfirmed", true));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** The own phone of the lead of this evidence counts again, as a whole body. */
+	Map<String, Object> leadPhoneRestoration(String proofId) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(proofRow(proofId).get("party_id")).get("version"));
+		body.put("basis", "The owner of the lead answered on it");
+		return body;
+	}
+
+	Result restoreLeadPhone(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord/lead-phone-restoration", body);
+	}
+
+	/** A checker meets the landlord of this accepted evidence right now about the contact, as a whole body. */
+	Map<String, Object> contactCheck(String proofId, String outcome) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(proofRow(proofId).get("party_id")).get("version"));
+		body.put("outcome", outcome);
+		body.put("method", "IN_PERSON");
+		body.put("contactedAt", Instant.now().toString());
+		body.put("leadSentBy", "LANDLORD");
+		body.put("nameMatchesPaper", true);
+		body.put("questionVersion", QUESTIONS);
+		body.put("basis", "Met the landlord about the new contact");
+		return body;
+	}
+
+	/** A call instead of the meeting. */
+	Map<String, Object> contactCall(String proofId, String outcome, String leadSentBy, String... numbersUsed) {
+		Map<String, Object> body = contactCheck(proofId, outcome);
+		body.put("method", "CALL");
+		body.put("numbersUsed", List.of(numbersUsed));
+		body.put("leadSentBy", leadSentBy);
+		return body;
+	}
+
+	/** The checker heard that staff sent the lead, and nothing else, as a whole body. */
+	Map<String, Object> staffSentLead(String proofId) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(proofRow(proofId).get("party_id")).get("version"));
+		body.put("outcome", "STAFF_SENT_LEAD");
+		body.put("basis", "The landlord knows a member of staff");
+		return body;
+	}
+
+	Result checkContact(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord/contact-check", body);
+	}
+
+	/** This checker meets the landlord whose evidence is in force about the contact; the answer must be 200. */
+	JsonNode contactRechecked(TestUser caller, String leadId, String outcome) throws Exception {
+		Result answer = checkContact(caller, leadId, contactCheck(proofInForce(leadId), outcome));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** This phone is the one that the owner of the lead left. */
+	void leadPhone(String leadId, String phone) {
+		assertEquals(1, jdbc.update("update owner_leads set phone_normalized = ? where id = ?", phone, leadId));
+	}
+
+	/** The verification of the OWNER row of each home of this record. */
+	Map<String, String> ownersOf(Object party) {
+		Map<String, String> states = new TreeMap<>();
+		jdbc.queryForList("select property_id, verification_state from property_ownerships where party_id = ? and relation_type ="
+				+ " 'OWNER'", party).forEach(row -> states.put((String) row.get("property_id"), (String) row.get("verification_state")));
+		return states;
+	}
+
 	// ==================== a withdrawal ====================
 
 	/** The landlord withdraws the home of a lead, as a whole body: they said so on the phone yesterday. */

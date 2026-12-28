@@ -13,6 +13,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -225,6 +226,104 @@ class LandlordPartyRepositoryPostgresTest {
 		String alone = id("LEAD");
 		recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, alone, NOW, null);
 		assertEquals(new LeadPhoneMarks(true, false), marks(alone));
+	}
+
+	/** Several leads in one read, each with its own marks; a lead that nothing was said about has none. */
+	@Test
+	void leadPhoneMarks_ofLeads_eachItsOwn() {
+		LandlordPartyId party = inserted(phone()).getId();
+		String dropped = id("LEAD");
+		String sentByStaff = id("LEAD");
+		String neither = id("LEAD");
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_DROPPED, party, dropped, NOW, null);
+		recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, sentByStaff, NOW, null);
+
+		assertEquals(Map.of(dropped, new LeadPhoneMarks(false, true), sentByStaff, new LeadPhoneMarks(true, false), neither,
+				new LeadPhoneMarks(false, false)), tx(() -> parties.leadPhoneMarks(List.of(dropped, sentByStaff, neither))));
+		assertEquals(Map.of(), tx(() -> parties.leadPhoneMarks(List.of())));
+	}
+
+	/** Who released since a lead was marked, for one that is marked now; what another record left on it is not asked. */
+	@Test
+	void dropActorsByLead_latestOfThisRecord() {
+		LandlordPartyId party = inserted(phone()).getId();
+		LandlordPartyId other = inserted(phone()).getId();
+		String marked = id("LEAD");
+		String takenBack = id("LEAD");
+		String markedAgain = id("LEAD");
+		dropped("01FIRST", party, marked, NOW);
+		dropped("01SECOND", party, takenBack, NOW);
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, party, takenBack, NOW, null);
+		dropped("01FIRST", party, markedAgain, NOW);
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, party, markedAgain, NOW.plusSeconds(1), null);
+		dropped("01THIRD", party, markedAgain, NOW.plusSeconds(2));
+		dropped("01OTHER", other, takenBack, NOW.plusSeconds(3));
+		actedBy("01BEFORE", LandlordPartyHistoryType.PHONE_RELEASED, party, NOW.minusSeconds(1));
+		actedBy("01BETWEEN", LandlordPartyHistoryType.PHONE_RELEASED, party, NOW.plusSeconds(1));
+		actedBy("01CHANGER", LandlordPartyHistoryType.CONTACT_CHANGED, party, NOW.plusSeconds(4));
+
+		assertEquals(Map.of(marked, Set.of("01FIRST", "01BETWEEN"), markedAgain, Set.of("01THIRD")),
+				tx(() -> parties.dropActorsByLead(party)));
+		assertEquals(Map.of(takenBack, Set.of("01OTHER")), tx(() -> parties.dropActorsByLead(other)));
+	}
+
+	private void dropped(String actor, LandlordPartyId party, String leadId, Instant at) {
+		run(() -> parties.recordHistory(new LandlordPartyHistoryEntry((long) SEQUENCE.incrementAndGet(), party,
+				LandlordPartyHistoryType.LEAD_PHONE_DROPPED, actor, leadId, null, null, null, null, at)));
+	}
+
+	/** A change and a release alike; a recheck, a correction or another record's change says nothing. */
+	@Test
+	void lastContactChangeAt_changeOrRelease() {
+		LandlordPartyId party = inserted(phone()).getId();
+		assertEquals(Optional.empty(), tx(() -> parties.lastContactChangeAt(party)));
+
+		actedBy("01ONE", LandlordPartyHistoryType.CONTACT_CHANGED, party, NOW);
+		assertEquals(Optional.of(NOW), tx(() -> parties.lastContactChangeAt(party)));
+		actedBy("01TWO", LandlordPartyHistoryType.PHONE_RELEASED, party, NOW.plusSeconds(1));
+		actedBy("01THREE", LandlordPartyHistoryType.EVIDENCE_CORRECTED, party, NOW.plusSeconds(2));
+		recorded(LandlordPartyHistoryType.CONTACT_KEPT, party, id("LEAD"), NOW.plusSeconds(2), LeadSender.LANDLORD);
+		actedBy("01FOUR", LandlordPartyHistoryType.CONTACT_CHANGED, inserted(phone()).getId(), NOW.plusSeconds(3));
+		assertEquals(Optional.of(NOW.plusSeconds(1)), tx(() -> parties.lastContactChangeAt(party)));
+	}
+
+	@Test
+	void lastRecheckAt_acceptedOrKept() {
+		for (LandlordPartyHistoryType finished : List.of(LandlordPartyHistoryType.CONTACT_ACCEPTED,
+				LandlordPartyHistoryType.CONTACT_KEPT)) {
+			LandlordPartyId party = inserted(phone()).getId();
+			actedBy("01CHANGED", LandlordPartyHistoryType.CONTACT_CHANGED, party, NOW);
+			recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, id("LEAD"), NOW, null);
+			assertEquals(Optional.empty(), tx(() -> parties.lastRecheckAt(party)), finished.name());
+
+			recorded(finished, party, id("LEAD"), NOW.plusSeconds(2), LeadSender.LANDLORD);
+			recorded(finished, party, id("LEAD"), NOW.plusSeconds(1), LeadSender.LANDLORD);
+
+			assertEquals(Optional.of(NOW.plusSeconds(2)), tx(() -> parties.lastRecheckAt(party)), finished.name());
+		}
+	}
+
+	/** Who changed, released or corrected since the mark, its own moment included; before it, or anything else, is not asked. */
+	@Test
+	void contactActorsSince_eachTypeFromTheMark() {
+		LandlordPartyId party = inserted(phone()).getId();
+		LandlordPartyId other = inserted(phone()).getId();
+		Map<String, LandlordPartyHistoryType> asked = Map.of("01CHANGED", LandlordPartyHistoryType.CONTACT_CHANGED, "01RELEASED",
+				LandlordPartyHistoryType.PHONE_RELEASED, "01CORRECTED", LandlordPartyHistoryType.EVIDENCE_CORRECTED);
+		asked.forEach((actor, type) -> {
+			actedBy(actor, type, party, NOW);
+			actedBy(actor + "EARLY", type, party, NOW.minus(1, ChronoUnit.MICROS));
+			actedBy(actor + "ELSEWHERE", type, other, NOW);
+		});
+		actedBy("01DROPPED", LandlordPartyHistoryType.LEAD_PHONE_DROPPED, party, NOW);
+
+		assertEquals(asked.keySet(), tx(() -> parties.contactActorsSince(party, NOW)));
+	}
+
+	private void actedBy(String actor, LandlordPartyHistoryType type, LandlordPartyId party, Instant at) {
+		boolean proof = type.needsProof();
+		run(() -> parties.recordHistory(new LandlordPartyHistoryEntry((long) SEQUENCE.incrementAndGet(), party, type, actor,
+				id("LEAD"), proof ? id("PROF") : null, type.needsBasis() ? "The landlord asked for it" : null, null, null, at)));
 	}
 
 	// ==================== one live record per phone ====================

@@ -101,6 +101,137 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		accepted(manager, lead);
 	}
 
+	/** Nobody uses the record any more, but evidence of another lead waits for it: it is recorded again, with a number. */
+	@Test
+	void cancel_afterRelease_otherLeadWaiting() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel After Release", phone);
+		String record = partyOf(lead);
+		String waiting = selectedHouse("Cancel After Release Waiting").leadId();
+		recorded(waiting, NAME, phone);
+		assertEquals(record, partyOf(waiting));
+		phoneReleased(admin, lead);
+
+		paperCancelled(manager, lead);
+
+		Map<String, Object> party = party(record);
+		for (String gone : List.of("phone", "checked_at", "recheck_since", "pending_name", "pending_phone", "discarded_at")) {
+			assertNull(party.get(gone), gone);
+		}
+		assertRefused(409, "LANDLORD_PHONE_DIFFERS", accept(manager, waiting, meeting(checkContextOk(manager, waiting))));
+		recorded(waiting, NAME, phone);
+		assertEquals(record, partyOf(waiting));
+		accepted(manager, waiting);
+	}
+
+	/** Somebody independent checked the contact itself since, so it is verified without any acceptance (P6-D26). */
+	@Test
+	void cancel_afterRecheck_staysVerified() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel After Recheck", recordPhone());
+		String record = partyOf(lead);
+		contactChanged(admin, lead, null, phone);
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		Map<String, Object> before = party(record);
+
+		paperCancelled(manager, lead);
+
+		assertEquals(before, party(record));
+		assertNotNull(before.get("checked_at"));
+		assertEquals("ACCEPTANCE_CANCELLED", lastHistory(record).get("type"));
+		recorded(lead, NAME, phone);
+		assertEquals(record, partyOf(lead), "a landlord that was checked is never let go");
+	}
+
+	/** Nobody speaks for the landlord any more who could end the wait, so it ends here, and both numbers are free. */
+	@Test
+	void cancel_changedAgainAfterRecheck_waitEnds() throws Exception {
+		String checkedPhone = recordPhone();
+		String waitingPhone = recordPhone();
+		String lead = checked("Cancel Changed Again", recordPhone());
+		String record = partyOf(lead);
+		contactChanged(admin, lead, null, checkedPhone);
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		contactChanged(admin, lead, null, waitingPhone);
+
+		paperCancelled(manager, lead);
+
+		for (String column : List.of("checked_at", "recheck_since", "pending_phone")) {
+			assertNull(party(record).get(column), column);
+		}
+		assertNotNull(party(record).get("discarded_at"));
+		for (String phone : List.of(checkedPhone, waitingPhone)) {
+			String next = selectedHouse("Cancel Changed Again Next").leadId();
+			recorded(next, NAME, phone);
+			acceptedRightNow(manager, next);
+			assertNotEquals(record, partyOf(next));
+		}
+	}
+
+	/** A check of the contact speaks for what it left alone: once the record fell out of use, only a new acceptance verifies it. */
+	@Test
+	void cancel_acceptedAfterTheRecordFellOutOfUse_nothingIsVerified() throws Exception {
+		String checkedPhone = recordPhone();
+		String lead = checked("Cancel Out Of Use", recordPhone());
+		String record = partyOf(lead);
+		contactChanged(admin, lead, null, checkedPhone);
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		String next = selectedHouse("Cancel Out Of Use Next").leadId();
+		recorded(next, "Nguyễn Thị Sau", checkedPhone);
+		assertEquals(record, partyOf(next));
+		contactChanged(admin, lead, null, recordPhone());
+		paperCancelled(manager, lead);
+		assertNull(party(record).get("checked_at"));
+		assertNull(party(record).get("discarded_at"), "evidence waits");
+
+		acceptedRightNow(manager, next);
+		assertEquals("Nguyễn Thị Sau", party(record).get("full_name"));
+		paperCancelled(manager, next);
+
+		assertNull(party(record).get("checked_at"));
+		assertNotNull(party(record).get("discarded_at"));
+		String later = selectedHouse("Cancel Out Of Use Later").leadId();
+		recorded(later, NAME, checkedPhone);
+		assertNotEquals(record, partyOf(later));
+	}
+
+	/** Another acceptance speaks for the landlord, so somebody can still check the contact that waits. */
+	@Test
+	void cancel_changedAgain_otherAcceptanceLeft_waits() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel Waits First", phone);
+		String other = checked("Cancel Waits Second", phone);
+		contactChanged(admin, lead, null, recordPhone());
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		contactChanged(admin, lead, null, recordPhone());
+		Map<String, Object> before = party(partyOf(lead));
+
+		paperCancelled(manager, lead);
+
+		assertEquals(before, party(partyOf(other)));
+		contactRechecked(manager, other, "NEW_CONTACT");
+	}
+
+	/** What a manager typed over the acceptance waits for a landlord without a number, and stays refused when that one is cancelled. */
+	@Test
+	void cancel_afterCorrectionAndRelease_acceptRefused() throws Exception {
+		String lead = checked("Cancel After Both", recordPhone());
+		String record = partyOf(lead);
+		String accepted = proofInForce(lead);
+		corrected(admin, lead);
+		Map<String, Object> body = with(phoneRelease(accepted), "deadEndConfirmed", true);
+		SurveyApiTestSupport.ok(releasePhone(admin, lead, body));
+
+		SurveyApiTestSupport.ok(cancelPaper(manager, lead,
+				cancellation(accepted, (Long) party(record).get("version"), versionOf(manager, lead))));
+
+		assertNull(party(record).get("recheck_since"));
+		assertNull(party(record).get("discarded_at"));
+		assertRefused(409, "LANDLORD_PHONE_DIFFERS", accept(manager, lead, meeting(checkContextOk(manager, lead))));
+		paperRefused(manager, lead, "OTHER");
+		assertNotNull(party(record).get("discarded_at"));
+	}
+
 	/** One landlord, two homes: the other acceptance goes on, and it verifies the contact from its own time. */
 	@Test
 	void cancel_otherAcceptanceLeft_staysVerified() throws Exception {

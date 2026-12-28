@@ -43,9 +43,19 @@ public final class PaperCheckPolicy {
      * @param staffPhone    it belongs to a staff account
      * @param staffSentLead an earlier check of the lead heard that staff sent it
      * @param dropped       it stopped counting when a landlord record gave up its phone
-     * @param sameAsRecord  it equals the phone the record has now, whatever was typed
+     * @param sameAsRecord  it equals the phone the record has now, whatever was typed; for a recheck the one it would have
+     * @param spokeBefore   the lead spoke for the landlord before the contact changed; a check of new evidence never asks
      */
-    public record LeadPhone(boolean answered, boolean staffPhone, boolean staffSentLead, boolean dropped, boolean sameAsRecord) {
+    public record LeadPhone(boolean answered, boolean staffPhone, boolean staffSentLead, boolean dropped, boolean sameAsRecord,
+                            boolean spokeBefore) {
+
+        public LeadPhone(boolean answered, boolean staffPhone, boolean staffSentLead, boolean dropped, boolean sameAsRecord) {
+            this(answered, staffPhone, staffSentLead, dropped, sameAsRecord, true);
+        }
+
+        public LeadPhone withoutEarlierEvidence() {
+            return new LeadPhone(answered, staffPhone, staffSentLead, dropped, sameAsRecord, false);
+        }
     }
 
     /**
@@ -98,7 +108,10 @@ public final class PaperCheckPolicy {
         if (leadPhone.staffSentLead()) {
             return Optional.of(LeadPhoneReason.STAFF_SENT_LEAD);
         }
-        return leadPhone.dropped() ? Optional.of(LeadPhoneReason.DROPPED) : Optional.empty();
+        if (leadPhone.dropped()) {
+            return Optional.of(LeadPhoneReason.DROPPED);
+        }
+        return leadPhone.spokeBefore() ? Optional.empty() : Optional.of(LeadPhoneReason.NO_EARLIER_EVIDENCE);
     }
 
     /**

@@ -1,12 +1,18 @@
 package vn.sunvibe.property.core.domain.model.party;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -230,6 +236,41 @@ class LandlordPartyTest {
         assertSame(party, party.verificationReadAgain(NOW, true, LATER));
     }
 
+    /** Each outcome of a recheck needs the mark; a new contact a value that waits, and either one a phone afterwards. */
+    @Test
+    void canBeRechecked_perOutcome() {
+        LandlordParty unmarked = inUse(NOW, null);
+        LandlordParty renamed = unmarked.contactChanged("Landlord Two", null, COLLEAGUE, NOW);
+        LandlordParty takenBack = renamed.contactChanged(unmarked.getFullName(), null, COLLEAGUE, NOW);
+        LandlordParty released = unmarked.released(NOW);
+        LandlordParty releasedAndRenamed = released.contactChanged("Landlord Two", null, COLLEAGUE, NOW);
+        LandlordParty newPhone = released.contactChanged(null, "+84900000002", COLLEAGUE, NOW);
+
+        assertEquals(Set.of(), possible(unmarked));
+        assertEquals(Set.of(ContactCheckOutcome.values()), possible(renamed));
+        assertEquals(Set.of(ContactCheckOutcome.CHECKED_CONTACT, ContactCheckOutcome.STAFF_SENT_LEAD), possible(takenBack));
+        assertEquals(Set.of(ContactCheckOutcome.STAFF_SENT_LEAD), possible(released));
+        assertEquals(Set.of(ContactCheckOutcome.STAFF_SENT_LEAD), possible(releasedAndRenamed));
+        assertEquals(Set.of(ContactCheckOutcome.NEW_CONTACT, ContactCheckOutcome.STAFF_SENT_LEAD), possible(newPhone));
+    }
+
+    private static Set<ContactCheckOutcome> possible(LandlordParty party) {
+        return Stream.of(ContactCheckOutcome.values()).filter(party::canBeRechecked).collect(Collectors.toSet());
+    }
+
+    /** Nobody uses it, so no recheck of it is due any more. */
+    @Test
+    void verificationReadAgain_noLongerUsed_dropsTheMark() {
+        LandlordParty released = inUse(NOW, null).released(NOW);
+
+        LandlordParty unused = released.verificationReadAgain(null, false, LATER);
+
+        assertNull(unused.getRecheckSince());
+        assertNull(unused.getPhone());
+        assertNull(unused.getCheckedAt());
+        assertEquals(released.getVersion() + 1, unused.getVersion());
+    }
+
     /** The next acceptance may rename it, so a checker who read it before must not meet the version they read. */
     @Test
     void verificationReadAgain_noLongerUsed_newVersion() {
@@ -277,6 +318,163 @@ class LandlordPartyTest {
         assertEquals(1, again.getStops());
         assertEquals(active.getVersion() + 1, again.getVersion());
         assertThrows(IllegalStateException.class, () -> inUse(NOW, null).stoppedAgain(LATER));
+    }
+
+    // ==================== a manager changes the contact, somebody else checks it (spec 4.6) ====================
+
+    private static final String MANAGER = "01MANAGER0000000000000001";
+    private static final String OTHER_NAME = "Landlord Two";
+    private static final String OTHER_PHONE = "+84900000002";
+
+    /** What a contact change, a release, a recheck and the end of the last acceptance make of each stored contact. */
+    @Test
+    void contactOperations_fromEachState() {
+        record Case(String from, LandlordParty party, String changedBoth, String released, String newContact, String oldContact,
+                    String unused) {
+        }
+        String refused = "refused";
+        List<Case> cases = List.of(
+                new Case("active", contact(NAME, PHONE, null, null, null),
+                        "One/1 recheck Two/2", "One/- recheck -/-", refused, refused, "One/1 unchecked"),
+                new Case("stopped", contact(NAME, PHONE, null, null, null).stopped(NOW),
+                        "One/1 stopped recheck Two/2", "One/- stopped recheck -/-", refused, refused, "One/1 stopped unchecked"),
+                new Case("recheck, both pending", contact(NAME, PHONE, NOW, OTHER_NAME, OTHER_PHONE),
+                        "One/1 recheck Two/2", "One/- recheck -/-", "Two/2", "One/1", "One/1 unchecked"),
+                new Case("recheck, a name pending", contact(NAME, PHONE, NOW, OTHER_NAME, null),
+                        "One/1 recheck Two/2", "One/- recheck -/-", "Two/1", "One/1", "One/1 unchecked"),
+                new Case("recheck, a phone pending", contact(NAME, PHONE, NOW, null, OTHER_PHONE),
+                        "One/1 recheck Two/2", "One/- recheck -/-", "One/2", "One/1", "One/1 unchecked"),
+                new Case("recheck, nothing pending", contact(NAME, PHONE, NOW, null, null),
+                        "One/1 recheck Two/2", "One/- recheck -/-", refused, "One/1", "One/1 unchecked"),
+                new Case("no phone, nothing pending", contact(NAME, null, NOW, null, null),
+                        "One/- recheck Two/2", refused, refused, refused, "One/- unchecked"),
+                new Case("no phone, a name pending", contact(NAME, null, NOW, OTHER_NAME, null),
+                        "One/- recheck Two/2", refused, refused, refused, "One/- unchecked"),
+                new Case("no phone, a phone pending", contact(NAME, null, NOW, null, OTHER_PHONE),
+                        "One/- recheck Two/2", refused, "One/2", refused, "One/- unchecked"),
+                new Case("discarded", LandlordParty.create(ID, NAME, PHONE, CREATOR, NOW).discarded(NOW),
+                        refused, refused, refused, refused, refused));
+
+        for (Case each : cases) {
+            LandlordParty party = each.party();
+            assertEquals(each.changedBoth(), after(party, () -> party.contactChanged(OTHER_NAME, OTHER_PHONE, MANAGER, LATER)),
+                    each.from() + ": changed");
+            assertEquals(each.released(), after(party, () -> party.released(LATER)), each.from() + ": released");
+            assertEquals(each.newContact(), after(party, () -> party.rechecked(true, LATER)), each.from() + ": new contact");
+            assertEquals(each.oldContact(), after(party, () -> party.rechecked(false, LATER)), each.from() + ": old contact");
+            assertEquals(each.unused(), after(party, () -> party.unusedAgain(LATER)), each.from() + ": unused again");
+        }
+    }
+
+    /** The result as text, and what every operation keeps; {@code refused} when the record does not allow it. */
+    private static String after(LandlordParty before, Supplier<LandlordParty> operation) {
+        LandlordParty party;
+        try {
+            party = operation.get();
+        } catch (IllegalStateException e) {
+            return "refused";
+        }
+        assertEquals(before.getVersion() + 1, party.getVersion());
+        assertEquals(before.getStops(), party.getStops());
+        assertEquals(CREATOR, party.getCreatedByUserId());
+        assertEquals(before.getCreatedAt(), party.getCreatedAt());
+        assertEquals(LATER, party.getUpdatedAt());
+        String contact = last(party.getFullName()) + "/" + last(party.getPhone())
+                + (party.getState() == LandlordPartyState.STOPPED ? " stopped" : "");
+        if (party.getRecheckSince() != null) {
+            return contact + " recheck " + last(party.getPendingName()) + "/" + last(party.getPendingPhone());
+        }
+        assertNull(party.getPendingName());
+        assertNull(party.getPendingPhone());
+        assertNull(party.getPendingNameByUserId());
+        assertNull(party.getPendingPhoneByUserId());
+        return party.getCheckedAt() == null ? contact + " unchecked" : contact;
+    }
+
+    /** The word or the digit that tells two values of these tests apart. */
+    private static String last(String value) {
+        return value == null ? "-" : value.startsWith("+") ? value.substring(value.length() - 1) : value.split(" ")[1];
+    }
+
+    @Test
+    void rechecked_newContact_typersFollow() {
+        LandlordParty both = contact(NAME, PHONE, NOW, OTHER_NAME, OTHER_PHONE).rechecked(true, LATER);
+        assertEquals(MANAGER, both.getNameByUserId());
+        assertEquals(MANAGER, both.getPhoneByUserId());
+        assertEquals(LATER, both.getCheckedAt());
+
+        LandlordParty phoneOnly = contact(NAME, PHONE, NOW, null, OTHER_PHONE).rechecked(true, LATER);
+        assertEquals(CREATOR, phoneOnly.getNameByUserId());
+        assertEquals(MANAGER, phoneOnly.getPhoneByUserId());
+    }
+
+    @Test
+    void rechecked_oldContact_keepsTypers() {
+        LandlordParty kept = contact(NAME, PHONE, NOW, OTHER_NAME, OTHER_PHONE).rechecked(false, LATER);
+
+        assertEquals(CREATOR, kept.getNameByUserId());
+        assertEquals(CREATOR, kept.getPhoneByUserId());
+        assertEquals(LATER, kept.getCheckedAt());
+    }
+
+    /** Evidence that was accepted before the mark may serve a recheck, so a second change does not move its time. */
+    @Test
+    void contactChanged_twice_markKeepsItsFirstTime() {
+        LandlordParty once = contact(NAME, PHONE, null, null, null).contactChanged(OTHER_NAME, null, MANAGER, LATER);
+        LandlordParty twice = once.contactChanged(null, OTHER_PHONE, COLLEAGUE, LATER.plusSeconds(60));
+
+        assertEquals(LATER, once.getRecheckSince());
+        assertEquals(LATER, twice.getRecheckSince());
+        assertEquals(OTHER_NAME, twice.getPendingName(), "a value that is not sent stays as it is");
+        assertEquals(MANAGER, twice.getPendingNameByUserId());
+        assertEquals(OTHER_PHONE, twice.getPendingPhone());
+        assertEquals(COLLEAGUE, twice.getPendingPhoneByUserId());
+        assertEquals(LATER, twice.released(LATER.plusSeconds(90)).getRecheckSince());
+    }
+
+    /** Who typed a value may not check it, so a colleague who sends a waiting value again does not free its typer (spec 4.2). */
+    @Test
+    void contactChanged_waitingValueAgain_keepsItsTyper() {
+        LandlordParty changed = contact(NAME, PHONE, NOW, OTHER_NAME, null)
+                .contactChanged(OTHER_NAME, OTHER_PHONE, COLLEAGUE, LATER);
+
+        assertEquals(MANAGER, changed.getPendingNameByUserId());
+        assertEquals(COLLEAGUE, changed.getPendingPhoneByUserId());
+    }
+
+    /** Typing the stored value takes the waiting one back; the recheck still follows. */
+    @Test
+    void contactChanged_backToTheStoredValue_dropsTheWaitingOne() {
+        LandlordParty changed = contact(NAME, PHONE, NOW, OTHER_NAME, OTHER_PHONE).contactChanged(null, PHONE, COLLEAGUE, LATER);
+
+        assertNull(changed.getPendingPhone());
+        assertNull(changed.getPendingPhoneByUserId());
+        assertEquals(OTHER_NAME, changed.getPendingName());
+        assertEquals(NOW, changed.getRecheckSince());
+    }
+
+    /** Compared with what a recheck of the new contact would leave; a value that is not sent changes nothing. */
+    @Test
+    void differs_eachValue() {
+        LandlordParty stored = contact(NAME, PHONE, null, null, null);
+        LandlordParty waiting = contact(NAME, PHONE, NOW, OTHER_NAME, OTHER_PHONE);
+
+        assertFalse(stored.differs(NAME, PHONE));
+        assertFalse(stored.differs(null, null));
+        assertTrue(stored.differs(OTHER_NAME, PHONE));
+        assertTrue(stored.differs(null, OTHER_PHONE));
+        assertFalse(waiting.differs(OTHER_NAME, OTHER_PHONE));
+        assertFalse(waiting.differs(null, OTHER_PHONE));
+        assertTrue(waiting.differs(NAME, null));
+        assertTrue(waiting.differs(null, PHONE));
+        assertTrue(contact(NAME, null, NOW, null, null).differs(null, PHONE));
+    }
+
+    /** A verified record; what waits was typed by the manager. */
+    private static LandlordParty contact(String name, String phone, Instant recheckSince, String pendingName, String pendingPhone) {
+        return LandlordParty.load(ID, name, phone, LandlordPartyState.ACTIVE, 0, NOW, recheckSince, pendingName, pendingPhone,
+                CREATOR, CREATOR, phone == null ? null : CREATOR, pendingName == null ? null : MANAGER,
+                pendingPhone == null ? null : MANAGER, null, null, 2L, NOW, NOW);
     }
 
     private static LandlordParty inUse(Instant checkedAt, Instant recheckSince) {

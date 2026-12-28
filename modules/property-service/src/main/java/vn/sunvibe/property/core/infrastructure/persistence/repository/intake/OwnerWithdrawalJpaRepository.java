@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerWithdrawalEntity;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,4 +22,16 @@ public interface OwnerWithdrawalJpaRepository extends JpaRepository<OwnerWithdra
 
     @Query("select max(w.recordedAt) from OwnerWithdrawalEntity w where w.leadId = :leadId")
     Optional<Instant> findLatestRecordedAt(@Param("leadId") String leadId);
+
+    @Query("select w.leadId as leadId, max(w.recordedAt) as latestAt from OwnerWithdrawalEntity w where w.leadId in :leadIds"
+            + " group by w.leadId")
+    List<LeadTimeRow> findLatestRecordedAtOf(@Param("leadIds") Collection<String> leadIds);
+
+    /** The latest time of something on a lead, of a read about several leads. */
+    interface LeadTimeRow {
+
+        String getLeadId();
+
+        Instant getLatestAt();
+    }
 }

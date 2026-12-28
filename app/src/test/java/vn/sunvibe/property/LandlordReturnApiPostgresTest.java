@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -241,6 +242,42 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 		assertGoOn(List.of(before.leadId()), List.of(after.leadId()));
 	}
 
+	/** The first three ways again when a manager corrected the paper instead (PS-43 (e)): nobody is asked about the home then. */
+	@Test
+	void afterCorrection_eachReturns() throws Exception {
+		Shared closed = sharedHome("Return Corrected Closed");
+		corrected(admin, closed.first());
+		assertGoesOn(closed, false, false);
+		close(closed.first());
+		returned(closed.second(), NAME, closed.phone());
+		assertGoesOn(closed, false, true);
+
+		String phone = recordPhone();
+		Passed before = house(unique("Return Corrected New Lead"));
+		String home = completedOnPaper(before, NAME, phone).path("propertyId").asString();
+		corrected(admin, before.leadId());
+		close(before.leadId());
+		Passed after = house(streetOf(home));
+		selected(after.leadId(), after.spaceIds());
+		recorded(after.leadId(), NAME, phone);
+		acceptedRightNow(manager, after.leadId());
+		readyToLink(after, home);
+		completed(after.leadId());
+		assertGoOn(List.of(before.leadId()), List.of(after.leadId()));
+
+		Shared both = sharedHome("Return Corrected Both");
+		corrected(admin, both.first());
+		corrected(admin, both.second());
+		assertGoesOn(both, false, false);
+		acceptedRightNow(manager, both.first());
+		assertGoesOn(both, false, false);
+		SurveyApiTestSupport.ok(sendRestoration(both.first()));
+		assertGoesOn(both, true, false);
+		acceptedRightNow(manager, both.second());
+		SurveyApiTestSupport.ok(sendRestoration(both.second()));
+		assertGoesOn(both, true, true);
+	}
+
 	// ==================== the gate is stopped, a stop is not ====================
 
 	/** A manager ruled on a later intake of the lead, which was given up since, that the home of its result is another one. */
@@ -277,6 +314,11 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 				Instant.now().toString())));
 		String accepted = paperOwners().accepted(intake, party, Instant.now());
 		assertRefused(409, "INTAKE_GATE_FAILED", sendRestoration(lead));
+		assertRefused(409, "INTAKE_GATE_FAILED", correct(admin, lead,
+				correction(accepted, (Long) party(party).get("version"), versionOf(leader, lead))));
+		SurveyApiTestSupport.ok(changeContact(admin, lead,
+				with(contact(accepted, "Nguyễn Thị Không Cổng", null), "deadEndConfirmed", true)));
+		assertNotNull(party(party).get("recheck_since"));
 		everyHomeStopped(leader, lead, accepted);
 		homeWithdrawn(sale, lead);
 		assertEquals("STOPPED", party(party).get("state"));

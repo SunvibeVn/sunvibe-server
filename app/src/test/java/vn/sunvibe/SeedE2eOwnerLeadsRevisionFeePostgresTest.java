@@ -71,6 +71,7 @@ class SeedE2eOwnerLeadsRevisionFeePostgresTest {
 	private static final String SALE_ID = "01JE2EACCT0000000000000002";
 	private static final String LEADER_ID = "01JE2EACCT0000000000000003";
 	private static final String ADMIN_ID = "01JE2EACCT0000000000000004";
+	private static final String MANAGER_ID = "01JE2EACCT0000000000000006";
 
 	private static final String AN_HAI = "20275";
 	private static final String HAI_CHAU = "20242";
@@ -133,7 +134,7 @@ class SeedE2eOwnerLeadsRevisionFeePostgresTest {
 				FOREIGN_CHANGE_AN_HAI);
 		jdbc.update("DELETE FROM auth_audit_events WHERE user_id IN (?, ?, ?, ?)", CUSTOMER_ID, SALE_ID, LEADER_ID,
 				ADMIN_ID);
-		jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?)", CUSTOMER_ID, SALE_ID, LEADER_ID, ADMIN_ID);
+		jdbc.update("DELETE FROM users WHERE id IN (?, ?, ?, ?, ?)", CUSTOMER_ID, SALE_ID, LEADER_ID, ADMIN_ID, MANAGER_ID);
 	}
 
 	@AfterAll

@@ -47,6 +47,10 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
     @Query("select max(p.withdrawnAt) from OwnerProofEntity p where p.leadId = :leadId and p.userId is not null")
     Optional<Instant> findLatestAccountWithdrawal(@Param("leadId") String leadId);
 
+    @Query("select p.leadId as leadId, max(p.withdrawnAt) as latestAt from OwnerProofEntity p where p.leadId in :leadIds"
+            + " and p.userId is not null and p.withdrawnAt is not null group by p.leadId")
+    List<LeadTimeRow> findLatestAccountWithdrawals(@Param("leadIds") Collection<String> leadIds);
+
     boolean existsByLeadIdAndPartyIdIsNotNull(String leadId);
 
     List<OwnerProofEntity> findByPartyId(String partyId);
@@ -79,4 +83,12 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
     @Query("select p from OwnerProofEntity p, OwnerRequestEntity r where r.id = p.requestId"
             + " and r.createdByUserId = :creator order by p.confirmedAt, p.id")
     List<OwnerProofEntity> findByRequestCreator(@Param("creator") String creator);
+
+    /** The latest time of something on a lead, of a read about several leads. */
+    interface LeadTimeRow {
+
+        String getLeadId();
+
+        Instant getLatestAt();
+    }
 }

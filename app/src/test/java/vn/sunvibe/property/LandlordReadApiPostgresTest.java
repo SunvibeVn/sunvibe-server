@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -372,7 +373,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals("2020-05-04", landlord.path("documentDate").asString());
 			JsonNode managed = landlord.path("managed");
 			assertEquals(Set.of("proofId", "landlordVersion", "recordState", "recheckSince", "pendingName", "pendingPhone",
-					"affectedProperties", "stops", "withdrawals"),
+					"affectedProperties", "stops", "withdrawals", "change", "release", "otherLandlords"),
 					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(managed)));
 			assertEquals(accepted.proofId(), managed.path("proofId").asString());
 			assertEquals(7, managed.path("landlordVersion").asLong());
@@ -382,6 +383,188 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(pending, managed.path("pendingPhone").asString());
 		}
 		assertReadsAsSale(sale, accepted.leadId());
+	}
+
+	/** The managers' answer about this evidence, whole: the file reference is that of the fixture. */
+	private JsonNode managedBody(Accepted accepted, String state, String phone, long version, String recheckSince, String pendingName,
+			String pendingPhone) {
+		String body = """
+				{"state":STATE,"refusalReason":null,"fullName":"Record Holder","phone":PHONE,"documentType":"TITLE_CERTIFICATE",
+				"documentDate":"2020-05-04","fileReference":REFERENCE,"managed":{"proofId":PROOF,"landlordVersion":VERSION,
+				"recordState":"ACTIVE","recheckSince":SINCE,"pendingName":NAME_WAITS,"pendingPhone":NUMBER_WAITS,
+				"affectedProperties":0,"stops":{"total":0,"newest":[]},"withdrawals":{"total":0,"newest":[]}}}""";
+		return api.json().readTree(body.replace("STATE", quoted(state)).replace("PHONE", quoted(phone))
+				.replace("REFERENCE", quoted((String) proofRow(accepted.proofId()).get("file_reference")))
+				.replace("PROOF", quoted(accepted.proofId())).replace("VERSION", Long.toString(version))
+				.replace("SINCE", quoted(recheckSince)).replace("NAME_WAITS", quoted(pendingName))
+				.replace("NUMBER_WAITS", quoted(pendingPhone)));
+	}
+
+	private static String quoted(String valueOrNull) {
+		return valueOrNull == null ? "null" : '"' + valueOrNull + '"';
+	}
+
+	/** Pin (property-create paper-owner): every key and value but those that later join, for a record at rest, in recheck and released. */
+	@Test
+	void landlord_managed_wholeBody() throws Exception {
+		Accepted active = accepted("Read Whole Active");
+		Accepted rechecked = accepted("Read Whole Recheck");
+		String pending = recordPhone();
+		jdbc.update("update landlord_parties set recheck_since = ?, pending_name = 'Pending Holder', pending_phone = ?,"
+				+ " pending_name_by_user_id = ?, pending_phone_by_user_id = ?, version = 3 where id = ?", Timestamp.from(CHANGED), pending,
+				admin.userId(), admin.userId(), rechecked.record());
+		Accepted released = accepted("Read Whole Released");
+		paperOwners().recheck(released.record(), CHANGED);
+		paperOwners().phone(released.record(), null);
+
+		Map<Accepted, JsonNode> bodies = Map.of(active, managedBody(active, "CHECKED", active.phone(), 0, null, null, null),
+				rechecked, managedBody(rechecked, "RECHECK_REQUIRED", rechecked.phone(), 3, "2026-12-20T03:00:00Z", "Pending Holder",
+						pending),
+				released, managedBody(released, "RECHECK_REQUIRED", null, 0, "2026-12-20T03:00:00Z", null, null));
+
+		for (Map.Entry<Accepted, JsonNode> expected : bodies.entrySet()) {
+			for (TestUser reader : List.of(leader, manager, admin)) {
+				ObjectNode answer = (ObjectNode) landlordOk(reader, expected.getKey().leadId());
+				((ObjectNode) answer.path("managed")).remove(List.of("change", "release", "otherLandlords"));
+				assertEquals(expected.getValue(), answer);
+			}
+		}
+	}
+
+	// ==================== who could still check (spec 4.6, 5.2) ====================
+
+	/** Checkers and leads that would be left after a change, then after a release. */
+	private List<Integer> left(TestUser reader, String leadId) throws Exception {
+		JsonNode managed = landlordOk(reader, leadId).path("managed");
+		List<Integer> numbers = new ArrayList<>();
+		for (String command : List.of("change", "release")) {
+			for (String field : List.of("checkersLeft", "leadNumbersLeft")) {
+				numbers.add(managed.path(command).path(field).asInt(-1));
+			}
+		}
+		return numbers;
+	}
+
+	private void assertCheckersLeft(int expected, String leadId) throws Exception {
+		List<Integer> numbers = left(manager, leadId);
+		assertEquals(List.of(expected, expected), List.of(numbers.get(0), numbers.get(2)));
+	}
+
+	private void assertNumbersLeft(int afterChange, int afterRelease, String leadId) throws Exception {
+		List<Integer> numbers = left(manager, leadId);
+		assertEquals(List.of(afterChange, afterRelease), List.of(numbers.get(1), numbers.get(3)));
+	}
+
+	/** Other classes have managers of their own in this database, so the test counts from what it finds. */
+	@Test
+	void landlord_whoCanStillCheck_numbers() throws Exception {
+		Accepted accepted = accepted("Read Left");
+		String lead = accepted.leadId();
+		int others = left(manager, lead).get(0);
+		assertTrue(others >= 1, "the admin");
+		assertCheckersLeft(others, lead);
+		assertEquals(others, left(admin, lead).get(0), "whoever asks would be the one who changes it");
+
+		TestUser first = staff("Read Left First", "SALES_MANAGER");
+		TestUser second = staff("Read Left Second", "ADMIN");
+		TestUser third = staff("Read Left Third", "SALES_MANAGER");
+		staff("Read Left Leader", "SALE_LEADER");
+		assertCheckersLeft(others + 3, lead);
+		workedOn(lead, first);
+		assertCheckersLeft(others + 2, lead);
+
+		String elsewhere = selectedHouse("Read Left Elsewhere").leadId();
+		workedOn(elsewhere, second);
+		String waiting = paperOwners().waiting(intakeId(elsewhere), accepted.record());
+		assertCheckersLeft(others + 2, lead);
+		recordedBy(waiting, third);
+		assertCheckersLeft(others + 1, lead);
+		String mistaken = paperOwners().accepted(intakeId(elsewhere), accepted.record(), Instant.now());
+		assertCheckersLeft(others + 1, lead);
+		paperOwners().cancel(mistaken, Instant.now());
+		assertCheckersLeft(others + 1, lead);
+
+		jdbc.update("update landlord_parties set phone_by_user_id = ? where id = ?", third.userId(), accepted.record());
+		assertEquals(List.of(others, others + 1), List.of(left(manager, lead).get(0), left(manager, lead).get(2)),
+				"a release takes the phone and who typed it");
+		ports.visitor(LandlordTestPorts.Mode.LEAVES_OUT);
+		assertCheckersLeft(0, lead);
+	}
+
+	/** Leads whose own phone could still be called for a check; what is unknown is none. */
+	@Test
+	void landlord_whoCanStillCheck_leadNumbers() throws Exception {
+		Accepted accepted = accepted("Read Numbers");
+		String lead = accepted.leadId();
+		assertNumbersLeft(1, 1, lead);
+		String second = selectedHouse("Read Numbers Second").leadId();
+		String ofSecond = paperOwners().accepted(intakeId(second), accepted.record(), Instant.now());
+		assertNumbersLeft(2, 2, lead);
+
+		jdbc.update("update owner_leads set phone_normalized = ? where id = ?", accepted.phone(), second);
+		assertNumbersLeft(2, 1, lead);
+		paperOwners().recheck(accepted.record(), CHANGED);
+		assertNumbersLeft(0, 0, lead);
+		jdbc.update("update inventory_owner_proofs set owner_check_at = ? where id = ?", Timestamp.from(CHANGED.minusSeconds(1)),
+				ofSecond);
+		assertNumbersLeft(1, 0, lead);
+		paperOwners().recheck(accepted.record(), null);
+		ports.leadPhone(LandlordTestPorts.Mode.LEAVES_OUT);
+		assertNumbersLeft(0, 0, lead);
+		ports.leadPhone(LandlordTestPorts.Mode.REAL);
+
+		jdbc.update("insert into landlord_party_history (id, party_id, type, actor_user_id, lead_id, occurred_at) values (?, ?,"
+				+ " 'LEAD_PHONE_DROPPED', ?, ?, ?)", (long) SEQUENCE.incrementAndGet(), accepted.record(), admin.userId(), lead,
+				Timestamp.from(CHANGED));
+		assertNumbersLeft(1, 0, lead);
+		String third = selectedHouse("Read Numbers Third").leadId();
+		String ofThird = paperOwners().accepted(intakeId(third), accepted.record(), Instant.now());
+		assertNumbersLeft(2, 1, lead);
+		jdbc.update("update inventory_owner_proofs set lead_sent_by = 'STAFF' where id = ?", ofThird);
+		assertNumbersLeft(1, 0, lead);
+		paperOwners().cancel(ofSecond, Instant.now());
+		assertNumbersLeft(0, 0, lead);
+	}
+
+	@Test
+	void landlord_whoCanStillCheck_staffPhone() throws Exception {
+		Accepted accepted = accepted("Read Numbers Staff");
+		assertNumbersLeft(1, 1, accepted.leadId());
+
+		becomesStaffPhone("+84" + survey.phone(accepted.leadId()).substring(1));
+
+		assertNumbersLeft(0, 0, accepted.leadId());
+	}
+
+	/** A SALE_LEADER changes no contact, and a landlord without a phone has none to release. */
+	@Test
+	void landlord_whoCanStillCheck_managersOnly() throws Exception {
+		Accepted accepted = accepted("Read Left Roles");
+		ports.reset();
+		JsonNode ofLeader = landlordOk(leader, accepted.leadId()).path("managed");
+		assertTrue(ofLeader.has("change") && ofLeader.path("change").isNull(), ofLeader.toString());
+		assertTrue(ofLeader.has("release") && ofLeader.path("release").isNull(), ofLeader.toString());
+		assertEquals(0, ports.calls(), "nothing is asked for them");
+
+		paperOwners().recheck(accepted.record(), CHANGED);
+		paperOwners().phone(accepted.record(), null);
+		for (TestUser reader : List.of(manager, admin)) {
+			JsonNode managed = landlordOk(reader, accepted.leadId()).path("managed");
+			assertEquals(Set.of("checkersLeft", "leadNumbersLeft"),
+					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(managed.path("change"))));
+			assertTrue(managed.has("release") && managed.path("release").isNull(), managed.toString());
+		}
+	}
+
+	/** An answer without the numbers would be read as "nobody left", so the read ends; who needs none reads on. */
+	@Test
+	void landlord_checkersPortThrows_readEnds() throws Exception {
+		Accepted accepted = accepted("Read Left Fails");
+		ports.checker(LandlordTestPorts.Mode.FAILS);
+
+		assertRefused(500, "INTERNAL_ERROR", landlord(manager, accepted.leadId()));
+
+		assertEquals(accepted.proofId(), landlordOk(leader, accepted.leadId()).path("managed").path("proofId").asString());
 	}
 
 	/** What was recorded on the lead, and what was said about the landlord on any lead; the assignee sees none of it. */
@@ -504,6 +687,58 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(STORED_NAME, asked.body().path("fullName").asString());
 		assertEquals(older.phone(), asked.body().path("phone").asString());
 		assertEquals("CHECKED", asked.body().path("state").asString(), "of the current intake's latest evidence");
+	}
+
+	private List<String> otherLandlords(String leadId, String proofId) throws Exception {
+		Result answer = landlord(manager, leadId, proofId);
+		SurveyApiTestSupport.ok(answer);
+		JsonNode managed = answer.body().path("managed");
+		assertEquals(proofId, managed.path("proofId").asString());
+		assertTrue(managed.path("otherLandlords").isArray(), managed.toString());
+		List<String> others = new ArrayList<>();
+		for (JsonNode other : managed.path("otherLandlords")) {
+			assertEquals(List.of("proofId"), List.copyOf(AcquisitionApiTestSupport.fieldNames(other)));
+			others.add(other.path("proofId").asString());
+		}
+		return others;
+	}
+
+	/** A lead that spoke for two landlords says so, by the latest acceptance of each and nothing else (PL-46). */
+	@Test
+	void landlord_otherLandlords_latestOfEach() throws Exception {
+		Accepted first = accepted("Read Others");
+		String lead = first.leadId();
+		assertEquals(List.of(), otherLandlords(lead, first.proofId()));
+		String again = paperOwners().accepted(intakeId(lead), first.record(), Instant.now().plusSeconds(1));
+		assertEquals(List.of(), otherLandlords(lead, again), "of the same landlord");
+
+		String second = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().plusSeconds(2));
+		String third = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().plusSeconds(3));
+
+		assertEquals(List.of(second, again), otherLandlords(lead, third));
+		assertEquals(List.of(third, second), otherLandlords(lead, first.proofId()));
+		assertEquals(List.of(third, again), otherLandlords(lead, second));
+		paperOwners().cancel(third, Instant.now());
+		assertEquals(List.of(again), otherLandlords(lead, second));
+	}
+
+	@Test
+	void landlord_otherLandlords_managersOnly() throws Exception {
+		Accepted first = accepted("Read Others Managers");
+		String lead = first.leadId();
+		jdbc.update("update landlord_parties set full_name = 'Nguyễn Thị Khác' where id = ?", first.record());
+		String second = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().plusSeconds(1));
+
+		for (TestUser reader : List.of(leader, manager, admin)) {
+			Result answer = landlord(reader, lead);
+			SurveyApiTestSupport.ok(answer);
+			assertEquals(first.proofId(),
+					answer.body().path("managed").path("otherLandlords").path(0).path("proofId").asString());
+			assertFalse(answer.rawBody().contains("Nguyễn Thị Khác") || answer.rawBody().contains(first.phone()), answer.rawBody());
+		}
+		assertEquals(second, landlordOk(leader, lead).path("managed").path("proofId").asString());
+		assertReadsAsSale(sale, lead);
+		assertTrue(landlordOk(sale, lead).path("managed").isNull());
 	}
 
 	@Test
