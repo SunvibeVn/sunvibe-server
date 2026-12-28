@@ -477,6 +477,20 @@ class OwnerLeadCommandServiceTest {
         assertEquals(latestStored(lead), noted.lead().lastActivityAt());
     }
 
+    /** The answer of a command marks a possible duplicate as the list does: only when the viewer can see the other lead. */
+    @Test
+    void commands_answerMarksAPossibleDuplicateTheViewerCanSee() {
+        OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
+        OwnerLead alone = stored(OwnerLeadStatus.CONTACTED, SALE_A);
+        OwnerLead ofAnother = stored(OwnerLeadStatus.CONTACTED, SALE_B);
+        candidates.saveAll(ofAnother.getId(), List.of(lead.getId()), ofAnother.getCreatedAt());
+
+        assertTrue(service.assign(ALL_LEADER, new AssignLeadCommand(id(lead), SALE_A, 0L, null)).possibleDuplicate());
+        assertFalse(service.assign(ALL_LEADER, new AssignLeadCommand(id(alone), SALE_A, 0L, null)).possibleDuplicate());
+        assertFalse(service.addNote(OWN_A, new AddLeadNoteCommand(id(lead), "Called the owner", null, null, null)).lead()
+                .possibleDuplicate());
+    }
+
     @Test
     void assign_sameAssigneeWithoutHistory_fallsBackToCreatedAt() {
         OwnerLead lead = stored(OwnerLeadStatus.CONTACTED, SALE_A);
