@@ -76,7 +76,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         // The part in the lead comes before the evidence that is named, so who has one learns nothing about an id
         if (proofIdOrNull != null && !checkers.mayCheck(actor, lead, null)) {
             return new Outcome(null, proofs.latestPaperOnLead(leadId).orElse(null));
@@ -90,8 +90,10 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
             ownerPaths.requirePaper(state);
             throw new IntakeRefusedException(IntakeError.INTAKE_STATE);
         }
+        // The rows behind the cases are read together, so before the access log row is written
+        boolean bound = caseAnswers.bindsToShow(state, proof);
         trail.recordLandlordAccess(actor.userId(), leadId, proof.getIntakeId(), proof.owner().id(), READ, now);
-        return new Outcome(context(state, proof, ofLead, actor), null);
+        return new Outcome(context(state, proof, ofLead, actor, bound), null);
     }
 
     /** Evidence that a checker can still do something about: it waits, or it was accepted and not cancelled. */
@@ -113,7 +115,8 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 .or(() -> PaperOwnerAssembler.latestAcceptance(ofLead));
     }
 
-    private PaperCheckContext context(IntakeState state, OwnerProof proof, List<OwnerProof> ofLead, IntakeActor actor) {
+    private PaperCheckContext context(IntakeState state, OwnerProof proof, List<OwnerProof> ofLead, IntakeActor actor,
+                                      boolean bound) {
         String leadId = state.lead().leadId();
         PaperEvidence evidence = proof.evidenceOrNull();
         LandlordParty party = parties.findById(LandlordPartyId.of(evidence.partyId())).orElseThrow();
@@ -132,7 +135,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
                 trail.latestOnLead(leadId, OwnerConfirmationService.OWNER_WITHDRAWN_EVENT).orElse(null),
                 stopEntries.withdrawals(leadId), party.getStops() > 0,
                 PaperCheckPolicy.countingRefusalUsed(ofLead, actor.userId()), records.phoneNotAccepted(party),
-                caseAnswers.binds(state, proof),
+                bound,
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(), evidence.recordedAt(),
                 typedName, typedPhone, inUse, party.getFullName(), party.getPhone(),
                 typedName != null && !typedName.equals(party.getFullName()),

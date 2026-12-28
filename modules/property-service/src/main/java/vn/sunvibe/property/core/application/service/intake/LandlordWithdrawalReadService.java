@@ -45,7 +45,7 @@ public class LandlordWithdrawalReadService implements LandlordWithdrawalReadUseC
             support.requireAssignee(lead.assigneeOrNull(), actor);
         }
         Instant now = IntakeCommandSupport.now();
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         support.requireLandlordEverNamed(state);
         if (!actor.manager()) {
             return new LandlordWithdrawalsView(List.of(WithdrawalScope.PROPERTY), state.versionOrNull(), null, null);

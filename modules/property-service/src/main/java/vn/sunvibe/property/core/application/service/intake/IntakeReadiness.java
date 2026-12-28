@@ -50,7 +50,8 @@ import java.util.stream.Collectors;
  * <p>
  * One rule, two loaders (E05-S6b, S6b-D6): the instance methods read one lead's rows, in a fixed order, and hand them to the
  * package-private static methods, which turn loaded rows into the readiness; the set read of units loads the same tables
- * for many leads at once and calls the same static methods.
+ * for many leads at once and calls the same static methods. {@link #viewToShow} is between the two: one lead's rows, and those
+ * behind the cases of its home as that set read loads them ({@link DisputeReads}).
  */
 @Component
 @RequiredArgsConstructor
@@ -66,8 +67,22 @@ public class IntakeReadiness {
     private final InventoryIntakeDomainRepository intakes;
     private final IntakeDisputes disputes;
     private final IntakeOwners owners;
+    private final DisputeReads disputeReads;
 
+    /** For a command, and for whoever may run inside one: the rows behind each case that names the home are read one by one. */
     public IntakeBlockView.Readiness view(IntakeState state, Instant now) {
+        return view(state, now, this::oneByOne);
+    }
+
+    /**
+     * The same for an answer that only shows it: those rows are read together, so that more cases take no more statements.
+     * Not after a lock or a write of the same transaction.
+     */
+    public IntakeBlockView.Readiness viewToShow(IntakeState state, Instant now) {
+        return view(state, now, this::together);
+    }
+
+    private IntakeBlockView.Readiness view(IntakeState state, Instant now, CaseStopsRead read) {
         InventoryIntake row = state.latestCompletedOrNull();
         if (row == null) {
             return new IntakeBlockView.Readiness(ReadinessState.NONE.name(), List.of(), null, List.of(),
@@ -77,7 +92,7 @@ public class IntakeReadiness {
         OwnerStanding standing = owners.standing(owner);
         ReadinessPolicy.Result result = ReadinessPolicy.of(facts(state, row, owner, standing));
         List<UnitMapping> mapped = mappings.findByIntakeId(row.getId());
-        UnitStopPolicy.Facts stops = stops(state, row, mapped, owner, standing, now);
+        UnitStopPolicy.Facts stops = stops(state, row, mapped, owner, standing, now, read);
         return readiness(result, row, units(state, row, mapped, stops));
     }
 
@@ -110,7 +125,7 @@ public class IntakeReadiness {
      * landlord record also costs one read of the accepted proofs of those leads, for its later check.
      */
     private UnitStopPolicy.Facts stops(IntakeState state, InventoryIntake row, List<UnitMapping> mapped, OwnerRef owner,
-                                       OwnerStanding standing, Instant now) {
+                                       OwnerStanding standing, Instant now, CaseStopsRead read) {
         String propertyId = row.getResultPropertyId();
         String self = state.lead().leadId();
         List<InventoryIntake> onProperty = intakes.findCompletedByResult(propertyId);
@@ -126,11 +141,33 @@ public class IntakeReadiness {
         }
         boolean holdsAlone = ownerHoldsAlone(owner,
                 () -> inventory.currentOwners(propertyId, IntakeCommandSupport.today(now)));
-        boolean disputed = disputes.ownerDisputed(propertyId, owner);
-        boolean ruledOut = disputes.resultRuledOut(propertyId, self);
+        CaseStops ofCases = read.of(propertyId, onProperty, owner, self);
         Instant laterCheckAt = laterCheckAt(owner, standing, onProperty, proofs::findAcceptedByLeadIds);
         return stopFacts(self, owner, standing, onProperty, unitsByIntake, proofByRow, marksByLead, suspensionsByLead,
-                holdsAlone, disputed, ruledOut, laterCheckAt);
+                holdsAlone, ofCases.ownerDisputed(), ofCases.resultRuledOut(), laterCheckAt);
+    }
+
+    /** What the cases say of a home: {@link IntakeDisputes#ownerDisputed} and {@link IntakeDisputes#resultRuledOut}. */
+    private record CaseStops(boolean ownerDisputed, boolean resultRuledOut) {
+    }
+
+    /** One of the two ways to read it. */
+    @FunctionalInterface
+    private interface CaseStopsRead {
+
+        /** @param onProperty every COMPLETED row on the home, of any lead */
+        CaseStops of(String propertyId, List<InventoryIntake> onProperty, OwnerRef ownerOrNull, String selfLeadId);
+    }
+
+    private CaseStops oneByOne(String propertyId, List<InventoryIntake> onProperty, OwnerRef ownerOrNull, String selfLeadId) {
+        return new CaseStops(disputes.ownerDisputed(propertyId, ownerOrNull), disputes.resultRuledOut(propertyId, selfLeadId));
+    }
+
+    private CaseStops together(String propertyId, List<InventoryIntake> onProperty, OwnerRef ownerOrNull, String selfLeadId) {
+        Map<String, OwnerRef> owner = ownerOrNull == null ? Map.of() : Map.of(propertyId, ownerOrNull);
+        DisputeReads.Rows rows = disputeReads.of(Map.of(propertyId, onProperty), owner);
+        return new CaseStops(rows.ownerDisputed(propertyId, ownerOrNull),
+                rows.resultRuledOut(propertyId, onProperty, selfLeadId));
     }
 
     private OwnerProof proofOf(InventoryIntake row) {
