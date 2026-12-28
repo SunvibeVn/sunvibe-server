@@ -16,6 +16,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -247,10 +248,8 @@ class AgreementPhotoConsentPersistencePostgresTest {
 	 */
 	@Test
 	void readme_photoPermissionStatement_listsUnfinishedAgreementsWithARecord() throws IOException {
-		String entry = photoPermissionEntry();
-		List<String> statements = Pattern.compile("psql \"\\$DATABASE_URL\" -v ON_ERROR_STOP=1 -c \"([^\"]+)\"")
-				.matcher(entry).results().map(match -> match.group(1)).toList();
-		assertEquals(1, statements.size(), entry);
+		String entry = readmeEntry("- **The photo permission before a rollback below E05-S9b**");
+		String statement = onlyStatement(entry);
 		List<String> expected = new ArrayList<>();
 		for (String unfinished : List.of("DRAFTING", "AWAITING_CONFIRMATION", "ACTIVE", "SUSPENDED")) {
 			String agreementId = withRecord(unfinished);
@@ -262,7 +261,7 @@ class AgreementPhotoConsentPersistencePostgresTest {
 		}
 		fixture("ACTIVE");
 
-		List<Map<String, Object>> rows = jdbc.queryForList(statements.getFirst()).stream()
+		List<Map<String, Object>> rows = jdbc.queryForList(statement).stream()
 				.filter(row -> created.contains((String) row.get("id"))).toList();
 
 		assertEquals(expected.stream().sorted().toList(), rows.stream().map(row -> row.get("id") + "|" + row.get("unit_id")
@@ -274,13 +273,52 @@ class AgreementPhotoConsentPersistencePostgresTest {
 		assertTrue(entry.contains("`APP_LISTING_MEDIA_UPLOADENABLED=false`"), entry);
 	}
 
+	/**
+	 * The statement of the same section that compares the two dates with the records, run as written in a transaction that
+	 * may only read: an agreement whose dates are the latest of its records, or that has neither, is not listed.
+	 */
+	@Test
+	void readme_datesAgainstRecordsStatement_listsOnlyAgreementsThatDiffer() throws IOException {
+		String statement = onlyStatement(readmeEntry("- **The two dates of the photo permission against the records**"));
+		fixture("ACTIVE");
+		String fits = withDates("ACTIVE", INTERIOR_DATE, EXTERIOR_DATE);
+		insert(fits, "BOTH", "2026-12-10", "EMAIL");
+		insert(fits, "INTERIOR", "2026-12-20", "EMAIL");
+		insert(fits, "INTERIOR", "2026-12-01", "EMAIL");
+		String endedAndEarlier = withDates("TERMINATED", EXTERIOR_DATE, null);
+		insert(endedAndEarlier, "INTERIOR", "2026-12-20", "EMAIL");
+		String dateMissing = withDates("ACTIVE", INTERIOR_DATE, null);
+		insert(dateMissing, "BOTH", "2026-12-20", "EMAIL");
+		String noRecord = withDates("DRAFTING", null, EXTERIOR_DATE);
+
+		TransactionTemplate readOnly = new TransactionTemplate(transactionManager);
+		readOnly.setReadOnly(true);
+		List<Map<String, Object>> rows = readOnly.execute(status -> jdbc.queryForList(statement)).stream()
+				.filter(row -> created.contains((String) row.get("id"))).toList();
+
+		assertEquals(List.of(endedAndEarlier + "|2026-12-10|2026-12-20|null|null",
+				dateMissing + "|2026-12-20|2026-12-20|null|2026-12-20", noRecord + "|null|null|2026-12-10|null").stream()
+				.sorted().toList(), rows.stream().map(row -> row.get("id") + "|" + row.get("interior_photos_withdrawn_on")
+						+ "|" + row.get("interior_in_records") + "|" + row.get("exterior_photos_withdrawn_on") + "|"
+						+ row.get("exterior_in_records")).toList());
+		assertEquals(List.of("id", "unit_id", "interior_photos_withdrawn_on", "interior_in_records",
+				"exterior_photos_withdrawn_on", "exterior_in_records"), List.copyOf(rows.getFirst().keySet()));
+	}
+
+	private static String onlyStatement(String entry) {
+		List<String> statements = Pattern.compile("psql \"\\$DATABASE_URL\" -v ON_ERROR_STOP=1 -c \"([^\"]+)\"")
+				.matcher(entry).results().map(match -> match.group(1)).toList();
+		assertEquals(1, statements.size(), entry);
+		return statements.getFirst();
+	}
+
 	/** The README's entry under its heading, up to the next entry (whitespace as one space). */
-	private static String photoPermissionEntry() throws IOException {
+	private static String readmeEntry(String heading) throws IOException {
 		Path fromModule = Path.of("..", "scripts", "ops", "README.md");
 		Path path = Files.exists(fromModule) ? fromModule : Path.of("scripts", "ops", "README.md");
 		String readme = Files.readString(path, StandardCharsets.UTF_8).replaceAll("\\s+", " ");
-		int start = readme.indexOf("- **The photo permission before a rollback below E05-S9b**");
-		assertTrue(start >= 0, "scripts/ops/README.md lacks the check before a rollback below E05-S9b");
+		int start = readme.indexOf(heading);
+		assertTrue(start >= 0, "scripts/ops/README.md lacks the entry " + heading);
 		int next = readme.indexOf(" - **", start);
 		return readme.substring(start, next < 0 ? readme.length() : next);
 	}
@@ -291,6 +329,15 @@ class AgreementPhotoConsentPersistencePostgresTest {
 		insert(agreementId, "BOTH", "2026-12-20", "PHONE_CALL");
 		jdbc.update("UPDATE brokerage_agreements SET interior_photos_withdrawn_on = ?, exterior_photos_withdrawn_on = ?"
 				+ " WHERE id = ?", Date.valueOf(INTERIOR_DATE), Date.valueOf(EXTERIOR_DATE), agreementId);
+		return agreementId;
+	}
+
+	/** A fixture agreement in that state with these two dates on its row; null for none. */
+	private String withDates(String agreementStatus, LocalDate interiorOrNull, LocalDate exteriorOrNull) {
+		String agreementId = fixture(agreementStatus);
+		jdbc.update("UPDATE brokerage_agreements SET interior_photos_withdrawn_on = ?::date,"
+				+ " exterior_photos_withdrawn_on = ?::date WHERE id = ?", Objects.toString(interiorOrNull, null),
+				Objects.toString(exteriorOrNull, null), agreementId);
 		return agreementId;
 	}
 

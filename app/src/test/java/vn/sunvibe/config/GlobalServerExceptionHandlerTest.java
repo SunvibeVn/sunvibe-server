@@ -1,6 +1,9 @@
 package vn.sunvibe.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -22,11 +25,16 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.HttpMessageNotWritableException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import ch.qos.logback.classic.Level;
@@ -94,12 +102,24 @@ class GlobalServerExceptionHandlerTest {
 		assertFixed(response, HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR, SystemErrorMessage.INTERNAL_ERROR);
 	}
 
+	/** The mail server refused the account of the system, not the caller: a failure of the server like any other. */
 	@Test
-	void handleInternalAuthException_messageAndCause_answers401WithFixedCode() {
-		ResponseEntity<?> response = handler.handleInternalAuthException(
-				new AuthenticationFailedException(DETAIL, new SQLException(CAUSE_DETAIL)));
+	void mailServerRefusesTheSystemAccount_answers500WithFixedCode() throws Exception {
+		MockMvc mvc = MockMvcBuilders.standaloneSetup(new MailingController()).setControllerAdvice(handler).build();
 
-		assertFixed(response, HttpStatus.UNAUTHORIZED, ErrorCode.UNAUTHORIZED, SystemErrorMessage.UNAUTHORIZED);
+		mvc.perform(post("/mail")).andExpect(status().isInternalServerError()).andExpect(content().string(
+				"{\"code\":\"INTERNAL_ERROR\",\"message\":\"" + SystemErrorMessage.INTERNAL_ERROR
+						+ "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}"));
+		assertLoggedClassesOnly("AuthenticationFailedException", CORRELATION_ID);
+	}
+
+	/** A mail error can quote the address of its recipient, in the exception or in one of its causes. */
+	@Test
+	void handleGlobalException_mailErrorInTheChain_logsNoStackTrace() {
+		handler.handleGlobalException(new IllegalStateException("wrapper", new MailSendException(DETAIL)),
+				new MockHttpServletRequest());
+
+		assertLoggedClassesOnly("IllegalStateException", "MailSendException", CORRELATION_ID);
 	}
 
 	@Test
@@ -115,13 +135,6 @@ class GlobalServerExceptionHandlerTest {
 		handler.handleBusinessException(new TestApplicationException(DETAIL, new SQLException(CAUSE_DETAIL)));
 
 		assertLoggedClassesOnly("TestApplicationException", "SQLException");
-	}
-
-	@Test
-	void handleInternalAuthException_messageAndCause_logsOnlyTheClassNames() {
-		handler.handleInternalAuthException(new AuthenticationFailedException(DETAIL, new SQLException(CAUSE_DETAIL)));
-
-		assertLoggedClassesOnly("AuthenticationFailedException", "SQLException");
 	}
 
 	@Test
@@ -264,6 +277,15 @@ class GlobalServerExceptionHandlerTest {
 	private static void assertBody(ResponseEntity<?> response, String code, String message) {
 		assertThat(JSON.writeValueAsString(response.getBody())).isEqualTo("{\"code\":\"" + code + "\",\"message\":\""
 				+ message + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}");
+	}
+
+	@RestController
+	static class MailingController {
+
+		@PostMapping("/mail")
+		void send() throws AuthenticationFailedException {
+			throw new AuthenticationFailedException(DETAIL);
+		}
 	}
 
 	private static final class TestApplicationException extends ApplicationException {

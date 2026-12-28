@@ -20081,7 +20081,7 @@
           },
           "source" : {
             "type" : "string",
-            "description" : "Who said it and how it was checked; private"
+            "description" : "Private: who gave the owner's word and how; recorded as staff entered it, without a check"
           },
           "type" : {
             "type" : "string",
@@ -20111,7 +20111,7 @@
           },
           "source" : {
             "type" : "string",
-            "description" : "Private: who said it and how it was checked; at most 500 characters as sent, trimmed, not blank; no control or bidirectional formatting character",
+            "description" : "Private: who gave the owner's word and how; recorded as staff entered it, without a check; at most 500 characters as sent, trimmed, not blank; no control or bidirectional formatting character",
             "maxLength" : 500,
             "minLength" : 0
           },
