@@ -42,13 +42,62 @@ public record InventoryCaseView(String caseId,
      * @param intakeId     null for a property
      * @param code         the property's code, or the lead's
      * @param ownerMatches null when one of the two owners is not known
+     * @param surveyedPlaces the links of a home, wherever they were surveyed, because a code that one brought can make the hit at the
+     *                       place of another (property-create intake spec 4.10, SP-7)
      */
     @Schema(name = "InventoryCaseCandidate")
     public record Candidate(@Schema(allowableValues = {"PROPERTY", "INTAKE"}) String kind,
                             @Schema(nullable = true) String intakeId, String code, Boundary boundary,
                             List<OwnerRequestSnapshot.Part> units,
                             @Schema(nullable = true, description = "Null when one of the two owners is not known")
-                            Boolean ownerMatches) {
+                            Boolean ownerMatches,
+                            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                                    description = "The places at which completed links to this home were surveyed, by intake id;"
+                                            + " empty when there is none or the candidate is an intake.")
+                            List<SurveyedPlace> surveyedPlaces,
+                            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                                    description = "The other decisions made before this one on this intake and this home, or on"
+                                            + " this intake and one that completed on this home, the oldest first.")
+                            List<EarlierRuling> earlierRulings) {
+    }
+
+    /**
+     * Where the lead of one link was surveyed. A mark of another kind than WRONG_ASSET is not told: it only leaves the survey not
+     * current.
+     *
+     * @param addressText the normalized text, which is the one that was compared
+     * @param codes       the codes that this lead surveyed; those of the home's units may be others
+     */
+    @Schema(name = "InventoryCaseSurveyedPlace")
+    public record SurveyedPlace(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String leadCode,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String addressText,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<String> codes,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "Whether this place matches the place of the intake that asks.") boolean atIntakePlace,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "Whether this survey is marked as being of another asset.") boolean markedWrongAsset,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "Whether the lead still stands on this survey. When false, the survey cannot be marked any more."
+                            + " True does not say that it can be: a closed lead takes no mark.") boolean surveyCurrent,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED,
+                    description = "Whether a manager ruled a later intake of this lead to be a different asset from the home.")
+            boolean ruledOut) {
+
+        @Override
+        public String toString() {
+            return "SurveyedPlace[" + leadCode + "]";
+        }
+    }
+
+    /** Why it was ruled so is read in that case, under its own rules. */
+    @Schema(name = "InventoryCaseEarlierRuling")
+    public record EarlierRuling(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String caseId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"ADDRESS", "PIN", "INTAKE", "LINK_PLACE"})
+            String signal,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"DIFFERENT_ASSET", "SAME_ASSET"}) String outcome,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant decidedAt) {
     }
 
     @Schema(name = "InventoryCaseBoundary")

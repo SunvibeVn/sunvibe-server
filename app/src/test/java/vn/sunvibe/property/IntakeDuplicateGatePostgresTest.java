@@ -21,12 +21,24 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import vn.sunvibe.property.core.application.service.intake.IntakeDuplicateGate;
+import vn.sunvibe.property.core.domain.model.intake.IntakeSourceRef;
+import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
+import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
+import vn.sunvibe.property.core.domain.model.intake.SpaceUnitMapping;
+import vn.sunvibe.property.core.domain.model.intake.TargetMode;
+import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
+import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.policy.intake.PairKey;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
+import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
+import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 
 /**
@@ -48,6 +60,12 @@ class IntakeDuplicateGatePostgresTest extends IntakeApiTestBase {
 
 	@Autowired
 	private InventoryReadRepository inventory;
+
+	@Autowired
+	private OwnerProofDomainRepository proofs;
+
+	@Autowired
+	private OwnerRequestDomainRepository requests;
 
 	@Autowired
 	private PlatformTransactionManager transactionManager;
@@ -204,6 +222,169 @@ class IntakeDuplicateGatePostgresTest extends IntakeApiTestBase {
 		long one = statements(row);
 		for (int number = 1; number < 12; number++) {
 			surveyedAs(earlier, unit(home(address, "APARTMENT"), "CODE-OF-HOME-3" + number, "AVAILABLE"), "B" + number);
+		}
+
+		assertEquals(one, statements(row));
+		assertEquals(Map.of(), casesOf(row));
+	}
+
+	// ==================== surveyed places (property-create intake spec 4.10, SP-1 to SP-3) ====================
+
+	/** The same row in a ward of its own, so that nothing else of this context is compared with it. */
+	private InventoryIntake movedTo(String ward, InventoryIntake row) {
+		jdbc.update("update inventory_intakes set ward_code = ? where id = ?", ward, row.getId());
+		return intakes.findById(row.getId()).orElseThrow();
+	}
+
+	/** A home of this ward that stands at another address. */
+	private String homeIn(String ward, String address, String assetType, String... codes) {
+		String id = property(sale.userId(), ward, WARD_NAME, address, assetType, AddressNormalizer.normalize(address));
+		for (String code : codes) {
+			unit(id, code, "AVAILABLE");
+		}
+		return id;
+	}
+
+	/** A completed link onto this home, of a lead that is gone, surveyed at this place. */
+	private InventoryIntake linked(String ward, String home, AssetType assetType, String address, Double latitude, Double longitude) {
+		Instant now = Instant.now();
+		SelectedSpace space = new SelectedSpace(ids.generateId(), CODE, "Floor 1");
+		InventoryIntake link = InventoryIntake.create(ids.generateId(), 1, ids.generateId(), 1, new IntakeSourceRef(ids.generateId(),
+				"a".repeat(64), RentalLayout.WHOLE, assetType, ward, AddressNormalizer.normalize(address), latitude, longitude),
+				List.of(space), now);
+		link.awaitOwner(now);
+		link.confirmOwner(now);
+		link.target(new IntakeTarget(TargetMode.LINK, home, null, List.of(new SpaceUnitMapping(space.spaceId(), ids.generateId()))), now);
+		OwnerRequest request = OwnerRequest.create(ids.generateId(), link.getId(), sale.userId(), "h".repeat(64), "{}",
+				now.plusSeconds(600), sale.userId(), now);
+		OwnerProof proof = OwnerProof.create(ids.generateId(), link.getId(), request.getId(), new ProofBinding(link.getLeadId(), 1,
+				link.getSourceChecklistId(), link.scopeHash()), sale.userId(), STATEMENT, 0, now);
+		new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+			intakes.insert(link);
+			requests.save(request);
+			proofs.save(proof);
+			link.complete(home, proof.getId(), Map.of(), "h".repeat(64), sale.userId(), now);
+			intakes.update(link);
+		});
+		return link;
+	}
+
+	private int rowsOf(InventoryIntake row) {
+		return count("select count(*) from inventory_duplicate_cases where intake_id = ?", row.getId());
+	}
+
+	/** A home is compared where its links were surveyed, whatever ward name its own row has. */
+	@Test
+	void house_linkedLegacyHomeOutsideTheWardList_case() throws Exception {
+		String address = unique("Gate Renamed Ward");
+		InventoryIntake row = movedTo("20961", intakeOf("HOUSE", address));
+		String home = property(sale.userId(), null, "Phường Tên Cũ", unique("Gate Legacy"), null, null);
+		linked("20961", home, AssetType.HOUSE, address, null, null);
+
+		holdsCreate(row);
+
+		assertEquals(byAddress(home), casesOf(row));
+	}
+
+	@Test
+	void apartment_storedAndSurveyedPlaceMeet_oneCase() throws Exception {
+		String address = unique("Gate Both Places");
+		InventoryIntake row = movedTo("20962", intakeOf("APARTMENT", address));
+		String home = homeIn("20962", address, "APARTMENT", CODE);
+		linked("20962", home, AssetType.APARTMENT, address, null, null);
+		linked("20962", home, AssetType.APARTMENT, address, null, null);
+
+		holdsCreate(row);
+
+		assertEquals(byAddress(home), casesOf(row));
+		assertEquals(1, rowsOf(row));
+	}
+
+	/** SP-1: the stored place is asked first, then the links by intake id, and the first hit names the signal. */
+	@Test
+	void house_manyPlacesMeet_signalOfTheFirst() throws Exception {
+		String address = unique("Gate Signals");
+		InventoryIntake asking = intakeOf("HOUSE", address);
+		jdbc.update("update inventory_intakes set latitude = 16.2300000, longitude = 108.1300000 where id = ?", asking.getId());
+		InventoryIntake row = movedTo("20963", asking);
+		String storedNear = homeIn("20963", unique("Gate Stored Near"), "HOUSE");
+		jdbc.update("update properties set latitude = 16.2300000, longitude = 108.1300000 where id = ?", storedNear);
+		linked("20963", storedNear, AssetType.HOUSE, address, null, null);
+		String linkedNear = homeIn("20963", unique("Gate Stored Far"), "HOUSE");
+		linked("20963", linkedNear, AssetType.HOUSE, unique("Gate Elsewhere"), null, null);
+		linked("20963", linkedNear, AssetType.HOUSE, unique("Gate Linked Near"), 16.23, 108.13);
+		linked("20963", linkedNear, AssetType.HOUSE, address, null, null);
+		String linkedThere = homeIn("20963", unique("Gate Stored Further"), "HOUSE");
+		linked("20963", linkedThere, AssetType.HOUSE, address, null, null);
+		linked("20963", linkedThere, AssetType.HOUSE, unique("Gate Linked Near"), 16.23, 108.13);
+
+		holdsCreate(row);
+
+		assertEquals(new TreeMap<>(Map.of(storedNear, "PIN", linkedNear, "PIN", linkedThere, "ADDRESS")), casesOf(row));
+	}
+
+	/** The key names every link of the home, whichever place hit, so one more link anywhere is one more question. */
+	@Test
+	void house_oneMoreLinkElsewhere_askedAgain() throws Exception {
+		String address = unique("Gate Keys");
+		InventoryIntake row = movedTo("20964", intakeOf("HOUSE", address));
+		String home = homeIn("20964", address, "HOUSE");
+		holdsCreate(row);
+		holdsCreate(row);
+		assertEquals(1, rowsOf(row), "the same home with the same links is the same question");
+		jdbc.update("update inventory_duplicate_cases set status = 'DECIDED', outcome = 'DIFFERENT_ASSET', decided_at = created_at"
+				+ " where intake_id = ?", row.getId());
+		holdsCreate(row);
+		assertEquals(1, rowsOf(row), "the ruling covers the home as it was");
+
+		linked("20965", home, AssetType.HOUSE, unique("Gate Other Ward"), null, null);
+		holdsCreate(row);
+		assertEquals(1, rowsOf(row), "a link of another ward does not count here");
+		linked("20964", home, AssetType.HOUSE, unique("Gate Another Place"), null, null);
+
+		holdsCreate(row);
+		assertEquals(2, rowsOf(row));
+	}
+
+	/** The home that only a link brings here gets the code while the gate waits for the pair of the home before it. */
+	@Test
+	void apartment_codeOfALinkedHomeStoredWhileTheGateWaits_isSeen() throws Exception {
+		String address = unique("Gate Linked Waiting");
+		InventoryIntake row = movedTo("20966", intakeOf("APARTMENT", address));
+		String stored = homeIn("20966", address, "APARTMENT", CODE);
+		String brought = property(sale.userId(), null, "Phường Tên Cũ", unique("Gate Linked Stored"), "APARTMENT", null);
+		unit(brought, "A2", "AVAILABLE");
+		linked("20966", brought, AssetType.APARTMENT, address, null, null);
+
+		try (ExecutorService others = Executors.newFixedThreadPool(2)) {
+			finished(new TransactionTemplate(transactionManager).execute(status -> {
+				status.setRollbackOnly();
+				jdbc.update("insert into inventory_duplicate_cases (id, intake_id, candidate_property_id, pair_key, scope_hash,"
+								+ " signal, status, created_at) values (?, ?, ?, ?, ?, 'ADDRESS', 'OPEN', now())", ids.generateId(),
+						row.getId(), stored, PairKey.property(stored, row.getId(), row.scopeHash()), row.scopeHash());
+				Future<Boolean> run = others.submit(() -> holdsCreate(row));
+				awaitWaiterOnThisTransaction(run);
+				finished(others.submit(() -> unit(brought, CODE, "AVAILABLE")));
+				return run;
+			}));
+		}
+
+		assertEquals(byAddress(stored, brought), casesOf(row));
+	}
+
+	/** Flats that were linked from this building and have other codes: neither more homes nor more links cost a statement. */
+	@Test
+	void apartment_fewOrManyLinksElsewhere_sameStatements() throws Exception {
+		String ward = "20967";
+		String address = unique("Gate Linked Counted");
+		InventoryIntake row = movedTo(ward, intakeOf("APARTMENT", address));
+		linked(ward, homeIn(ward, unique("Gate Counted Home"), "APARTMENT", "A2"), AssetType.APARTMENT, address, null, null);
+		long one = statements(row);
+		for (int number = 1; number < 8; number++) {
+			String home = homeIn(ward, unique("Gate Counted Home"), "APARTMENT", "C" + number);
+			for (int link = 0; link < 3; link++) {
+				linked(ward, home, AssetType.APARTMENT, address, null, null);
+			}
 		}
 
 		assertEquals(one, statements(row));

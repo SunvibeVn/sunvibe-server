@@ -13,6 +13,7 @@ import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.model.intake.SpaceUnitMapping;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
+import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.repository.IntakeSuspensionDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
@@ -54,7 +55,8 @@ public class IntakeLinkRules {
             throw new IntakeRefusedException(IntakeError.INTAKE_DISPUTED);
         }
         requireBound(state, property);
-        if (state.cases().stream().anyMatch(facts -> rulesOut(facts, property.id()))) {
+        if (!CasePolicy.forcedByRulingOnHome(state.cases(), property.id())
+                && state.cases().stream().anyMatch(facts -> rulesOut(facts, property.id()))) {
             throw invalid();
         }
     }
@@ -113,7 +115,10 @@ public class IntakeLinkRules {
         }
     }
 
-    /** property-create intake spec 4.7: a manager's DIFFERENT_ASSET ruling on this intake and scope binds. */
+    /**
+     * property-create intake spec 4.7: a manager's DIFFERENT_ASSET ruling on this intake and scope binds, unless another one has
+     * found that the intake is this very home (4.10, SP-6).
+     */
     private static boolean rulesOut(CaseFacts facts, String propertyId) {
         if (facts.row().getStatus() != CaseStatus.DECIDED || facts.row().getOutcome() != CaseOutcome.DIFFERENT_ASSET) {
             return false;

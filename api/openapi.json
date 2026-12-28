@@ -27423,6 +27423,13 @@
           "code" : {
             "type" : "string"
           },
+          "earlierRulings" : {
+            "type" : "array",
+            "description" : "The other decisions made before this one on this intake and this home, or on this intake and one that completed on this home, the oldest first.",
+            "items" : {
+              "$ref" : "#/components/schemas/InventoryCaseEarlierRuling"
+            }
+          },
           "intakeId" : {
             "type" : [ "string", "null" ]
           },
@@ -27434,13 +27441,42 @@
             "type" : [ "boolean", "null" ],
             "description" : "Null when one of the two owners is not known"
           },
+          "surveyedPlaces" : {
+            "type" : "array",
+            "description" : "The places at which completed links to this home were surveyed, by intake id; empty when there is none or the candidate is an intake.",
+            "items" : {
+              "$ref" : "#/components/schemas/InventoryCaseSurveyedPlace"
+            }
+          },
           "units" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/OwnerRequestPart"
             }
           }
-        }
+        },
+        "required" : [ "earlierRulings", "surveyedPlaces" ]
+      },
+      "InventoryCaseEarlierRuling" : {
+        "type" : "object",
+        "properties" : {
+          "caseId" : {
+            "type" : "string"
+          },
+          "decidedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "outcome" : {
+            "type" : "string",
+            "enum" : [ "DIFFERENT_ASSET", "SAME_ASSET" ]
+          },
+          "signal" : {
+            "type" : "string",
+            "enum" : [ "ADDRESS", "PIN", "INTAKE", "LINK_PLACE" ]
+          }
+        },
+        "required" : [ "caseId", "decidedAt", "outcome", "signal" ]
       },
       "InventoryCaseIntake" : {
         "type" : "object",
@@ -27588,6 +27624,40 @@
             "format" : "int64"
           }
         }
+      },
+      "InventoryCaseSurveyedPlace" : {
+        "type" : "object",
+        "properties" : {
+          "addressText" : {
+            "type" : "string"
+          },
+          "atIntakePlace" : {
+            "type" : "boolean",
+            "description" : "Whether this place matches the place of the intake that asks."
+          },
+          "codes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "leadCode" : {
+            "type" : "string"
+          },
+          "markedWrongAsset" : {
+            "type" : "boolean",
+            "description" : "Whether this survey is marked as being of another asset."
+          },
+          "ruledOut" : {
+            "type" : "boolean",
+            "description" : "Whether a manager ruled a later intake of this lead to be a different asset from the home."
+          },
+          "surveyCurrent" : {
+            "type" : "boolean",
+            "description" : "Whether the lead still stands on this survey. When false, the survey cannot be marked any more. True does not say that it can be: a closed lead takes no mark."
+          }
+        },
+        "required" : [ "addressText", "atIntakePlace", "codes", "leadCode", "markedWrongAsset", "ruledOut", "surveyCurrent" ]
       },
       "InventoryCaseView" : {
         "type" : "object",

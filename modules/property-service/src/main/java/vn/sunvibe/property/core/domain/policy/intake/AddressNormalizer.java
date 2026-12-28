@@ -6,8 +6,9 @@ import java.util.regex.Pattern;
 
 /**
  * The normalized address the duplicate signal compares (property-create intake A-8): lowercase, NFKD, marks removed,
- * {@code đ} to {@code d}, punctuation to a space, spaces collapsed, cut to 255 characters. It is a comparison key, never
- * shown: it holds an address, so it is not logged.
+ * {@code đ} to {@code d}, punctuation to a space, spaces collapsed, cut to 255 characters. It is a comparison key: the only
+ * place that shows it is a case, to the manager who rules on it (property-create intake spec 4.10, SP-7). It holds an
+ * address, so it is not logged.
  */
 public final class AddressNormalizer {
 

@@ -24,6 +24,7 @@ import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
+import vn.sunvibe.property.core.domain.repository.LinkedPlaceRow;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.LocalDate;
@@ -103,11 +104,13 @@ class CaseListReads {
         private final SetRead<String, List<CaseOwnerAnswer>> answersOf = new SetRead<>(
                 ids -> grouped(answers.findByCaseIds(ids), CaseOwnerAnswer::caseId));
         private final SetRead<String, PropertyFacts> homes = new SetRead<>(this::readHomes);
+        private final SetRead<String, List<LinkedPlaceRow>> linksOfHome = new SetRead<>(this::readLinks);
         private final SetRead<String, List<OwnerRef>> holders = new SetRead<>(ids -> inventory.currentOwnersOf(ids, today));
 
         private Part(List<DuplicateCase> items) {
             items.forEach(item -> {
                 nameSides(item);
+                linksOfHome.name(item.getCandidatePropertyId());
                 if (item.decidedAs(CaseOutcome.SAME_ASSET)) {
                     casesOf.name(CasePolicy.waitingIntake(item));
                 }
@@ -128,9 +131,20 @@ class CaseListReads {
             for (InventoryIntake row : intakes.findByIds(ids)) {
                 found.put(row.getId(), row);
                 homes.name(row.getResultPropertyId());
+                visits.name(row.getSourceChecklistId());
                 Stream.of(rowsOfLead, leadsById, sources, actors, proofsOfLead).forEach(ofLead -> ofLead.name(row.getLeadId()));
             }
             return found;
+        }
+
+        /** Only for the cases that were asked about: the rules look at no link of a case around them. */
+        private Map<String, List<LinkedPlaceRow>> readLinks(List<String> propertyIds) {
+            List<LinkedPlaceRow> found = intakes.findLinkedPlacesOfHomes(propertyIds);
+            for (LinkedPlaceRow link : found) {
+                visits.name(link.sourceChecklistId());
+                Stream.of(leadsById, sources, actors).forEach(ofLead -> ofLead.name(link.leadId()));
+            }
+            return grouped(found, LinkedPlaceRow::propertyId);
         }
 
         private Map<String, SourceStandingFacts> readSources(List<String> leadIds) {
@@ -237,13 +251,23 @@ class CaseListReads {
             return homes.find(propertyId);
         }
 
-        /** A lead without a survey that counts was visited by nobody; a visit without an answer ends the read. */
         @Override
-        public OwnerCheckerPolicy.Work work(IntakeLead lead) {
+        public List<LinkedPlaceRow> linksOfHome(String propertyId) {
+            return linksOfHome.find(propertyId).orElse(List.of());
+        }
+
+        @Override
+        public Optional<SourceVisitorFacts> visitorsOf(String revisionId) {
+            return visits.find(revisionId);
+        }
+
+        /** A lead without a survey that counts was visited by nobody. */
+        @Override
+        public Optional<OwnerCheckerPolicy.Work> work(IntakeLead lead) {
             String revision = sources.get(lead.leadId()).revisionIdOrNull();
-            SourceVisitorFacts visit = revision == null ? new SourceVisitorFacts(null, null) : visits.get(revision);
-            return new OwnerCheckerPolicy.Work(lead.assigneeOrNull(), lead.earlierAssignees(), visit.performedBy(),
-                    visit.recordedBy(), actors.find(lead.leadId()).orElse(Set.of()));
+            Optional<SourceVisitorFacts> visit = revision == null ? Optional.of(new SourceVisitorFacts(null, null)) : visits.find(revision);
+            return visit.map(known -> new OwnerCheckerPolicy.Work(lead.assigneeOrNull(), lead.earlierAssignees(), known.performedBy(),
+                    known.recordedBy(), actors.find(lead.leadId()).orElse(Set.of())));
         }
     }
 

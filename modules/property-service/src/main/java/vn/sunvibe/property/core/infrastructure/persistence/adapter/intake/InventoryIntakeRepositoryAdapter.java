@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.domain.exception.IntakeConflictException;
 import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.property.core.domain.repository.LinkedPlaceRow;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.InventoryIntakeEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.IntakeEntityMapper;
 import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.InventoryIntakeJpaRepository;
@@ -88,6 +89,16 @@ public class InventoryIntakeRepositoryAdapter implements InventoryIntakeDomainRe
     @Override
     public List<InventoryIntake> findOpenOfWard(String wardCode) {
         return jpaRepository.findByWardCodeAndStatusNotIn(wardCode, ENDED).stream().map(this::read).toList();
+    }
+
+    @Override
+    public List<LinkedPlaceRow> findLinkedPlacesOfWard(String wardCode) {
+        return jpaRepository.findLinkedPlacesOfWard(wardCode);
+    }
+
+    @Override
+    public List<LinkedPlaceRow> findLinkedPlacesOfHomes(Collection<String> propertyIds) {
+        return propertyIds.isEmpty() ? List.of() : jpaRepository.findLinkedPlacesOfHomes(propertyIds);
     }
 
     @Override
