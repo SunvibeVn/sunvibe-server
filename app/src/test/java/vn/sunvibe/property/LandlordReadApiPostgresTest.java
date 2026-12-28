@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
@@ -382,6 +383,52 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals(pending, managed.path("pendingPhone").asString());
 		}
 		assertReadsAsSale(sale, accepted.leadId());
+	}
+
+	/** The managers' answer about this evidence, whole: the file reference is that of the fixture. */
+	private JsonNode managedBody(Accepted accepted, String state, String phone, long version, String recheckSince, String pendingName,
+			String pendingPhone) {
+		String body = """
+				{"state":STATE,"refusalReason":null,"fullName":"Record Holder","phone":PHONE,"documentType":"TITLE_CERTIFICATE",
+				"documentDate":"2020-05-04","fileReference":REFERENCE,"managed":{"proofId":PROOF,"landlordVersion":VERSION,
+				"recordState":"ACTIVE","recheckSince":SINCE,"pendingName":NAME_WAITS,"pendingPhone":NUMBER_WAITS,
+				"affectedProperties":0,"stops":{"total":0,"newest":[]},"withdrawals":{"total":0,"newest":[]}}}""";
+		return api.json().readTree(body.replace("STATE", quoted(state)).replace("PHONE", quoted(phone))
+				.replace("REFERENCE", quoted((String) proofRow(accepted.proofId()).get("file_reference")))
+				.replace("PROOF", quoted(accepted.proofId())).replace("VERSION", Long.toString(version))
+				.replace("SINCE", quoted(recheckSince)).replace("NAME_WAITS", quoted(pendingName))
+				.replace("NUMBER_WAITS", quoted(pendingPhone)));
+	}
+
+	private static String quoted(String valueOrNull) {
+		return valueOrNull == null ? "null" : '"' + valueOrNull + '"';
+	}
+
+	/** Pin (property-create paper-owner): every key and value but those that later join, for a record at rest, in recheck and released. */
+	@Test
+	void landlord_managed_wholeBody() throws Exception {
+		Accepted active = accepted("Read Whole Active");
+		Accepted rechecked = accepted("Read Whole Recheck");
+		String pending = recordPhone();
+		jdbc.update("update landlord_parties set recheck_since = ?, pending_name = 'Pending Holder', pending_phone = ?,"
+				+ " pending_name_by_user_id = ?, pending_phone_by_user_id = ?, version = 3 where id = ?", Timestamp.from(CHANGED), pending,
+				admin.userId(), admin.userId(), rechecked.record());
+		Accepted released = accepted("Read Whole Released");
+		paperOwners().recheck(released.record(), CHANGED);
+		paperOwners().phone(released.record(), null);
+
+		Map<Accepted, JsonNode> bodies = Map.of(active, managedBody(active, "CHECKED", active.phone(), 0, null, null, null),
+				rechecked, managedBody(rechecked, "RECHECK_REQUIRED", rechecked.phone(), 3, "2026-12-20T03:00:00Z", "Pending Holder",
+						pending),
+				released, managedBody(released, "RECHECK_REQUIRED", null, 0, "2026-12-20T03:00:00Z", null, null));
+
+		for (Map.Entry<Accepted, JsonNode> expected : bodies.entrySet()) {
+			for (TestUser reader : List.of(leader, manager, admin)) {
+				ObjectNode answer = (ObjectNode) landlordOk(reader, expected.getKey().leadId());
+				((ObjectNode) answer.path("managed")).remove(List.of("change", "release", "otherLandlords"));
+				assertEquals(expected.getValue(), answer);
+			}
+		}
 	}
 
 	/** What was recorded on the lead, and what was said about the landlord on any lead; the assignee sees none of it. */
