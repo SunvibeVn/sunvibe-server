@@ -10,7 +10,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.hibernate.Session;
 import org.junit.jupiter.api.Test;
@@ -421,6 +423,195 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(0, accessRows(passed.leadId(), CONTEXT_READ));
 	}
 
+	// ==================== the reads beside the block ====================
+
+	/** The situations in which "same person" was said of two records and leads the intake to the record its evidence names. */
+	private static final Set<String> BOUND = Set.of("REPLACED_BY_SAME", "MANY_RELEASED", "MANY");
+
+	/** The situations whose evidence names a landlord with a home. */
+	private static final Set<String> LANDLORD_WITH_A_HOME = Set.of("OWN_HOME", "OWN_COMPLETED_SIDE", "OTHER_PERSON",
+			"OTHER_PERSON_OF_CANCELLED", "REPLACED_BY_SAME", "REPLACED_BY_OTHER", "TIED_TO_OWN_HOME", "TIED_BESIDE_RESULT",
+			"MANY_RELEASED", "MANY");
+
+	/** Of all that the cases say, a checker of evidence on paper reads whether an answer binds it; each read is logged once. */
+	@Test
+	void paperCheckContext_eachSituation_theEvidenceAndItsAnswer() throws Exception {
+		arrangeRecords();
+		Map<String, List<Object>> expected = new LinkedHashMap<>();
+		Map<String, List<Object>> found = new LinkedHashMap<>();
+		for (Map.Entry<String, Situation> situation : ofRecords.entrySet()) {
+			String leadId = situation.getValue().leadId();
+			int read = accessRows(leadId, "PAPER_CHECK_READ");
+			expected.put(situation.getKey(), List.of(proofInForce(leadId), true, true, true, false,
+					BOUND.contains(situation.getKey()), read + 1));
+
+			JsonNode body = checkContextOk(manager, leadId);
+
+			found.put(situation.getKey(), List.of(body.path("proofId").asString(), body.path("accepted").asBoolean(),
+					body.path("onCurrentIntake").asBoolean(), body.path("gateReady").asBoolean(), body.path("stopped").asBoolean(),
+					body.path("boundByAnswer").asBoolean(), accessRows(leadId, "PAPER_CHECK_READ")));
+		}
+
+		assertEquals(lines(expected), lines(found));
+	}
+
+	/** What a withdrawal needs is the same whatever the cases say; the assignee reads nothing of the landlord. */
+	@Test
+	void withdrawals_eachSituation_theEvidenceAndItsLandlord() throws Exception {
+		arrangeRecords();
+		Map<String, List<Object>> expected = new LinkedHashMap<>();
+		Map<String, List<Object>> found = new LinkedHashMap<>();
+		for (Map.Entry<String, Situation> situation : ofRecords.entrySet()) {
+			String leadId = situation.getValue().leadId();
+			long version = ((Number) intakeRow(leadId).get("version")).longValue();
+			expected.put(situation.getKey(), List.of("[\"PROPERTY\",\"LANDLORD\"]", version, proofInForce(leadId),
+					LANDLORD_WITH_A_HOME.contains(situation.getKey()) ? 1 : 0, 0, "[\"PROPERTY\"]", version, true));
+
+			JsonNode body = withdrawalsOk(manager, leadId);
+			JsonNode ofAssignee = withdrawalsOk(sale, leadId);
+
+			found.put(situation.getKey(), List.of(body.path("scopes").toString(), body.path("version").asLong(),
+					body.path("landlord").path("proofId").asString(), body.path("landlord").path("affectedProperties").asInt(),
+					body.path("withdrawals").path("total").asInt(), ofAssignee.path("scopes").toString(),
+					ofAssignee.path("version").asLong(), ofAssignee.path("landlord").isNull()));
+		}
+
+		assertEquals(lines(expected), lines(found));
+	}
+
+	/** An owner reads what the request says while its survey stands, whatever cases there are, and nothing after that. */
+	@Test
+	void requestDetails_besideCases_whatTheRequestSays() throws Exception {
+		Requested requested = requested("Facts Request Details");
+		Result before = details(requested);
+		SurveyApiTestSupport.ok(before);
+		assertEquals("HOUSE", before.body().path("assetType").asString());
+		assertTrue(before.body().path("address").asString().contains("Facts Request Details"), before.rawBody());
+
+		besideCases(requested, others(1), 1);
+
+		assertEquals(before.body(), details(requested).body());
+		fixture.requalify(leader, requested.passed().checklistId(), "OTHER");
+		Result after = details(requested);
+		assertEquals(400, after.status(), after.rawBody());
+		assertEquals("CONFIRMATION_INVALID", after.body().path("code").asString());
+	}
+
+	private Result details(Requested requested) throws Exception {
+		return details(requested.account(), requested.issued().requestId(), requested.issued().code());
+	}
+
+	/** Another intake was found to be this home while its evidence named somebody else, of whom these answers were given. */
+	private Home answeredAbout(String text, String... answers) throws Exception {
+		Home home = home(text);
+		Passed other = ofRecord(text + " Other");
+		answered(decided(other, home.propertyId()), proofInForce(other.leadId()), home.owner(), answers);
+		return home;
+	}
+
+	/** The same as a case with the intake that the home came from, which won it. */
+	private Home wonAgainst(String text, String... answers) throws Exception {
+		Home home = home(text);
+		Passed other = ofRecord(text + " Other");
+		answered(paperOwners().pairDecided(intakeId(other.leadId()), intakeId(home.leadId())), proofInForce(other.leadId()),
+				home.owner(), answers);
+		return home;
+	}
+
+	/**
+	 * Another lead with a result on the home was surveyed again, and that later intake was ruled to be another home. The survey
+	 * that its result stood on was taken back for it, which stops the unit as well.
+	 */
+	private String resultRuledOut() throws Exception {
+		TwoLeads two = twoLeadsOneHome("Facts Ruled Out", Instant.now().minusSeconds(86_400));
+		Passed later = newSurvey(two.second(), "Facts Ruled Out Later");
+		selected(later.leadId(), later.spaceIds());
+		different(later, two.home());
+		return two.first().leadId();
+	}
+
+	/** The lead of a landlord's home, and the stops of its one unit. */
+	private record Named(String leadId, List<String> stops) {
+	}
+
+	private static Named notStopped(String leadId) {
+		return new Named(leadId, List.of());
+	}
+
+	private static Named homeStopped(String leadId) {
+		return new Named(leadId, List.of("PROPERTY"));
+	}
+
+	/** The homes by what the cases that name them say. */
+	private Map<String, Named> homesOfCases() throws Exception {
+		Map<String, Named> homes = new LinkedHashMap<>();
+		homes.put("NO_CASE", notStopped(home("Facts Named No Case").leadId()));
+		Home openCase = home("Facts Named Open");
+		open(ofRecord("Named Open Other"), openCase.propertyId());
+		homes.put("OPEN", notStopped(openCase.leadId()));
+		Home different = home("Facts Named Different");
+		different(ofRecord("Named Different Other"), different.propertyId());
+		homes.put("DIFFERENT", notStopped(different.leadId()));
+		Home sameLandlord = home("Facts Named Same Landlord");
+		decided(ofRecord("Named Same Landlord Other", sameLandlord.record()), sameLandlord.propertyId());
+		homes.put("SAME_LANDLORD", notStopped(sameLandlord.leadId()));
+		homes.put("NOT_ANSWERED", homeStopped(answeredAbout("Facts Named Not Answered").leadId()));
+		homes.put("SAME_PERSON", notStopped(answeredAbout("Facts Named Same Person", SAME).leadId()));
+		homes.put("OTHER_PERSON", homeStopped(answeredAbout("Facts Named Other Person", OTHER).leadId()));
+		homes.put("REPLACED_BY_SAME", notStopped(answeredAbout("Facts Named To Same", OTHER, SAME).leadId()));
+		homes.put("REPLACED_BY_OTHER", homeStopped(answeredAbout("Facts Named To Other", SAME, OTHER).leadId()));
+		homes.put("WON_SAME_PERSON", notStopped(wonAgainst("Facts Won Same Person", SAME).leadId()));
+		homes.put("WON_OTHER_PERSON", homeStopped(wonAgainst("Facts Won Other Person", OTHER).leadId()));
+		Home ofAnAccount = home("Facts Named Account");
+		decided(ofAccount("Facts Named Account Other", owner(), true), ofAnAccount.propertyId());
+		homes.put("ACCOUNT", homeStopped(ofAnAccount.leadId()));
+		Home many = answeredAbout("Facts Named Many", SAME);
+		open(ofRecord("Named Many Open"), many.propertyId());
+		different(ofRecord("Named Many Different"), many.propertyId());
+		Passed last = ofRecord("Named Many Last");
+		answered(decided(last, many.propertyId()), proofInForce(last.leadId()), many.owner(), OTHER);
+		homes.put("MANY", homeStopped(many.leadId()));
+		homes.put("RESULT_RULED_OUT", new Named(resultRuledOut(), List.of("PROPERTY", "UNIT")));
+		return homes;
+	}
+
+	/** The block, the eligibility for an agreement and the published reads answer the same stop of the home. */
+	@Test
+	void blockAndEligibility_casesOfTheHome_eachSituation() throws Exception {
+		Map<String, Named> homes = homesOfCases();
+		Map<String, List<Object>> expected = new LinkedHashMap<>();
+		Map<String, List<Object>> found = new LinkedHashMap<>();
+		for (Map.Entry<String, Named> home : homes.entrySet()) {
+			String leadId = home.getValue().leadId();
+			// An agreement needs the account of an owner, which a landlord record is not
+			List<String> groups = new ArrayList<>(home.getValue().stops());
+			groups.add("OWNER");
+			expected.put(home.getKey(), List.of("USABLE", unitReasons(home.getValue()), "USABLE", quoted(groups)));
+
+			JsonNode read = blockOk(sale, leadId).path("readiness");
+			Result eligibility = api.get(sale, LEADS + "/" + leadId + "/brokerage-eligibility");
+
+			SurveyApiTestSupport.ok(eligibility);
+			found.put(home.getKey(), List.of(read.path("state").asString(), read.path("units").path(0).path("reasons").toString(),
+					eligibility.body().path("basisState").asString(),
+					eligibility.body().path("units").path(0).path("reasonGroups").toString()));
+		}
+
+		assertEquals(lines(expected), lines(found));
+		for (Named home : homes.values()) {
+			assertUnitReasons(home.leadId(), unitReasons(home));
+		}
+	}
+
+	private static String unitReasons(Named home) {
+		return quoted(home.stops().stream().map(stop -> stop + "_STOP").toList());
+	}
+
+	/** As the text of a JSON array. */
+	private static String quoted(List<String> texts) {
+		return texts.stream().map(text -> "\"" + text + "\"").collect(Collectors.joining(",", "[", "]"));
+	}
+
 	// ==================== the two ways to read ====================
 
 	/** What the state holds of the cases, as values: the text of an owner or of an answer leaves out whom it names. */
@@ -534,5 +725,28 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 
 		assertEquals(List.of(blockStatements(fewOfRecord), blockStatements(fewOfAccount), contextStatements(fewOfAccount)),
 				List.of(blockStatements(manyOfRecord), blockStatements(manyOfAccount), contextStatements(manyOfAccount)));
+	}
+
+	/** A request that waits for the answer of its account. */
+	private record Requested(Passed passed, TestUser account, Issued issued) {
+	}
+
+	private Requested requested(String text) throws Exception {
+		TestUser account = owner();
+		Passed passed = selectedHouse(text);
+		return new Requested(passed, account, onAccountPath(() -> issued(passed.leadId(), address(account))));
+	}
+
+	/** So many cases of every kind around an intake that nobody has confirmed yet. */
+	private Requested besideCases(Requested requested, Others others, int each) {
+		PaperOwnerFixture paper = paperOwners();
+		String intakeId = intakeId(requested.passed().leadId());
+		for (int number = 0; number < each; number++) {
+			open(requested.passed(), others.homes().get(number).propertyId());
+			paper.ruledSame(open(requested.passed(), others.earlierHomes().get(number)), null);
+			paper.pairOpen(intakeId, intakeId(others.open().get(number).leadId()));
+			paper.pairDecided(intakeId, intakeId(others.winners().get(number).leadId()));
+		}
+		return requested;
 	}
 }
