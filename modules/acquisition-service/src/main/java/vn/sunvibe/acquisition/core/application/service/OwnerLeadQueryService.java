@@ -23,6 +23,7 @@ import vn.sunvibe.acquisition.core.domain.model.lead.GeoPoint;
 import vn.sunvibe.acquisition.core.domain.model.lead.LeadAccess;
 import vn.sunvibe.acquisition.core.domain.model.lead.LeadViewer;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLead;
+import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntentChange;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadStatus;
 import vn.sunvibe.acquisition.core.domain.model.log.OwnerLeadAccessLog;
@@ -121,17 +122,17 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                         Optional.ofNullable(query.requestCodeOrNull()), AppClock.currentUTC()),
                 query.page(), query.size());
 
-        List<String> ids = page.items().stream().map(lead -> lead.getId().getValue()).toList();
-        Set<String> withCandidate = ids.isEmpty() ? Set.of()
+        List<OwnerLeadId> ids = page.items().stream().map(OwnerLead::getId).toList();
+        Set<OwnerLeadId> withCandidate = ids.isEmpty() ? Set.of()
                 : duplicateCandidates.leadIdsWithVisibleCandidate(ids, LeadVisibility.candidateViewer(viewer));
         // One name lookup for the whole page, only for assignees of leads the viewer already sees
         Map<String, String> names = staffNames
                 .lookup(page.items().stream().map(OwnerLead::getAssignedUserId).toList());
         // acquisition-owner-lead-queue-ui C-49: one grouped activity query for the whole page, none for an empty one
-        Map<String, Instant> latest = ids.isEmpty() ? Map.of() : activities.findLatestOccurredAt(ids);
+        Map<OwnerLeadId, Instant> latest = ids.isEmpty() ? Map.of() : activities.findLatestOccurredAt(ids);
         List<OwnerLeadSummary> items = page.items().stream()
-                .map(lead -> OwnerLeadSummary.of(lead, withCandidate.contains(lead.getId().getValue()), names,
-                        latest.get(lead.getId().getValue())))
+                .map(lead -> OwnerLeadSummary.of(lead, withCandidate.contains(lead.getId()), names,
+                        latest.get(lead.getId())))
                 .toList();
         return new PageResult<>(items, page.page(), page.size(), page.totalElements());
     }

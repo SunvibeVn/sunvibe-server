@@ -516,7 +516,7 @@ public class OwnerLeadCommandService implements OwnerLeadCommandUseCase {
      * activity is saved (the query flushes it first), so the answer holds the stored value the next list call returns.
      */
     private OwnerLeadSummary summary(LeadViewer viewer, OwnerLead lead, Map<String, String> names) {
-        String id = lead.getId().getValue();
+        OwnerLeadId id = lead.getId();
         boolean possibleDuplicate = duplicateCandidates
                 .leadIdsWithVisibleCandidate(List.of(id), LeadVisibility.candidateViewer(viewer))
                 .contains(id);

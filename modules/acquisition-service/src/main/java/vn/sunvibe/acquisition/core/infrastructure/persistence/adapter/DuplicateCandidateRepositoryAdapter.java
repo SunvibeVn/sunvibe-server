@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Repository Implementation - DuplicateCandidateRepositoryAdapter
@@ -39,16 +40,17 @@ public class DuplicateCandidateRepositoryAdapter implements DuplicateCandidateDo
     }
 
     @Override
-    public Set<String> leadIdsWithVisibleCandidate(Collection<String> leadIds,
-                                                   Optional<String> visibleToUserIdOrEmptyForAll) {
+    public Set<OwnerLeadId> leadIdsWithVisibleCandidate(Collection<OwnerLeadId> leadIds,
+                                                        Optional<String> visibleToUserIdOrEmptyForAll) {
         if (leadIds.isEmpty()) {
             return Set.of();
         }
         boolean allVisible = visibleToUserIdOrEmptyForAll.isEmpty();
         String userId = visibleToUserIdOrEmptyForAll.orElse("");
-        Set<String> found = new HashSet<>(jpaRepository.findLeadIdsPointingToVisibleCandidate(leadIds, allVisible, userId));
-        found.addAll(jpaRepository.findLeadIdsPointedToByVisibleLead(leadIds, allVisible, userId));
-        return found;
+        List<String> ids = leadIds.stream().map(OwnerLeadId::getValue).toList();
+        Set<String> found = new HashSet<>(jpaRepository.findLeadIdsPointingToVisibleCandidate(ids, allVisible, userId));
+        found.addAll(jpaRepository.findLeadIdsPointedToByVisibleLead(ids, allVisible, userId));
+        return found.stream().map(OwnerLeadId::of).collect(Collectors.toSet());
     }
 
     @Override
