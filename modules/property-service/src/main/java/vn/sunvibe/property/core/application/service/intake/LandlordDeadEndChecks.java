@@ -14,6 +14,7 @@ import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -40,29 +41,40 @@ class LandlordDeadEndChecks {
     record DeadEnd(int checkersLeft, int leadNumbersLeft) {
     }
 
+    /** After each of the two commands. @param releaseOrNull null while the landlord has no phone to release */
+    record Left(DeadEnd change, DeadEnd releaseOrNull) {
+    }
+
     /** As it would be after this user has changed the contact, or released the phone, of the record as it is now. */
     DeadEnd after(LandlordParty party, String leadId, String actorUserId, boolean release) {
+        return after(party, leadId, actorUserId, release, countingPhones(party));
+    }
+
+    /** The same for both, for a read: each lead is asked for its phone once. */
+    Left afterEach(LandlordParty party, String leadId, String actorUserId) {
+        List<LeadPhoneFacts> phones = countingPhones(party);
+        return new Left(after(party, leadId, actorUserId, false, phones),
+                party.getPhone() == null ? null : after(party, leadId, actorUserId, true, phones));
+    }
+
+    private DeadEnd after(LandlordParty party, String leadId, String actorUserId, boolean release, List<LeadPhoneFacts> phones) {
         RecordFacts facts = checkers.recordFacts(release ? party.released(IntakeCommandSupport.now()) : party, leadId);
         long checkersLeft = directory.activeCheckers().stream()
                 .filter(user -> !user.equals(actorUserId) && !LandlordCheckerPolicy.excluded(user, facts)).count();
-        return new DeadEnd(Math.toIntExact(checkersLeft), leadNumbersLeft(party, release));
+        // A release drops the lead's own phone where it is the one that is given up
+        long leadNumbersLeft = phones.stream().filter(phone -> !(release && phone.samePhone())).count();
+        return new DeadEnd(Math.toIntExact(checkersLeft), Math.toIntExact(leadNumbersLeft));
     }
 
     /** What the check of a contact takes for an independent number: spec 4.4, of evidence that was accepted before the mark. */
-    private int leadNumbersLeft(LandlordParty party, boolean release) {
+    private List<LeadPhoneFacts> countingPhones(LandlordParty party) {
         Instant mark = party.getRecheckSince();
         Set<String> leadIds = proofs.findByPartyId(party.getId().getValue()).stream().filter(OwnerProof::accepted)
                 .filter(proof -> mark == null || proof.getOwnerCheckAt().isBefore(mark))
                 .map(proof -> proof.getBinding().leadId()).collect(Collectors.toSet());
         Map<String, LeadPhoneMarks> marks = parties.leadPhoneMarks(leadIds);
-        return Math.toIntExact(leadIds.stream()
-                .filter(leadId -> !marks.get(leadId).staffSentLead() && !marks.get(leadId).dropped())
-                .filter(leadId -> leadPhones.facts(leadId, party.getPhone())
-                        .filter(phone -> serves(phone, release)).isPresent()).count());
-    }
-
-    /** A release drops the lead's own phone where it is the one that is given up. */
-    private static boolean serves(LeadPhoneFacts phone, boolean release) {
-        return !phone.staffPhone() && !(release && phone.samePhone());
+        return leadIds.stream().filter(leadId -> !marks.get(leadId).staffSentLead() && !marks.get(leadId).dropped())
+                .flatMap(leadId -> leadPhones.facts(leadId, party.getPhone()).stream())
+                .filter(phone -> !phone.staffPhone()).toList();
     }
 }

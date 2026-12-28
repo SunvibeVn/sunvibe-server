@@ -115,22 +115,20 @@ public class LandlordReadService implements LandlordReadUseCase {
                                  List<OwnerProof> ofLead, IntakeActor actor, Instant now) {
         PaperEvidence evidence = accepted.evidenceOrNull();
         LandlordParty party = partyOf(accepted);
+        // Neither command is for a SALE_LEADER
+        LandlordDeadEndChecks.Left left = actor.checkerRole() ? deadEnds.afterEach(party, leadId, actor.userId())
+                : new LandlordDeadEndChecks.Left(null, null);
         return new LandlordView(paperState.name(), refusalReason, party.getFullName(), party.getPhone(),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(),
                 new LandlordView.Managed(accepted.getId(), party.getVersion(), party.getState().name(), party.getRecheckSince(),
                         party.getPendingName(), party.getPendingPhone(), stops.affectedProperties(party.getId(), now),
-                        stops.stops(party.getId()), stops.withdrawals(leadId), leftOrNull(party, leadId, actor, false),
-                        leftOrNull(party, leadId, actor, true), PaperOwnerAssembler.acceptancesOfOthers(ofLead, accepted).stream()
+                        stops.stops(party.getId()), stops.withdrawals(leadId), leftOrNull(left.change()),
+                        leftOrNull(left.releaseOrNull()), PaperOwnerAssembler.acceptancesOfOthers(ofLead, accepted).stream()
                                 .map(proof -> new LandlordView.OtherRecord(proof.getId())).toList()));
     }
 
-    /** Null for whom the command is not, and where there is no phone to release. */
-    private LandlordView.CheckLeft leftOrNull(LandlordParty party, String leadId, IntakeActor actor, boolean release) {
-        if (!actor.checkerRole() || release && party.getPhone() == null) {
-            return null;
-        }
-        LandlordDeadEndChecks.DeadEnd left = deadEnds.after(party, leadId, actor.userId(), release);
-        return new LandlordView.CheckLeft(left.checkersLeft(), left.leadNumbersLeft());
+    private static LandlordView.CheckLeft leftOrNull(LandlordDeadEndChecks.DeadEnd leftOrNull) {
+        return leftOrNull == null ? null : new LandlordView.CheckLeft(leftOrNull.checkersLeft(), leftOrNull.leadNumbersLeft());
     }
 
     private LandlordParty partyOf(OwnerProof proof) {

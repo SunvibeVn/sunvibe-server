@@ -82,8 +82,8 @@ class LandlordCheckerChecks {
     }
 
     /**
-     * Who had a part in this landlord's record, from every lead that spoke for it. The reads do not grow with the leads, but for
-     * the survey each stands on now. A lead that has no answer is one whose people nobody knows.
+     * Who had a part in this landlord's record, from every lead that spoke for it. They are read as sets, so the statements hardly
+     * grow with the leads. A lead or a survey that has no answer is one whose people nobody knows.
      */
     RecordFacts recordFacts(LandlordParty party, String leadId) {
         List<OwnerProof> ofRecord = proofs.findByPartyId(party.getId().getValue());
@@ -91,14 +91,16 @@ class LandlordCheckerChecks {
                 .filter(proof -> proof.getOwnerCheck() == OwnerCheckState.DONE)
                 .map(proof -> proof.getBinding().leadId())).collect(Collectors.toSet());
         Map<String, IntakeLead> facts = leads.systemFacts(leadIds);
-        Set<String> visitors = facts.keySet().containsAll(leadIds) ? visitorsOrNull(intakes.findByLeadIds(leadIds)) : null;
+        Optional<List<OwnerCheckerPolicy.Work>> works = work.ofEach(facts.values());
+        Set<String> visitors = facts.keySet().containsAll(leadIds) && works.isPresent()
+                ? visitorsOrNull(intakes.findByLeadIds(leadIds)) : null;
         Set<String> waiting = ofRecord.stream().filter(OwnerProof::waitsForCheck)
                 .map(proof -> proof.evidenceOrNull().recordedByUserId()).collect(Collectors.toSet());
         Set<String> typers = Stream.of(party.getNameByUserId(), party.getPhoneByUserId(), party.getPendingNameByUserId(),
                 party.getPendingPhoneByUserId()).filter(Objects::nonNull).collect(Collectors.toSet());
         Set<String> sinceTheMark = party.getRecheckSince() == null ? Set.of()
                 : parties.contactActorsSince(party.getId(), party.getRecheckSince());
-        return new RecordFacts(work.ofEach(facts.values()), visitors, waiting, party.getCreatedByUserId(), typers, sinceTheMark);
+        return new RecordFacts(works.orElse(List.of()), visitors, waiting, party.getCreatedByUserId(), typers, sinceTheMark);
     }
 
     /**
@@ -173,15 +175,16 @@ class LandlordCheckerChecks {
         if (revisions.isEmpty()) {
             return Set.of();
         }
-        Map<String, SourceVisitorFacts> visits = surveys.visitors(revisions);
+        SetRead<String, SourceVisitorFacts> visits = new SetRead<>(ids -> surveys.visitors(Set.copyOf(ids)));
+        revisions.forEach(visits::name);
         Set<String> visitors = new HashSet<>();
         for (String revision : revisions) {
-            SourceVisitorFacts visit = visits.get(revision);
-            if (visit == null) {
+            Optional<SourceVisitorFacts> visit = visits.find(revision);
+            if (visit.isEmpty()) {
                 return null;
             }
-            visitors.add(visit.performedBy());
-            visitors.add(visit.recordedBy());
+            visitors.add(visit.get().performedBy());
+            visitors.add(visit.get().recordedBy());
         }
         return visitors;
     }

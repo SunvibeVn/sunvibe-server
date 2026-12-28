@@ -373,7 +373,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 			assertEquals("2020-05-04", landlord.path("documentDate").asString());
 			JsonNode managed = landlord.path("managed");
 			assertEquals(Set.of("proofId", "landlordVersion", "recordState", "recheckSince", "pendingName", "pendingPhone",
-					"affectedProperties", "stops", "withdrawals", "change", "release"),
+					"affectedProperties", "stops", "withdrawals", "change", "release", "otherLandlords"),
 					new TreeSet<>(AcquisitionApiTestSupport.fieldNames(managed)));
 			assertEquals(accepted.proofId(), managed.path("proofId").asString());
 			assertEquals(7, managed.path("landlordVersion").asLong());
@@ -531,7 +531,7 @@ class LandlordReadApiPostgresTest extends LandlordApiTestBase {
 		Accepted accepted = accepted("Read Numbers Staff");
 		assertNumbersLeft(1, 1, accepted.leadId());
 
-		becomesStaffPhone(survey.phone(accepted.leadId()));
+		becomesStaffPhone("+84" + survey.phone(accepted.leadId()).substring(1));
 
 		assertNumbersLeft(0, 0, accepted.leadId());
 	}

@@ -22,8 +22,8 @@ import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 @Import(StatementCounter.Config.class)
 class LandlordReadStatementsPostgresTest extends LandlordApiTestBase {
 
-	/** For each lead: the survey it stands on now, its phone, and whether that is a staff phone. Everything else is one read. */
-	private static final long PER_LEAD = 3;
+	/** For each lead: its phone, and whether that is a staff phone. Everything else is one read for all of them. */
+	private static final long PER_LEAD = 2;
 
 	@Autowired
 	private StatementCounter counter;
