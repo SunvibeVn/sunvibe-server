@@ -124,7 +124,8 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 	/**
 	 * Runs a race in which the wait for a landlord's record has the limit of the command, as every other wait, and not its own
 	 * 3 seconds: no command leaves the queue before a slow machine has the other one there. A wait that ends all the same
-	 * answers 503, and not the 409 that a changed record answers.
+	 * answers 503, and not the 409 that a changed record answers. The wait for the account of an owner, which has the same
+	 * limit, goes with it.
 	 */
 	<T> T withRecordWaitOfTheCommand(Callable<T> race) throws Exception {
 		rowWait.ofTheCommand = true;
