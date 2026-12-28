@@ -174,7 +174,7 @@ class ListingPublicationQueryServiceTest {
         // E05 no longer returns the standing: nobody is the assignee
         rights = new StubAdvertisingRightPort();
         assertThrows(ListingNotFoundException.class, () -> service().publication(LISTING, SALE_VIEWER));
-        assertFalse(rights.calls().stream().anyMatch(call -> call.startsWith("review")));
+        assertEquals(List.of("standings [" + AGREEMENT + "]"), rights.calls());
     }
 
     @Test
@@ -188,7 +188,9 @@ class ListingPublicationQueryServiceTest {
                         listings.calls().toString()),
                 () -> assertFalse(rights.calls().stream().anyMatch(call -> call.startsWith("answerUnderShareLock")
                         || call.startsWith("terms")), rights.calls().toString()),
-                () -> assertTrue(rights.calls().contains("review " + UNIT + " " + AGREEMENT)));
+                () -> assertEquals(1, rights.calls().stream()
+                        .filter(call -> call.equals("displayFacts [" + UNIT + " " + AGREEMENT + "]")).count()),
+                () -> assertEquals(List.of(), units.calls(), "property is not asked a second time"));
     }
 
     @Test
@@ -280,8 +282,8 @@ class ListingPublicationQueryServiceTest {
      */
     private void world(ListingState state, boolean ended, ListingRevision... revisions) {
         listings = new InMemoryListingRepository();
-        rights = new StubAdvertisingRightPort();
         units = new StubUnitInventoryPort();
+        rights = new StubAdvertisingRightPort().unitsFrom(units);
         listings.put(Listing.load(LISTING, CODE, UNIT, TransactionType.LONG_TERM_RENT, AGREEMENT, state, SALE, CREATED,
                 CREATED, VERSION, List.of(revisions)));
         listings.putFreshness(LISTING, new FreshnessSummary(FreshnessPolicy.today(Instant.now()), true), null);

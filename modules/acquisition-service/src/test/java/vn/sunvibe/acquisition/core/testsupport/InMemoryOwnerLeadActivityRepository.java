@@ -77,8 +77,7 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
         return activities.stream().filter(activity -> activity.getId() == id).findFirst();
     }
 
-    @Override
-    public List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
+    private List<OwnerLeadActivity> oldestFirst(OwnerLeadId leadId) {
         return activities.stream()
                 .filter(activity -> activity.getLeadId().equals(leadId))
                 .sorted(Comparator.comparing(OwnerLeadActivity::getOccurredAt).thenComparing(OwnerLeadActivity::getId))
@@ -93,7 +92,7 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
     @Override
     public LeadActivitySlice findNewestFirst(OwnerLeadId leadId, Long beforeIdOrNull, int limit) {
         pageLimits.add(limit);
-        List<OwnerLeadActivity> newestFirst = findByLeadIdOrderByOccurredAt(leadId).reversed();
+        List<OwnerLeadActivity> newestFirst = oldestFirst(leadId).reversed();
         int from = 0;
         if (beforeIdOrNull != null) {
             int cursor = newestFirst.stream().map(OwnerLeadActivity::getId).toList().indexOf(beforeIdOrNull);

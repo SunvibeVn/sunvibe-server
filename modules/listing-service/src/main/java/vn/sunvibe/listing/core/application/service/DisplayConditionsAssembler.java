@@ -82,21 +82,21 @@ public class DisplayConditionsAssembler {
     }
 
     /**
-     * The facts of a read (E06S6-D11): E05's review answer without a lock, its groups and its terms in effect, then the
-     * unit and the freshness summary.
+     * The facts of a read of one listing (E06S6-D11): E05's review answer without a lock, its groups and its terms in
+     * effect, and the unit, both from one read (SV-362, as {@link #fromOneRead(List, Map, Instant)}), then the freshness
+     * summary.
+     *
+     * @throws IllegalStateException for an E05 group or availability code listing does not know, or outside a
+     *                               transaction at {@code REPEATABLE_READ}
      */
-    public DisplayConditions withoutLock(ListingRow row, ListingState state, Instant now) {
-        Optional<AdvertisingReviewFacts> review = rights.review(row.unitId(), row.agreementId());
-        Advertising advertising = review.map(facts -> reviewed(facts, now)).orElse(Advertising.NONE);
-        Unit unit = unitOf(row.unitId());
-        FreshnessSummary freshness = listings.findFreshnessSummary(row.listingId());
-        return conditions(state, advertising, unit, freshness);
+    public DisplayConditions fromOneRead(ListingRow row, ListingState state, Instant now) {
+        return withoutLockAndSources(row, state, now).conditionsOrNull();
     }
 
     /**
-     * The facts of the public detail read (listing-detail E07-S3 spec E07S3-D5): as {@link #withoutLock(ListingRow,
-     * ListingState, Instant)}, but E05's answer and the unit from one read (SV-362, as {@link #fromOneRead}), with the
-     * unit's usable survey sources. A unit property does not know has no availability and no sources.
+     * The facts of the public detail read (listing-detail E07-S3 spec E07S3-D5): those of {@link #fromOneRead(ListingRow,
+     * ListingState, Instant)} with the unit's usable survey sources. A unit property does not know has no availability and
+     * no sources.
      *
      * @throws IllegalStateException for an E05 group or availability code listing does not know, or outside a
      *                               transaction at {@code REPEATABLE_READ}
@@ -117,14 +117,14 @@ public class DisplayConditionsAssembler {
      * The facts of a set of listings for the listing job (listing-publish E06-S7c spec E06S7c-D3; ADR-012 decision 2, set
      * reads): one {@code reviews} call with each distinct (unit, agreement) pair and one {@code availability} call with
      * each distinct unit, in first-seen order, without a lock; each answer then mapped to every row that holds its key,
-     * as {@link #withoutLock(ListingRow, ListingState, Instant)} maps it for one, with the row's stored state and the
+     * as {@link #fromOneRead(ListingRow, ListingState, Instant)} maps its facts for one, with the row's stored state and the
      * summary of the map. One entry per row, in the rows' order. A fact of a row listing does not know (an E05 group, an
      * availability, terms outside their bounds) empties only that row's entry; a port's failure, or a key a port answers
      * twice, fails the whole set.
      * <p>
-     * The two reads stay two for a caller whose transaction is no snapshot (SV-362): the job reads in READ COMMITTED, and
-     * its second read sees a unit that was taken after the first. The staff list and the code lookup use this form too; they
-     * read one snapshot and could move to {@link #fromOneRead}.
+     * The two reads stay two for the job, whose transaction is no snapshot (SV-362): it reads in READ COMMITTED, and its
+     * second read sees a unit that was taken after the first. A caller that reads one snapshot uses {@link
+     * #fromOneRead(List, Map, Instant)}.
      *
      * @throws IllegalArgumentException more than {@link #MAX_ROWS} rows, or a row whose listing is not a key of the map,
      *                                  before any read
@@ -137,10 +137,10 @@ public class DisplayConditionsAssembler {
     }
 
     /**
-     * The facts of a set of listings for a read of the public (SV-362): the entries of {@link #withoutLock(List, Map,
-     * Instant)}, its bounds and its failures, with E05's answers and the units from one read of property instead of two.
-     * One read answers what two would, because its caller reads one snapshot from its first statement on: a change
-     * committed in between was never seen by the second either.
+     * The facts of a set of listings for a read of the public or of the staff (SV-362): the entries of {@link
+     * #withoutLock(List, Map, Instant)}, its bounds and its failures, with E05's answers and the units from one read of
+     * property instead of two. One read answers what two would, because its caller reads one snapshot from its first
+     * statement on: a change committed in between was never seen by the second either.
      *
      * @throws IllegalStateException also outside a transaction at {@code REPEATABLE_READ}
      */

@@ -483,7 +483,9 @@ class SeedE2eOwnerLeadsPostgresTest {
 		JsonNode l3 = get(leader, "/api/v1/staff/owner-leads/" + LEAD_IDS.get(2));
 		assertEquals("CONTACTED", l3.path("status").asString());
 		assertEquals(2, l3.path("version").asLong());
-		JsonNode activities = l3.path("activities");
+		List<JsonNode> newestFirst = new ArrayList<>();
+		get(leader, "/api/v1/staff/owner-leads/" + LEAD_IDS.get(2) + "/activities").path("items").forEach(newestFirst::add);
+		List<JsonNode> activities = newestFirst.reversed();
 		List<String> types = new ArrayList<>();
 		activities.forEach(activity -> types.add(activity.path("type").asString()));
 		assertEquals(List.of("SUBMITTED", "ASSIGNED", "STATUS_CHANGED"), types);

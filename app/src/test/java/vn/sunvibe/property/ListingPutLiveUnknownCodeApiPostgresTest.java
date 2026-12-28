@@ -24,6 +24,8 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingRightPort;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAddressFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
@@ -163,6 +165,7 @@ class ListingPutLiveUnknownCodeApiPostgresTest extends ListingPublicationApiTest
 
 	private void assertPublicationFails(Scratch code) throws Exception {
 		String listingId = waitingApproval().listingId();
+		assertEquals(200, publication(sale, listingId).status(), "answered while every code is known");
 		Written before = written();
 		scratch = code;
 
@@ -180,8 +183,9 @@ class ListingPutLiveUnknownCodeApiPostgresTest extends ListingPublicationApiTest
 	}
 
 	/**
-	 * E05's answers with the group "SCRATCH_GROUP" (under the share lock and in the review answer) and property's
-	 * availability "SCRATCH", each only while the switch says so; every other call the real adapter's.
+	 * E05's answers with the group "SCRATCH_GROUP" (under the share lock and in the publication read's one read of both
+	 * halves, SV-362) and property's availability "SCRATCH" (from its own port and in that one read), each only while the
+	 * switch says so; every other call the real adapter's.
 	 */
 	@TestConfiguration
 	static class ScratchCodes {
@@ -215,11 +219,15 @@ class ListingPutLiveUnknownCodeApiPostgresTest extends ListingPublicationApiTest
 
 				@Override
 				public Optional<AdvertisingReviewFacts> review(String unitId, String agreementId) {
-					Optional<AdvertisingReviewFacts> review = real.review(unitId, agreementId);
-					return scratch != Scratch.GROUP ? review : review.map(facts -> new AdvertisingReviewFacts(
-							facts.unitId(), facts.agreementId(), facts.ended(), false, List.of("SCRATCH_GROUP"),
-							facts.endDateOrNull(), facts.interiorPhotos(), facts.exteriorPhotos(), facts.inEffectOrNull(),
-							facts.pendingStartDateOrNull(), facts.pendingOrNull()));
+					return real.review(unitId, agreementId);
+				}
+
+				@Override
+				public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+					UnitDisplayFacts facts = real.displayFacts(pairs);
+					return new UnitDisplayFacts(
+							scratch != Scratch.GROUP ? facts.reviews() : facts.reviews().stream().map(ScratchCodes::scratchGroup).toList(),
+							scratch != Scratch.AVAILABILITY ? facts.units() : scratchAvailability(facts.units()));
 				}
 			};
 		}
@@ -232,10 +240,7 @@ class ListingPutLiveUnknownCodeApiPostgresTest extends ListingPublicationApiTest
 				@Override
 				public List<UnitAvailabilityFacts> availability(Collection<String> unitIds) {
 					List<UnitAvailabilityFacts> facts = real.availability(unitIds);
-					return scratch != Scratch.AVAILABILITY ? facts : facts.stream()
-							.map(unit -> new UnitAvailabilityFacts(unit.unitId(), unit.unitCodeOrNull(), "SCRATCH",
-									unit.availabilityDiffers()))
-							.toList();
+					return scratch != Scratch.AVAILABILITY ? facts : scratchAvailability(facts);
 				}
 
 				@Override
@@ -243,6 +248,17 @@ class ListingPutLiveUnknownCodeApiPostgresTest extends ListingPublicationApiTest
 					return real.address(unitId);
 				}
 			};
+		}
+
+		private static AdvertisingReviewFacts scratchGroup(AdvertisingReviewFacts facts) {
+			return new AdvertisingReviewFacts(facts.unitId(), facts.agreementId(), facts.ended(), false,
+					List.of("SCRATCH_GROUP"), facts.endDateOrNull(), facts.interiorPhotos(), facts.exteriorPhotos(),
+					facts.inEffectOrNull(), facts.pendingStartDateOrNull(), facts.pendingOrNull());
+		}
+
+		private static List<UnitAvailabilityFacts> scratchAvailability(List<UnitAvailabilityFacts> units) {
+			return units.stream().map(unit -> new UnitAvailabilityFacts(unit.unitId(), unit.unitCodeOrNull(), "SCRATCH",
+					unit.availabilityDiffers())).toList();
 		}
 	}
 }
