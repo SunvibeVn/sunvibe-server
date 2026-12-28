@@ -226,12 +226,13 @@ class SurveyedPlaceApiPostgresTest extends SurveyedPlaceApiTestBase {
 	}
 
 	/** What became of a link after it completed. */
-	private enum Since { OWNER_WITHDREW, MARKED_WRONG_ASSET, LEAD_CLOSED, LEAD_SUSPENDED, PAPER_WITHDRAWN }
+	private enum Since { OWNER_WITHDREW, MARKED_WRONG_ASSET, LEAD_CLOSED, LEAD_SUSPENDED, PAPER_WITHDRAWN, PAPER_CORRECTED }
 
 	@ParameterizedTest
 	@EnumSource(Since.class)
 	void create_linkNoLongerUsable_stillCase(Since since) throws Exception {
-		Linked linked = linkedFromElsewhere("Link Over " + since, since == Since.PAPER_WITHDRAWN ? Path.PAPER : Path.ACCOUNT);
+		boolean paper = since == Since.PAPER_WITHDRAWN || since == Since.PAPER_CORRECTED;
+		Linked linked = linkedFromElsewhere("Link Over " + since, paper ? Path.PAPER : Path.ACCOUNT);
 		String lead = linked.link().leadId();
 		switch (since) {
 			case OWNER_WITHDREW -> {
@@ -244,6 +245,7 @@ class SurveyedPlaceApiPostgresTest extends SurveyedPlaceApiTestBase {
 			case LEAD_SUSPENDED -> SurveyApiTestSupport.ok(suspend(manager, lead, null, "The owner asks for the data",
 					versionOf(manager, lead)));
 			case PAPER_WITHDRAWN -> homeWithdrawn(manager, lead);
+			case PAPER_CORRECTED -> corrected(manager, lead);
 		}
 
 		assertEquals("CASE_OPEN", asksForACreate(linked.create()));
