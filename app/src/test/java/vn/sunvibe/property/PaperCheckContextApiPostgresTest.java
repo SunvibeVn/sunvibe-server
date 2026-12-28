@@ -552,6 +552,8 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		}
 		String record = paperOwners().record(phone);
 		Landlord landlord = new Landlord(lead, record, paperOwners().accepted(intakeId(lead), record, Instant.now()), phone);
+		// The fixture checks a minute after the call, which would be later than the acceptance below
+		jdbc.update("update inventory_owner_proofs set owner_check_at = confirmed_at where id = ?", landlord.proofId());
 		TestUser corrector = corrector("Context Corrector", landlord);
 		acceptedRightNow(manager, lead);
 		phoneReleased(admin, lead);

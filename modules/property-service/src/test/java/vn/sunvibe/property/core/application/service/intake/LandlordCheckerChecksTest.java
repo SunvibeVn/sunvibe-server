@@ -28,6 +28,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /** Who had a part in a landlord's record, when its leads stood on many surveys (property-create paper-owner spec 5.2). */
@@ -44,7 +45,7 @@ class LandlordCheckerChecksTest {
                 throw new IllegalArgumentException("Too many for one read.");
             }
             return visits(revisions);
-        });
+        }, null);
 
         assertEquals(IntStream.range(0, VISITS).boxed().flatMap(number -> List.of("visitor of " + number, "recorder of " + number)
                 .stream()).collect(Collectors.toSet()), facts.visitorsOrNull());
@@ -54,9 +55,23 @@ class LandlordCheckerChecksTest {
     @Test
     void recordFacts_oneVisitWithoutAnswer_nobodyIsKnown() {
         for (String silent : List.of("0", String.valueOf(VISITS - 1))) {
-            assertNull(facts(revisions -> visits(revisions.stream().filter(id -> !id.equals(silent)).collect(Collectors.toSet())))
-                    .visitorsOrNull(), silent);
+            assertNull(facts(revisions -> visits(revisions.stream().filter(id -> !id.equals(silent)).collect(Collectors.toSet())),
+                    null).visitorsOrNull(), silent);
         }
+    }
+
+    /** No row of the lead stands on that survey yet, so only the work on the lead can tell of it. */
+    @Test
+    void recordFacts_surveyOfNowWithoutAnswer_nobodyIsKnown() {
+        assertNotNull(facts(LandlordCheckerChecksTest::visits, "now").visitorsOrNull());
+
+        assertNull(facts(revisions -> visits(revisions.stream().filter(id -> !id.equals("now")).collect(Collectors.toSet())), "now")
+                .visitorsOrNull());
+    }
+
+    @Test
+    void recordFacts_leadWithoutAnswer_nobodyIsKnown() {
+        assertNull(facts(LandlordCheckerChecksTest::visits, null, Map.of()).visitorsOrNull());
     }
 
     private static Map<String, SourceVisitorFacts> visits(Set<String> revisions) {
@@ -64,14 +79,18 @@ class LandlordCheckerChecksTest {
                 id -> new SourceVisitorFacts("visitor of " + id, "recorder of " + id)));
     }
 
-    /** Of one lead whose rows stood on that many surveys; now it stands on none that counts. */
-    private static RecordFacts facts(SourceVisitorPort surveys) {
-        IntakeLead lead = new IntakeLead(LEAD, "L-1", "NEW", "RENT_OUT", 1, null, Set.of(), null, false);
+    /** Of one lead whose rows stood on that many surveys; now it stands on this one, or on none that counts. */
+    private static RecordFacts facts(SourceVisitorPort surveys, String nowOrNull) {
+        return facts(surveys, nowOrNull,
+                Map.of(LEAD, new IntakeLead(LEAD, "L-1", "NEW", "RENT_OUT", 1, null, Set.of(), null, false)));
+    }
+
+    private static RecordFacts facts(SourceVisitorPort surveys, String nowOrNull, Map<String, IntakeLead> leads) {
         List<InventoryIntake> rows = IntStream.range(0, VISITS).mapToObj(LandlordCheckerChecksTest::row).toList();
-        IntakeWork work = new IntakeWork(null, cycles -> Map.of(LEAD, new SourceStandingFacts(null, false, null, List.of())), surveys,
-                answers(IntakeTrailDomainRepository.class, "actorsOfLeads", Map.of()));
+        IntakeWork work = new IntakeWork(null, cycles -> Map.of(LEAD, new SourceStandingFacts(nowOrNull, false, null, List.of())),
+                surveys, answers(IntakeTrailDomainRepository.class, "actorsOfLeads", Map.of()));
         LandlordCheckerChecks checks = new LandlordCheckerChecks(work, surveys,
-                answers(IntakeLeadPort.class, "systemFacts", Map.of(LEAD, lead)),
+                answers(IntakeLeadPort.class, "systemFacts", leads),
                 answers(InventoryIntakeDomainRepository.class, "findByLeadIds", rows),
                 answers(OwnerProofDomainRepository.class, "findByPartyId", List.of()), null, null, null, null);
         return checks.recordFacts(LandlordParty.create(LandlordPartyId.of("01RECORD"), "Record Holder", "+84990000000", "01SALE", NOW),

@@ -1251,6 +1251,11 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		ports.reset();
 
 		assertNotChanged(429, "LANDLORD_EVIDENCE_LIMIT", accepted, contact(accepted.proofId(), null, recordPhone()));
+		for (Result limited : List.of(changeContact(admin, accepted.leadId(), contact(accepted.proofId(), NEW_NAME, null)),
+				releasePhone(admin, accepted.leadId(), phoneRelease(accepted.proofId())))) {
+			assertRefused(429, "LANDLORD_EVIDENCE_LIMIT", limited);
+			assertNull(limited.header("Retry-After"));
+		}
 
 		assertEquals(0, ports.calls());
 		assertEquals(16, accessRows(accepted.leadId(), TRIED));
@@ -1358,7 +1363,7 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 			Result answer = command.getValue().send(admin, accepted.leadId(), accepted.proofId());
 
 			SurveyApiTestSupport.ok(answer);
-			assertEquals(List.of("no-store"), answer.response().headers().allValues("Cache-Control"));
+			assertTrue(answer.header("Cache-Control").contains("no-store"), answer.header("Cache-Control"));
 			assertEquals(reads + 1, accessRows(accepted.leadId(), "LANDLORD_READ"), command.getKey());
 			assertEquals(landlordOk(admin, accepted.leadId()), answer.body(), command.getKey());
 

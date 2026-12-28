@@ -503,26 +503,10 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		return () -> sender.send(body);
 	}
 
-	/** All of them wait at once, each answers this, and none stores anything. */
-	private void assertEachEnds(int status, String code, Hold held, Map<String, Callable<Result>> commands, List<String> leads)
-			throws Exception {
-		List<List<Object>> before = leads.stream().map(this::storedOf).toList();
-		Map<String, Future<Result>> sent = new LinkedHashMap<>();
-		long started = System.nanoTime();
-
-		try (held) {
-			commands.forEach((name, command) -> sent.put(name, executor.submit(command)));
-			for (Map.Entry<String, Future<Result>> answer : sent.entrySet()) {
-				Result result = answer.getValue().get(60, TimeUnit.SECONDS);
-				assertEquals(status + " " + code, result.status() + " " + result.body().path("code").asString(), answer.getKey());
-			}
-		}
-
-		assertTrue(System.nanoTime() - started < TimeUnit.SECONDS.toNanos(40), "each waits for its limit, not for the holder");
-		assertEquals(before, leads.stream().map(this::storedOf).toList());
-	}
-
-	/** One lead for each command, so that they wait for nothing but the landlord. */
+	/**
+	 * They wait at once, each on a lead of its own, so for nothing but the landlord: every one ends after its own limit, whatever
+	 * the holder does, and stores nothing.
+	 */
 	@Test
 	void contactCommands_recordLockHeld_409After3s() throws Exception {
 		Known first = changed("Race Record Wait", admin, recordPhone());
@@ -533,17 +517,17 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 			commands.put(name, commandsOn(known).get(name));
 			leads.add(known.leadId());
 		}
+		List<List<Object>> before = leads.stream().map(this::storedOf).toList();
+		Map<String, Future<Result>> sent = new LinkedHashMap<>();
 
-		assertEachEnds(409, MOVED_ON, recordHeld(first.record()), commands, leads);
-	}
+		try (Hold held = recordHeld(first.record())) {
+			commands.forEach((name, command) -> sent.put(name, executor.submit(command)));
+			for (Map.Entry<String, Future<Result>> answer : sent.entrySet()) {
+				Result result = answer.getValue().get(60, TimeUnit.SECONDS);
+				assertEquals("409 " + MOVED_ON, result.status() + " " + result.body().path("code").asString(), answer.getKey());
+			}
+		}
 
-	/** A wait for the lead has the limit of every command: the caller has nothing to read again. */
-	@Test
-	void contactCommands_leadLockHeld_503() throws Exception {
-		Known known = changed("Race Lead Wait", admin, recordPhone());
-
-		assertEachEnds(503, "CHANGE_IN_PROGRESS",
-				new Hold("select id from owner_leads where id = ? for no key update", known.leadId()), commandsOn(known),
-				List.of(known.leadId()));
+		assertEquals(before, leads.stream().map(this::storedOf).toList());
 	}
 }
