@@ -59,15 +59,17 @@ class LandlordWithdrawalConcurrencyPostgresTest extends LandlordApiTestBase {
 
 	/** Both wait behind the held row in this order; then it lets go. */
 	private Answers inOrder(Hold held, Callable<Result> first, Callable<Result> second) throws Exception {
-		Future<Result> one;
-		Future<Result> two;
-		try (held) {
-			one = executor.submit(first);
-			awaitWaiters(1);
-			two = executor.submit(second);
-			awaitWaiters(2);
-		}
-		return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+		return ports.withRecordWaitOfTheCommand(() -> {
+			Future<Result> one;
+			Future<Result> two;
+			try (held) {
+				one = executor.submit(first);
+				awaitWaiters(1);
+				two = executor.submit(second);
+				awaitWaiters(2);
+			}
+			return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+		});
 	}
 
 	/** What the stop and the other command answered, whichever of them came first. */

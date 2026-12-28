@@ -3,6 +3,7 @@ package vn.sunvibe.property;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import vn.sunvibe.integration.AcquisitionLeadPhoneAdapter;
 import vn.sunvibe.integration.AuthStaffContactAdapter;
@@ -22,6 +24,8 @@ import vn.sunvibe.property.core.application.shared.external.lead.LeadPhonePort;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorPort;
 import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
+import vn.sunvibe.property.core.infrastructure.persistence.support.ShortRowWait;
+import vn.sunvibe.shared.transaction.LockWaitPort;
 
 /**
  * The paper switch and the ports of the landlord checks, set by a test at run time, so that every paper test shares one
@@ -41,6 +45,7 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 	private final LeadPhonePort leadPhones;
 	private final SourceVisitorPort sourceVisitors;
 	private final UnitAgreementPort agreements;
+	private final RowWait rowWait;
 
 	private volatile boolean paperPath = true;
 	private volatile Mode staffContact = Mode.REAL;
@@ -53,11 +58,12 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 	private final AtomicInteger agreementCalls = new AtomicInteger();
 
 	private LandlordTestPorts(StaffContactPort staffContacts, LeadPhonePort leadPhones, SourceVisitorPort sourceVisitors,
-			UnitAgreementPort agreements) {
+			UnitAgreementPort agreements, RowWait rowWait) {
 		this.staffContacts = staffContacts;
 		this.leadPhones = leadPhones;
 		this.sourceVisitors = sourceVisitors;
 		this.agreements = agreements;
+		this.rowWait = rowWait;
 	}
 
 	@Override
@@ -115,6 +121,20 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 		agreement = mode;
 	}
 
+	/**
+	 * Runs a race in which the wait for a landlord's record has the limit of the command, as every other wait, and not its own
+	 * 3 seconds: no command leaves the queue before a slow machine has the other one there. A wait that ends all the same
+	 * answers 503, and not the 409 that a changed record answers.
+	 */
+	<T> T withRecordWaitOfTheCommand(Callable<T> race) throws Exception {
+		rowWait.ofTheCommand = true;
+		try {
+			return race.call();
+		} finally {
+			rowWait.ofTheCommand = false;
+		}
+	}
+
 	/** Every provider throws from now on. */
 	void allFail() {
 		staffContact = Mode.FAILS;
@@ -144,17 +164,39 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 		agreementCalls.set(0);
 	}
 
+	/** The real wait of 3 seconds, but in {@link LandlordTestPorts#withRecordWaitOfTheCommand}. */
+	static final class RowWait extends ShortRowWait {
+
+		private volatile boolean ofTheCommand;
+
+		private RowWait(JdbcTemplate jdbcTemplate, LockWaitPort lockWaits) {
+			super(jdbcTemplate, lockWaits);
+		}
+
+		@Override
+		public <T> T within(Supplier<T> lock) {
+			return ofTheCommand ? lock.get() : super.within(lock);
+		}
+	}
+
 	/** Imported by {@link LandlordApiTestBase}: the stand-in wins over the configured switch and the adapters. */
 	@TestConfiguration(proxyBeanMethods = false)
 	static class Config {
 
 		@Bean
 		@Primary
+		RowWait landlordTestRowWait(JdbcTemplate jdbcTemplate, LockWaitPort lockWaits) {
+			return new RowWait(jdbcTemplate, lockWaits);
+		}
+
+		@Bean
+		@Primary
 		LandlordTestPorts landlordTestPorts(AuthStaffContactAdapter staffContacts, AcquisitionLeadPhoneAdapter leadPhones,
-				SurveySourceVisitorAdapter sourceVisitors, ObjectProvider<BrokerageUnitAgreementAdapter> agreements) {
+				SurveySourceVisitorAdapter sourceVisitors, ObjectProvider<BrokerageUnitAgreementAdapter> agreements,
+				RowWait rowWait) {
 			// Looked up at the call: the provider's service reads intakes, whose owners ask this very bean about a phone
 			return new LandlordTestPorts(staffContacts, leadPhones, sourceVisitors,
-					unitIds -> agreements.getObject().anyUnfinished(unitIds));
+					unitIds -> agreements.getObject().anyUnfinished(unitIds), rowWait);
 		}
 	}
 }
