@@ -736,6 +736,25 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		SurveyApiTestSupport.ok(restoreLeadPhone(manager, accepted.leadId(), leadPhoneRestoration(accepted.proofId())));
 	}
 
+	/** The landlord had the number again and gave it up again: neither of the two who released it gives it back. */
+	@Test
+	void takeBack_releasedTwice_byNeither() throws Exception {
+		Accepted accepted = releasedBy(admin, "Take Back Released Twice");
+		TestUser typer = staff("Take Back Twice Typer", "SALES_MANAGER");
+		TestUser second = staff("Take Back Second Releaser", "SALES_MANAGER");
+		contactChanged(typer, accepted.leadId(), null, accepted.phone());
+		contactRechecked(manager, accepted.leadId(), NEW);
+		phoneReleased(second, accepted.leadId());
+		contactChanged(typer, accepted.leadId(), null, recordPhone());
+		contactRechecked(manager, accepted.leadId(), NEW);
+
+		for (TestUser releaser : List.of(second, admin)) {
+			assertNotTakenBack(403, "OWNER_CHECK_NOT_ALLOWED", releaser, accepted);
+		}
+
+		SurveyApiTestSupport.ok(restoreLeadPhone(manager, accepted.leadId(), leadPhoneRestoration(accepted.proofId())));
+	}
+
 	@Test
 	void takeBack_notMarked_409() throws Exception {
 		Accepted never = accepted("Take Back Never");
@@ -1052,6 +1071,20 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		contactChanged(admin, accepted.leadId(), stored, null);
 
 		assertNotChecked(409, "LANDLORD_RECHECK_STATE", manager, accepted, contactCheck(accepted.proofId(), NEW));
+		contactRechecked(manager, accepted.leadId(), OLD);
+	}
+
+	/** Another record has the number that waits, whatever the guards say: the index has the last word, and the old contact can stay. */
+	@Test
+	void recheck_indexViolation_409() throws Exception {
+		Accepted accepted = accepted("Recheck Index");
+		String phone = recordPhone();
+		contactChanged(admin, accepted.leadId(), null, phone);
+		paperOwners().record(phone);
+
+		assertNotChecked(409, TAKEN, manager, accepted, contactCheck(accepted.proofId(), NEW), "phone");
+
+		assertEquals(accepted.record(), logRow(accepted.leadId(), TAKEN).get("party_id"));
 		contactRechecked(manager, accepted.leadId(), OLD);
 	}
 

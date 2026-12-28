@@ -32,6 +32,7 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -181,17 +182,23 @@ public class LandlordContactService implements LandlordContactUseCase {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         OwnerProof evidence = paperOwners.accepted(leadId, command.proofId());
         Predicate<LandlordParty> allowed = party -> checkers.mayCheckRecord(actor, party, leadId);
-        requireAllowed(allowed, parties.findById(recordOf(evidence)).orElseThrow(), evidence, actor);
+        LandlordParty shown = parties.findById(recordOf(evidence)).orElseThrow();
+        requireAllowed(allowed, shown, evidence, actor);
         ContactCheckOutcome outcome = command.outcome();
         CheckInput inputOrNull = outcome == ContactCheckOutcome.STAFF_SENT_LEAD ? null
                 : LandlordRecordChecks.stated(command.methodOrNull(), command.contactedAtOrNull(), command.numbersUsedOrNull(),
                         command.leadSentByOrNull(), command.nameMatchesPaperOrNull(), command.questionVersionOrNull());
-        LandlordParty party = recordSteps.lock(recordOf(evidence)).orElseThrow();
+        // The number that waits comes into use, so nobody else may take it meanwhile (spec 6.1)
+        String numberOrNull = outcome == ContactCheckOutcome.NEW_CONTACT ? shown.getPendingPhone() : null;
+        LandlordParty party = hold(evidence, numberOrNull);
         requireAllowed(allowed, party, evidence, actor);
         if (!party.canBeRechecked(outcome)) {
             throw refused(IntakeError.LANDLORD_RECHECK_STATE);
         }
         requireVersion(party, command.landlordVersion());
+        if (outcome == ContactCheckOutcome.NEW_CONTACT && !Objects.equals(numberOrNull, party.getPendingPhone())) {
+            throw refused(IntakeError.CONCURRENT_MODIFICATION);
+        }
 
         Instant now = IntakeCommandSupport.now();
         if (inputOrNull == null) {
@@ -203,7 +210,11 @@ public class LandlordContactService implements LandlordContactUseCase {
                         LandlordAttemptChecks.PHONE_REFUSED, at -> attempts.logRefusedPhone(actor.userId(), leadId, evidence, at));
             }
             ContactCheck check = contactChecks.requireEnough(lead, party, after, inputOrNull, now);
-            recordSteps.recheck(after, outcome, basis, check, leadId, actor.userId(), now);
+            try {
+                recordSteps.recheck(after, outcome, basis, check, leadId, actor.userId(), now);
+            } catch (LandlordPhoneTakenException e) {
+                throw numberTaken(evidence, party, actor, List.of(PHONE_FIELD));
+            }
             ownerships.verifyOwners(stops.standingHomesOf(after), after.getId(), IntakeCommandSupport.today(now));
         }
         return reads.answer(lead, actor, evidence.getId(), now);
@@ -231,12 +242,17 @@ public class LandlordContactService implements LandlordContactUseCase {
     private Opened open(String leadId, IntakeActor actor, String proofId, String numberOrNull, long landlordVersion) {
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
         OwnerProof evidence = paperOwners.accepted(leadId, proofId);
+        LandlordParty party = hold(evidence, numberOrNull);
+        requireVersion(party, landlordVersion);
+        return new Opened(lead, evidence, party);
+    }
+
+    /** The lock of the number that this command writes comes before that of the record (spec 6.1). */
+    private LandlordParty hold(OwnerProof evidence, String numberOrNull) {
         if (numberOrNull != null && !locks.tryNumber(numberOrNull)) {
             throw refused(IntakeError.CONCURRENT_MODIFICATION);
         }
-        LandlordParty party = recordSteps.lock(recordOf(evidence)).orElseThrow();
-        requireVersion(party, landlordVersion);
-        return new Opened(lead, evidence, party);
+        return recordSteps.lock(recordOf(evidence)).orElseThrow();
     }
 
     private void requireAffected(LandlordParty party, int shown) {

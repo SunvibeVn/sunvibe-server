@@ -7,7 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -51,7 +53,8 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 				"select id from landlord_parties where id = ? for no key update", id)));
 	}
 
-	private record Answers(Result first, Result second) {
+	/** The two answers, and a moment at which the first command still waited. */
+	private record Answers(Result first, Result second, Instant waiting) {
 	}
 
 	/** Both wait behind what is held, in this order; then it is let go. */
@@ -59,13 +62,15 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		return ports.withRecordWaitOfTheCommand(() -> {
 			Future<Result> one;
 			Future<Result> two;
+			Instant waiting;
 			try (held) {
 				one = executor.submit(first);
 				awaitWaiters(1);
 				two = executor.submit(second);
 				awaitWaiters(2);
+				waiting = Instant.now();
 			}
-			return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+			return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS), waiting);
 		});
 	}
 
@@ -74,22 +79,31 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		return ports.withRecordWaitOfTheCommand(() -> {
 			Future<Result> one;
 			Result two;
+			Instant waiting;
 			try (held) {
 				one = executor.submit(first);
 				awaitWaiters(1);
 				two = second.call();
+				waiting = Instant.now();
 			}
-			return new Answers(one.get(60, TimeUnit.SECONDS), two);
+			return new Answers(one.get(60, TimeUnit.SECONDS), two, waiting);
 		});
 	}
 
 	/** What the command about the contact and the other command answered, whichever of them came first. */
-	private record Outcome(Result contact, Result other) {
+	private record Outcome(Result contact, Result other, Instant waiting) {
 	}
 
 	private Outcome race(Hold held, boolean contactFirst, Callable<Result> contact, Callable<Result> other) throws Exception {
 		Answers answers = inOrder(held, contactFirst ? contact : other, contactFirst ? other : contact);
-		return contactFirst ? new Outcome(answers.first(), answers.second()) : new Outcome(answers.second(), answers.first());
+		return contactFirst ? new Outcome(answers.first(), answers.second(), answers.waiting())
+				: new Outcome(answers.second(), answers.first(), answers.waiting());
+	}
+
+	/** A command takes its time once it holds the record: what happened while it waited is earlier than what it writes. */
+	private void assertTimedAfter(Instant waiting, String record, String column) {
+		Instant stored = ((Timestamp) party(record).get(column)).toInstant();
+		assertFalse(stored.isBefore(waiting.truncatedTo(ChronoUnit.MICROS)), column + " " + stored + ", still waiting at " + waiting);
 	}
 
 	private static void assertNoDeadlock(CapturedOutput output) {
@@ -287,6 +301,7 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertEquals(phone, party(known.record()).get("pending_phone"));
 		assertEquals(admin.userId(), party(known.record()).get("pending_phone_by_user_id"));
 		assertEquals(1, historyOf(known.record(), "CONTACT_CHANGED"));
+		assertTimedAfter(answers.waiting(), known.record(), "recheck_since");
 	}
 
 	/** Whoever changes the contact has read how many homes that pauses; a home completed meanwhile is one more. */
@@ -361,6 +376,7 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 			SurveyApiTestSupport.ok(outcome.contact());
 			SurveyApiTestSupport.ok(outcome.other());
 			assertNull(party(known.record()).get("phone"));
+			assertTimedAfter(outcome.waiting(), known.record(), "recheck_since");
 			if (releaseFirst) {
 				assertNotEquals(known.record(), partyOf(lead));
 				assertEquals(List.of(partyOf(lead)), recordsWith(known.phone()).stream().map(row -> row.get("id")).toList());
@@ -415,6 +431,34 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertRefused(409, "LANDLORD_RECHECK_STATE", answers.second());
 		assertEquals(1, historyOf(known.record(), "CONTACT_ACCEPTED"));
 		assertEquals(manager.userId(), lastHistory(known.record()).get("actor_user_id"));
+		assertTimedAfter(answers.waiting(), known.record(), "checked_at");
+	}
+
+	/** A number that waited comes into use under its lock, so nobody reads it as free on the way: one landlord has it. */
+	@Test
+	void recheck_vsChangeOfAnotherToTheNumber_bothOrders() throws Exception {
+		for (boolean recheckFirst : List.of(true, false)) {
+			String phone = recordPhone();
+			Known known = changed("Race Recheck Number", admin, phone);
+			Known another = known("Race Recheck Number Elsewhere");
+			Callable<Result> recheck = rechecking(manager, known);
+			Callable<Result> change = changing(admin, another, phone);
+
+			Answers answers = whileItWaits(recordHeld(recheckFirst ? known.record() : another.record()),
+					recheckFirst ? recheck : change, recheckFirst ? change : recheck);
+
+			assertRefused(409, MOVED_ON, answers.second());
+			if (recheckFirst) {
+				SurveyApiTestSupport.ok(answers.first());
+			} else {
+				assertRefused(409, TAKEN, answers.first());
+				SurveyApiTestSupport.ok(recheck.call());
+			}
+			assertRefused(409, TAKEN, change.call());
+			assertEquals(phone, party(known.record()).get("phone"));
+			assertEquals(1, holdersOf(phone));
+			assertNull(party(another.record()).get("recheck_since"));
+		}
 	}
 
 	/** Behind the recheck the number is nobody's any more, so the evidence is of a landlord of its own. */

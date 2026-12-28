@@ -314,8 +314,10 @@ class LandlordReturnApiPostgresTest extends LandlordApiTestBase {
 				Instant.now().toString())));
 		String accepted = paperOwners().accepted(intake, party, Instant.now());
 		assertRefused(409, "INTAKE_GATE_FAILED", sendRestoration(lead));
-		assertRefused(409, "INTAKE_GATE_FAILED", correct(admin, lead, correction(lead)));
-		contactChanged(admin, lead, "Nguyễn Thị Không Cổng", null);
+		assertRefused(409, "INTAKE_GATE_FAILED", correct(admin, lead,
+				correction(accepted, (Long) party(party).get("version"), versionOf(leader, lead))));
+		SurveyApiTestSupport.ok(changeContact(admin, lead,
+				with(contact(accepted, "Nguyễn Thị Không Cổng", null), "deadEndConfirmed", true)));
 		assertNotNull(party(party).get("recheck_since"));
 		everyHomeStopped(leader, lead, accepted);
 		homeWithdrawn(sale, lead);

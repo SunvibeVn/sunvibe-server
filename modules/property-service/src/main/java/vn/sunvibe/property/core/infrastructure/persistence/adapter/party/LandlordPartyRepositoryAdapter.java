@@ -26,6 +26,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -57,11 +58,13 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
             """;
     /** Of one moment the later id is the newer one, as in the marks above. */
     private static final String DROP_ACTORS = """
-            select lead_id, actor_user_id from (
-                select distinct on (lead_id) lead_id, actor_user_id, type from landlord_party_history
+            select latest.lead_id, released.actor_user_id from (
+                select distinct on (lead_id) id, party_id, lead_id, type, occurred_at from landlord_party_history
                 where party_id = ? and type in ('LEAD_PHONE_DROPPED', 'LEAD_PHONE_RESTORED')
                 order by lead_id, occurred_at desc, id desc) latest
-            where type = 'LEAD_PHONE_DROPPED'
+            join landlord_party_history released on released.party_id = latest.party_id and (released.id = latest.id
+                or released.type = 'PHONE_RELEASED' and released.occurred_at >= latest.occurred_at)
+            where latest.type = 'LEAD_PHONE_DROPPED'
             """;
     private static final Set<LandlordPartyHistoryType> CONTACT_ACTS = Set.of(LandlordPartyHistoryType.CONTACT_CHANGED,
             LandlordPartyHistoryType.PHONE_RELEASED, LandlordPartyHistoryType.EVIDENCE_CORRECTED);
@@ -194,10 +197,10 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
-    public Map<String, String> dropActorsByLead(LandlordPartyId id) {
-        Map<String, String> actors = new HashMap<>();
+    public Map<String, Set<String>> dropActorsByLead(LandlordPartyId id) {
+        Map<String, Set<String>> actors = new HashMap<>();
         jdbc.query(DROP_ACTORS, row -> {
-            actors.put(row.getString("lead_id"), row.getString("actor_user_id"));
+            actors.computeIfAbsent(row.getString("lead_id"), lead -> new HashSet<>()).add(row.getString("actor_user_id"));
         }, id.getValue());
         return actors;
     }

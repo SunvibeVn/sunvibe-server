@@ -31,10 +31,14 @@ public class IntakeWork {
         return of(lead, trail.actorsOfLead(lead.leadId()));
     }
 
-    /** {@link #of} for each of these leads: who acted on them is one read, the survey one for each lead. */
+    /**
+     * {@link #of} for each of these leads: who acted on them is one read for up to {@link SetRead#LIMIT} leads, the survey one for
+     * each lead.
+     */
     List<OwnerCheckerPolicy.Work> ofEach(Collection<IntakeLead> leads) {
-        Map<String, Set<String>> actors = trail.actorsOfLeads(leads.stream().map(IntakeLead::leadId).toList());
-        return leads.stream().map(lead -> of(lead, actors.getOrDefault(lead.leadId(), Set.of()))).toList();
+        SetRead<String, Set<String>> actors = new SetRead<>(trail::actorsOfLeads);
+        leads.forEach(lead -> actors.name(lead.leadId()));
+        return leads.stream().map(lead -> of(lead, actors.find(lead.leadId()).orElse(Set.of()))).toList();
     }
 
     private OwnerCheckerPolicy.Work of(IntakeLead lead, Set<String> actors) {

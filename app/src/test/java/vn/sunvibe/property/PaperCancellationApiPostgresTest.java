@@ -143,6 +143,48 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(record, partyOf(lead), "a landlord that was checked is never let go");
 	}
 
+	/** Nobody speaks for the landlord any more who could end the wait, so it ends here, and both numbers are free. */
+	@Test
+	void cancel_changedAgainAfterRecheck_waitEnds() throws Exception {
+		String checkedPhone = recordPhone();
+		String waitingPhone = recordPhone();
+		String lead = checked("Cancel Changed Again", recordPhone());
+		String record = partyOf(lead);
+		contactChanged(admin, lead, null, checkedPhone);
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		contactChanged(admin, lead, null, waitingPhone);
+
+		paperCancelled(manager, lead);
+
+		for (String column : List.of("checked_at", "recheck_since", "pending_phone")) {
+			assertNull(party(record).get(column), column);
+		}
+		assertNotNull(party(record).get("discarded_at"));
+		for (String phone : List.of(checkedPhone, waitingPhone)) {
+			String next = selectedHouse("Cancel Changed Again Next").leadId();
+			recorded(next, NAME, phone);
+			acceptedRightNow(manager, next);
+			assertNotEquals(record, partyOf(next));
+		}
+	}
+
+	/** Another acceptance speaks for the landlord, so somebody can still check the contact that waits. */
+	@Test
+	void cancel_changedAgain_otherAcceptanceLeft_waits() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel Waits First", phone);
+		String other = checked("Cancel Waits Second", phone);
+		contactChanged(admin, lead, null, recordPhone());
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		contactChanged(admin, lead, null, recordPhone());
+		Map<String, Object> before = party(partyOf(lead));
+
+		paperCancelled(manager, lead);
+
+		assertEquals(before, party(partyOf(other)));
+		contactRechecked(manager, other, "NEW_CONTACT");
+	}
+
 	/** What a manager typed over the acceptance waits for a landlord without a number, and stays refused when that one is cancelled. */
 	@Test
 	void cancel_afterCorrectionAndRelease_acceptRefused() throws Exception {

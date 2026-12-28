@@ -243,7 +243,7 @@ class LandlordPartyRepositoryPostgresTest {
 		assertEquals(Map.of(), tx(() -> parties.leadPhoneMarks(List.of())));
 	}
 
-	/** Who released last decides for a lead that is marked now; what another record left on it is not asked. */
+	/** Who released since a lead was marked, for one that is marked now; what another record left on it is not asked. */
 	@Test
 	void dropActorsByLead_latestOfThisRecord() {
 		LandlordPartyId party = inserted(phone()).getId();
@@ -258,9 +258,13 @@ class LandlordPartyRepositoryPostgresTest {
 		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, party, markedAgain, NOW.plusSeconds(1), null);
 		dropped("01THIRD", party, markedAgain, NOW.plusSeconds(2));
 		dropped("01OTHER", other, takenBack, NOW.plusSeconds(3));
+		actedBy("01BEFORE", LandlordPartyHistoryType.PHONE_RELEASED, party, NOW.minusSeconds(1));
+		actedBy("01BETWEEN", LandlordPartyHistoryType.PHONE_RELEASED, party, NOW.plusSeconds(1));
+		actedBy("01CHANGER", LandlordPartyHistoryType.CONTACT_CHANGED, party, NOW.plusSeconds(4));
 
-		assertEquals(Map.of(marked, "01FIRST", markedAgain, "01THIRD"), tx(() -> parties.dropActorsByLead(party)));
-		assertEquals(Map.of(takenBack, "01OTHER"), tx(() -> parties.dropActorsByLead(other)));
+		assertEquals(Map.of(marked, Set.of("01FIRST", "01BETWEEN"), markedAgain, Set.of("01THIRD")),
+				tx(() -> parties.dropActorsByLead(party)));
+		assertEquals(Map.of(takenBack, Set.of("01OTHER")), tx(() -> parties.dropActorsByLead(other)));
 	}
 
 	private void dropped(String actor, LandlordPartyId party, String leadId, Instant at) {

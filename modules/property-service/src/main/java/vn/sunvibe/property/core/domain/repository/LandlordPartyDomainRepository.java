@@ -88,10 +88,11 @@ public interface LandlordPartyDomainRepository {
     Map<String, LeadPhoneMarks> leadPhoneMarks(Collection<String> leadIds);
 
     /**
-     * The leads whose phone stopped counting when this record gave up its phone, each with who released it the last time; a lead
-     * whose phone was taken back since is not among them. What another record left on a lead is not asked.
+     * The leads whose phone stopped counting when this record gave up its phone, each with everybody who released the record's
+     * phone then or since; a lead whose phone was taken back since is not among them. What another record left on a lead is not
+     * asked.
      */
-    Map<String, String> dropActorsByLead(LandlordPartyId id);
+    Map<String, Set<String>> dropActorsByLead(LandlordPartyId id);
 
     /** When a manager last changed the contact of this record or released its phone; empty when nobody ever did. */
     Optional<Instant> lastContactChangeAt(LandlordPartyId id);

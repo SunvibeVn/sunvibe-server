@@ -150,7 +150,8 @@ public class StaffLandlordContactController {
                     + " evidence, or the intake is off",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "LANDLORD_RECHECK_STATE: the contact waits for no check, no new value"
-                    + " waits, or the landlord would have no phone; or CONCURRENT_MODIFICATION",
+                    + " waits, or the landlord would have no phone; LANDLORD_NUMBER_TAKEN on phone: another landlord has the new"
+                    + " number all the same; or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored; send the same request again",
