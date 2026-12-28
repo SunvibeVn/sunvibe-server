@@ -225,9 +225,10 @@ final class PaperOwnerFixture {
 				Timestamp.from(Instant.now()));
 	}
 
-	/** A released phone is a recheck, then a phone of null. */
+	/** A released phone is a recheck, then a phone of null; a phone that comes back was typed by the recorder. */
 	void phone(String partyId, String phoneOrNull) {
-		jdbc.update("update landlord_parties set phone = ? where id = ?", phoneOrNull, partyId);
+		jdbc.update("update landlord_parties set phone = ?, phone_by_user_id = coalesce(phone_by_user_id, ?) where id = ?",
+				phoneOrNull, recorderId, partyId);
 	}
 
 	private String evidence(String intakeId, String partyId, Instant recordedAt, String nameOrNull, String phoneOrNull) {
