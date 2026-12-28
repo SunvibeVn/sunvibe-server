@@ -25,7 +25,7 @@ public record BrokerageAgreementPhotoConsentWithdrawalRequest(
                 description = "How the owner said it")
         String channel,
         @Size(max = 500)
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Private: who passed on the owner's word"
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Private: who gave the owner's word"
                 + " and how; recorded as staff entered it, without a check; at most 500 characters as sent, trimmed, not"
                 + " blank; no control or bidirectional formatting character")
         String source) {

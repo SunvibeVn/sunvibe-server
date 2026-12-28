@@ -19,7 +19,7 @@ public record BrokerageAgreementPhotoConsentWithdrawalResponse(
         @Schema(allowableValues = {"PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER"},
                 description = "How the owner said it")
         String channel,
-        @Schema(description = "Private: who passed on the owner's word and how; recorded as staff entered it, without"
+        @Schema(description = "Private: who gave the owner's word and how; recorded as staff entered it, without"
                 + " a check")
         String source,
         @Schema(description = "When staff recorded it")

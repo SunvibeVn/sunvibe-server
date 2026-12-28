@@ -1224,7 +1224,7 @@ class BrokerageOpenApiTest {
 	/** brokerage-agreement BR-9, E-18: the owner's word is recorded as it came, also through a channel nobody can check. */
 	private static void assertUncheckedWord(JsonNode source) {
 		String text = source.path("description").asString();
-		assertTrue(text.contains("who passed on the owner's word and how"), text);
+		assertTrue(text.contains("who gave the owner's word and how"), text);
 		assertTrue(text.contains("recorded as staff entered it, without a check"), text);
 		assertFalse(text.contains("how it was checked"), text);
 	}
