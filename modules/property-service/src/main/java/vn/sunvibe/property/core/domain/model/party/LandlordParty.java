@@ -116,9 +116,7 @@ public final class LandlordParty {
         if (checkedAt != null || recheckSince != null) {
             throw new IllegalStateException("The landlord record is in use.");
         }
-        if (discardedAt != null) {
-            throw new IllegalStateException("The landlord record is discarded.");
-        }
+        requireNotDiscarded();
     }
 
     // ==================== After a check ====================
@@ -135,9 +133,7 @@ public final class LandlordParty {
         if (recheckSince != null) {
             throw new IllegalStateException("The landlord record waits for a recheck.");
         }
-        if (discardedAt != null) {
-            throw new IllegalStateException("The landlord record is discarded.");
-        }
+        requireNotDiscarded();
         boolean sameName = usedBefore || Objects.equals(fullName, evidenceName);
         if (sameName && checkedAt != null && state == LandlordPartyState.ACTIVE) {
             return this;
@@ -166,9 +162,7 @@ public final class LandlordParty {
      * record before now is over. Also for one that is stopped already, because evidence may have been made since.
      */
     public LandlordParty stopped(Instant now) {
-        if (discardedAt != null) {
-            throw new IllegalStateException("The landlord record is discarded.");
-        }
+        requireNotDiscarded();
         return withStop(stops + 1, now);
     }
 
@@ -194,6 +188,102 @@ public final class LandlordParty {
         return new LandlordParty(id, newFullName, phone, newState, stops, newCheckedAt, recheckSince, pendingName, pendingPhone,
                 createdByUserId, newNameByUserId, phoneByUserId, pendingNameByUserId, pendingPhoneByUserId, discardedAt,
                 forgottenAt, version + 1, createdAt, now);
+    }
+
+    // ==================== When a manager changes a verified contact ====================
+
+    /**
+     * A manager types another name or phone (property-create paper-owner spec 4.6): it waits beside the verified one until
+     * somebody independent checks it. The stored value, typed again, takes the waiting one back. The mark keeps its first time,
+     * and a value that is sent again keeps who typed it.
+     *
+     * @param nameOrNull  null leaves the name and what waits for it alone
+     * @param phoneOrNull as the name
+     */
+    public LandlordParty contactChanged(String nameOrNull, String phoneOrNull, String userId, Instant now) {
+        requireNotDiscarded();
+        String newPendingName = waiting(nameOrNull, fullName, pendingName);
+        String newPendingPhone = waiting(phoneOrNull, phone, pendingPhone);
+        return new LandlordParty(id, fullName, phone, state, stops, checkedAt, markedSince(now), newPendingName, newPendingPhone,
+                createdByUserId, nameByUserId, phoneByUserId, typer(newPendingName, pendingName, pendingNameByUserId, userId),
+                typer(newPendingPhone, pendingPhone, pendingPhoneByUserId, userId), null, forgottenAt, version + 1, createdAt, now);
+    }
+
+    private static String waiting(String typedOrNull, String stored, String waiting) {
+        if (typedOrNull == null) {
+            return waiting;
+        }
+        return typedOrNull.equals(stored) ? null : typedOrNull;
+    }
+
+    private static String typer(String newValue, String oldValue, String oldTyper, String userId) {
+        if (newValue == null) {
+            return null;
+        }
+        return newValue.equals(oldValue) ? oldTyper : userId;
+    }
+
+    /**
+     * The record gives up its phone (spec 4.6), so that another landlord can have it: nothing of it is kept, and what waited
+     * goes with it.
+     */
+    public LandlordParty released(Instant now) {
+        requireNotDiscarded();
+        if (phone == null) {
+            throw new IllegalStateException("The landlord record has no phone.");
+        }
+        return new LandlordParty(id, fullName, null, state, stops, checkedAt, markedSince(now), null, null, createdByUserId,
+                nameByUserId, null, null, null, null, forgottenAt, version + 1, createdAt, now);
+    }
+
+    /**
+     * Somebody independent checked the contact (spec 4.6): the mark goes, and the contact is verified from now on. A landlord who
+     * stopped everything stays stopped.
+     *
+     * @param newContact what waits takes the place of the stored values, and brings who typed it; else it is dropped
+     */
+    public LandlordParty rechecked(boolean newContact, Instant now) {
+        requireNotDiscarded();
+        if (recheckSince == null) {
+            throw new IllegalStateException("No recheck of the landlord record is due.");
+        }
+        if (newContact && pendingName == null && pendingPhone == null) {
+            throw new IllegalStateException("No new contact of the landlord record waits.");
+        }
+        boolean newName = newContact && pendingName != null;
+        boolean newPhone = newContact && pendingPhone != null;
+        if (!newPhone && phone == null) {
+            throw new IllegalStateException("The landlord record would have no phone.");
+        }
+        return new LandlordParty(id, newName ? pendingName : fullName, newPhone ? pendingPhone : phone, state, stops, now, null,
+                null, null, createdByUserId, newName ? pendingNameByUserId : nameByUserId,
+                newPhone ? pendingPhoneByUserId : phoneByUserId, null, null, null, forgottenAt, version + 1, createdAt, now);
+    }
+
+    /**
+     * The only acceptance was cancelled (spec 4.4): nobody uses the record, so no recheck of it is due and nothing of it is
+     * verified. It may have no phone then.
+     */
+    public LandlordParty unusedAgain(Instant now) {
+        requireNotDiscarded();
+        return new LandlordParty(id, fullName, phone, state, stops, null, null, null, null, createdByUserId, nameByUserId,
+                phoneByUserId, null, null, null, forgottenAt, version + 1, createdAt, now);
+    }
+
+    /** Whether these values change what a recheck of the new contact would leave; null says nothing about a value. */
+    public boolean differs(String nameOrNull, String phoneOrNull) {
+        return nameOrNull != null && !nameOrNull.equals(pendingName == null ? fullName : pendingName)
+                || phoneOrNull != null && !phoneOrNull.equals(pendingPhone == null ? phone : pendingPhone);
+    }
+
+    private Instant markedSince(Instant now) {
+        return recheckSince == null ? now : recheckSince;
+    }
+
+    private void requireNotDiscarded() {
+        if (discardedAt != null) {
+            throw new IllegalStateException("The landlord record is discarded.");
+        }
     }
 
     // ==================== Getters ====================

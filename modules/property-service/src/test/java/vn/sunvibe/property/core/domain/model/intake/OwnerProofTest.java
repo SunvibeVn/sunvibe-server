@@ -508,6 +508,40 @@ class OwnerProofTest {
         assertEquals(NOW, account.stoppedAtOrNull());
     }
 
+    /** A corrected copy takes the place of accepted evidence: the evidence is over, and how it was checked stays a fact. */
+    @Test
+    void corrected_eachState() {
+        Instant later = NOW.plusSeconds(60);
+        OwnerProof inForce = paper(OwnerCheckState.DONE, evidence(0, null, null));
+        inForce.corrected(later);
+        assertEquals(later, inForce.evidenceOrNull().correctedAtOrNull());
+        assertEquals(later, inForce.getVoidedAt());
+        assertNull(inForce.getWithdrawnAt());
+        assertTrue(inForce.accepted());
+        assertFalse(inForce.inForce());
+        assertEquals(CheckMethod.CALL, inForce.evidenceOrNull().checkMethodOrNull());
+
+        OwnerProof withdrawn = paper(OwnerCheckState.DONE, evidence(0, null, null));
+        withdrawn.withdraw(NOW);
+        withdrawn.corrected(later);
+        assertEquals(NOW, withdrawn.getWithdrawnAt());
+        assertEquals(later, withdrawn.getVoidedAt());
+        assertEquals(later, withdrawn.stoppedAtOrNull());
+
+        OwnerProof correctedBefore = paper(OwnerCheckState.DONE, evidence(0, null, null));
+        correctedBefore.corrected(NOW);
+        correctedBefore.corrected(later);
+        assertEquals(later, correctedBefore.evidenceOrNull().correctedAtOrNull(), "the last correction ends what came since");
+        assertEquals(NOW, correctedBefore.getVoidedAt());
+
+        OwnerProof account = proof();
+        account.checkDone(NOW);
+        for (OwnerProof other : List.of(account, paper(OwnerCheckState.REQUIRED, evidence(0, null, null)),
+                paper(OwnerCheckState.REFUSED, evidence(0, null, null)), paper(OwnerCheckState.DONE, evidence(0, null, NOW)))) {
+            assertThrows(IllegalStateException.class, () -> other.corrected(later));
+        }
+    }
+
     /** The check phrase belongs to accounts: evidence on paper is checked by a call or a meeting. */
     @Test
     void paper_phraseMethods_refused() {
