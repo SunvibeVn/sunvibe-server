@@ -118,6 +118,11 @@ abstract class CaseAnswerApiTestBase extends LandlordApiTestBase {
 		assertEquals("USABLE", read.path("state").asString(), read.toString());
 		assertEquals(1, read.path("units").size(), read.toString());
 		assertEquals(reasons, read.path("units").path(0).path("reasons").toString(), read.toString());
+		assertSetReadAgrees(leadId);
+	}
+
+	/** The set read of units and the read of one lead answer the same for every lead with a result on this lead's home. */
+	void assertSetReadAgrees(String leadId) {
 		new UnitIntakeParity(unitIntakes, readiness, jdbc).check(leadsOfTheHomeOf(leadId));
 	}
 

@@ -28,8 +28,9 @@ import java.util.stream.Collectors;
 
 /**
  * The rows that {@link IntakeDisputes} asks for behind the cases of a home, read together for a set of homes or for one, so
- * that more cases take no more statements; the decisions stay there. For a read only: not after a lock or a write of the same
- * transaction. Inside the caller's transaction.
+ * that more cases take no more statements; the decisions stay there. Each call reads anew and keeps nothing, inside the
+ * caller's transaction: {@link IntakeReadiness#viewToShow} runs before any lock or write, the set read of units also under the
+ * locks of a listing command.
  */
 @Component
 @RequiredArgsConstructor

@@ -50,7 +50,8 @@ import java.util.stream.Collectors;
  * <p>
  * One rule, two loaders (E05-S6b, S6b-D6): the instance methods read one lead's rows, in a fixed order, and hand them to the
  * package-private static methods, which turn loaded rows into the readiness; the set read of units loads the same tables
- * for many leads at once and calls the same static methods.
+ * for many leads at once and calls the same static methods. {@link #viewToShow} is between the two: one lead's rows, and those
+ * behind the cases of its home as that set read loads them ({@link DisputeReads}).
  */
 @Component
 @RequiredArgsConstructor

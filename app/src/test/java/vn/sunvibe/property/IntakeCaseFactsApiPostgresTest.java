@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Timestamp;
@@ -37,6 +38,7 @@ import vn.sunvibe.property.core.application.usecase.intake.IntakeReadUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordWithdrawalReadUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerCheckUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContextUseCase;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
@@ -45,8 +47,9 @@ import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
- * What the duplicate cases of an intake make of its block and of the owner check context (property-create intake spec 4.10,
- * paper-owner spec 4.10), and that both cost the same statements for few cases and for many. Needs Docker.
+ * What the duplicate cases of an intake make of its block, of the two check contexts and of the other reads of the lead
+ * (property-create intake spec 4.10, paper-owner spec 4.10), what the cases of its home make of its readiness, and that each
+ * read costs the same statements for few cases and for many. Needs Docker.
  */
 @Import(StatementCounter.Config.class)
 class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
@@ -582,6 +585,11 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		Home ofAnAccount = home("Facts Named Account");
 		decided(ofAccount("Facts Named Account Other", owner(), true), ofAnAccount.propertyId());
 		homes.put("ACCOUNT", homeStopped(ofAnAccount.leadId()));
+		Home abandoned = home("Facts Named Abandoned");
+		Passed gone = ofRecord("Named Abandoned Other");
+		answered(decided(gone, abandoned.propertyId()), proofInForce(gone.leadId()), abandoned.owner(), OTHER);
+		assertEquals(1, jdbc.update("update inventory_intakes set status = 'ABANDONED' where id = ?", intakeId(gone.leadId())));
+		homes.put("OTHER_PERSON_OF_ABANDONED", homeStopped(abandoned.leadId()));
 		Home many = answeredAbout("Facts Named Many", SAME);
 		open(ofRecord("Named Many Open"), many.propertyId());
 		different(ofRecord("Named Many Different"), many.propertyId());
@@ -618,6 +626,23 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		for (Named home : homes.values()) {
 			assertUnitReasons(home.leadId(), unitReasons(home));
 		}
+	}
+
+	/** Nobody knows the owner of the home any more: its cases are read all the same, in both ways. */
+	@Test
+	void blockAndEligibility_casesOfAHomeWithoutOwner_suspended() throws Exception {
+		Home home = answeredAbout("Facts Named No Owner", SAME);
+		jdbc.update("delete from property_ownerships where property_id = ?", home.propertyId());
+
+		JsonNode read = blockOk(sale, home.leadId()).path("readiness");
+		Result eligibility = api.get(sale, LEADS + "/" + home.leadId() + "/brokerage-eligibility");
+
+		SurveyApiTestSupport.ok(eligibility);
+		assertEquals(List.of("SUSPENDED", "[\"PROPERTY_STOP\"]", "SUSPENDED", "[\"BASIS\",\"PROPERTY\",\"OWNER\"]"),
+				List.of(read.path("state").asString(), read.path("units").path(0).path("reasons").toString(),
+						eligibility.body().path("basisState").asString(),
+						eligibility.body().path("units").path(0).path("reasonGroups").toString()));
+		assertSetReadAgrees(home.leadId());
 	}
 
 	private static String unitReasons(Named home) {
@@ -753,6 +778,20 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 		return counter.count(() -> assertEquals(proofId, checkContexts.read(passed.leadId(), checker(), null).proofId()));
 	}
 
+	/** Evidence that waits, with the number of a landlord to whom no answer of the cases leads from the result. */
+	private long contextOfResultStatements(Passed passed) {
+		String record = (String) jdbc.queryForMap("select party_id from inventory_owner_proofs where id = ?",
+				proofInForce(passed.leadId())).get("party_id");
+		String proofId = paperOwners().waiting(intakeId(passed.leadId()), record);
+		jdbc.update("update inventory_owner_proofs set typed_phone = (select phone from landlord_parties where id = ?)"
+				+ " where id = ?", record, proofId);
+		return counter.count(() -> {
+			PaperCheckContext context = checkContexts.read(passed.leadId(), checker(), null);
+			assertEquals(proofId, context.proofId());
+			assertFalse(context.boundByAnswer());
+		});
+	}
+
 	private long withdrawalStatements(Passed passed) {
 		String proofId = proofInForce(passed.leadId());
 		return counter.count(() -> assertEquals(proofId, withdrawalReads.read(passed.leadId(), checker(), null)
@@ -834,6 +873,8 @@ class IntakeCaseFactsApiPostgresTest extends CaseAnswerApiTestBase {
 			Map<String, Long> counted = each == 1 ? few : many;
 			Passed waiting = surrounded(ofRecord("Count Read " + each), others, each);
 			counted.put("check context", checkContextStatements(waiting));
+			counted.put("check context, cases of a later intake", contextOfResultStatements(
+					surrounded(afterResult("Facts Count Context " + each), others, each)));
 			counted.put("withdrawals", withdrawalStatements(waiting));
 			counted.put("request details", detailStatements(besideCases(requested("Facts Count Request " + each), others, each)));
 			counted.put("eligibility, cases of a later intake", eligibilityStatements(

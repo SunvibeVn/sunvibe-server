@@ -90,7 +90,7 @@ public class PaperCheckContextService implements PaperCheckContextUseCase {
             ownerPaths.requirePaper(state);
             throw new IntakeRefusedException(IntakeError.INTAKE_STATE);
         }
-        // Before the access log row: a read of many rows at once does not follow a write
+        // The rows behind the cases are read together, so before the access log row is written
         boolean bound = caseAnswers.bindsToShow(state, proof);
         trail.recordLandlordAccess(actor.userId(), leadId, proof.getIntakeId(), proof.owner().id(), READ, now);
         return new Outcome(context(state, proof, ofLead, actor, bound), null);
