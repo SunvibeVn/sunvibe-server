@@ -926,11 +926,11 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   OR a.exterior_photos_withdrawn_on IS DISTINCT FROM r.exterior_in_records ORDER BY a.id;"`
   It must answer no row. After a restore that says only that the two agree: a withdrawal recorded after the backup is
   gone from both. Record it again with the date the owner said it, and until then do the two things of step 3 of the
-  entry above. The server writes a date and its record in one transaction, so a row here comes from a write outside
-  the server or from an incomplete restore. Change nothing by hand; take the list to the owner. Where the date on the
-  agreement is missing or earlier than the one in the records, the server may answer photos on that the owner
-  withdrew: until it is settled, do the two things of step 3 of the entry above. Where it is later, or has no record,
-  the photos may be off without a record that says why.
+  entry above for the unit of that withdrawal. The server writes a date and its record in one transaction, so a row
+  here comes from a write outside the server or from an incomplete restore. Change nothing by hand; take the list to
+  the owner. Where the date on the agreement is missing or earlier than the one in the records, the server may answer
+  photos on that the owner withdrew: until it is settled, do the two things of step 3 of the entry above. Where it is
+  later, or has no record, the photos may be off without a record that says why.
 - **The photo permission while a version older than E05-S9b runs beside a newer one** (read from the code, not run).
   Section A rules it out: one instance, the old one stopped first. If it happens all the same:
   - The new instance applies the two migrations as it starts. Each waits at most 5 s for its lock on
@@ -949,8 +949,9 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
     while the older instance ran.
   - The fee names are another rule of the same slice (brokerage-agreement BR-8, E-16). The older instance still proposes
     the four old English names and lets a version with one be locked and activated. The newer one refuses to activate a
-    version that was locked so: a manager refuses it, and the Sale opens a new draft. One that was activated keeps the
-    name until a new version.
+    version that was locked so: a manager refuses it once its paper is recorded, or it lapses. The Sale then opens a new
+    draft and writes the name in Vietnamese. One that was activated keeps the name until a new version or the end of the
+    agreement.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
   quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:
