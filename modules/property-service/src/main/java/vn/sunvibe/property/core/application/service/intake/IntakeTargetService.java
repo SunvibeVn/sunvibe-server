@@ -59,7 +59,7 @@ public class IntakeTargetService implements IntakeTargetUseCase {
         InventoryIntake row = support.settle(state, now);
         IntakeTarget target = mode == TargetMode.CREATE ? create(state, row, source, command) : link(state, row, source, command);
         boolean held = mode == TargetMode.CREATE ? gate.holdsCreate(row, source.wardName(), now)
-                : gate.holdsLink(row, target.propertyIdOrNull(), now);
+                : gate.holdsLink(row, state.cases(), target.propertyIdOrNull(), now);
         row.target(target, now);
         if (held) {
             row.openCase(now);

@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.service.intake;
 
 import org.junit.jupiter.api.Test;
+import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 
@@ -9,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -54,5 +56,16 @@ class CaseListReadsTest {
         });
 
         assertEquals(List.of(250, 500, 501), released);
+    }
+
+    /** Nobody can say who made that survey: this is told apart from a survey that somebody made. */
+    @Test
+    void visitors_withoutAnAnswer_absent() {
+        SourceVisitorFacts known = new SourceVisitorFacts("01PERFORMED", "01RECORDED");
+        CaseReads reads = new CaseListReads(null, null, null, null, null, null, null, null,
+                revisions -> Map.of("01KNOWN", known), null, () -> { }).of(List.of());
+
+        assertEquals(Optional.of(known), reads.visitorsOf("01KNOWN"));
+        assertEquals(Optional.empty(), reads.visitorsOf("01UNKNOWN"));
     }
 }

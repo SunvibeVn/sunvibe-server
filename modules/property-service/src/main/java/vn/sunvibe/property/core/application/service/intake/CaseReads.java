@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.service.intake;
 
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
+import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
 import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
@@ -9,6 +10,7 @@ import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy.SourceFacts;
 import vn.sunvibe.property.core.domain.policy.intake.OwnerCheckerPolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
+import vn.sunvibe.property.core.domain.repository.LinkedPlaceRow;
 
 import java.util.Collection;
 import java.util.List;
@@ -52,6 +54,15 @@ interface CaseReads {
     /** The home as it is stored; none when it has no row. */
     Optional<PropertyFacts> home(String propertyId);
 
-    /** What the work on this lead leaves behind. */
-    OwnerCheckerPolicy.Work work(IntakeLead lead);
+    /** The completed links onto this home, in every ward (property-create intake spec 4.10, SP-2). */
+    List<LinkedPlaceRow> linksOfHome(String propertyId);
+
+    /** Who made and who recorded the visit of this survey, also when it is marked or replaced; none when nobody can say. */
+    Optional<SourceVisitorFacts> visitorsOf(String revisionId);
+
+    /**
+     * What the work on this lead leaves behind. When nobody can say who made the survey that the lead stands on, a set read answers
+     * none and a single case fails.
+     */
+    Optional<OwnerCheckerPolicy.Work> work(IntakeLead lead);
 }

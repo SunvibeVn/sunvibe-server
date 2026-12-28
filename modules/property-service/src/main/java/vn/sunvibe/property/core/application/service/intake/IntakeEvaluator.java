@@ -54,8 +54,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class IntakeEvaluator {
 
+    static final String WRONG_ASSET = "WRONG_ASSET";
     /** D5-12: these kinds on the source of a result leave inventory only reconciliation can put right (property-create BR-20). */
-    private static final Set<String> RECONCILIATION_KINDS = Set.of("WRONG_ASSET", "WRONG_OWNER");
+    private static final Set<String> RECONCILIATION_KINDS = Set.of(WRONG_ASSET, "WRONG_OWNER");
     private static final String EVIDENCE_GONE = "EVIDENCE_GONE";
 
     private final InventoryIntakeDomainRepository intakes;
@@ -430,11 +431,17 @@ public class IntakeEvaluator {
      * lead linked to the property lawfully after it. A completed row takes no ruling, because its open case reads closed.
      */
     private boolean ruledOut(InventoryIntake latestCompleted, List<InventoryIntake> rows) {
-        Set<String> laterRows = rows.stream().filter(row -> row.getIntakeNo() > latestCompleted.getIntakeNo())
+        return ruledOut(latestCompleted, rows, cases::findForIntakes);
+    }
+
+    /** @param casesOf the cases that name any of these intakes; more of them change nothing */
+    static boolean ruledOut(InventoryIntake completed, List<InventoryIntake> rowsOfLead,
+                            Function<Set<String>, List<DuplicateCase>> casesOf) {
+        Set<String> laterRows = rowsOfLead.stream().filter(row -> row.getIntakeNo() > completed.getIntakeNo())
                 .map(InventoryIntake::getId).collect(Collectors.toSet());
-        return cases.findForIntakes(laterRows).stream().anyMatch(item -> laterRows.contains(item.getIntakeId())
-                && item.getStatus() == CaseStatus.DECIDED && item.getOutcome() == CaseOutcome.DIFFERENT_ASSET
-                && Objects.equals(item.getCandidatePropertyId(), latestCompleted.getResultPropertyId()));
+        return casesOf.apply(laterRows).stream().anyMatch(item -> laterRows.contains(item.getIntakeId())
+                && item.decidedAs(CaseOutcome.DIFFERENT_ASSET)
+                && Objects.equals(item.getCandidatePropertyId(), completed.getResultPropertyId()));
     }
 
 }
