@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.usecase.intake;
 
 import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
+import vn.sunvibe.property.core.application.command.LandlordContactCheckCommand;
 import vn.sunvibe.property.core.application.command.LandlordLeadPhoneCommand;
 import vn.sunvibe.property.core.application.command.LandlordPhoneReleaseCommand;
 
@@ -24,4 +25,11 @@ public interface LandlordContactUseCase {
      * release had taken away, counts as an independent number again. The contact goes on waiting for its check.
      */
     LandlordView restoreLeadPhone(String leadId, IntakeActor actor, LandlordLeadPhoneCommand command);
+
+    /**
+     * For a checker who had no part in the landlord's record: they reached the landlord after the contact changed, and it is
+     * verified from now on. Every home whose evidence still stands goes on. With STAFF_SENT_LEAD they only keep that staff sent
+     * the lead.
+     */
+    LandlordView check(String leadId, IntakeActor actor, LandlordContactCheckCommand command);
 }

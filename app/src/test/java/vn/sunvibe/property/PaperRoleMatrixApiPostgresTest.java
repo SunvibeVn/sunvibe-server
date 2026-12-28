@@ -212,6 +212,43 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** A checker, and none who worked a lead of the landlord, typed evidence that waits, or made the record (5.2, row 2). */
+	@Test
+	void recheck_byRoleAndExclusion() throws Exception {
+		String lead = selectedHouse("Role Recheck").leadId();
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+		String other = selectedHouse("Role Recheck Other").leadId();
+		paperOwners().accepted(intakeId(other), record, Instant.now().minusSeconds(3600));
+		String waiting = selectedHouse("Role Recheck Waiting").leadId();
+		String typed = paperOwners().waiting(intakeId(waiting), record);
+		contactChanged(admin, lead, "Role Recheck Name", null);
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, checkContact(survey.user("Recheck " + role, role), lead, contactCheck(proof, "NEW_CONTACT")).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, checkContact(caller, lead, contactCheck(proof, "NEW_CONTACT")).status(), caller.userId());
+		}
+		assertEquals(401, checkContact(null, lead, contactCheck(proof, "NEW_CONTACT")).status());
+		assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"), "who is refused by role is no checker who had a part");
+
+		TestUser elsewhere = staff("Recheck Worked Elsewhere", "SALE", "SALES_MANAGER");
+		fixture.checklists().reassign(leader, other, elsewhere);
+		TestUser recorder = staff("Recheck Recorded Waiting", "SALES_MANAGER");
+		jdbc.update("update inventory_owner_proofs set recorded_by_user_id = ? where id = ?", recorder.userId(), typed);
+		TestUser creator = staff("Recheck Made The Record", "SALES_MANAGER");
+		jdbc.update("update landlord_parties set created_by_user_id = ? where id = ?", creator.userId(), record);
+		for (TestUser caller : List.of(elsewhere, recorder, creator)) {
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", checkContact(caller, lead, contactCheck(proof, "NEW_CONTACT")));
+		}
+		assertEquals(3, accessRows(lead, "PAPER_CHECK_DENIED"));
+
+		contactRechecked(staff("Recheck Super", "SUPER_ADMIN"), lead, "NEW_CONTACT");
+		contactChanged(admin, lead, "Role Recheck Again", null);
+		contactRechecked(manager, lead, "CHECKED_CONTACT");
+	}
+
 	@Test
 	void contactPaths_roleBeforeBody() throws Exception {
 		String lead = selectedHouse("Role Contact Body").leadId();

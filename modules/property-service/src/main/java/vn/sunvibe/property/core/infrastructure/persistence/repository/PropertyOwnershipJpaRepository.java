@@ -8,6 +8,7 @@ import org.springframework.stereotype.Repository;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.PropertyOwnershipEntity;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -33,6 +34,15 @@ public interface PropertyOwnershipJpaRepository extends JpaRepository<PropertyOw
             + " and o.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"
             + " and o.validFrom <= :today and (o.validTo is null or o.validTo >= :today)")
     void unverifyOwner(@Param("propertyId") String propertyId, @Param("partyId") String partyId, @Param("today") LocalDate today);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update PropertyOwnershipEntity o set o.verificationState ="
+            + " vn.sunvibe.property.core.domain.model.ownership.OwnershipVerificationState.VERIFIED"
+            + " where o.propertyId in :propertyIds and o.partyId = :partyId"
+            + " and o.relationType = vn.sunvibe.property.core.domain.model.ownership.OwnershipRelationType.OWNER"
+            + " and o.validFrom <= :today and (o.validTo is null or o.validTo >= :today)")
+    void verifyOwners(@Param("propertyIds") Collection<String> propertyIds, @Param("partyId") String partyId,
+                      @Param("today") LocalDate today);
 
     /** An update alone would lock the rows in whatever order it finds them. */
     @Query(value = "select id from property_ownerships where party_id = :partyId and relation_type = 'OWNER'"

@@ -5,6 +5,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.property.vo.PropertyId;
 
 import java.time.LocalDate;
+import java.util.Collection;
 
 /**
  * Domain Repository Interface - PropertyOwnershipDomainRepository
@@ -37,6 +38,12 @@ public interface PropertyOwnershipDomainRepository {
      * ids; the record is locked already, so no other command adds one.
      */
     void unverifyHomesOf(LandlordPartyId party, LocalDate today);
+
+    /**
+     * Marks the OWNER row of this landlord record on each of these homes that is valid on that day as VERIFIED; a home without
+     * one is left alone. The locks and the caller are those of {@link #unverifyHomesOf}.
+     */
+    void verifyOwners(Collection<String> propertyIds, LandlordPartyId party, LocalDate today);
 
     /** How many homes have one OWNER row that is valid on that day, and it names this landlord record. */
     long countHomesOf(LandlordPartyId party, LocalDate today);

@@ -50,7 +50,7 @@ public record PaperCheckRequest(
     static final int MAX_TEXT_READ = 4000;
     /** As many as there are kinds of number. */
     static final int MAX_NUMBERS = 3;
-    private static final int MAX_VERSION = 40;
+    static final int MAX_VERSION = 40;
     private static final String PROPERTY_CODE = "[A-Z]{2}-[A-Z]{3}-[0-9]{3,}";
     private static final int MAX_PROPERTY_CODE = 50;
 

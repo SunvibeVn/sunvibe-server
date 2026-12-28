@@ -3,6 +3,7 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -431,6 +432,82 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
 			assertFalse(answer.rawBody().contains("1234567") || answer.rawBody().contains("000 000"), answer.rawBody());
 		}
+	}
+
+	// ==================== the body of a recheck ====================
+
+	/** The outcomes that need a whole check, each with a good body. */
+	private List<Map<String, Object>> wholeChecks() throws Exception {
+		checkBodies();
+		return List.of(contactCheck(evidenceOfCheck, "NEW_CONTACT"), contactCheck(evidenceOfCheck, "CHECKED_CONTACT"));
+	}
+
+	private Map<String, Object> staffSentBody() throws Exception {
+		checkBodies();
+		return staffSentLead(evidenceOfCheck);
+	}
+
+	private Result recheckSent(Map<String, Object> body) throws Exception {
+		return checkContact(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void recheck_unknownField_400() throws Exception {
+		List<Map<String, Object>> bodies = new ArrayList<>(wholeChecks());
+		bodies.add(staffSentBody());
+		for (Map<String, Object> body : bodies) {
+			for (String field : List.of("phone", "identityNumber", "expectedVersion", "stoppedPropertyCode", "stillWantsAdvertising")) {
+				Result answer = recheckSent(with(body, field, "079000000000"));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+				assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+			}
+			for (String field : body.keySet()) {
+				SurveyApiTestSupport.assertError(recheckSent(with(body, field, null)), 400, "VALIDATION_FAILED", field);
+			}
+			assertRefused(404, "NOT_FOUND", recheckSent(body));
+		}
+	}
+
+	/** That staff sent the lead is said alone: nobody finished a check, so none of its fields may look as if. */
+	@Test
+	void recheck_fieldsOfAnotherOutcome_400() throws Exception {
+		Map<String, Object> whole = wholeChecks().getFirst();
+		for (String field : List.of("method", "contactedAt", "leadSentBy", "nameMatchesPaper", "questionVersion")) {
+			SurveyApiTestSupport.assertError(recheckSent(with(staffSentBody(), field, whole.get(field))), 400, "VALIDATION_FAILED",
+					field);
+		}
+		SurveyApiTestSupport.assertError(recheckSent(with(staffSentBody(), "numbersUsed", List.of("LEAD_PHONE"))), 400,
+				"VALIDATION_FAILED", "numbersUsed");
+		assertRefused(400, "MALFORMED_REQUEST", recheckSent(with(whole, "outcome", "STAFF")));
+	}
+
+	@Test
+	void recheck_identityNumberInBasis_400() throws Exception {
+		List<Map<String, Object>> bodies = new ArrayList<>(wholeChecks());
+		bodies.add(staffSentBody());
+		for (Map<String, Object> body : bodies) {
+			for (String basis : List.of("The card says 079 000 000 000", "Passport B1234567", " ")) {
+				Result answer = recheckSent(with(body, "basis", basis));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+				assertFalse(answer.rawBody().contains("1234567") || answer.rawBody().contains("000 000"), answer.rawBody());
+			}
+		}
+	}
+
+	/** The questions change with the script, so an answer to the old ones counts for nothing. */
+	@Test
+	void recheck_oldQuestionVersion_400() throws Exception {
+		String lead = selectedHouse("Bodies Recheck Version").leadId();
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+		contactChanged(admin, lead, "Nguyễn Thị Câu Hỏi", null);
+		for (String version : List.of("landlord-check-2026-12", "x")) {
+			SurveyApiTestSupport.assertError(checkContact(manager, lead,
+					with(contactCheck(proof, "NEW_CONTACT"), "questionVersion", version)), 400, "VALIDATION_FAILED", "questionVersion");
+		}
+		SurveyApiTestSupport.assertError(checkContact(manager, lead,
+				with(contactCheck(proof, "NEW_CONTACT"), "contactedAt", "1999-12-31T00:00:00Z")), 400, "VALIDATION_FAILED", "contactedAt");
+		contactRechecked(manager, lead, "NEW_CONTACT");
 	}
 
 	// ==================== the body of a withdrawal ====================

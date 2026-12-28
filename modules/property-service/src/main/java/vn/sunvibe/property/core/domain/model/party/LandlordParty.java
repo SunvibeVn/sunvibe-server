@@ -273,6 +273,15 @@ public final class LandlordParty {
                 phoneByUserId, null, null, null, forgottenAt, version + 1, createdAt, now);
     }
 
+    /** Whether a recheck with this outcome finds what it needs (spec 4.6): the mark, a value that waits, a phone afterwards. */
+    public boolean canBeRechecked(ContactCheckOutcome outcome) {
+        return recheckSince != null && switch (outcome) {
+            case NEW_CONTACT -> pendingPhone != null || pendingName != null && phone != null;
+            case CHECKED_CONTACT -> phone != null;
+            case STAFF_SENT_LEAD -> true;
+        };
+    }
+
     /** Whether these values change what a recheck of the new contact would leave; null says nothing about a value. */
     public boolean differs(String nameOrNull, String phoneOrNull) {
         return nameOrNull != null && !nameOrNull.equals(pendingName == null ? fullName : pendingName)

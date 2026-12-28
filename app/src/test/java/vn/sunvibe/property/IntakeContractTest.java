@@ -232,6 +232,10 @@ class IntakeContractTest {
 		assertCodes(restoration, "400", "VALIDATION_FAILED");
 		assertCodes(restoration, "403", "OWNER_CHECK_NOT_ALLOWED");
 		assertCodes(restoration, "409", "CONCURRENT_MODIFICATION", "LANDLORD_RECHECK_STATE");
+		JsonNode recheck = paths.path(LANDLORD + "/contact-check").path("post").path("responses");
+		assertCodes(recheck, "400", "VALIDATION_FAILED", "PAPER_CHECK_INCOMPLETE", "LANDLORD_CONTACT_NOT_ACCEPTED");
+		assertCodes(recheck, "403", "OWNER_CHECK_NOT_ALLOWED");
+		assertCodes(recheck, "409", "CONCURRENT_MODIFICATION", "LANDLORD_RECHECK_STATE");
 		for (JsonNode account : List.of(paths.path(intake + "/owner-confirmation").path("post"),
 				paths.path(intake + "/owner-check-context").path("get"), paths.path(intake + "/owner-check/start").path("post"),
 				paths.path(intake + "/owner-check/refusal").path("post"))) {
@@ -356,7 +360,7 @@ class IntakeContractTest {
 				assertTrue(refusal.contains("MALFORMED_REQUEST"), operation.getKey() + " " + path.getKey() + ": " + refusal);
 			}
 		}
-		assertEquals(26, bodies);
+		assertEquals(27, bodies);
 	}
 
 	/** An example of a person is the invented number, or none. */

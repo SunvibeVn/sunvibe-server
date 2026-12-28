@@ -54,8 +54,10 @@ public record PaperCheckContext(
         @Schema(description = "The landlord's stored phone is the lead's phone") boolean sameAsLeadPhone,
         @Schema(description = "The lead's phone may serve as the independent number when the landlord sent the lead")
         boolean leadPhoneUsable,
-        @Schema(nullable = true, description = "Only when the lead's phone never counts",
-                allowableValues = {"NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED"}) String leadPhoneReason,
+        @Schema(nullable = true, description = "Only when the lead's phone never counts. NO_EARLIER_EVIDENCE is for a check of the"
+                + " contact alone",
+                allowableValues = {"NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", "NO_EARLIER_EVIDENCE"})
+        String leadPhoneReason,
         @Schema(description = "The stopped homes that an acceptance has to speak of") Return returnAfterWithdrawal,
         @Schema(description = "The lead's other evidence that waits or was accepted and not cancelled; proofId of the query shows it")
         List<Evidence> otherEvidence,

@@ -92,4 +92,10 @@ public interface LandlordPartyDomainRepository {
      * whose phone was taken back since is not among them. What another record left on a lead is not asked.
      */
     Map<String, String> dropActorsByLead(LandlordPartyId id);
+
+    /** When a manager last changed the contact of this record or released its phone; empty when nobody ever did. */
+    Optional<Instant> lastContactChangeAt(LandlordPartyId id);
+
+    /** Whether somebody ever finished a recheck of the contact, whichever contact it left. */
+    boolean recheckFinished(LandlordPartyId id);
 }

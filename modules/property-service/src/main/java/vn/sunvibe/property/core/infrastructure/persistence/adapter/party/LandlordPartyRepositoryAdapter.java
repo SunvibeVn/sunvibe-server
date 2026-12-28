@@ -65,6 +65,10 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
             """;
     private static final Set<LandlordPartyHistoryType> CONTACT_ACTS = Set.of(LandlordPartyHistoryType.CONTACT_CHANGED,
             LandlordPartyHistoryType.PHONE_RELEASED, LandlordPartyHistoryType.EVIDENCE_CORRECTED);
+    private static final Set<LandlordPartyHistoryType> CONTACT_CHANGES = Set.of(LandlordPartyHistoryType.CONTACT_CHANGED,
+            LandlordPartyHistoryType.PHONE_RELEASED);
+    private static final Set<LandlordPartyHistoryType> FINISHED_RECHECKS = Set.of(LandlordPartyHistoryType.CONTACT_ACCEPTED,
+            LandlordPartyHistoryType.CONTACT_KEPT);
     private static final Set<String> PHONE_INDEXES = Set.of("uq_landlord_parties_phone",
             "uq_landlord_parties_pending_phone");
 
@@ -196,6 +200,16 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
             actors.put(row.getString("lead_id"), row.getString("actor_user_id"));
         }, id.getValue());
         return actors;
+    }
+
+    @Override
+    public Optional<Instant> lastContactChangeAt(LandlordPartyId id) {
+        return historyJpaRepository.findLatestOfTypes(id.getValue(), CONTACT_CHANGES);
+    }
+
+    @Override
+    public boolean recheckFinished(LandlordPartyId id) {
+        return historyJpaRepository.existsByPartyIdAndTypeIn(id.getValue(), FINISHED_RECHECKS);
     }
 
     private LandlordParty read(LandlordPartyEntity entity) {

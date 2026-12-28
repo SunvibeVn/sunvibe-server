@@ -305,6 +305,7 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		paths.put("landlord/contact", "PUT");
 		paths.put("landlord/phone-release", "POST");
 		paths.put("landlord/lead-phone-restoration", "POST");
+		paths.put("landlord/contact-check", "POST");
 		return paths;
 	}
 
@@ -391,6 +392,51 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 
 	Result restoreLeadPhone(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
 		return api.post(caller, base(leadId) + "/landlord/lead-phone-restoration", body);
+	}
+
+	/** A checker meets the landlord of this accepted evidence right now about the contact, as a whole body. */
+	Map<String, Object> contactCheck(String proofId, String outcome) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(proofRow(proofId).get("party_id")).get("version"));
+		body.put("outcome", outcome);
+		body.put("method", "IN_PERSON");
+		body.put("contactedAt", Instant.now().toString());
+		body.put("leadSentBy", "LANDLORD");
+		body.put("nameMatchesPaper", true);
+		body.put("questionVersion", QUESTIONS);
+		body.put("basis", "Met the landlord about the new contact");
+		return body;
+	}
+
+	/** A call instead of the meeting. */
+	Map<String, Object> contactCall(String proofId, String outcome, String leadSentBy, String... numbersUsed) {
+		Map<String, Object> body = contactCheck(proofId, outcome);
+		body.put("method", "CALL");
+		body.put("numbersUsed", List.of(numbersUsed));
+		body.put("leadSentBy", leadSentBy);
+		return body;
+	}
+
+	/** The checker heard that staff sent the lead, and nothing else, as a whole body. */
+	Map<String, Object> staffSentLead(String proofId) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(proofRow(proofId).get("party_id")).get("version"));
+		body.put("outcome", "STAFF_SENT_LEAD");
+		body.put("basis", "The landlord knows a member of staff");
+		return body;
+	}
+
+	Result checkContact(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord/contact-check", body);
+	}
+
+	/** This checker meets the landlord whose evidence is in force about the contact; the answer must be 200. */
+	JsonNode contactRechecked(TestUser caller, String leadId, String outcome) throws Exception {
+		Result answer = checkContact(caller, leadId, contactCheck(proofInForce(leadId), outcome));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
 	}
 
 	/** This phone is the one that the owner of the lead left. */

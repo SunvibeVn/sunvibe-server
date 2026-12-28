@@ -124,6 +124,25 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		accepted(manager, waiting);
 	}
 
+	/** Somebody independent checked the contact itself since, so it is verified without any acceptance (P6-D26). */
+	@Test
+	void cancel_afterRecheck_staysVerified() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel After Recheck", recordPhone());
+		String record = partyOf(lead);
+		contactChanged(admin, lead, null, phone);
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		Map<String, Object> before = party(record);
+
+		paperCancelled(manager, lead);
+
+		assertEquals(before, party(record));
+		assertNotNull(before.get("checked_at"));
+		assertEquals("ACCEPTANCE_CANCELLED", lastHistory(record).get("type"));
+		recorded(lead, NAME, phone);
+		assertEquals(record, partyOf(lead), "a landlord that was checked is never let go");
+	}
+
 	/** What a manager typed over the acceptance waits for a landlord without a number, and stays refused when that one is cancelled. */
 	@Test
 	void cancel_afterCorrectionAndRelease_acceptRefused() throws Exception {

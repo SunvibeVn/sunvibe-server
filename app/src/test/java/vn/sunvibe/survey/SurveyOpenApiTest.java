@@ -399,6 +399,7 @@ class SurveyOpenApiTest {
 				"put owner-leads/{leadId}/inventory-intake/landlord/contact",
 				"post owner-leads/{leadId}/inventory-intake/landlord/phone-release",
 				"post owner-leads/{leadId}/inventory-intake/landlord/lead-phone-restoration",
+				"post owner-leads/{leadId}/inventory-intake/landlord/contact-check",
 				"post owner-leads/{leadId}/inventory-intake/paper-check",
 				"post owner-leads/{leadId}/inventory-intake/paper-check/refusal",
 				"post owner-leads/{leadId}/inventory-intake/paper-check/cancellation",

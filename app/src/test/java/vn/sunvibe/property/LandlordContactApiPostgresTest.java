@@ -42,8 +42,13 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 	private static final String TAKEN = "LANDLORD_NUMBER_TAKEN";
 	private static final String REFUSED = "LANDLORD_PHONE_REFUSED";
 	private static final String RESTORATION = "lead-phone-restoration";
+	private static final String RECHECK = "contact-check";
 	/** The commands that need somebody who had no part in the record. */
-	private static final Set<String> OF_A_CHECKER = Set.of(RESTORATION);
+	private static final Set<String> OF_A_CHECKER = Set.of(RESTORATION, RECHECK);
+	/** Which contact a recheck leaves. */
+	private static final String NEW = "NEW_CONTACT";
+	private static final String OLD = "CHECKED_CONTACT";
+	private static final String INCOMPLETE = "PAPER_CHECK_INCOMPLETE";
 
 	@Autowired
 	private InventoryIntakeReadinessUseCase readiness;
@@ -125,9 +130,12 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 
 	// ==================== a change ====================
 
-	/** Every home of the landlord pauses, on whatever lead; the stored contact and every intake stay as they are. */
+	/**
+	 * Every home of the landlord pauses, on whatever lead; the stored contact and every intake stay as they are. A recheck by
+	 * somebody else lets all of them go on, whichever contact it was, and no lead has to restore anything.
+	 */
 	@Test
-	void change_pausesAll() throws Exception {
+	void change_pausesAll_recheckEnds() throws Exception {
 		Homes homes = homes("Contact Pauses");
 		String record = homes.shared().party();
 		String lead = homes.leads().get(1);
@@ -161,6 +169,43 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		}
 		assertEquals(phone, answer.path("managed").path("pendingPhone").asString());
 		assertEquals(2, answer.path("managed").path("affectedProperties").asInt());
+
+		JsonNode checked = contactRechecked(manager, homes.leads().get(2), NEW);
+
+		assertHomesGoOn(homes, rows);
+		assertContact(record, NEW_NAME, phone, admin);
+		assertEquals(NEW_NAME, checked.path("fullName").asString());
+		assertTrue(checked.path("managed").path("recheckSince").isNull(), checked.toString());
+
+		contactChanged(admin, lead, NAME, recordPhone());
+		assertEquals(List.of(false, false, false), usable(homes));
+		contactRechecked(manager, lead, OLD);
+
+		assertHomesGoOn(homes, rows);
+		assertContact(record, NEW_NAME, phone, admin);
+		assertEquals(List.of(CHANGED, "CONTACT_ACCEPTED", CHANGED, "CONTACT_KEPT"), historyOf(record));
+	}
+
+	/** Each lead's result is usable as it was completed: no row of an intake was written. */
+	private void assertHomesGoOn(Homes homes, List<Map<String, Object>> rows) throws Exception {
+		assertEquals(List.of(true, true, true), usable(homes));
+		assertSetAgrees(homes);
+		assertEquals(Set.of("VERIFIED"), new HashSet<>(ownersOf(homes.shared().party()).values()));
+		for (int i = 0; i < rows.size(); i++) {
+			assertEquals(rows.get(i), intakeRow(homes.leads().get(i)), "no intake is written");
+		}
+	}
+
+	/** The contact in use, checked and with nothing that waits; this user typed both values. */
+	private void assertContact(String record, String name, String phone, TestUser typer) {
+		Map<String, Object> party = party(record);
+		assertEquals(name, party.get("full_name"));
+		assertEquals(phone, party.get("phone"));
+		assertEquals(typer.userId(), party.get("name_by_user_id"));
+		assertEquals(typer.userId(), party.get("phone_by_user_id"));
+		assertEquals(lastHistory(record).get("occurred_at"), party.get("checked_at"));
+		assertNull(party.get("recheck_since"));
+		assertPending(record, null, null, null, null);
 	}
 
 	@Test
@@ -635,6 +680,12 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		return accepted;
 	}
 
+	/** The number that came back is an independent one for the recheck too. */
+	private void assertRecheckedByLeadPhone(TestUser checker, Accepted accepted) throws Exception {
+		SurveyApiTestSupport.ok(checkContact(checker, accepted.leadId(),
+				contactCall(accepted.proofId(), NEW, "LANDLORD", "LEAD_PHONE", "LANDLORD_PHONE")));
+	}
+
 	private void assertNotTakenBack(int status, String code, TestUser caller, Accepted accepted) throws Exception {
 		assertNothingStored(status, code, accepted.leadId(),
 				() -> restoreLeadPhone(caller, accepted.leadId(), leadPhoneRestoration(accepted.proofId())));
@@ -666,6 +717,9 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(manager.userId(), entry.get("actor_user_id"));
 		assertEquals(lead, entry.get("lead_id"));
 		assertEquals("The owner of the lead answered on it", entry.get("basis"));
+
+		contactChanged(admin, lead, null, recordPhone());
+		assertRecheckedByLeadPhone(manager, new Accepted(lead, homes.shared().firstProof(), record, null));
 	}
 
 	/** Whoever took the number away does not give it back, also when the contact was checked since (4.6). */
@@ -674,8 +728,9 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		Accepted accepted = releasedBy(admin, "Take Back Releaser");
 		assertNotTakenBack(403, "OWNER_CHECK_NOT_ALLOWED", admin, accepted);
 
-		paperOwners().phone(accepted.record(), recordPhone());
-		paperOwners().recheck(accepted.record(), null);
+		TestUser typer = staff("Take Back Typer", "SALES_MANAGER");
+		contactChanged(typer, accepted.leadId(), null, recordPhone());
+		contactRechecked(manager, accepted.leadId(), NEW);
 		assertNotTakenBack(403, "OWNER_CHECK_NOT_ALLOWED", admin, accepted);
 
 		SurveyApiTestSupport.ok(restoreLeadPhone(manager, accepted.leadId(), leadPhoneRestoration(accepted.proofId())));
@@ -738,6 +793,409 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(landlordOk(manager, waiting), answer.body());
 		assertEquals(waiting, lastHistory(accepted.record()).get("lead_id"));
 		assertEquals("LEAD_PHONE_RESTORED", lastHistory(accepted.record()).get("type"));
+	}
+
+	// ==================== a recheck of the contact ====================
+
+	/** Refused at these entries: the contact waits as before, and no home goes on. */
+	private void assertNotChecked(int status, String code, TestUser caller, Accepted accepted, Map<String, Object> body,
+			String... entries) throws Exception {
+		Map<String, String> owners = ownersOf(accepted.record());
+		assertNothingStored(status, code, accepted.leadId(), () -> checkContact(caller, accepted.leadId(), body), entries);
+		assertEquals(owners, ownersOf(accepted.record()));
+	}
+
+	private void assertExcluded(TestUser caller, Accepted accepted) throws Exception {
+		for (String outcome : List.of(NEW, OLD)) {
+			assertNotChecked(403, "OWNER_CHECK_NOT_ALLOWED", caller, accepted, contactCheck(accepted.proofId(), outcome));
+		}
+		assertNotChecked(403, "OWNER_CHECK_NOT_ALLOWED", caller, accepted, staffSentLead(accepted.proofId()));
+		assertEquals(1, count("select count(*) from inventory_access_logs where lead_id = ? and user_id = ? and action = ? and"
+				+ " party_id = ?", accepted.leadId(), caller.userId(), DENIED, accepted.record()));
+	}
+
+	@Test
+	void recheck_byChanger_403() throws Exception {
+		Accepted changed = accepted("Recheck Changer");
+		contactChanged(admin, changed.leadId(), NEW_NAME, recordPhone());
+		assertExcluded(admin, changed);
+
+		Accepted released = accepted("Recheck Releaser");
+		phoneReleased(admin, released.leadId());
+		assertExcluded(admin, released);
+	}
+
+	/** Two managers who change in turn would check each other's change: every actor since the mark is out, not the last (5.2). */
+	@Test
+	void recheck_twoManagersInTurn_403() throws Exception {
+		Accepted accepted = accepted("Recheck In Turn");
+		TestUser other = staff("Recheck Other Changer", "SALES_MANAGER");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		contactChanged(other, accepted.leadId(), NAME, null);
+
+		assertExcluded(admin, accepted);
+		assertExcluded(other, accepted);
+		contactRechecked(manager, accepted.leadId(), NEW);
+	}
+
+	/** Who typed the contact in use never says that it is right, however long ago that was. */
+	@Test
+	void recheck_earlierTyper_403() throws Exception {
+		Accepted accepted = accepted("Recheck Earlier Typer");
+		contactChanged(admin, accepted.leadId(), null, recordPhone());
+		contactRechecked(manager, accepted.leadId(), NEW);
+		TestUser other = staff("Recheck Later Changer", "SALES_MANAGER");
+		contactChanged(other, accepted.leadId(), NEW_NAME, null);
+
+		assertExcluded(admin, accepted);
+	}
+
+	/** A change that a recheck ended, and whose values nobody uses, is over. */
+	@Test
+	void recheck_changerBeforeTheMark_ok() throws Exception {
+		Accepted accepted = accepted("Recheck Earlier Changer");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, recordPhone());
+		contactRechecked(manager, accepted.leadId(), OLD);
+		contactChanged(manager, accepted.leadId(), NEW_NAME, null);
+
+		contactRechecked(admin, accepted.leadId(), NEW);
+	}
+
+	/** Who typed evidence that somebody else accepted may check the contact (ADR-005 Amendment 2026-12-22). */
+	@Test
+	void recheck_acceptedEvidenceRecorder_ok() throws Exception {
+		Accepted accepted = accepted("Recheck Recorder");
+		TestUser corrector = staff("Recheck Corrector", "SALES_MANAGER");
+		corrected(corrector, accepted.leadId());
+		acceptedRightNow(manager, accepted.leadId());
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+
+		contactRechecked(corrector, accepted.leadId(), NEW);
+	}
+
+	/** The number of the landlord is the one that will be in use; the lead's own serves for both only when it is that one. */
+	@Test
+	void recheck_numberPerOutcome() throws Exception {
+		String newPhone = recordPhone();
+		Accepted accepted = accepted("Recheck Number New");
+		contactChanged(admin, accepted.leadId(), null, newPhone);
+		leadPhone(accepted.leadId(), newPhone);
+		String proof = accepted.proofId();
+		assertNotChecked(400, INCOMPLETE, manager, accepted, contactCall(proof, OLD, "LANDLORD", "LEAD_PHONE"), "numbersUsed");
+		assertNotChecked(400, INCOMPLETE, manager, accepted, contactCall(proof, NEW, "LANDLORD", "LANDLORD_PHONE"), "numbersUsed");
+		assertNotChecked(400, INCOMPLETE, manager, accepted, contactCall(proof, NEW, "OTHER_NOT_STAFF", "LEAD_PHONE"), "numbersUsed");
+		SurveyApiTestSupport.ok(checkContact(manager, accepted.leadId(), contactCall(proof, NEW, "LANDLORD", "LEAD_PHONE")));
+
+		Accepted kept = accepted("Recheck Number Old");
+		contactChanged(admin, kept.leadId(), null, recordPhone());
+		leadPhone(kept.leadId(), kept.phone());
+		assertNotChecked(400, INCOMPLETE, manager, kept, contactCall(kept.proofId(), NEW, "LANDLORD", "LEAD_PHONE"), "numbersUsed");
+		SurveyApiTestSupport.ok(checkContact(manager, kept.leadId(), contactCall(kept.proofId(), OLD, "LANDLORD", "LEAD_PHONE")));
+
+		Accepted renamed = accepted("Recheck Number Name");
+		contactChanged(admin, renamed.leadId(), NEW_NAME, null);
+		leadPhone(renamed.leadId(), renamed.phone());
+		SurveyApiTestSupport.ok(checkContact(manager, renamed.leadId(),
+				contactCall(renamed.proofId(), NEW, "LANDLORD", "LEAD_PHONE")));
+
+		Accepted onPaper = accepted("Recheck Number Paper");
+		contactChanged(admin, onPaper.leadId(), null, recordPhone());
+		SurveyApiTestSupport.ok(checkContact(manager, onPaper.leadId(),
+				contactCall(onPaper.proofId(), NEW, "OTHER_NOT_STAFF", "ORIGINAL_DOCUMENT_PHONE", "LANDLORD_PHONE")));
+	}
+
+	/** What is stored of the check, and that a meeting asks for no number. */
+	@Test
+	void recheck_inPerson_ok() throws Exception {
+		Accepted accepted = accepted("Recheck In Person");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		Map<String, Object> body = contactCheck(accepted.proofId(), NEW);
+		assertNotChecked(400, INCOMPLETE, manager, accepted, with(body, "numbersUsed", List.of("LEAD_PHONE", "LANDLORD_PHONE")),
+				"numbersUsed");
+		assertNotChecked(400, INCOMPLETE, manager, accepted, with(body, "nameMatchesPaper", false), "nameMatchesPaper");
+
+		SurveyApiTestSupport.ok(checkContact(manager, accepted.leadId(), body));
+
+		Map<String, Object> entry = lastHistory(accepted.record());
+		assertEquals("CONTACT_ACCEPTED", entry.get("type"));
+		assertEquals(manager.userId(), entry.get("actor_user_id"));
+		assertEquals(accepted.leadId(), entry.get("lead_id"));
+		assertEquals("IN_PERSON", entry.get("check_method"));
+		assertEquals("LANDLORD", entry.get("lead_sent_by"));
+		assertEquals(QUESTIONS, entry.get("question_version"));
+		assertEquals("Met the landlord about the new contact", entry.get("basis"));
+	}
+
+	@Test
+	void recheck_pendingBecameStaff_400() throws Exception {
+		Accepted accepted = accepted("Recheck Staff Phone");
+		String phone = recordPhone();
+		contactChanged(admin, accepted.leadId(), null, phone);
+		becomesStaffPhone(phone);
+
+		for (int i = 0; i < 2; i++) {
+			assertNotChecked(400, "LANDLORD_CONTACT_NOT_ACCEPTED", manager, accepted, contactCheck(accepted.proofId(), NEW), "phone");
+		}
+		assertEquals(accepted.record(), logRow(accepted.leadId(), REFUSED).get("party_id"));
+
+		contactRechecked(manager, accepted.leadId(), OLD);
+		assertEquals(accepted.phone(), party(accepted.record()).get("phone"));
+	}
+
+	/** That staff sent the lead is kept without a check: the contact waits on, and the number serves no more (PL-16). */
+	@Test
+	void recheck_staffSentLead_kept() throws Exception {
+		Accepted accepted = accepted("Recheck Staff Sent");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		Map<String, Object> before = party(accepted.record());
+
+		Result answer = checkContact(manager, accepted.leadId(), staffSentLead(accepted.proofId()));
+
+		SurveyApiTestSupport.ok(answer);
+		assertEquals(landlordOk(manager, accepted.leadId()), answer.body());
+		assertEquals(before, party(accepted.record()));
+		Map<String, Object> entry = lastHistory(accepted.record());
+		assertEquals("LEAD_SENT_BY_STAFF", entry.get("type"));
+		assertEquals("The landlord knows a member of staff", entry.get("basis"));
+		assertEquals(accepted.leadId(), entry.get("lead_id"));
+		assertNotChecked(400, INCOMPLETE, manager, accepted,
+				contactCall(accepted.proofId(), NEW, "LANDLORD", "LEAD_PHONE", "LANDLORD_PHONE"), "numbersUsed");
+		contactRechecked(manager, accepted.leadId(), NEW);
+	}
+
+	/** A whole recheck that heard the same keeps it too. */
+	@Test
+	void recheck_sentByStaff_closesTheNumber() throws Exception {
+		Accepted accepted = accepted("Recheck Sent By Staff");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		SurveyApiTestSupport.ok(checkContact(manager, accepted.leadId(),
+				contactCall(accepted.proofId(), NEW, "STAFF", "ORIGINAL_DOCUMENT_PHONE", "LANDLORD_PHONE")));
+		contactChanged(admin, accepted.leadId(), NAME, null);
+
+		assertNotChecked(400, INCOMPLETE, manager, accepted,
+				contactCall(accepted.proofId(), OLD, "LANDLORD", "LEAD_PHONE", "LANDLORD_PHONE"), "numbersUsed");
+	}
+
+	@Test
+	void recheck_staffSentLead_twice_oneRow() throws Exception {
+		Accepted accepted = accepted("Recheck Staff Sent Twice");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+
+		for (int i = 0; i < 2; i++) {
+			SurveyApiTestSupport.ok(checkContact(manager, accepted.leadId(), staffSentLead(accepted.proofId())));
+		}
+
+		assertEquals(List.of(CHANGED, "LEAD_SENT_BY_STAFF"), historyOf(accepted.record()));
+	}
+
+	/** The lead that brought the new contact does not vouch for it. */
+	@Test
+	void recheck_leadAcceptedAfterTheMark_numberDoesNotCount() throws Exception {
+		Accepted accepted = accepted("Recheck After The Mark");
+		paperOwners().recheck(accepted.record(), Instant.now().minusSeconds(7200));
+
+		assertNotChecked(400, INCOMPLETE, manager, accepted,
+				contactCall(accepted.proofId(), OLD, "LANDLORD", "LEAD_PHONE", "LANDLORD_PHONE"), "numbersUsed");
+		SurveyApiTestSupport.ok(checkContact(manager, accepted.leadId(),
+				contactCall(accepted.proofId(), OLD, "LANDLORD", "ORIGINAL_DOCUMENT_PHONE", "LANDLORD_PHONE")));
+	}
+
+	@Test
+	void recheck_callBeforeTheChange_refused() throws Exception {
+		Accepted accepted = accepted("Recheck Too Early");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		String between = Instant.now().toString();
+		contactChanged(admin, accepted.leadId(), NAME, null);
+
+		for (String early : List.of(Instant.now().minusSeconds(60).toString(), between)) {
+			assertNotChecked(400, INCOMPLETE, manager, accepted, with(contactCheck(accepted.proofId(), NEW), "contactedAt", early),
+					"contactedAt");
+		}
+		assertNotChecked(400, INCOMPLETE, manager, accepted, with(contactCheck(accepted.proofId(), NEW), "contactedAt",
+				Instant.now().plusSeconds(600).toString()), "contactedAt");
+	}
+
+	/** Neither before this lead's withdrawal nor before a stop of everything on another one. */
+	@Test
+	void recheck_callBeforeAStop_refused() throws Exception {
+		Homes homes = homes("Recheck Before A Stop");
+		String lead = homes.leads().get(0);
+		Accepted accepted = new Accepted(lead, homes.shared().firstProof(), homes.shared().party(), homes.shared().phone());
+		contactChanged(admin, lead, NEW_NAME, null);
+		String beforeTheHome = Instant.now().toString();
+		homeWithdrawn(manager, lead);
+		assertNotChecked(400, INCOMPLETE, manager, accepted,
+				with(contactCheck(accepted.proofId(), NEW), "contactedAt", beforeTheHome), "contactedAt");
+
+		String beforeAll = Instant.now().toString();
+		everyHomeStopped(manager, homes.leads().get(2), proofInForce(homes.leads().get(2)));
+		assertNotChecked(400, INCOMPLETE, manager, accepted, with(contactCheck(accepted.proofId(), NEW), "contactedAt", beforeAll),
+				"contactedAt");
+	}
+
+	@Test
+	void recheck_withoutMark_409() throws Exception {
+		Accepted accepted = accepted("Recheck Without Mark");
+
+		for (Map<String, Object> body : List.of(contactCheck(accepted.proofId(), NEW), contactCheck(accepted.proofId(), OLD),
+				staffSentLead(accepted.proofId()))) {
+			assertNotChecked(409, "LANDLORD_RECHECK_STATE", manager, accepted, body);
+		}
+	}
+
+	/** A manager took the change back, so there is no new contact to accept; somebody still has to check the old one. */
+	@Test
+	void recheck_withoutPendingValue_409() throws Exception {
+		Accepted accepted = accepted("Recheck Without Value");
+		String stored = (String) party(accepted.record()).get("full_name");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		contactChanged(admin, accepted.leadId(), stored, null);
+
+		assertNotChecked(409, "LANDLORD_RECHECK_STATE", manager, accepted, contactCheck(accepted.proofId(), NEW));
+		contactRechecked(manager, accepted.leadId(), OLD);
+	}
+
+	/** A landlord without a phone cannot be called later either, so a name alone finishes nothing. */
+	@Test
+	void recheck_afterReleaseWithoutNewPhone_409() throws Exception {
+		Accepted accepted = accepted("Recheck Without Phone");
+		phoneReleased(admin, accepted.leadId());
+		assertNotChecked(409, "LANDLORD_RECHECK_STATE", manager, accepted, contactCheck(accepted.proofId(), OLD));
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		assertNotChecked(409, "LANDLORD_RECHECK_STATE", manager, accepted, contactCheck(accepted.proofId(), NEW));
+
+		String phone = recordPhone();
+		contactChanged(admin, accepted.leadId(), null, phone);
+		contactRechecked(manager, accepted.leadId(), NEW);
+		assertContact(accepted.record(), NEW_NAME, phone, admin);
+	}
+
+	@Test
+	void recheck_versionDiffers_409() throws Exception {
+		Accepted accepted = accepted("Recheck Version");
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+
+		assertNotChecked(409, "CONCURRENT_MODIFICATION", manager, accepted,
+				with(contactCheck(accepted.proofId(), NEW), "landlordVersion", 99));
+	}
+
+	/** Whom to call is one thing, whether the landlord wants anything let another. */
+	@Test
+	void recheck_stoppedLandlord_staysStopped() throws Exception {
+		Homes homes = homes("Recheck Stopped");
+		String lead = homes.leads().get(0);
+		String proof = homes.shared().firstProof();
+		everyHomeStopped(manager, lead, proof);
+		SurveyApiTestSupport.ok(changeContact(admin, lead, with(contact(proof, NEW_NAME, null), "deadEndConfirmed", true)));
+
+		SurveyApiTestSupport.ok(checkContact(manager, lead, contactCheck(proof, NEW)));
+
+		assertEquals("STOPPED", party(homes.shared().party()).get("state"));
+		assertContactChecked(homes.shared().party());
+		assertEquals(Set.of("UNVERIFIED"), new HashSet<>(ownersOf(homes.shared().party()).values()));
+		assertEquals(List.of(false, false, false), usable(homes));
+		assertSetAgrees(homes);
+	}
+
+	private void assertContactChecked(String record) {
+		assertNull(party(record).get("recheck_since"));
+		assertEquals(NEW_NAME, party(record).get("full_name"));
+	}
+
+	/** A home that was corrected or withdrawn before waits for its own check; one that another lead still stands for goes on. */
+	@Test
+	void recheck_verifiesStandingHomesOnly() throws Exception {
+		Homes homes = homes("Recheck Standing");
+		String record = homes.shared().party();
+		Home withdrawn = homeOf(record, "Recheck Standing Withdrawn");
+		Home corrected = homeOf(record, "Recheck Standing Corrected");
+		Home returned = homeOf(record, "Recheck Standing Returned");
+		homeWithdrawn(manager, withdrawn.leadId());
+		corrected(admin, corrected.leadId());
+		homeWithdrawn(manager, returned.leadId());
+		String again = paperOwners().accepted(intakeId(returned.leadId()), record, Instant.now());
+		jdbc.update("update inventory_intakes set proof_id = ? where id = ?", again, intakeId(returned.leadId()));
+		contactChanged(admin, homes.leads().get(0), NEW_NAME, null);
+
+		contactRechecked(manager, homes.leads().get(0), NEW);
+
+		Map<String, String> owners = ownersOf(record);
+		assertEquals(5, owners.size());
+		assertEquals("UNVERIFIED", owners.get(withdrawn.propertyId()));
+		assertEquals("UNVERIFIED", owners.get(corrected.propertyId()));
+		assertEquals("VERIFIED", owners.get(returned.propertyId()));
+		assertEquals(List.of(true, true, true), usable(homes));
+		for (Home home : List.of(withdrawn, corrected, returned)) {
+			assertEquals(home == returned, usable(home.leadId()), home.leadId());
+			assertSetReadAgrees(home.leadId());
+		}
+	}
+
+	/** The evidence of one home was typed wrong; the contact of its landlord is another matter. */
+	@Test
+	void correct_thenContactRecheck_staysStopped() throws Exception {
+		Homes homes = homes("Recheck After Correction");
+		String corrected = homes.leads().get(2);
+		corrected(admin, corrected);
+		contactChanged(admin, homes.leads().get(0), null, recordPhone());
+
+		contactRechecked(manager, homes.leads().get(0), NEW);
+
+		assertEquals(List.of(true, true, false), usable(homes));
+		assertSetAgrees(homes);
+		acceptedRightNow(manager, corrected);
+		SurveyApiTestSupport.ok(sendRestoration(corrected));
+		assertEquals(List.of(true, true, true), usable(homes));
+	}
+
+	/** Nobody typed the phone of a correction, so whichever contact the recheck leaves is the landlord's. */
+	@Test
+	void correct_thenRecheck_accepted() throws Exception {
+		for (String outcome : List.of(NEW, OLD)) {
+			Accepted accepted = accepted("Recheck Corrected " + outcome);
+			corrected(admin, accepted.leadId());
+			SurveyApiTestSupport.ok(changeContact(admin, accepted.leadId(),
+					with(contact(accepted.proofId(), null, recordPhone()), "deadEndConfirmed", true)));
+			assertRefused(409, "LANDLORD_RECHECK_PENDING",
+					accept(manager, accepted.leadId(), meeting(checkContextOk(manager, accepted.leadId()))));
+
+			SurveyApiTestSupport.ok(checkContact(manager, accepted.leadId(), contactCheck(accepted.proofId(), outcome)));
+
+			acceptedRightNow(manager, accepted.leadId());
+			assertEquals("DONE", proofRow(proofInForce(accepted.leadId())).get("owner_check"), outcome);
+		}
+	}
+
+	/** The person is right and the stored name is wrong: the evidence waits until the contact was corrected and checked (4.4). */
+	@Test
+	void accept_storedNameWrong_waitsForRecheck() throws Exception {
+		Accepted accepted = accepted("Recheck Stored Name");
+		String waiting = selectedHouse("Recheck Stored Name Waiting").leadId();
+		recorded(waiting, NEW_NAME, accepted.phone());
+		contactChanged(admin, accepted.leadId(), NEW_NAME, null);
+		assertRefused(409, "LANDLORD_RECHECK_PENDING", accept(manager, waiting, meeting(checkContextOk(manager, waiting))));
+
+		contactRechecked(manager, accepted.leadId(), NEW);
+
+		acceptedRightNow(manager, waiting);
+		assertEquals(NEW_NAME, party(accepted.record()).get("full_name"));
+	}
+
+	/** What the manager read before the recheck is not what would be stored now. */
+	@Test
+	void recheck_previewStale() throws Exception {
+		Passed passed = house(unique("Recheck Preview"));
+		acceptedEvidence(passed, NAME, recordPhone());
+		readyToComplete(passed);
+		String lead = passed.leadId();
+		Long version = versionOf(sale, lead);
+		String previewHash = previewOk(lead).path("previewHash").asString();
+		contactChanged(admin, lead, NEW_NAME, null);
+		contactRechecked(manager, lead, OLD);
+
+		assertRefused(409, "INTAKE_PREVIEW_STALE", complete(sale, lead, version, previewHash));
+
+		completed(lead);
 	}
 
 	// ==================== the limit (7.6) ====================
@@ -844,6 +1302,7 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 				contact(proofId, "Nguyễn Thị Số " + "ABCDEFGHIJ".charAt(SEQUENCE.incrementAndGet() % 10), null)));
 		commands.put("phone-release", (caller, leadId, proofId) -> releasePhone(caller, leadId, phoneRelease(proofId)));
 		commands.put(RESTORATION, (caller, leadId, proofId) -> restoreLeadPhone(caller, leadId, leadPhoneRestoration(proofId)));
+		commands.put(RECHECK, (caller, leadId, proofId) -> checkContact(caller, leadId, contactCheck(proofId, OLD)));
 		return commands;
 	}
 

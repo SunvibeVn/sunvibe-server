@@ -10,6 +10,8 @@ import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.Propert
 import vn.sunvibe.property.core.infrastructure.persistence.repository.PropertyOwnershipJpaRepository;
 
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.List;
 
 /**
  * Repository Implementation - PropertyOwnershipRepositoryAdapter
@@ -20,6 +22,8 @@ import java.time.LocalDate;
 @Service
 @RequiredArgsConstructor
 public class PropertyOwnershipRepositoryAdapter implements PropertyOwnershipDomainRepository {
+
+    private static final int HOMES_OF_A_STATEMENT = 250;
 
     private final PropertyOwnershipJpaRepository jpaRepository;
     private final PropertyOwnershipEntityMapper mapper;
@@ -50,6 +54,18 @@ public class PropertyOwnershipRepositoryAdapter implements PropertyOwnershipDoma
     public void unverifyHomesOf(LandlordPartyId party, LocalDate today) {
         jpaRepository.lockHomesOf(party.getValue(), today);
         jpaRepository.unverifyHomesOf(party.getValue(), today);
+    }
+
+    @Override
+    public void verifyOwners(Collection<String> propertyIds, LandlordPartyId party, LocalDate today) {
+        if (propertyIds.isEmpty()) {
+            return;
+        }
+        jpaRepository.lockHomesOf(party.getValue(), today);
+        List<String> homes = List.copyOf(propertyIds);
+        for (int from = 0; from < homes.size(); from += HOMES_OF_A_STATEMENT) {
+            jpaRepository.verifyOwners(homes.subList(from, Math.min(homes.size(), from + HOMES_OF_A_STATEMENT)), party.getValue(), today);
+        }
     }
 
     @Override

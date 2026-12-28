@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.ContactCheck;
+import vn.sunvibe.property.core.domain.model.party.ContactCheckOutcome;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
@@ -168,6 +169,28 @@ public class LandlordRecordSteps {
         recordDecision(party.getId(), LandlordPartyHistoryType.PHONE_RELEASED, leadId, basis, userId, now);
     }
 
+    /**
+     * Somebody independent checked the contact (spec 4.6).
+     *
+     * @param after the locked record as the check leaves it
+     */
+    void recheck(LandlordParty after, ContactCheckOutcome outcome, String basis, ContactCheck check, String leadId, String userId,
+                 Instant now) {
+        lockWaits.boundWait();
+        parties.update(after);
+        LandlordPartyHistoryType type = outcome == ContactCheckOutcome.NEW_CONTACT ? LandlordPartyHistoryType.CONTACT_ACCEPTED
+                : LandlordPartyHistoryType.CONTACT_KEPT;
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), after.getId(), type, userId, leadId,
+                null, basis, check, null, now));
+    }
+
+    /** The landlord said that staff sent this lead: kept once, and not again when an earlier check of the lead heard it (PL-16). */
+    void leadSentByStaff(LandlordParty party, String basis, String leadId, String userId, Instant now) {
+        if (!parties.leadPhoneMarks(leadId).staffSentLead()) {
+            recordDecision(party.getId(), LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, leadId, basis, userId, now);
+        }
+    }
+
     /** The own phone of this lead counts again (spec 4.6). The locked record stays as it is, and so does its recheck. */
     void restoreLeadPhone(LandlordParty party, String basis, String leadId, String userId, Instant now) {
         recordDecision(party.getId(), LandlordPartyHistoryType.LEAD_PHONE_RESTORED, leadId, basis, userId, now);
@@ -188,14 +211,14 @@ public class LandlordRecordSteps {
 
     /**
      * An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now, and a
-     * stop that only this acceptance had ended goes on.
+     * stop that only this acceptance had ended goes on. A contact that somebody checked by itself since stays verified.
      */
     void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
         Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         String id = party.getId().getValue();
-        LandlordParty after = party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null),
-                proofs.acceptanceCounts(id), now);
+        LandlordParty after = parties.recheckFinished(party.getId()) ? party
+                : party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null), proofs.acceptanceCounts(id), now);
         boolean stopGoesOn = after.getState() == LandlordPartyState.ACTIVE && after.getStops() > 0 && proofs.findByPartyId(id).stream()
                 .noneMatch(proof -> proof.accepted() && proof.sameCounter(after.getStops()));
         store(party, stopGoesOn ? after.stoppedAgain(now) : after);

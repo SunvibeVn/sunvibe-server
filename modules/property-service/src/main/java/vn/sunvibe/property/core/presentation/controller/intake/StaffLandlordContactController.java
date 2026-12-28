@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordContactUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.presentation.converter.LandlordRequestConverter;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordContactCheckRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordContactRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordLeadPhoneRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordPhoneReleaseRequest;
@@ -128,5 +129,36 @@ public class StaffLandlordContactController {
     public LandlordView restoreLeadPhone(@PathVariable("leadId") String leadId,
                                          @Valid @RequestBody LandlordLeadPhoneRequest request) {
         return contacts.restoreLeadPhone(leadId, actors.current(), converter.toCommand(request));
+    }
+
+    @PostMapping("/contact-check")
+    @Operation(summary = "Say that the landlord was reached after the contact changed, and which contact is right; every home whose"
+            + " evidence still stands goes on, and nothing has to be restored. Or keep only that staff sent this lead. For a checker"
+            + " who had no part in the landlord's record")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "What the read of the landlord answers this caller, after the check"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED with its fields, also for a field that the outcome"
+                    + " needs or does not take; MALFORMED_REQUEST; PAPER_CHECK_INCOMPLETE with the fields that keep the check from"
+                    + " being enough; or LANDLORD_CONTACT_NOT_ACCEPTED: the phone that would be in use is a staff phone",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "Caller is no SALES_MANAGER or ADMIN, or OWNER_CHECK_NOT_ALLOWED: they had"
+                    + " a part in the landlord's record",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible, it has no such accepted"
+                    + " evidence, or the intake is off",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "LANDLORD_RECHECK_STATE: the contact waits for no check, no new value"
+                    + " waits, or the landlord would have no phone; or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored; send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public LandlordView checkContact(@PathVariable("leadId") String leadId,
+                                     @Valid @RequestBody LandlordContactCheckRequest request) {
+        return contacts.check(leadId, actors.current(), converter.toCommand(request));
     }
 }

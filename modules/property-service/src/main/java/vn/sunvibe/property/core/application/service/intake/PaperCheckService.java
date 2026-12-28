@@ -26,15 +26,12 @@ import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy;
 import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy.Statement;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.CheckInput;
-import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.transaction.CommandTransaction;
 import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -51,13 +48,9 @@ import java.util.function.Supplier;
 @RequiredArgsConstructor
 public class PaperCheckService implements PaperCheckUseCase {
 
-    private static final String QUESTION_VERSION_FIELD = "questionVersion";
-    private static final String CONTACTED_AT_FIELD = "contactedAt";
     private static final String DOCUMENT_TYPE_FIELD = "documentType";
     private static final String PHONE_FIELD = "phone";
     private static final String REASON_FIELD = "reason";
-    /** A technical bound: ISO dates reach years that the database cannot store. */
-    private static final Instant EARLIEST_CONTACT = Instant.parse("2000-01-01T00:00:00Z");
 
     private final CommandTransaction commands;
     private final LockWaitPort lockWaits;
@@ -77,15 +70,8 @@ public class PaperCheckService implements PaperCheckUseCase {
     @Override
     public IntakeBlockView accept(String leadId, IntakeActor actor, PaperCheckCommand command) {
         String basis = LandlordText.basis(command.basis());
-        if (!PaperCheckPolicy.QUESTION_VERSION.equals(command.questionVersion())) {
-            throw refused(IntakeError.VALIDATION_FAILED, QUESTION_VERSION_FIELD);
-        }
-        if (command.contactedAt().isBefore(EARLIEST_CONTACT)) {
-            throw refused(IntakeError.VALIDATION_FAILED, CONTACTED_AT_FIELD);
-        }
-        CheckInput input = new CheckInput(command.method(), command.contactedAt().truncatedTo(ChronoUnit.MICROS),
-                command.numbersUsed() == null ? null : Set.copyOf(command.numbersUsed()), command.leadSentBy(),
-                command.nameMatchesPaper());
+        CheckInput input = LandlordRecordChecks.stated(command.method(), command.contactedAt(), command.numbersUsed(),
+                command.leadSentBy(), command.nameMatchesPaper(), command.questionVersion());
         return run("paper acceptance", leadId, actor, () -> acceptLocked(leadId, actor, command, input, basis));
     }
 
@@ -153,7 +139,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         String homeOrNull = stopped.meantOrNull(command.stoppedPropertyCodeOrNull());
         List<String> aboutHome = LandlordReturnPolicy.violations(new Statement(stopped.ownHome(),
                 command.stoppedPropertyCodeOrNull() != null, homeOrNull != null, command.stillWantsAdvertisingOrNull()));
-        requireEnough(input, recordChecks.leadPhone(leadId, party), now,
+        LandlordRecordChecks.requireEnough(input, recordChecks.leadPhone(leadId, party), now,
                 stops.earliestAfter(state, proof).orElse(null), aboutHome);
         // Last, because it asks another module: what other leads built on the home would go on against the landlord's word
         if (Boolean.FALSE.equals(command.stillWantsAdvertisingOrNull()) && returns.agreementOpen(homeOrNull)) {
@@ -163,20 +149,9 @@ public class PaperCheckService implements PaperCheckUseCase {
         return Outcome.done(assembler.block(evaluator.read(state.lead(), now), actor, now));
     }
 
-    /** A lead's phone that nobody could say anything about refuses every check, and no field of the body is wrong then. */
-    private static void requireEnough(CheckInput input, LeadPhone leadPhone, Instant now, Instant earliestAfterOrNull,
-                                      List<String> aboutHome) {
-        List<String> missing = new ArrayList<>(PaperCheckPolicy.violations(input, leadPhone, now, earliestAfterOrNull));
-        missing.addAll(aboutHome);
-        if (!leadPhone.answered() || !missing.isEmpty()) {
-            throw new IntakeRefusedException(IntakeError.PAPER_CHECK_INCOMPLETE, leadPhone.answered() ? missing : List.of());
-        }
-    }
-
     /** A completed row stays completed and keeps the evidence it was completed with. */
     private void store(IntakeState state, Held held, CheckInput input, String basis, IntakeActor actor, Instant now) {
-        ContactCheck check = new ContactCheck(input.contactedAt(), input.method(),
-                input.numbersUsed() == null ? Set.of() : input.numbersUsed(), input.leadSentBy(), PaperCheckPolicy.QUESTION_VERSION);
+        ContactCheck check = LandlordRecordChecks.asStored(input);
         InventoryIntake row = support.settle(state, now);
         recordSteps.accept(held.party(), held.proof(), basis, check, actor.userId(), now);
         held.proof().acceptEvidence(check, actor.userId(), basis, now);

@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
+import vn.sunvibe.property.core.application.command.LandlordContactCheckCommand;
 import vn.sunvibe.property.core.application.command.LandlordLeadPhoneCommand;
 import vn.sunvibe.property.core.application.command.LandlordPhoneReleaseCommand;
 import vn.sunvibe.property.core.application.exception.IntakeError;
@@ -17,8 +18,11 @@ import vn.sunvibe.property.core.application.usecase.intake.LandlordContactUseCas
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.party.ContactCheck;
+import vn.sunvibe.property.core.domain.model.party.ContactCheckOutcome;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.CheckInput;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
@@ -36,10 +40,10 @@ import java.util.function.Supplier;
 
 /**
  * Use Case Implementation - a manager changes or releases the contact of a landlord whose evidence was accepted, and somebody who
- * had no part in it lets a lead's own number count again (property-create paper-owner spec 4.6, 6). It asks neither the gate nor
- * the state of the lead, and writes no intake: the landlord's record alone says that the homes wait. The locks are taken in the
- * order lead, number, landlord record, ownership rows. A change and a release are counted in a transaction of their own before
- * them, and a refusal about a number or of a checker leaves its log row in one after it.
+ * had no part in it checks the contact or lets a lead's own number count again (property-create paper-owner spec 4.6, 6). It asks
+ * neither the gate nor the state of the lead, and writes no intake: the landlord's record alone says that the homes wait. The
+ * locks are taken in the order lead, number, landlord record, ownership rows. A change and a release are counted in a transaction
+ * of their own before them, and a refusal about a number or of a checker leaves its log row in one after it.
  */
 @Slf4j
 @Service
@@ -57,6 +61,8 @@ public class LandlordContactService implements LandlordContactUseCase {
     private final PaperOwnerAssembler paperOwners;
     private final LandlordRecordSteps recordSteps;
     private final LandlordRecordChecks recordChecks;
+    private final LandlordContactChecks contactChecks;
+    private final LandlordStopChecks stops;
     private final LandlordDeadEndChecks deadEnds;
     private final LandlordReadService reads;
     private final LeadVisibilityPort leads;
@@ -85,6 +91,13 @@ public class LandlordContactService implements LandlordContactUseCase {
     public LandlordView restoreLeadPhone(String leadId, IntakeActor actor, LandlordLeadPhoneCommand command) {
         String basis = LandlordText.basis(command.basis());
         return run("landlord lead phone restoration", () -> restoreLocked(leadId, actor, command, basis));
+    }
+
+    @Override
+    public LandlordView check(String leadId, IntakeActor actor, LandlordContactCheckCommand command) {
+        String basis = LandlordText.basis(command.basis());
+        LandlordContactChecks.requireFieldsOf(command);
+        return run("landlord contact check", () -> checkLocked(leadId, actor, command, basis));
     }
 
     /** Before any lock, so a scalar only; the command asks again whether the caller sees the lead once it holds it. */
@@ -162,6 +175,38 @@ public class LandlordContactService implements LandlordContactUseCase {
         Instant now = IntakeCommandSupport.now();
         recordSteps.restoreLeadPhone(party, basis, leadId, actor.userId(), now);
         return reads.answer(lead, actor, evidence.accepted() ? evidence.getId() : null, now);
+    }
+
+    private LandlordView checkLocked(String leadId, IntakeActor actor, LandlordContactCheckCommand command, String basis) {
+        IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        OwnerProof evidence = paperOwners.acceptance(leadId, command.proofId()).orElseThrow();
+        Predicate<LandlordParty> allowed = party -> checkers.mayCheckRecord(actor, party, leadId);
+        requireAllowed(allowed, parties.findById(recordOf(evidence)).orElseThrow(), evidence, actor);
+        ContactCheckOutcome outcome = command.outcome();
+        CheckInput inputOrNull = outcome == ContactCheckOutcome.STAFF_SENT_LEAD ? null
+                : LandlordRecordChecks.stated(command.methodOrNull(), command.contactedAtOrNull(), command.numbersUsedOrNull(),
+                        command.leadSentByOrNull(), command.nameMatchesPaperOrNull(), command.questionVersionOrNull());
+        LandlordParty party = recordSteps.lock(recordOf(evidence)).orElseThrow();
+        requireAllowed(allowed, party, evidence, actor);
+        if (!party.canBeRechecked(outcome)) {
+            throw refused(IntakeError.LANDLORD_RECHECK_STATE);
+        }
+        requireVersion(party, command.landlordVersion());
+
+        Instant now = IntakeCommandSupport.now();
+        if (inputOrNull == null) {
+            recordSteps.leadSentByStaff(party, basis, leadId, actor.userId(), now);
+        } else {
+            LandlordParty after = party.rechecked(outcome == ContactCheckOutcome.NEW_CONTACT, now);
+            if (recordChecks.phoneNotAccepted(after)) {
+                throw new LoggedRefusalException(refused(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, PHONE_FIELD),
+                        LandlordAttemptChecks.PHONE_REFUSED, at -> attempts.logRefusedPhone(actor.userId(), leadId, evidence, at));
+            }
+            ContactCheck check = contactChecks.requireEnough(lead, party, after, inputOrNull, now);
+            recordSteps.recheck(after, outcome, basis, check, leadId, actor.userId(), now);
+            ownerships.verifyOwners(stops.standingHomesOf(after), after.getId(), IntakeCommandSupport.today(now));
+        }
+        return reads.answer(lead, actor, evidence.getId(), now);
     }
 
     /** Asked before the record is held, and again under its lock: until then its people may change (spec 6.2). */

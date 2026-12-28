@@ -268,6 +268,36 @@ class LandlordPartyRepositoryPostgresTest {
 				LandlordPartyHistoryType.LEAD_PHONE_DROPPED, actor, leadId, null, null, null, null, at)));
 	}
 
+	/** A change and a release alike; a recheck, a correction or another record's change says nothing. */
+	@Test
+	void lastContactChangeAt_changeOrRelease() {
+		LandlordPartyId party = inserted(phone()).getId();
+		assertEquals(Optional.empty(), tx(() -> parties.lastContactChangeAt(party)));
+
+		actedBy("01ONE", LandlordPartyHistoryType.CONTACT_CHANGED, party, NOW);
+		assertEquals(Optional.of(NOW), tx(() -> parties.lastContactChangeAt(party)));
+		actedBy("01TWO", LandlordPartyHistoryType.PHONE_RELEASED, party, NOW.plusSeconds(1));
+		actedBy("01THREE", LandlordPartyHistoryType.EVIDENCE_CORRECTED, party, NOW.plusSeconds(2));
+		recorded(LandlordPartyHistoryType.CONTACT_KEPT, party, id("LEAD"), NOW.plusSeconds(2), LeadSender.LANDLORD);
+		actedBy("01FOUR", LandlordPartyHistoryType.CONTACT_CHANGED, inserted(phone()).getId(), NOW.plusSeconds(3));
+		assertEquals(Optional.of(NOW.plusSeconds(1)), tx(() -> parties.lastContactChangeAt(party)));
+	}
+
+	@Test
+	void recheckFinished_acceptedOrKept() {
+		for (LandlordPartyHistoryType finished : List.of(LandlordPartyHistoryType.CONTACT_ACCEPTED,
+				LandlordPartyHistoryType.CONTACT_KEPT)) {
+			LandlordPartyId party = inserted(phone()).getId();
+			actedBy("01CHANGED", LandlordPartyHistoryType.CONTACT_CHANGED, party, NOW);
+			recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, id("LEAD"), NOW, null);
+			assertFalse(tx(() -> parties.recheckFinished(party)), finished.name());
+
+			recorded(finished, party, id("LEAD"), NOW, LeadSender.LANDLORD);
+
+			assertTrue(tx(() -> parties.recheckFinished(party)), finished.name());
+		}
+	}
+
 	/** Who changed, released or corrected since the mark, its own moment included; before it, or anything else, is not asked. */
 	@Test
 	void contactActorsSince_eachTypeFromTheMark() {

@@ -9,7 +9,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
@@ -231,6 +234,28 @@ class LandlordPartyTest {
 
         assertEquals(NOW.plusSeconds(5), party.verificationReadAgain(NOW.plusSeconds(5), true, LATER).getCheckedAt());
         assertSame(party, party.verificationReadAgain(NOW, true, LATER));
+    }
+
+    /** Each outcome of a recheck needs the mark; a new contact a value that waits, and either one a phone afterwards. */
+    @Test
+    void canBeRechecked_perOutcome() {
+        LandlordParty unmarked = inUse(NOW, null);
+        LandlordParty renamed = unmarked.contactChanged("Landlord Two", null, COLLEAGUE, NOW);
+        LandlordParty takenBack = renamed.contactChanged(unmarked.getFullName(), null, COLLEAGUE, NOW);
+        LandlordParty released = unmarked.released(NOW);
+        LandlordParty releasedAndRenamed = released.contactChanged("Landlord Two", null, COLLEAGUE, NOW);
+        LandlordParty newPhone = released.contactChanged(null, "+84900000002", COLLEAGUE, NOW);
+
+        assertEquals(Set.of(), possible(unmarked));
+        assertEquals(Set.of(ContactCheckOutcome.values()), possible(renamed));
+        assertEquals(Set.of(ContactCheckOutcome.CHECKED_CONTACT, ContactCheckOutcome.STAFF_SENT_LEAD), possible(takenBack));
+        assertEquals(Set.of(ContactCheckOutcome.STAFF_SENT_LEAD), possible(released));
+        assertEquals(Set.of(ContactCheckOutcome.STAFF_SENT_LEAD), possible(releasedAndRenamed));
+        assertEquals(Set.of(ContactCheckOutcome.NEW_CONTACT, ContactCheckOutcome.STAFF_SENT_LEAD), possible(newPhone));
+    }
+
+    private static Set<ContactCheckOutcome> possible(LandlordParty party) {
+        return Stream.of(ContactCheckOutcome.values()).filter(party::canBeRechecked).collect(Collectors.toSet());
     }
 
     /** Nobody uses it, so no recheck of it is due any more. */

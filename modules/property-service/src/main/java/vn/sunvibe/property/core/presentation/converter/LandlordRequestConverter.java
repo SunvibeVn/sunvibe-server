@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.presentation.converter;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.command.CaseOwnerAnswerCommand;
 import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
+import vn.sunvibe.property.core.application.command.LandlordContactCheckCommand;
 import vn.sunvibe.property.core.application.command.LandlordCorrectionCommand;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
 import vn.sunvibe.property.core.application.command.LandlordLeadPhoneCommand;
@@ -13,6 +14,7 @@ import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalReport;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.CaseOwnerAnswerRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordContactCheckRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordContactRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordCorrectionRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
@@ -45,6 +47,12 @@ public class LandlordRequestConverter {
     public LandlordPhoneReleaseCommand toCommand(LandlordPhoneReleaseRequest request) {
         return new LandlordPhoneReleaseCommand(request.proofId(), request.landlordVersion(), request.affectedProperties(),
                 request.basis(), request.deadEndConfirmed());
+    }
+
+    public LandlordContactCheckCommand toCommand(LandlordContactCheckRequest request) {
+        return new LandlordContactCheckCommand(request.proofId(), request.landlordVersion(), request.outcome(), request.method(),
+                request.contactedAt(), request.numbersUsed(), request.leadSentBy(), request.nameMatchesPaper(),
+                request.questionVersion(), request.basis());
     }
 
     public LandlordLeadPhoneCommand toCommand(LandlordLeadPhoneRequest request) {

@@ -7,6 +7,7 @@ import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainReposit
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 
 /** Keeps saved ownerships in a list. */
@@ -35,6 +36,11 @@ public class InMemoryPropertyOwnershipDomainRepository implements PropertyOwners
 
     @Override
     public void unverifyHomesOf(LandlordPartyId party, LocalDate today) {
+        throw new UnsupportedOperationException("Not used by a unit test yet.");
+    }
+
+    @Override
+    public void verifyOwners(Collection<String> propertyIds, LandlordPartyId party, LocalDate today) {
         throw new UnsupportedOperationException("Not used by a unit test yet.");
     }
 
