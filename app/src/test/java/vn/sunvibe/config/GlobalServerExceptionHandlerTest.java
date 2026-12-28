@@ -25,6 +25,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.HttpMessageNotWritableException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.web.servlet.MockMvc;
@@ -109,6 +110,16 @@ class GlobalServerExceptionHandlerTest {
 		mvc.perform(post("/mail")).andExpect(status().isInternalServerError()).andExpect(content().string(
 				"{\"code\":\"INTERNAL_ERROR\",\"message\":\"" + SystemErrorMessage.INTERNAL_ERROR
 						+ "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}"));
+		assertLoggedClassesOnly("AuthenticationFailedException", CORRELATION_ID);
+	}
+
+	/** A mail error can quote the address of its recipient, in the exception or in one of its causes. */
+	@Test
+	void handleGlobalException_mailErrorInTheChain_logsNoStackTrace() {
+		handler.handleGlobalException(new IllegalStateException("wrapper", new MailSendException(DETAIL)),
+				new MockHttpServletRequest());
+
+		assertLoggedClassesOnly("IllegalStateException", "MailSendException", CORRELATION_ID);
 	}
 
 	@Test

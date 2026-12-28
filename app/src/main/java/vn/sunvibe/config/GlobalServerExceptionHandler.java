@@ -1,9 +1,11 @@
 package vn.sunvibe.config;
 
+import jakarta.mail.MessagingException;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.mail.MailException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -131,12 +133,13 @@ public class GlobalServerExceptionHandler {
     }
 
     /**
-     * Database, JSON and validation errors may quote request data in their message, and a stack trace prints the
+     * Database, JSON, validation and mail errors may quote request data in their message, and a stack trace prints the
      * messages of the whole chain. The module handlers have their own list, by what their endpoints can raise.
      */
     private static boolean quotesRequestData(Throwable e) {
         return e instanceof DataAccessException || e instanceof SQLException || e instanceof JacksonException
-                || e instanceof jakarta.validation.ValidationException;
+                || e instanceof jakarta.validation.ValidationException || e instanceof MailException
+                || e instanceof MessagingException;
     }
 
     /** The classes of the causes, outermost first and at most 20, without their messages. */
