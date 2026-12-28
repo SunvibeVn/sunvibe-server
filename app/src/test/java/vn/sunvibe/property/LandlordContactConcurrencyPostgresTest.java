@@ -134,6 +134,11 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		return known;
 	}
 
+	/** The same landlord on another lead, so that two commands wait for the landlord and not for one lead. */
+	private Known elsewhere(Known known) throws Exception {
+		return knownAs(known.record(), known.phone(), "Race Same Landlord Elsewhere");
+	}
+
 	private Callable<Result> changing(TestUser caller, String leadId, String proofId, String fullName, String phone) {
 		Map<String, Object> body = with(contact(proofId, fullName, phone), "deadEndConfirmed", true);
 		return () -> changeContact(caller, leadId, body);
@@ -292,9 +297,11 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 	@Test
 	void change_twice_atOnce() throws Exception {
 		Known known = known("Race Contact Twice");
+		Known elsewhere = elsewhere(known);
 		String phone = recordPhone();
 
-		Answers answers = inOrder(recordHeld(known.record()), changing(admin, known, phone), changing(manager, known, recordPhone()));
+		Answers answers = inOrder(recordHeld(known.record()), changing(admin, known, phone),
+				changing(manager, elsewhere, recordPhone()));
 
 		SurveyApiTestSupport.ok(answers.first());
 		assertRefused(409, MOVED_ON, answers.second());
@@ -387,6 +394,21 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** Who may let the phone of a lead count again is asked again under the lock too: not whoever released the number just now. */
+	@Test
+	void restoration_vsReleaseOnAnotherLead_asksAgain() throws Exception {
+		Known known = known("Race Release Restoration");
+		Known elsewhere = elsewhere(known);
+
+		Answers answers = inOrder(recordHeld(known.record()), releasing(manager, known),
+				commandOf(leadPhoneRestoration(elsewhere.proofId()), body -> restoreLeadPhone(manager, elsewhere.leadId(), body)));
+
+		SurveyApiTestSupport.ok(answers.first());
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", answers.second());
+		assertEquals(1, accessRows(elsewhere.leadId(), "PAPER_CHECK_DENIED"));
+		assertEquals(0, historyOf(known.record(), "LEAD_PHONE_RESTORED"));
+	}
+
 	// ==================== the recheck ====================
 
 	/** Who may check is asked again under the lock: a manager whose own change came first is no checker of it any more. */
@@ -394,8 +416,9 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 	void recheck_vsChange_bothOrders() throws Exception {
 		String checkedPhone = recordPhone();
 		Known checked = changed("Race Recheck First", admin, checkedPhone);
+		Known checkedElsewhere = elsewhere(checked);
 		Answers checkedFirst = inOrder(recordHeld(checked.record()), rechecking(manager, checked),
-				changing(admin, checked, recordPhone()));
+				changing(admin, checkedElsewhere, recordPhone()));
 		SurveyApiTestSupport.ok(checkedFirst.first());
 		assertRefused(409, MOVED_ON, checkedFirst.second());
 		assertEquals(checkedPhone, party(checked.record()).get("phone"));
@@ -403,13 +426,15 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 
 		for (boolean sameManager : List.of(false, true)) {
 			Known known = changed("Race Change First", admin, recordPhone());
+			Known elsewhere = elsewhere(known);
 			String phone = recordPhone();
 			TestUser changer = sameManager ? manager : admin;
-			Answers changedFirst = inOrder(recordHeld(known.record()), changing(changer, known, phone), rechecking(manager, known));
+			Answers changedFirst = inOrder(recordHeld(known.record()), changing(changer, known, phone),
+					rechecking(manager, elsewhere));
 			SurveyApiTestSupport.ok(changedFirst.first());
 			if (sameManager) {
 				assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", changedFirst.second());
-				assertEquals(1, accessRows(known.leadId(), "PAPER_CHECK_DENIED"));
+				assertEquals(1, accessRows(elsewhere.leadId(), "PAPER_CHECK_DENIED"));
 			} else {
 				assertRefused(409, MOVED_ON, changedFirst.second());
 			}
@@ -424,8 +449,9 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 	void recheck_twice_oneStored() throws Exception {
 		TestUser changer = staff("Race Contact Changer", "SALES_MANAGER");
 		Known known = changed("Race Recheck Twice", changer, recordPhone());
+		Known elsewhere = elsewhere(known);
 
-		Answers answers = inOrder(recordHeld(known.record()), rechecking(manager, known), rechecking(admin, known));
+		Answers answers = inOrder(recordHeld(known.record()), rechecking(manager, known), rechecking(admin, elsewhere));
 
 		SurveyApiTestSupport.ok(answers.first());
 		assertRefused(409, "LANDLORD_RECHECK_STATE", answers.second());
