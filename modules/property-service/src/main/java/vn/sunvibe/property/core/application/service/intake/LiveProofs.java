@@ -8,7 +8,6 @@ import vn.sunvibe.property.core.application.shared.external.survey.SourceStandin
 import vn.sunvibe.property.core.application.shared.external.survey.SourceStandingPort;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
-import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy.SourceFacts;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
@@ -67,7 +66,8 @@ class LiveProofs {
             if (row == null) {
                 throw new IllegalStateException("A proof names a row that does not exist.");
             }
-            if (CurrentRowPolicy.sourceLive(row, facts.get(row.getLeadId())) && boundLive(proof, row, standings)) {
+            if (CurrentRowPolicy.sourceLive(row, facts.get(row.getLeadId()))
+                    && IntakeEvaluator.proofLive(proof, row, standings.counterOf(proof.owner()))) {
                 live.add(proof.getId());
             }
         }
@@ -94,16 +94,11 @@ class LiveProofs {
         for (String leadId : leadIds) {
             InventoryIntake current = currentByLead.get(leadId);
             OwnerProof proof = current == null ? null : proofByRow.get(current.getId());
-            answered.put(leadId, new OfLead(proof != null && boundLive(proof, current, standings) ? proof : null,
+            boolean live = proof != null && IntakeEvaluator.proofLive(proof, current, standings.counterOf(proof.owner()));
+            answered.put(leadId, new OfLead(live ? proof : null,
                     CurrentRowPolicy.latestCompleted(rows.getOrDefault(leadId, List.of())).orElse(null)));
         }
         return answered;
-    }
-
-    /** The proof still binds this row and its owner's counter; whether the row's source is live is asked apart. */
-    private static boolean boundLive(OwnerProof proof, InventoryIntake row, IntakeOwners.Standings standings) {
-        return proof.isLive(new ProofBinding(row.getLeadId(), row.getIntentCycle(), row.getSourceChecklistId(),
-                row.scopeHash()), standings.counterOf(proof.owner()));
     }
 
     private IntakeOwners.Standings standingsOf(Collection<OwnerProof> ofProofs) {

@@ -2,9 +2,11 @@ package vn.sunvibe.property.core.domain.policy.intake;
 
 import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
+import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
@@ -20,6 +22,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,6 +38,8 @@ class CasePolicyTest {
     private static final OwnerRef OWNER = OwnerRef.user("01OWNER");
     private static final OwnerRef STRANGER = OwnerRef.user("01STRANGER");
     private static final OwnerRef RECORD = OwnerRef.party("01RECORD");
+    private static final OwnerRef HOME_RECORD = OwnerRef.party("01HOMERECORD");
+    private static final OwnerRef THIRD_RECORD = OwnerRef.party("01THIRDRECORD");
     /** A record whose id is the id of the user owner: the type tells them apart. */
     private static final OwnerRef SAME_ID_RECORD = OwnerRef.party("01OWNER");
 
@@ -298,6 +303,156 @@ class CasePolicyTest {
         assertFalse(CasePolicy.showsAnotherOwner(same, List.of(paper(RECORD, null, null)), RECORD));
     }
 
+    // ==================== the first table of property-create paper-owner spec 4.10: a record on a side ====================
+
+    @Test
+    void read_paper_winnerOpen_waits() {
+        for (OwnerRef other : new OwnerRef[]{HOME_RECORD, RECORD, null}) {
+            assertEquals(Reading.WAITING, CasePolicy.read(onPaper(sameAsset(intakeCase("01C"), OTHER), side(OTHER, true, other, null),
+                    RECORD, other, samePerson("01C", RECORD, HOME_RECORD))), "line 1, whoever the other owner is");
+        }
+        assertEquals(Reading.RELEASED, CasePolicy.read(onPaper(sameAsset(intakeCase("01C"), OTHER), side(OTHER, false, null, null),
+                RECORD, null, samePerson("01C", RECORD, HOME_RECORD))));
+    }
+
+    @Test
+    void read_paper_noLiveProof_released() {
+        CaseFacts facts = onPaper(sameAsset(propertyCase("01C"), null), null, null, HOME_RECORD,
+                otherPerson("01C", RECORD, HOME_RECORD));
+
+        assertEquals(Reading.RELEASED, CasePolicy.read(facts), "line 2 comes before line 4");
+    }
+
+    @Test
+    void read_paper_otherPersonThenEqualOwners_waits() {
+        CaseFacts facts = onPaper(sameAsset(propertyCase("01C"), null), null, HOME_RECORD, HOME_RECORD,
+                otherPerson("01C", RECORD, HOME_RECORD));
+
+        assertEquals(Reading.WAITING, CasePolicy.read(facts), "line 4");
+        assertEquals(Optional.empty(), CasePolicy.forcedProperty(List.of(facts)));
+    }
+
+    @Test
+    void read_paper_sameOwner_forced() {
+        CaseFacts facts = onPaper(sameAsset(propertyCase("01C"), null), null, HOME_RECORD, HOME_RECORD,
+                samePerson("01C", RECORD, HOME_RECORD));
+
+        assertEquals(Reading.FORCED, CasePolicy.read(facts), "line 5");
+        assertEquals(Reading.FORCED, CasePolicy.read(onPaper(sameAsset(intakeCase("01C"), OTHER), completedSide(OTHER, "01RESULT"),
+                HOME_RECORD, HOME_RECORD)), "line 5, on the result of a completed winner");
+    }
+
+    @Test
+    void read_paper_noAnswer_waits() {
+        assertEquals(Reading.WAITING, CasePolicy.read(onPaper(sameAsset(propertyCase("01C"), null), null, RECORD, HOME_RECORD)));
+        assertEquals(Reading.WAITING, CasePolicy.read(onPaper(sameAsset(propertyCase("01C"), null), null, RECORD, OWNER)));
+        assertEquals(Reading.WAITING, CasePolicy.read(onPaper(sameAsset(propertyCase("01C"), null), null, OWNER, HOME_RECORD)));
+    }
+
+    @Test
+    void read_paper_samePersonOldOwner_waits() {
+        assertEquals(Reading.WAITING, CasePolicy.read(onPaper(sameAsset(propertyCase("01C"), null), null, THIRD_RECORD, HOME_RECORD,
+                samePerson("01C", RECORD, HOME_RECORD))));
+    }
+
+    /** One pair alone never gets line 6: the duplicate gate of a create reads it like this. */
+    @Test
+    void readAmong_samePersonTiedElsewhere_released() {
+        CaseFacts own = onPaper(sameAsset(propertyCase("01A", "01HOME"), null), null, RECORD, RECORD);
+        CaseFacts named = onPaper(sameAsset(propertyCase("01C"), null), null, RECORD, HOME_RECORD,
+                samePerson("01C", RECORD, HOME_RECORD));
+
+        assertEquals(Reading.RELEASED, CasePolicy.readAmong(named, List.of(own, named)));
+        assertEquals(Reading.FORCED, CasePolicy.readAmong(own, List.of(own, named)));
+        assertEquals(Reading.WAITING, CasePolicy.read(named));
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(named, List.of(named)), "nothing else ties the intake");
+    }
+
+    @Test
+    void readAmong_openWinnerOrOtherPersonTiedElsewhere_waits() {
+        CaseFacts own = onPaper(sameAsset(propertyCase("01A", "01HOME"), null), null, RECORD, RECORD);
+        CaseFacts open = onPaper(sameAsset(intakeCase("01C"), OTHER), side(OTHER, true, HOME_RECORD, null), RECORD, HOME_RECORD,
+                samePerson("01C", RECORD, HOME_RECORD));
+        CaseFacts otherPerson = onPaper(sameAsset(propertyCase("01D"), null), null, RECORD, HOME_RECORD,
+                otherPerson("01D", RECORD, HOME_RECORD));
+
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(open, List.of(own, open)), "line 1 comes first");
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(otherPerson, List.of(own, otherPerson)), "line 4 comes first");
+        CaseFacts formerOwner = onPaper(sameAsset(propertyCase("01E"), null), null, RECORD, HOME_RECORD,
+                otherPerson("01E", THIRD_RECORD, HOME_RECORD), samePerson("01E", RECORD, HOME_RECORD));
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(formerOwner, List.of(own, formerOwner)),
+                "line 4 speaks of every owner the intake has had");
+    }
+
+    @Test
+    void readAmong_tiedElsewhereLeadWithResult_waits() {
+        CaseFacts own = onPaper(sameAsset(propertyCase("01A", "01HOME"), null), null, RECORD, RECORD);
+        CaseFacts named = onPaper(sameAsset(propertyCase("01C"), null), null, RECORD, HOME_RECORD,
+                samePerson("01C", RECORD, HOME_RECORD));
+        CaseFacts cannotBind = new CaseFacts(named.row(), named.side(), named.candidateOrNull(), named.propertyOwnerOrNull(),
+                named.otherOwnerOrNull(), named.waitingProofs(), named.answers(), false);
+
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(cannotBind, List.of(own, cannotBind)));
+    }
+
+    @Test
+    void readAmong_accountSideTiedElsewhere_waits() {
+        CaseFacts ownOnPaper = onPaper(sameAsset(propertyCase("01A", "01HOME"), null), null, RECORD, RECORD);
+        CaseFacts homeOfAnAccount = onPaper(sameAsset(propertyCase("01C"), null), null, RECORD, STRANGER,
+                samePerson("01C", RECORD, STRANGER));
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(homeOfAnAccount, List.of(ownOnPaper, homeOfAnAccount)));
+
+        CaseFacts ownOfAnAccount = onPaper(sameAsset(propertyCase("01A", "01HOME"), null), null, OWNER, OWNER);
+        CaseFacts homeOfARecord = onPaper(sameAsset(propertyCase("01C"), null), null, OWNER, HOME_RECORD,
+                samePerson("01C", OWNER, HOME_RECORD));
+        assertEquals(Reading.FORCED, CasePolicy.readAmong(ownOfAnAccount, List.of(ownOfAnAccount, homeOfARecord)));
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(homeOfARecord, List.of(ownOfAnAccount, homeOfARecord)));
+    }
+
+    @Test
+    void readAmong_noAnswerTiedElsewhere_waits() {
+        CaseFacts own = onPaper(sameAsset(propertyCase("01A", "01HOME"), null), null, RECORD, RECORD);
+        CaseFacts silent = onPaper(sameAsset(propertyCase("01C"), null), null, RECORD, HOME_RECORD);
+
+        assertEquals(Reading.WAITING, CasePolicy.readAmong(silent, List.of(own, silent)));
+    }
+
+    private static DuplicateCase sameAsset(DuplicateCase row, String proceedingOrNull) {
+        return decided(row, CaseOutcome.SAME_ASSET, proceedingOrNull, T0);
+    }
+
+    /** A decided case of the intake that waits, whose owner now is {@code present}, with the proofs its answers speak of. */
+    private static CaseFacts onPaper(DuplicateCase row, Side winnerOrNull, OwnerRef present, OwnerRef other,
+                                     CaseOwnerAnswer... answers) {
+        List<OwnerProof> proofs = Stream.concat(Stream.ofNullable(present), Stream.of(answers).map(CaseOwnerAnswer::waitingOwner))
+                .distinct().map(CasePolicyTest::proofOf).toList();
+        boolean namesHome = winnerOrNull == null || winnerOrNull.completed();
+        return new CaseFacts(row, side(ME, present != null, present, null), winnerOrNull, namesHome ? other : null, other, proofs,
+                List.of(answers), true);
+    }
+
+    private static OwnerProof proofOf(OwnerRef owner) {
+        ProofBinding binding = new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope");
+        return owner.isParty() ? OwnerProof.loadPaper(proofIdOf(owner), ME, binding, "paper-check-2026-12", T0, null, null,
+                OwnerCheckState.DONE, "01MANAGER", "Called", T0, new PaperEvidence(owner.id(), 0, PaperDocumentType.TITLE_CERTIFICATE,
+                        LocalDate.of(2020, 5, 4), "HS-2026-00001", null, null, "01SALE", T0, CheckMethod.IN_PERSON, List.of(),
+                        "LANDLORD", null, null, null, null, null, T0))
+                : OwnerProof.load(proofIdOf(owner), ME, "01REQUEST", binding, owner.id(), "owner-link-2026-11", T0, null, null,
+                        OwnerCheckState.DONE, 0, null, null, 0, null, null, null);
+    }
+
+    private static String proofIdOf(OwnerRef owner) {
+        return "01PROOF-" + owner.id();
+    }
+
+    private static CaseOwnerAnswer samePerson(String caseId, OwnerRef waiting, OwnerRef other) {
+        return CaseOwnerAnswer.of(1L, caseId, proofIdOf(waiting), waiting, other, OwnerAnswer.SAME_PERSON, "Asked", "01MANAGER", T1);
+    }
+
+    private static CaseOwnerAnswer otherPerson(String caseId, OwnerRef waiting, OwnerRef other) {
+        return CaseOwnerAnswer.of(1L, caseId, proofIdOf(waiting), waiting, other, OwnerAnswer.OTHER_PERSON, "Asked", "01MANAGER", T1);
+    }
+
     /** Evidence of a record on this intake, accepted at T0. */
     private static OwnerProof paper(OwnerRef record, Instant withdrawnAt, Instant cancelledAt) {
         return OwnerProof.loadPaper("01PROOF", ME, new ProofBinding("01LEAD", 1, "01CHECKLIST", "scope"),
@@ -335,6 +490,16 @@ class CasePolicyTest {
 
     private static Side completedSide(String intakeId, String resultProperty) {
         return new Side(intakeId, true, true, null, resultProperty);
+    }
+
+    @Test
+    void waitingScope_eachSide() {
+        DuplicateCase pair = intakeCase("01C");
+        pair.decide(CaseOutcome.SAME_ASSET, OTHER, "basis", "01MANAGER", T0);
+        assertEquals("scope", CasePolicy.waitingScope(pair));
+        pair.decide(CaseOutcome.SAME_ASSET, ME, "basis", "01MANAGER", T0);
+        assertEquals("other", CasePolicy.waitingScope(pair));
+        assertEquals("scope", CasePolicy.waitingScope(propertyCase("01D")));
     }
 
     private static DuplicateCase propertyCase(String id) {

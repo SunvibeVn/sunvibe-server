@@ -125,7 +125,10 @@ public class StaffInventoryIntakeController {
             @ApiResponse(responseCode = "409",
                     description = "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED or CONCURRENT_MODIFICATION",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "429", description = "OWNER_REQUEST_LIMIT, or too many requests from this address",
+            @ApiResponse(responseCode = "429", description = "OWNER_REQUEST_LIMIT, without a Retry-After; or"
+                    + " RATE_LIMITED: too many requests from this address, with a Retry-After",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait; sent with RATE_LIMITED only",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",

@@ -280,13 +280,19 @@ A first start on an empty database skips C1: its index files meet no row. Otherw
   snapshots of expired requests, which no release does yet (SV-012, SV-013, SV-117), and the managers who check an owner
   have the call script.
 - `q property-intake-status.sql`: every line `STOP unless 0` says 0, and `properties_without_ward_code` is at most
-  10,000. Above that an index comes first.
+  10,000. Above that an index comes first. Run this script again once a month while the switch is on.
 
 **Command.** Together: `PROPERTY_INTAKE_ENABLED=true` and `PROPERTY_DIRECT_CREATE_ENABLED=false`, restart. With both on
 the API does not start (`cannot both be on`).
 
 **Check.** `POST /api/v1/properties` with a staff token answers 404. A staff member opens the intake of a QUALIFIED
 lead.
+
+**In the log.** `CASE_SIDE_MISSING` (WARN) comes with a list of duplicate cases: a case with an incomplete side is left out of
+the list, because the home it names has no row in `properties` any more. It cannot be opened, decided or answered. The line
+has the count for the status that was asked for and the ids of the first 20 cases. The application deletes no home, so find
+out who did it by hand. The intake of such a case can wait until the row is back: restore the home from a backup, leave the
+case.
 
 **Go back.** An older server first needs the count of C4, "Before an older server". `PROPERTY_INTAKE_ENABLED=false` and
 restart; leave direct create `false`. Every path of the intake then

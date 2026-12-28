@@ -1158,8 +1158,8 @@ class ListingEvaluationServiceTest {
         static final String LISTING = id(1);
 
         final InMemoryListingRepository listings = new InMemoryListingRepository();
-        final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
         final StubUnitInventoryPort units = new StubUnitInventoryPort();
+        final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
         private final LocalDate today = FreshnessPolicy.today(AppClock.currentUTC());
         private ListingState state = ListingState.PUBLISHED;
         private AdvertisingReviewFacts review = reviewOf(0, false, true, List.of(), terms());

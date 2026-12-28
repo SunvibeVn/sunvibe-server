@@ -63,8 +63,8 @@ class ListingPublicListQueryServiceTest {
     private static final WardFacts HOA_VANG = new WardFacts("20196", "Hòa Vang", "COMMUNE", "48", "Đà Nẵng");
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
-    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
     private final StubWardCatalogPort wards = new StubWardCatalogPort().ward(HAI_VAN).ward(HAI_CHAU).ward(HOA_VANG);
     private final LocalDate today = FreshnessPolicy.today(Instant.now());
     private int stored;

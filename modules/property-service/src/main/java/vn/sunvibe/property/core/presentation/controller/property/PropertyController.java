@@ -24,7 +24,6 @@ import vn.sunvibe.property.core.presentation.converter.PropertyCreateRequestConv
 import vn.sunvibe.property.core.presentation.converter.PropertyCreateResponseConverter;
 import vn.sunvibe.property.core.presentation.dto.request.PropertyCreateRequest;
 import vn.sunvibe.property.core.presentation.dto.response.PropertyCreateResponse;
-import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.shared.security.CurrentPrincipal;
 
@@ -59,7 +58,7 @@ public class PropertyController {
             @ApiResponse(responseCode = "201", description = "Property created",
                     content = @Content(schema = @Schema(implementation = PropertyCreateResponse.class))),
             @ApiResponse(responseCode = "400", description = "Invalid request (e.g. ownerId missing or blank: field ownerId)",
-                    content = @Content(schema = @Schema(anyOf = {ErrorResponse.class, BaseErrorModel.class}))),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "Caller is not SALE, SALE_LEADER, SALES_MANAGER, ADMIN or SUPER_ADMIN",

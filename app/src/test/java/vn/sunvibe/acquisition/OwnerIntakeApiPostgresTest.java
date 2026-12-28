@@ -901,8 +901,8 @@ class OwnerIntakeApiPostgresTest {
 	// ==================== W9-18: nothing else became public ====================
 
 	/**
-	 * Spec 6.5, ADR-010: a method error raised before a handler is chosen stays on the global handler and its legacy
-	 * body (numeric code); the body-size filter must not answer a signed-in GET without a body with its own 415.
+	 * Spec 6.5, ADR-010: a method error raised before a handler is chosen is answered by the global handler; the
+	 * body-size filter must not answer a signed-in GET without a body with its own 415.
 	 */
 	@Test
 	void authenticatedGet_intakePath_reachesTheGlobalHandlerNotThe415OfTheFilter() throws Exception {
@@ -910,8 +910,9 @@ class OwnerIntakeApiPostgresTest {
 
 		Result result = api.send(api.request(sale, ENDPOINT).GET().build());
 
-		assertNotEquals(415, result.status(), result.rawBody());
-		assertTrue(result.body().path("code").isNumber(), "legacy global body: " + result.rawBody());
+		assertEquals(405, result.status(), result.rawBody());
+		assertEquals("METHOD_NOT_ALLOWED", result.body().path("code").asString(), result.rawBody());
+		assertEquals("METHOD_NOT_ALLOWED", result.body().path("message").asString(), result.rawBody());
 	}
 
 	@Test

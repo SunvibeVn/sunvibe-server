@@ -68,8 +68,14 @@ public class ListingPublicController {
     private final ListingPublicQueryUseCase queries;
     private final ListingPublicResponseConverter responses;
 
+    /**
+     * listing-detail E07-S4 spec E07S4-D9: the key header is read by the rate filter only, documented here and not bound.
+     */
     @GetMapping(PATH)
-    @Operation(operationId = "getPublicListing", summary = "The public data of a shown listing, by its public code")
+    @Operation(operationId = "getPublicListing", summary = "The public data of a shown listing, by its public code",
+            parameters = @Parameter(name = "X-Sunvibe-Service-Key", in = ParameterIn.HEADER, required = false,
+                    description = "The web server's key for the read of one listing; a caller without it is limited per"
+                            + " address", schema = @Schema(type = "string")))
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The listing is shown now: its public data and the date"
                     + " of its latest valid confirmation",
@@ -81,8 +87,10 @@ public class ListingPublicController {
                     headers = @Header(name = "Cache-Control", description = NO_STORE,
                             schema = @Schema(type = "string")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many reads from this address; the"
-                    + " Retry-After header gives the seconds to wait",
+            @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many reads from this address or with"
+                    + " this key; the Retry-After header gives the seconds to wait",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: a read failed, or a condition answered a"
                     + " value this server does not know; nothing is shown",
@@ -142,6 +150,8 @@ public class ListingPublicController {
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "429", description = "RATE_LIMITED: too many reads from this address or with"
                     + " this key; the Retry-After header gives the seconds to wait",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait",
+                            schema = @Schema(type = "integer")),
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "500", description = "INTERNAL_ERROR: a read failed, a listing's facts could"
                     + " not be read, or a ward is not in the catalog's province; no list is shown",

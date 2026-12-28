@@ -8,6 +8,7 @@ import vn.sunvibe.listing.core.application.query.ListingListView;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
 import vn.sunvibe.listing.core.application.usecase.ListingListQuery;
 import vn.sunvibe.listing.core.application.usecase.ListingViewer;
@@ -66,19 +67,20 @@ class ListingListQueryServiceWindowTest {
     private static final ListingListQuery STATE_REASON = query(null, null, DisplayReason.LISTING_STATE, null, null,
             null, null);
 
-    private final List<Integer> reviewSizes = new ArrayList<>();
+    private final List<Integer> readSizes = new ArrayList<>();
     private InMemoryListingRepository listings = new InMemoryListingRepository();
     private StubAdvertisingRightPort rights = new StubAdvertisingRightPort() {
         @Override
-        public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
-            reviewSizes.add(pairs.size());
-            return super.reviews(pairs);
+        public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+            readSizes.add(pairs.size());
+            return super.displayFacts(pairs);
         }
     };
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
 
     private ListingListQueryService service() {
-        return new ListingListQueryService(listings, rights, new DisplayConditionsAssembler(rights, units, listings));
+        return new ListingListQueryService(listings, rights.unitsFrom(units),
+                new DisplayConditionsAssembler(rights, units, listings));
     }
 
     /** 60 matches: the 50 newest, the 50th row's id; that cursor's answer gives the other 10, no repeat, no gap. */
@@ -112,7 +114,7 @@ class ListingListQueryServiceWindowTest {
         assertAll(
                 () -> assertEquals(List.of(call(ListingListCriteria.NONE, null), call(ListingListCriteria.NONE,
                         idOf(351)), call(ListingListCriteria.NONE, idOf(101))), candidateCalls()),
-                () -> assertEquals(List.of(250, 250, 100), reviewSizes),
+                () -> assertEquals(List.of(250, 250, 100), readSizes),
                 () -> assertEquals(new ListingListView(List.of(), false, null), view));
     }
 
@@ -273,10 +275,10 @@ class ListingListQueryServiceWindowTest {
 
         assertAll(
                 () -> assertEquals(List.of(idOf(4), idOf(2)), idsOf(view)),
-                () -> assertTrue(rights.calls().contains("reviews [" + unitOf(4) + " " + agreementOf(4) + ", "
+                () -> assertTrue(rights.calls().contains("displayFacts [" + unitOf(4) + " " + agreementOf(4) + ", "
                         + unitOf(2) + " " + agreementOf(2) + "]"), rights.calls().toString()),
-                () -> assertEquals(1, rights.calls().stream().filter(call -> call.startsWith("reviews")).count()),
-                () -> assertEquals(List.of("availability [" + unitOf(4) + ", " + unitOf(2) + "]"), units.calls()),
+                () -> assertEquals(1, rights.calls().stream().filter(call -> call.startsWith("displayFacts")).count()),
+                () -> assertEquals(List.of(), units.calls(), "property is not asked a second time"),
                 () -> assertTrue(listings.calls().contains("findMarkedListingIds [" + idOf(4) + ", " + idOf(2) + "]"),
                         listings.calls().toString()),
                 () -> assertEquals(1, listings.calls().stream().filter(call -> call.startsWith("findMarkedListingIds"))
@@ -301,11 +303,11 @@ class ListingListQueryServiceWindowTest {
         assertThrows(IllegalStateException.class, () -> service().listingsAt(NONE, MANAGER, NOW));
     }
 
-    /** A standings or reviews read that fails on the second chunk fails the read: no answer, no partial rows. */
+    /** A standings or display facts read that fails on the second chunk fails the read: no answer, no partial rows. */
     @Test
     void listings_portFailsSecondChunk_throwsNoRows() {
         RuntimeException down = new IllegalArgumentException("E05 is down");
-        for (String failing : List.of("standings", "reviews")) {
+        for (String failing : List.of("standings", "displayFacts")) {
             int[] reads = {0};
             rights = new StubAdvertisingRightPort() {
                 @Override
@@ -317,11 +319,11 @@ class ListingListQueryServiceWindowTest {
                 }
 
                 @Override
-                public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
-                    if (failing.equals("reviews") && ++reads[0] == 2) {
+                public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+                    if (failing.equals("displayFacts") && ++reads[0] == 2) {
                         throw down;
                     }
-                    return super.reviews(pairs);
+                    return super.displayFacts(pairs);
                 }
             };
             listings = new InMemoryListingRepository();

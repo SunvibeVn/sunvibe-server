@@ -1275,14 +1275,11 @@ public class AgreementCommandService implements AgreementCommandUseCase {
     }
 
     /**
-     * brokerage-agreement BR-8, BR-11, E-16 (E05-S9b spec S9b-D11, S9b-D12): no version is locked for signing or put in
+     * brokerage-agreement BR-8, BR-11, E-16 (E05-S9b spec S9b-D11): no version is locked for signing or put in
      * effect while a mandatory fee has an old English prefill name, whatever the version's basis. A saved draft and the
      * recorded paper of a locked version are not checked, and a version already activated is never read here.
      */
     private void refuseOldEnglishFeeNames(AgreementVersion version) {
-        if (!switches.feeNameCheckEnabled()) {
-            return;
-        }
         List<Integer> positions = FeeNameRules.refusedPositions(version.getTerms().mandatoryFeesOrNull());
         if (!positions.isEmpty()) {
             throw AgreementRefusedException.feeNameNotAllowed(positions);

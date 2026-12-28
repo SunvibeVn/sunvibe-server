@@ -37,7 +37,7 @@ public class IntakePreviewService implements IntakePreviewUseCase {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         support.requireAssignee(lead, actor);
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         support.requireCheckedRow(state);
         support.requireGate(state);
         InventoryIntake row = state.currentOrNull();

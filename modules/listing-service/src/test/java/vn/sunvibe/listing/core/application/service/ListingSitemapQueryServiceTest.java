@@ -274,8 +274,8 @@ class ListingSitemapQueryServiceTest {
 
         final InMemoryListingRepository listings = new InMemoryListingRepository();
         final StubWardCatalogPort wards = new StubWardCatalogPort().ward(HAI_VAN).ward(HOA_VANG);
-        private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
         private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+        private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
         private final LocalDate confirmedOn = FreshnessPolicy.today(Instant.now()).minusDays(1);
 
         ListingSitemapQueryService service() {

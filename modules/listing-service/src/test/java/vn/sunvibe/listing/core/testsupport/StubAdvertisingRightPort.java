@@ -6,6 +6,7 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,6 +27,7 @@ public class StubAdvertisingRightPort implements AdvertisingRightPort {
     private final Map<String, AgreementTermsFacts> terms = new HashMap<>();
     private final Map<String, AdvertisingReviewFacts> reviews = new HashMap<>();
     private final List<String> calls = new ArrayList<>();
+    private StubUnitInventoryPort units = new StubUnitInventoryPort();
 
     public void standing(AgreementStandingFacts standing) {
         standings.put(standing.agreementId(), standing);
@@ -85,6 +87,21 @@ public class StubAdvertisingRightPort implements AdvertisingRightPort {
         calls.add("reviews " + pairs.stream().map(pair -> pair.unitId() + " " + pair.agreementId()).toList());
         return pairs.stream().map(pair -> reviews.get(pair.unitId() + " " + pair.agreementId()))
                 .filter(Objects::nonNull).toList();
+    }
+
+    /** Where {@link #displayFacts} takes the units from; without it no unit is known. */
+    public StubAdvertisingRightPort unitsFrom(StubUnitInventoryPort units) {
+        this.units = units;
+        return this;
+    }
+
+    /** The one read of both halves: one call recorded with its pairs, the stored reviews and the units' availability. */
+    @Override
+    public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+        calls.add("displayFacts " + pairs.stream().map(pair -> pair.unitId() + " " + pair.agreementId()).toList());
+        return new UnitDisplayFacts(pairs.stream().map(pair -> reviews.get(pair.unitId() + " " + pair.agreementId()))
+                .filter(Objects::nonNull).toList(),
+                units.stored(pairs.stream().map(UnitAgreementPair::unitId).distinct().toList()));
     }
 
     private Optional<AdvertisingAnswerFacts> answerOf(String unitId, String agreementId) {

@@ -29,7 +29,7 @@ class RateLimitFilterTest {
     private static final RateLimitProperties.Rule LOGIN =
             new RateLimitProperties.Rule("POST", "/api/v1/auth/login", 3, Duration.ofMinutes(1));
 
-    /** A rule outside {@code /api/v1/}: none is configured today, but the filter keeps the older body for one. */
+    /** A rule outside {@code /api/v1/}: none is configured today; the filter still names the client in the log for one. */
     private static final RateLimitProperties.Rule UNVERSIONED =
             new RateLimitProperties.Rule("POST", "/api/unversioned/action", 3, Duration.ofMinutes(1));
 
@@ -197,8 +197,6 @@ class RateLimitFilterTest {
         String body = limited.getContentAsString();
         assertEquals("{\"code\":\"RATE_LIMITED\",\"message\":\"" + RateLimitFilter.MESSAGE
                 + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}", body);
-        assertFalse(body.contains("errorTime"));
-        assertFalse(body.contains("\"code\":429"));
     }
 
     @Test
@@ -241,7 +239,7 @@ class RateLimitFilterTest {
     }
 
     @Test
-    void unversionedPath_limited_keepsTheOldBodyAndStillLogsTheIp() throws Exception {
+    void unversionedPath_limited_hasTheSameBodyAndStillLogsTheIp() throws Exception {
         RateLimitFilter filter = filter(true);
         for (int i = 0; i < 3; i++) {
             send(filter, "POST", UNVERSIONED.path(), "203.0.113.7");
@@ -250,8 +248,10 @@ class RateLimitFilterTest {
         MockHttpServletResponse limited = send(filter, "POST", UNVERSIONED.path(), "203.0.113.7");
 
         assertEquals(429, limited.getStatus());
-        assertTrue(limited.getContentAsString().contains("\"code\":429"));
-        assertTrue(limited.getContentAsString().contains("errorTime"));
+        assertEquals("20", limited.getHeader(HttpHeaders.RETRY_AFTER));
+        assertEquals("application/json;charset=UTF-8", limited.getContentType());
+        assertEquals("{\"code\":\"RATE_LIMITED\",\"message\":\"" + RateLimitFilter.MESSAGE
+                + "\",\"errors\":[],\"correlationId\":\"" + CORRELATION_ID + "\"}", limited.getContentAsString());
         assertEquals(1, logs.list.size());
         assertTrue(logs.list.get(0).getFormattedMessage().contains("203.0.113.7"));
     }
@@ -362,5 +362,87 @@ class RateLimitFilterTest {
     void rule_blankBucket_isRejected() {
         assertThrows(IllegalArgumentException.class,
                 () -> new RateLimitProperties.Rule("POST", "/api/v1/auth/login", 10, Duration.ofMinutes(1), " "));
+    }
+
+    // ==================== the methods of a rule ====================
+
+    private static final RateLimitProperties.Rule READ =
+            new RateLimitProperties.Rule("GET", "/api/v1/test/read", 3, Duration.ofMinutes(1), "test-read");
+
+    private RateLimitFilter readFilter() {
+        return new RateLimitFilter(new RateLimitProperties(true, List.of(READ, LOGIN)), new TokenBucketRateLimiter(),
+                JsonMapper.builder().build(), corsSource());
+    }
+
+    /** OPTIONS stays free, so a preflight never meets a limit; a write has a rule of its own or none. */
+    @Test
+    void getRule_everyOtherMethodButHead_neitherCountsNorIsLimited() throws Exception {
+        RateLimitFilter filter = readFilter();
+        List<String> others = List.of("OPTIONS", "POST", "PUT", "PATCH", "DELETE", "TRACE");
+        for (int i = 0; i < 4; i++) {
+            for (String method : others) {
+                assertEquals(200, send(filter, method, READ.path(), "203.0.113.7").getStatus(), method + " " + i);
+            }
+        }
+
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, send(filter, "GET", READ.path(), "203.0.113.7").getStatus(), "GET " + i);
+        }
+        assertEquals(429, send(filter, "GET", READ.path(), "203.0.113.7").getStatus());
+        for (String method : others) {
+            assertEquals(200, send(filter, method, READ.path(), "203.0.113.7").getStatus(), method + " after the limit");
+        }
+    }
+
+    @Test
+    void postRule_everyOtherMethod_neitherCountsNorIsLimited() throws Exception {
+        RateLimitFilter filter = readFilter();
+        List<String> others = List.of("HEAD", "GET", "OPTIONS", "PUT", "PATCH", "DELETE", "TRACE");
+        for (int i = 0; i < 4; i++) {
+            for (String method : others) {
+                assertEquals(200, send(filter, method, LOGIN.path(), "203.0.113.7").getStatus(), method + " " + i);
+            }
+        }
+
+        for (int i = 0; i < 3; i++) {
+            assertEquals(200, send(filter, "POST", LOGIN.path(), "203.0.113.7").getStatus(), "POST " + i);
+        }
+        assertEquals(429, send(filter, "POST", LOGIN.path(), "203.0.113.7").getStatus());
+        for (String method : others) {
+            assertEquals(200, send(filter, method, LOGIN.path(), "203.0.113.7").getStatus(), method + " after the limit");
+        }
+    }
+
+    /** Spring MVC would answer a HEAD with the handler of the GET, so it costs what the GET costs. */
+    @Test
+    void getRule_head_spendsTheBudgetOfTheGet() throws Exception {
+        RateLimitFilter filter = readFilter();
+        assertEquals(200, send(filter, "HEAD", READ.path(), "203.0.113.7").getStatus());
+        assertEquals(200, send(filter, "GET", READ.path(), "203.0.113.7").getStatus());
+        assertEquals(200, send(filter, "HEAD", READ.path(), "203.0.113.7").getStatus());
+
+        MockHttpServletResponse limited = send(filter, "HEAD", READ.path(), "203.0.113.7");
+
+        assertEquals(429, limited.getStatus());
+        assertEquals("20", limited.getHeader(HttpHeaders.RETRY_AFTER));
+        assertEquals(429, send(filter, "GET", READ.path(), "203.0.113.7").getStatus(), "one budget for both");
+        assertEquals(200, send(filter, "HEAD", READ.path(), "198.51.100.1").getStatus(), "per IP");
+    }
+
+    @Test
+    void getRule_limitedHead_carriesCorsHeadersForAnAllowedOrigin() throws Exception {
+        RateLimitFilter filter = readFilter();
+        for (int i = 0; i < 3; i++) {
+            send(filter, "HEAD", READ.path(), "203.0.113.7");
+        }
+        MockHttpServletRequest request = new MockHttpServletRequest("HEAD", READ.path());
+        request.setRemoteAddr("203.0.113.7");
+        request.addHeader(HttpHeaders.ORIGIN, ALLOWED_ORIGIN);
+        MockHttpServletResponse limited = new MockHttpServletResponse();
+
+        filter.doFilter(request, limited, new MockFilterChain());
+
+        assertEquals(429, limited.getStatus());
+        assertEquals(ALLOWED_ORIGIN, limited.getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
     }
 }

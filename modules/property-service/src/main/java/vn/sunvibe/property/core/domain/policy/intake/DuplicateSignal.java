@@ -67,7 +67,8 @@ public final class DuplicateSignal {
         return withinRadius(first, second) ? Optional.of(CaseSignal.PIN) : Optional.empty();
     }
 
-    private static boolean needsEqualCode(Place intake, Place candidate) {
+    /** Whether two sides at one place meet only with an equal space code; any other pair hits whatever its codes are. */
+    public static boolean needsEqualCode(Place intake, Place candidate) {
         AssetType type = intake.assetTypeOrNull();
         return (type == AssetType.APARTMENT || type == AssetType.CONDOTEL) && type == candidate.assetTypeOrNull();
     }

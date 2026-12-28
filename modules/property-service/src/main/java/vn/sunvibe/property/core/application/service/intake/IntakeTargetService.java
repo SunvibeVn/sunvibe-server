@@ -47,8 +47,8 @@ public class IntakeTargetService implements IntakeTargetUseCase {
 
     private IntakeBlockView targetLocked(String leadId, IntakeActor actor, TargetCommand command, Long expectedVersion) {
         TargetMode mode = mode(command);
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         support.requireAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         support.requireCheckedRow(state);

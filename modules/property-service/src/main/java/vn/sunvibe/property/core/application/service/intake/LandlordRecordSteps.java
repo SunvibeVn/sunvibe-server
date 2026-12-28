@@ -13,6 +13,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.repository.CaseOwnerAnswerDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
@@ -42,6 +43,7 @@ public class LandlordRecordSteps {
     private final LandlordRecordChecks checks;
     private final LandlordPartyDomainRepository parties;
     private final OwnerProofDomainRepository proofs;
+    private final CaseOwnerAnswerDomainRepository answers;
     private final LandlordLockPort locks;
     private final LockWaitPort lockWaits;
     private final IdGenerator<String> ulidGenerator;
@@ -49,7 +51,7 @@ public class LandlordRecordSteps {
 
     /**
      * The record that has this phone, in use or pending; else the record of the evidence in force on this intake, corrected in
-     * place while nobody else uses it, so a typing error leaves no second person behind; else a new one.
+     * place while nobody else uses it and no case answer names it, so a typing error leaves no second person behind; else a new one.
      *
      * @param onlyThisOrNull the record of the lead's result: any other one, or a new one, is LANDLORD_NOT_OF_RESULT, and then
      *                       nothing was written
@@ -83,6 +85,20 @@ public class LandlordRecordSteps {
         }
         lock(alsoLock, null);
         return create(fullName, phone, userId, leadId, now);
+    }
+
+    /**
+     * The record that a manager's answer named, under its lock: the evidence belongs to it, and nothing on it changes.
+     *
+     * @param alsoLock as for {@link #findOrCreate}
+     * @throws LandlordRecordMovedException the record ended meanwhile
+     */
+    LandlordParty bound(LandlordPartyId id, Set<String> alsoLock) {
+        LandlordParty party = lock(alsoLock, id).get(id.getValue());
+        if (party == null || party.getDiscardedAt() != null) {
+            throw new LandlordRecordMovedException();
+        }
+        return party;
     }
 
     /**
@@ -163,7 +179,8 @@ public class LandlordRecordSteps {
 
     private boolean ofThisEvidenceOnly(LandlordParty party, OwnerProof evidence) {
         return party != null && party.getDiscardedAt() == null && !checks.used(party)
-                && !proofs.inForceNames(party.getId().getValue(), evidence.getId());
+                && !proofs.inForceNames(party.getId().getValue(), evidence.getId())
+                && !answers.namesRecord(party.getId().getValue());
     }
 
     /** Each of these records as it is once its lock is held, in the order of the ids; an unknown id is left out. */

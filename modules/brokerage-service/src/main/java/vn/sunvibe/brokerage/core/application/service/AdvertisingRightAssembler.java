@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Composes the advertising answer of a set of agreements from their effective state and the facts of other modules
@@ -44,13 +45,31 @@ public class AdvertisingRightAssembler {
      * ({@link BrokerageAgreement#effectiveAt}).
      */
     public List<AdvertisingRightView> answers(List<BrokerageAgreement> effective, Instant now) {
+        return answers(effective, now, bases::forUnits);
+    }
+
+    /**
+     * As {@link #answers(List, Instant)}, from the units the caller read (SV-362) in place of the read 1 call: only
+     * those of the agreements in effect count, and one that is missing refuses its agreement, as a unit property does
+     * not know.
+     */
+    public List<AdvertisingRightView> answers(List<BrokerageAgreement> effective, List<UnitBasisFacts> read,
+                                              Instant now) {
+        return answers(effective, now, unitIds -> {
+            Set<String> asked = Set.copyOf(unitIds);
+            return read.stream().filter(unit -> asked.contains(unit.unitId())).toList();
+        });
+    }
+
+    private List<AdvertisingRightView> answers(List<BrokerageAgreement> effective, Instant now,
+                                               Function<List<String>, List<UnitBasisFacts>> read1) {
         List<BrokerageAgreement> inEffect = effective.stream()
                 .filter(agreement -> AdvertisingRightPolicy.needsConditions(agreement, now)).toList();
         Map<String, UnitBasisFacts> units = new HashMap<>();
         Map<String, PropertyOwnerFacts> properties = new HashMap<>();
         Set<String> eligible = Set.of();
         if (!inEffect.isEmpty()) {
-            bases.forUnits(inEffect.stream().map(BrokerageAgreement::getUnitId).distinct().toList())
+            read1.apply(inEffect.stream().map(BrokerageAgreement::getUnitId).distinct().toList())
                     .forEach(unit -> units.put(unit.unitId(), unit));
             List<String> propertyIds = units.values().stream().map(UnitBasisFacts::propertyId).distinct().toList();
             if (!propertyIds.isEmpty()) {
