@@ -31,7 +31,7 @@ public interface OwnerLeadActivityDomainRepository {
      * The latest activity time of each given lead, in one query. A lead without any activity is absent from the map;
      * an empty input returns an empty map without a query.
      */
-    Map<String, Instant> findLatestOccurredAt(Collection<String> leadIds);
+    Map<OwnerLeadId, Instant> findLatestOccurredAt(Collection<OwnerLeadId> leadIds);
 
     /**
      * The time of the latest history entry that moved the lead to the given status (for example the moment it went on
@@ -46,7 +46,7 @@ public interface OwnerLeadActivityDomainRepository {
     Set<String> findStaffIds(OwnerLeadId leadId);
 
     /** Every user named as an assignee on the History of each lead; a lead with none is absent (property-create intake spec 4.3). */
-    Map<String, Set<String>> findAssigneeIds(Collection<String> leadIds);
+    Map<OwnerLeadId, Set<String>> findAssigneeIds(Collection<OwnerLeadId> leadIds);
 
     /**
      * The entries of every lead that can be new work for staff (a lead sent, given to a person or its survey sent for
