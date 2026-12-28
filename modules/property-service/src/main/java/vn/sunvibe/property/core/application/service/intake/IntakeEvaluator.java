@@ -224,6 +224,11 @@ public class IntakeEvaluator {
         return pairsHolding(waiting, single);
     }
 
+    /** The same for an answer that only shows it, as {@link #readToShow} reads: not after a lock or a write. */
+    List<CaseFacts> pairsHoldingToShow(InventoryIntake waiting) {
+        return pairsHolding(waiting, together.of(List.of()));
+    }
+
     private static List<CaseFacts> pairsHolding(InventoryIntake waiting, CaseReads reads) {
         String scope = waiting.scopeHash();
         List<CaseFacts> pairs = reads.casesOf(waiting.getId()).stream()
@@ -241,9 +246,20 @@ public class IntakeEvaluator {
 
     /** The decided pairs in which any of these intakes waits, in whatever selection. They do without an open winner's owner. */
     public List<CaseFacts> pairsWaiting(List<InventoryIntake> ofTheLead) {
+        return pairsWaiting(ofTheLead, items -> single);
+    }
+
+    /** The same for an answer that only shows it, as {@link #readToShow} reads: not after a lock or a write. */
+    List<CaseFacts> pairsWaitingToShow(List<InventoryIntake> ofTheLead) {
+        return pairsWaiting(ofTheLead, together::of);
+    }
+
+    private List<CaseFacts> pairsWaiting(List<InventoryIntake> ofTheLead, Function<List<DuplicateCase>, CaseReads> readsOf) {
         Set<String> ids = ofTheLead.stream().map(InventoryIntake::getId).collect(Collectors.toSet());
-        return withAnswers(cases.findForIntakes(ids).stream().filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET)
-                && ids.contains(CasePolicy.waitingIntake(item))).map(item -> sides(item, single)).toList(), facts -> true, single);
+        List<DuplicateCase> holding = cases.findForIntakes(ids).stream().filter(item -> item.decidedAs(CaseOutcome.SAME_ASSET)
+                && ids.contains(CasePolicy.waitingIntake(item))).toList();
+        CaseReads reads = readsOf.apply(holding);
+        return withAnswers(holding.stream().map(item -> sides(item, reads)).toList(), facts -> true, reads);
     }
 
     private static CaseFacts openWinnerKnown(CaseFacts facts, CaseReads reads) {

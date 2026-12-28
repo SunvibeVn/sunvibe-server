@@ -39,7 +39,17 @@ public class IntakeBlockAssembler {
     private final OwnerPathChecks ownerPaths;
     private final PaperOwnerAssembler paperOwners;
 
+    /** For the answer of a command. */
     public IntakeBlockView block(IntakeState state, IntakeActor actor, Instant now) {
+        return block(state, actor, now, readiness.view(state, now));
+    }
+
+    /** For a read: not after a lock or a write of the same transaction ({@link IntakeReadiness#viewToShow}). */
+    public IntakeBlockView blockToShow(IntakeState state, IntakeActor actor, Instant now) {
+        return block(state, actor, now, readiness.viewToShow(state, now));
+    }
+
+    private IntakeBlockView block(IntakeState state, IntakeActor actor, Instant now, IntakeBlockView.Readiness ready) {
         InventoryIntake row = state.currentOrNull();
         boolean none = row == null || state.effectiveOrNull() == null;
         boolean cleared = !none && CurrentRowPolicy.readsCleared(row.getStatus(), state.effectiveOrNull());
@@ -53,7 +63,7 @@ public class IntakeBlockAssembler {
                 work ? state.forcedPropertyId().map(this::code).orElse(null) : null,
                 work ? availability(row) : List.of(),
                 work ? CasePolicy.caseState(state.readings()).name() : CaseState.NONE.name(), result(state),
-                readiness.view(state, now), suspensions(state, actor),
+                ready, suspensions(state, actor),
                 path.pathOrNull() == null ? null : path.pathOrNull().name(), paper == null ? null : paper.view(),
                 path.takesEvidence() && (paper == null || !paper.held()));
     }

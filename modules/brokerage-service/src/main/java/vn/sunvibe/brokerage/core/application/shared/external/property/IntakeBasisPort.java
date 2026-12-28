@@ -10,4 +10,10 @@ public interface IntakeBasisPort {
 
     /** The lead's latest COMPLETED intake with its readiness and ownership today; empty when the lead has none. */
     Optional<IntakeBasisFacts> latestBasis(String leadId);
+
+    /**
+     * The same for a read that only shows it, which takes no more statements for more duplicate cases. Not after a lock or a
+     * write of the caller's transaction; a command asks {@link #latestBasis}.
+     */
+    Optional<IntakeBasisFacts> latestBasisToShow(String leadId);
 }

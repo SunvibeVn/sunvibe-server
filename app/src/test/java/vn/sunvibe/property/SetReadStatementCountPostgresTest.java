@@ -98,8 +98,8 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	private static final long BLOCK_WITHOUT_PROOF = 38;
 	/** The block of an account's intake whose confirmation waits for its check, without any case. */
 	private static final long BLOCK_THAT_WAITS = 24;
-	/** The block of an account's result. */
-	private static final long BLOCK_OF_A_RESULT = 42;
+	/** The block of an account's result; 42 while the rows behind the cases of its home were read one by one. */
+	private static final long BLOCK_OF_A_RESULT = 40;
 
 	private static final String[] CODES = {"P101", "P102", "P103", "P104", "P105"};
 

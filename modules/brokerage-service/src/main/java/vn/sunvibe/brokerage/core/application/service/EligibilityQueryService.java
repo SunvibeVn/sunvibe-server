@@ -47,7 +47,7 @@ public class EligibilityQueryService implements EligibilityQueryUseCase {
                 .orElseThrow(BrokerageNotFoundException::new);
         boolean assignedSale = EligibilityPolicy.assignedSale(lead.assignedUserIdOrNull(), viewer.userId(),
                 viewer.expandedAuthorities());
-        Optional<IntakeBasisFacts> found = bases.latestBasis(lead.leadId());
+        Optional<IntakeBasisFacts> found = bases.latestBasisToShow(lead.leadId());
         if (found.isEmpty()) {
             return new EligibilityView(NO_BASIS, assignedSale, List.of());
         }

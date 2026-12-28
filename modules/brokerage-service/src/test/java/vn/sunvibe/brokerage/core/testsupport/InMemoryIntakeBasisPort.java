@@ -29,4 +29,9 @@ public final class InMemoryIntakeBasisPort implements IntakeBasisPort {
         calls.add("basis " + leadId);
         return Optional.ofNullable(bases.get(leadId));
     }
+
+    @Override
+    public Optional<IntakeBasisFacts> latestBasisToShow(String leadId) {
+        throw new UnsupportedOperationException("a command asks latestBasis, because it reads after a lock");
+    }
 }
