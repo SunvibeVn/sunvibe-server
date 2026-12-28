@@ -10,6 +10,7 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
+import vn.sunvibe.property.core.domain.model.intake.OwnerWithdrawal;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
@@ -17,6 +18,7 @@ import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerType;
 import vn.sunvibe.property.core.domain.model.party.CheckNumber;
+import vn.sunvibe.property.core.domain.model.party.WithdrawalReport;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.CaseOwnerAnswerEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.DuplicateCaseEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.IntakeSuspensionEntity;
@@ -24,6 +26,7 @@ import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.IntakeU
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.InventoryIntakeEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerRequestEntity;
+import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerWithdrawalEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.json.IntakeJsonCodec;
 
 import java.util.Arrays;
@@ -242,6 +245,25 @@ public class IntakeEntityMapper {
                 .basis(domain.basis())
                 .answeredByUserId(domain.answeredByUserId())
                 .answeredAt(domain.answeredAt())
+                .build();
+    }
+
+    public OwnerWithdrawal toDomain(OwnerWithdrawalEntity entity) {
+        return new OwnerWithdrawal(entity.getId(), entity.getIntakeId(), entity.getLeadId(),
+                new WithdrawalReport(entity.getToldOn(), entity.getChannel(), entity.getInformant()),
+                entity.getRecordedByUserId(), entity.getRecordedAt());
+    }
+
+    public OwnerWithdrawalEntity toEntity(OwnerWithdrawal domain) {
+        return OwnerWithdrawalEntity.builder()
+                .id(domain.id())
+                .intakeId(domain.intakeId())
+                .leadId(domain.leadId())
+                .toldOn(domain.report().toldOn())
+                .channel(domain.report().channel())
+                .informant(domain.report().informant())
+                .recordedByUserId(domain.recordedByUserId())
+                .recordedAt(domain.recordedAt())
                 .build();
     }
 

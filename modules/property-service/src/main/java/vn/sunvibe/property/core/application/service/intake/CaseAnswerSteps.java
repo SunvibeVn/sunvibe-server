@@ -68,6 +68,12 @@ class CaseAnswerSteps {
         return locked;
     }
 
+    /** The undecided cases of every intake of these leads, before a landlord record: the end of the command settles both leads. */
+    void lockUndecidedCases(List<IntakeLead> locked) {
+        support.lockUndecidedCases(intakes.findByLeadIds(locked.stream().map(IntakeLead::leadId).toList()).stream()
+                .map(InventoryIntake::getId).toList());
+    }
+
     /** What the manager says about the owner whom this proof names, with both owners as they are now. */
     CaseOwnerAnswer store(DuplicateCase item, OwnerProof about, OwnerRef other, OwnerAnswer answer, String basis, String userId,
                           Instant now) {

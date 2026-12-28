@@ -13,11 +13,14 @@ import java.util.List;
  *
  * @param landlordVersion the version of the landlord record the checker read
  * @param numbersUsed     the numbers called; null when the body names none
+ * @param stoppedPropertyCodeOrNull   the stopped home of the landlord that the paper is for, on a lead without a result
+ * @param stillWantsAdvertisingOrNull whether the landlord wants the stopped home let; null when none is meant
  * @param expectedVersion the version of the intake that holds the evidence
  */
 public record PaperCheckCommand(String proofId, long landlordVersion, CheckMethod method, Instant contactedAt,
                                 List<CheckNumber> numbersUsed, LeadSender leadSentBy, boolean nameMatchesPaper,
-                                String questionVersion, String basis, long expectedVersion) {
+                                String stoppedPropertyCodeOrNull, Boolean stillWantsAdvertisingOrNull, String questionVersion,
+                                String basis, long expectedVersion) {
 
     /** The evidence and the versions only: the rest is about the landlord. */
     @Override

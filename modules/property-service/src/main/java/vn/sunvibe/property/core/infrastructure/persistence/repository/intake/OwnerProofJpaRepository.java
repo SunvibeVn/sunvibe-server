@@ -44,9 +44,10 @@ public interface OwnerProofJpaRepository extends JpaRepository<OwnerProofEntity,
 
     Optional<OwnerProofEntity> findByIdAndLeadId(String id, String leadId);
 
-    @Query("select count(p) > 0 from OwnerProofEntity p where (p.partyId = :partyId or p.leadId = :leadId)"
-            + " and (p.withdrawnAt is not null or p.correctedAt is not null)")
-    boolean existsStopped(@Param("partyId") String partyId, @Param("leadId") String leadId);
+    @Query("select max(p.withdrawnAt) from OwnerProofEntity p where p.leadId = :leadId and p.userId is not null")
+    Optional<Instant> findLatestAccountWithdrawal(@Param("leadId") String leadId);
+
+    boolean existsByLeadIdAndPartyIdIsNotNull(String leadId);
 
     List<OwnerProofEntity> findByPartyId(String partyId);
 

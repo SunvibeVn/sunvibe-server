@@ -34,7 +34,7 @@ public record IntakePreviewView(String previewHash,
     @Schema(name = "IntakePreviewLandlord")
     public record Landlord(String fullName,
                            @Schema(allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT"}) String documentType,
-                           LocalDate documentDate, @Schema(allowableValues = {"CHECKED"}) String state) {
+                           LocalDate documentDate, @Schema(allowableValues = {"CHECKED", "PROPERTY_PAUSED"}) String state) {
 
         /** The state only: the rest is the landlord's. */
         @Override

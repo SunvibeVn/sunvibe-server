@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.presentation.controller.intake;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.application.usecase.intake.PaperCheckContext;
@@ -49,19 +51,26 @@ public class StaffPaperCheckController {
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "The evidence beside the landlord's record, with signals and earlier"
                     + " refusals"),
+            @ApiResponse(responseCode = "400", description = "MALFORMED_REQUEST: the query cannot be read",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "401", description = "Authentication required",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "403", description = "OWNER_CHECK_NOT_ALLOWED: the caller worked on this lead or its"
                     + " evidence, or the caller is no SALES_MANAGER or ADMIN",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
-            @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible, or the intake is off",
+            @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible, the intake is off, or proofId"
+                    + " names no evidence of this lead that waits or was accepted and not cancelled",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, or INTAKE_STATE when nothing waits and nothing was"
                     + " accepted",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     })
-    public PaperCheckContext readPaperCheckContext(@PathVariable("leadId") String leadId) {
-        return contexts.read(leadId, actors.current());
+    public PaperCheckContext readPaperCheckContext(
+            @PathVariable("leadId") String leadId,
+            @Parameter(description = "Other evidence of this lead to read about: evidence that waits, or that was accepted and not"
+                    + " cancelled")
+            @RequestParam(name = "proofId", required = false) String proofId) {
+        return contexts.read(leadId, actors.current(), proofId);
     }
 
     @PostMapping("/paper-check")
@@ -80,7 +89,8 @@ public class StaffPaperCheckController {
                     + " intake is off",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "409", description = "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED,"
-                    + " LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING or CONCURRENT_MODIFICATION",
+                    + " LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING, CONCURRENT_MODIFICATION, or LANDLORD_AGREEMENT_OPEN: the"
+                    + " landlord no longer wants the stopped home let while a unit of it has an unfinished agreement",
                     content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
             @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
                     + "needs; nothing was stored, send the same request again",

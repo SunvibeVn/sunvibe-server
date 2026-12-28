@@ -40,25 +40,29 @@ class CaseAnswerConcurrencyPostgresTest extends CaseAnswerApiTestBase {
 
 	/** Both wait behind the row that is held, in this order; then it is let go. */
 	private Answers inOrder(Hold held, Callable<Result> first, Callable<Result> second) throws Exception {
-		Future<Result> one;
-		Future<Result> two;
-		try (held) {
-			one = executor.submit(first);
-			awaitWaiters(1);
-			two = executor.submit(second);
-			awaitWaiters(2);
-		}
-		return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+		return ports.withRecordWaitOfTheCommand(() -> {
+			Future<Result> one;
+			Future<Result> two;
+			try (held) {
+				one = executor.submit(first);
+				awaitWaiters(1);
+				two = executor.submit(second);
+				awaitWaiters(2);
+			}
+			return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+		});
 	}
 
 	/** The command waits while another connection holds what this takes, and goes on with what this has changed. */
 	private Result during(Runnable change, Callable<Result> command) throws Exception {
-		Future<Result> late;
-		try (Hold hold = new Hold(change)) {
-			late = executor.submit(command);
-			awaitWaiters(1);
-		}
-		return late.get(60, TimeUnit.SECONDS);
+		return ports.withRecordWaitOfTheCommand(() -> {
+			Future<Result> late;
+			try (Hold hold = new Hold(change)) {
+				late = executor.submit(command);
+				awaitWaiters(1);
+			}
+			return late.get(60, TimeUnit.SECONDS);
+		});
 	}
 
 	/** The answer as this manager read the case before the race. */

@@ -25,8 +25,8 @@ final class PaperOwnerFixture {
 	/** The version of the questions a checker asks. */
 	private static final String QUESTIONS = "paper-check-2026-12";
 	private static final String OPEN = "('DRAFT', 'AWAITING_OWNER', 'OWNER_CONFIRMED', 'CASE_OPEN')";
-	/** Apart from the ids that a test of the answers writes by itself. */
-	private static final AtomicLong ANSWER_IDS = new AtomicLong(1_000_000);
+	/** Apart from the ids that a test writes by itself. */
+	private static final AtomicLong ROW_IDS = new AtomicLong(1_000_000);
 
 	private final JdbcTemplate jdbc;
 	private final IdGenerator<String> ids;
@@ -59,10 +59,13 @@ final class PaperOwnerFixture {
 	 * result names accepted evidence in place of the account's proof. Answers the id of that evidence.
 	 */
 	String paperResult(String leadId, String partyId, Instant calledAt) {
-		Map<String, Object> row = jdbc.queryForMap("select id, result_property_id from inventory_intakes where lead_id = ?"
-				+ " and status = 'COMPLETED' order by intake_no desc limit 1", leadId);
-		String intakeId = (String) row.get("id");
-		String propertyId = (String) row.get("result_property_id");
+		return paperResultOn(jdbc.queryForObject("select id from inventory_intakes where lead_id = ? and status = 'COMPLETED'"
+				+ " order by intake_no desc limit 1", String.class, leadId), partyId, calledAt);
+	}
+
+	/** The same for this completed row, of a lead that may have several. */
+	String paperResultOn(String intakeId, String partyId, Instant calledAt) {
+		String propertyId = jdbc.queryForObject("select result_property_id from inventory_intakes where id = ?", String.class, intakeId);
 		jdbc.update("update properties set owner_id = null where id = ?", propertyId);
 		jdbc.update("update property_ownerships set user_id = null, party_id = ?, verification_state = 'VERIFIED'"
 				+ " where property_id = ? and relation_type = 'OWNER'", partyId, propertyId);
@@ -180,13 +183,29 @@ final class PaperOwnerFixture {
 		jdbc.update("insert into inventory_case_owner_answers (id, case_id, waiting_proof_id, waiting_user_id, waiting_party_id,"
 						+ " other_user_id, other_party_id, answer, target_party_id, basis, answered_by_user_id, answered_at) select ?, ?, id,"
 						+ " user_id, party_id, ?, ?, ?, case when party_id is null then null else ? end, 'Compared both files', ?, ?"
-						+ " from inventory_owner_proofs where id = ?", ANSWER_IDS.incrementAndGet(), caseId, other.isParty() ? null : other.id(),
+						+ " from inventory_owner_proofs where id = ?", ROW_IDS.incrementAndGet(), caseId, other.isParty() ? null : other.id(),
 				otherParty, answer, "SAME_PERSON".equals(answer) ? otherParty : null, checkerId, Timestamp.from(Instant.now()), proofId);
 	}
 
 	/** The landlord stops everything. */
 	void stopAll(String partyId) {
 		jdbc.update("update landlord_parties set state = 'STOPPED', stops = stops + 1 where id = ?", partyId);
+	}
+
+	/** The same as a manager records it from this lead, at this time. */
+	void stopAll(String partyId, String leadId, Instant at) {
+		stopAll(partyId);
+		jdbc.update("insert into landlord_party_history (id, party_id, type, actor_user_id, lead_id, told_on, channel, informant,"
+						+ " occurred_at) values (?, ?, 'STOPPED', ?, ?, ?, 'PHONE_CALL', 'LANDLORD', ?)", ROW_IDS.incrementAndGet(),
+				partyId, checkerId, leadId, Date.valueOf(LocalDate.of(2026, 12, 20)), Timestamp.from(at));
+	}
+
+	/** Staff recorded at this time that the landlord withdraws the home of this intake; the proofs stay as they are. */
+	void withdrawalRecorded(String intakeId, Instant at) {
+		jdbc.update("insert into inventory_owner_withdrawals (id, intake_id, lead_id, told_on, channel, informant,"
+						+ " recorded_by_user_id, recorded_at) select ?, id, lead_id, ?, 'PHONE_CALL', 'LANDLORD', ?, ? from inventory_intakes"
+						+ " where id = ?", ROW_IDS.incrementAndGet(), Date.valueOf(LocalDate.of(2026, 12, 20)), checkerId,
+				Timestamp.from(at), intakeId);
 	}
 
 	/** The record is in use again; what was accepted before the stop stays dead by its count. */

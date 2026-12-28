@@ -10,6 +10,7 @@ import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 
+import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
@@ -112,6 +113,44 @@ class LandlordAccessLogApiPostgresTest extends LandlordApiTestBase {
 		landlordOk(manager, lead);
 
 		assertOneRow(manager, lead, record, "LANDLORD_READ");
+	}
+
+	/** With what the landlord stopped before: more to read, and still one row. */
+	@Test
+	void managerRead_withStops_oneRow() throws Exception {
+		Passed passed = house(unique("Log Manager Stops"));
+		String lead = passed.leadId();
+		completedOnPaper(passed, NAME, recordPhone());
+		String record = partyOf(lead);
+		homeWithdrawn(sale, lead);
+		everyHomeStopped(manager, lead, (String) intakeRow(lead).get("proof_id"));
+
+		JsonNode managed = landlordOk(manager, lead).path("managed");
+
+		assertEquals(1, managed.path("stops").path("total").asInt(), managed.toString());
+		assertEquals(1, managed.path("withdrawals").path("total").asInt(), managed.toString());
+		assertOneRow(manager, lead, record, "LANDLORD_READ");
+	}
+
+	/** Neither what a landlord takes back nor what was taken back before names them, so none of it is a read of their data. */
+	@Test
+	void withdrawals_noAccessLogRow() throws Exception {
+		Passed passed = house(unique("Log Withdrawal"));
+		String lead = passed.leadId();
+		completedOnPaper(passed, NAME, recordPhone());
+		String proof = (String) intakeRow(lead).get("proof_id");
+		Map<String, Object> everything = landlordStop(proof, versionOf(sale, lead));
+		int before = count("select count(*) from inventory_access_logs");
+
+		Map<String, Object> home = withdrawal(withdrawalsOk(sale, lead).path("version").asLong());
+		assertRefused(404, "NOT_FOUND", withdrawLandlord(otherSale, lead, home));
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", withdrawLandlord(sale, lead, everything));
+		assertRefused(409, "AFFECTED_PROPERTIES_CHANGED", withdrawLandlord(manager, lead, with(everything, "affectedProperties", 9)));
+		SurveyApiTestSupport.ok(withdrawLandlord(sale, lead, home));
+		SurveyApiTestSupport.ok(withdrawLandlord(manager, lead,
+				landlordStop(proof, withdrawalsOk(manager, lead).path("version").asLong())));
+
+		assertEquals(before, count("select count(*) from inventory_access_logs"));
 	}
 
 	/** Somebody who may not check tries one path after the other: one row, whatever they tried. */

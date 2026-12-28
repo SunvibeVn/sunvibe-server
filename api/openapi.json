@@ -2615,7 +2615,7 @@
                 }
               }
             },
-            "description" : "No live confirmation of this request for this account"
+            "description" : "This account has no confirmation of this request that it can withdraw"
           },
           "409" : {
             "content" : {
@@ -11947,6 +11947,211 @@
         "tags" : [ "Inventory intake" ]
       }
     },
+    "/api/v1/staff/owner-leads/{leadId}/inventory-intake/landlord-withdrawals" : {
+      "get" : {
+        "operationId" : "readWithdrawals",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Managers only: another accepted evidence of this lead than the latest; ignored for the lead's assignee",
+          "in" : "query",
+          "name" : "proofId",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LandlordWithdrawalsView"
+                }
+              }
+            },
+            "description" : "The scopes of this caller, with what each command sends back"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST: the query cannot be read"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTAKE_NOT_ASSIGNEE, or the caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or the evidence does not exist or is not visible"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOTHING_TO_WITHDRAW: no landlord was ever named on this lead"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "What a withdrawal on this lead needs, and for managers what staff recorded there; it names no landlord and answers while the intake is off",
+        "tags" : [ "Inventory intake" ]
+      },
+      "post" : {
+        "operationId" : "recordWithdrawal",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LandlordWithdrawalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LandlordWithdrawalResult"
+                }
+              }
+            },
+            "description" : "What stopped"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED with its fields, or MALFORMED_REQUEST"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "INTAKE_NOT_ASSIGNEE, OWNER_CHECK_NOT_ALLOWED for a stop of every home by a SALE, or the caller is not staff"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "The lead or the evidence does not exist or is not visible"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOTHING_TO_WITHDRAW: no landlord was ever named on this lead; CONCURRENT_MODIFICATION; or AFFECTED_PROPERTIES_CHANGED: another number of homes would stop"
+          },
+          "413" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "PAYLOAD_TOO_LARGE: the body is above 1 MiB"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "CHANGE_IN_PROGRESS: another change holds what this one needs; nothing was stored, send the same request again",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait",
+                "schema" : {
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Record that the landlord withdrew the home of this lead, or stopped all of their homes; it is stored while the intake or the paper path is off, and as often as it is said",
+        "tags" : [ "Inventory intake" ]
+      }
+    },
     "/api/v1/staff/owner-leads/{leadId}/inventory-intake/owner-check-context" : {
       "get" : {
         "operationId" : "ownerCheckContext",
@@ -12473,7 +12678,7 @@
                 }
               }
             },
-            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED, LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING or CONCURRENT_MODIFICATION"
+            "description" : "OWNER_PATH_CLOSED, INTAKE_STATE, INTAKE_GATE_FAILED, LANDLORD_PHONE_DIFFERS, LANDLORD_RECHECK_PENDING, CONCURRENT_MODIFICATION, or LANDLORD_AGREEMENT_OPEN: the landlord no longer wants the stopped home let while a unit of it has an unfinished agreement"
           },
           "413" : {
             "content" : {
@@ -12522,6 +12727,14 @@
           "schema" : {
             "type" : "string"
           }
+        }, {
+          "description" : "Other evidence of this lead to read about: evidence that waits, or that was accepted and not cancelled",
+          "in" : "query",
+          "name" : "proofId",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -12533,6 +12746,16 @@
               }
             },
             "description" : "The evidence beside the landlord's record, with signals and earlier refusals"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST: the query cannot be read"
           },
           "401" : {
             "content" : {
@@ -12562,7 +12785,7 @@
                 }
               }
             },
-            "description" : "The lead does not exist or is not visible, or the intake is off"
+            "description" : "The lead does not exist or is not visible, the intake is off, or proofId names no evidence of this lead that waits or was accepted and not cancelled"
           },
           "409" : {
             "content" : {
@@ -26015,6 +26238,10 @@
               "$ref" : "#/components/schemas/IntakeBlockSuspension"
             }
           },
+          "takesEvidence" : {
+            "type" : "boolean",
+            "description" : "True: evidence on paper can be recorded now, as far as the path and the evidence there is decide; a selection and a ready gate are needed besides"
+          },
           "target" : {
             "anyOf" : [ {
               "$ref" : "#/components/schemas/IntakeBlockTarget"
@@ -26217,7 +26444,7 @@
           },
           "state" : {
             "type" : "string",
-            "enum" : [ "CHECKED" ]
+            "enum" : [ "CHECKED", "PROPERTY_PAUSED" ]
           }
         }
       },
@@ -26910,6 +27137,11 @@
       "LandlordManaged" : {
         "type" : "object",
         "properties" : {
+          "affectedProperties" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many homes of the landlord there are; a command about all of them sends it back"
+          },
           "landlordVersion" : {
             "type" : "integer",
             "format" : "int64"
@@ -26931,8 +27163,184 @@
           "recordState" : {
             "type" : "string",
             "enum" : [ "ACTIVE", "STOPPED" ]
+          },
+          "stops" : {
+            "$ref" : "#/components/schemas/LandlordStopEntries",
+            "description" : "When the landlord stopped everything, on whatever lead it was recorded"
+          },
+          "withdrawals" : {
+            "$ref" : "#/components/schemas/LandlordStopEntries",
+            "description" : "The withdrawals that staff recorded on this lead"
           }
         }
+      },
+      "LandlordStopEntries" : {
+        "type" : "object",
+        "properties" : {
+          "newest" : {
+            "type" : "array",
+            "description" : "The latest 50 of them, the latest first",
+            "items" : {
+              "$ref" : "#/components/schemas/LandlordStopEntry"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "How many there are"
+          }
+        },
+        "required" : [ "newest", "total" ]
+      },
+      "LandlordStopEntry" : {
+        "type" : "object",
+        "properties" : {
+          "channel" : {
+            "type" : "string",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "informant" : {
+            "type" : "string",
+            "enum" : [ "LANDLORD", "OTHER_PERSON" ]
+          },
+          "recordedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "recordedByName" : {
+            "type" : [ "string", "null" ],
+            "description" : "The staff member; null when the account is not known any more"
+          },
+          "toldOn" : {
+            "type" : "string",
+            "format" : "date"
+          }
+        },
+        "required" : [ "channel", "informant", "recordedAt", "toldOn" ]
+      },
+      "LandlordStopTarget" : {
+        "type" : "object",
+        "properties" : {
+          "affectedProperties" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many homes of the landlord would stop"
+          },
+          "landlordVersion" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "proofId" : {
+            "type" : "string",
+            "description" : "The accepted evidence that names the landlord"
+          }
+        },
+        "required" : [ "affectedProperties", "landlordVersion", "proofId" ]
+      },
+      "LandlordWithdrawalRequest" : {
+        "type" : "object",
+        "properties" : {
+          "affectedProperties" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32",
+            "description" : "LANDLORD only: the number of homes that stop, as it was read",
+            "minimum" : 0
+          },
+          "channel" : {
+            "type" : "string",
+            "enum" : [ "PHONE_CALL", "IN_PERSON", "MESSAGE", "EMAIL", "OTHER" ]
+          },
+          "expectedVersion" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64",
+            "description" : "The version of the block; null while the lead has no current intake"
+          },
+          "informant" : {
+            "type" : "string",
+            "enum" : [ "LANDLORD", "OTHER_PERSON" ]
+          },
+          "landlordVersion" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64",
+            "description" : "LANDLORD only: the version of the landlord's record as it was read"
+          },
+          "proofId" : {
+            "type" : [ "string", "null" ],
+            "description" : "LANDLORD only: accepted evidence of this lead that names the landlord",
+            "maxLength" : 26,
+            "minLength" : 1,
+            "pattern" : "[0-9A-Za-z-]*"
+          },
+          "scope" : {
+            "type" : "string",
+            "description" : "PROPERTY: the home of this lead; LANDLORD: every home of the landlord, for managers only",
+            "enum" : [ "PROPERTY", "LANDLORD" ]
+          },
+          "toldOn" : {
+            "type" : "string",
+            "format" : "date",
+            "description" : "The day the landlord said it, today at the latest"
+          }
+        },
+        "required" : [ "channel", "informant", "scope", "toldOn" ]
+      },
+      "LandlordWithdrawalResult" : {
+        "type" : "object",
+        "properties" : {
+          "properties" : {
+            "type" : "integer",
+            "format" : "int32",
+            "description" : "How many homes stopped"
+          },
+          "propertyStoppedForOtherLeads" : {
+            "type" : "boolean",
+            "description" : "Whether a home stopped for whatever other lead there may be on it; it does not say that there is one"
+          },
+          "resultStopped" : {
+            "type" : "boolean",
+            "description" : "The result of this lead rested until now on what ended"
+          },
+          "workStopped" : {
+            "type" : "boolean",
+            "description" : "Work on this lead ran until now, as its block showed it"
+          }
+        },
+        "required" : [ "properties", "propertyStoppedForOtherLeads", "resultStopped", "workStopped" ]
+      },
+      "LandlordWithdrawalsView" : {
+        "type" : "object",
+        "properties" : {
+          "landlord" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LandlordStopTarget"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "What a stop of every home sends back; null without the scope LANDLORD"
+          },
+          "scopes" : {
+            "type" : "array",
+            "description" : "What this caller may record now; LANDLORD for managers only, and only while accepted evidence of this lead names a landlord",
+            "items" : {
+              "type" : "string",
+              "enum" : [ "PROPERTY", "LANDLORD" ]
+            }
+          },
+          "version" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64",
+            "description" : "The version of the lead's current intake; null without one, and a command then sends null"
+          },
+          "withdrawals" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/LandlordStopEntries"
+            }, {
+              "type" : "null"
+            } ],
+            "description" : "The withdrawals that staff recorded on this lead, for managers only"
+          }
+        },
+        "required" : [ "scopes" ]
       },
       "LeadActivityPageResponse" : {
         "type" : "object",
@@ -30608,6 +31016,11 @@
             "type" : "boolean",
             "description" : "True for an acceptance, which can only be cancelled; false for evidence that waits"
           },
+          "accountWithdrawnAt" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "When an account last withdrew its own confirmation on this lead"
+          },
           "boundByAnswer" : {
             "type" : "boolean",
             "description" : "True: a manager said that the lead's landlord is the person of this record, so a typed number that differs does not hold the acceptance; a call has to reach the stored phone"
@@ -30624,15 +31037,29 @@
             "type" : "string",
             "enum" : [ "TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION" ]
           },
+          "earliestContactAfter" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "A call or a meeting counts only when it came after this time, the last stop of the lead's home, of the lead or of everything the landlord has; null when nothing ever stopped"
+          },
           "fileReference" : {
             "type" : "string"
           },
           "gateReady" : {
             "type" : "boolean"
           },
+          "landlordStoppedBefore" : {
+            "type" : "boolean",
+            "description" : "True: the landlord has stopped everything at least once"
+          },
           "landlordVersion" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "latestStopOnAnyHome" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time",
+            "description" : "The last stop on any home of the landlord, for a lead without a result: linked to such a home, it needs a call or a meeting after that stop too. Null with a result or without such a stop"
           },
           "leadPhoneReason" : {
             "type" : [ "string", "null" ],
@@ -30654,6 +31081,13 @@
             "type" : "boolean",
             "description" : "False: the evidence stands on an earlier intake of the lead and can only be refused or cancelled"
           },
+          "otherEvidence" : {
+            "type" : "array",
+            "description" : "The lead's other evidence that waits or was accepted and not cancelled; proofId of the query shows it",
+            "items" : {
+              "$ref" : "#/components/schemas/PaperCheckEvidence"
+            }
+          },
           "pendingName" : {
             "type" : [ "string", "null" ]
           },
@@ -30674,6 +31108,10 @@
             "type" : "boolean",
             "description" : "True: the landlord's contact waits for a check of its own, which comes first"
           },
+          "recordInUse" : {
+            "type" : "boolean",
+            "description" : "True: the landlord's record was accepted before, so its name stands and is not taken from the paper"
+          },
           "recordedAt" : {
             "type" : "string",
             "format" : "date-time"
@@ -30684,6 +31122,10 @@
               "$ref" : "#/components/schemas/PaperCheckRefusal"
             }
           },
+          "returnAfterWithdrawal" : {
+            "$ref" : "#/components/schemas/PaperCheckReturn",
+            "description" : "The stopped homes that an acceptance has to speak of"
+          },
           "sameAsLeadPhone" : {
             "type" : "boolean",
             "description" : "The landlord's stored phone is the lead's phone"
@@ -30693,7 +31135,7 @@
           },
           "stopped" : {
             "type" : "boolean",
-            "description" : "True: a withdrawal stands in the way, and an acceptance answers INTAKE_STATE"
+            "description" : "True: the landlord stopped everything after this evidence was recorded, so it can only be refused or cancelled, and the landlord's paper is recorded again"
           },
           "storedName" : {
             "type" : [ "string", "null" ]
@@ -30717,6 +31159,25 @@
           "version" : {
             "type" : "integer",
             "format" : "int64"
+          },
+          "withdrawals" : {
+            "$ref" : "#/components/schemas/LandlordStopEntries",
+            "description" : "The withdrawals that staff recorded on this lead"
+          }
+        }
+      },
+      "PaperCheckEvidence" : {
+        "type" : "object",
+        "properties" : {
+          "accepted" : {
+            "type" : "boolean",
+            "description" : "True for an acceptance, which can only be cancelled; false for evidence that waits"
+          },
+          "onCurrentIntake" : {
+            "type" : "boolean"
+          },
+          "proofId" : {
+            "type" : "string"
           }
         }
       },
@@ -30832,12 +31293,39 @@
           "questionVersion" : {
             "type" : "string",
             "description" : "The version of the questions that were asked, as the context gives it",
-            "example" : "landlord-check-2026-12",
+            "example" : "landlord-check-2027-01",
             "maxLength" : 40,
             "minLength" : 0
+          },
+          "stillWantsAdvertising" : {
+            "type" : [ "boolean", "null" ],
+            "description" : "Whether the landlord still wants the stopped home let; exactly when such a home is meant: the lead's own one, or the one of stoppedPropertyCode. It is not stored"
+          },
+          "stoppedPropertyCode" : {
+            "type" : [ "string", "null" ],
+            "description" : "Only on a lead without a result, when the paper is for one of the stopped homes that the context lists",
+            "maxLength" : 50,
+            "minLength" : 0,
+            "pattern" : "[A-Z]{2}-[A-Z]{3}-[0-9]{3,}"
           }
         },
         "required" : [ "basis", "contactedAt", "expectedVersion", "landlordVersion", "leadSentBy", "method", "nameMatchesPaper", "proofId", "questionVersion" ]
+      },
+      "PaperCheckReturn" : {
+        "type" : "object",
+        "properties" : {
+          "ownHome" : {
+            "type" : "boolean",
+            "description" : "True: the home of this lead's result is stopped, and an acceptance needs stillWantsAdvertising"
+          },
+          "stoppedPropertyCodes" : {
+            "type" : "array",
+            "description" : "On a lead without a result: the landlord's stopped homes, by code; an acceptance names the one that the paper is for, with stillWantsAdvertising, or none",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
       },
       "PaperCheckSignals" : {
         "type" : "object",

@@ -32,8 +32,8 @@ class PaperPathOffApiPostgresTest extends IntakeApiTestBase {
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
-	/** The two fields the paper path brings: tests of their own hold them. */
-	private static final List<String> PAPER_FIELDS = List.of("ownerPath", "paperOwner");
+	/** The fields the paper path brings: tests of their own hold them. */
+	private static final List<String> PAPER_FIELDS = List.of("ownerPath", "paperOwner", "takesEvidence");
 
 	/** The whole block after the first selection of a house; a code, an id and a time stand by their kind. */
 	private static final String SELECTED = """

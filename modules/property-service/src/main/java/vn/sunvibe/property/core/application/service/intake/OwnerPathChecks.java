@@ -31,6 +31,19 @@ class OwnerPathChecks {
     private final InventoryReadRepository inventory;
     private final IntakeOwners owners;
 
+    /**
+     * @param pathOrNull    null when the owner that decides is not known: then neither path is open
+     * @param takesEvidence the path is open for evidence on paper
+     */
+    record Reading(OwnerPath pathOrNull, boolean takesEvidence) {
+    }
+
+    /** Both from one reading of the facts. */
+    Reading read(IntakeState state) {
+        PathFacts facts = facts(state);
+        return new Reading(OwnerPathPolicy.of(facts).orElse(null), OwnerPathPolicy.takesEvidence(facts));
+    }
+
     /** Empty when the owner that decides is not known: then neither path is open. */
     Optional<OwnerPath> of(IntakeState state) {
         return OwnerPathPolicy.of(facts(state));

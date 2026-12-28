@@ -57,15 +57,17 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 
 	/** Both wait behind the held row in this order; then it lets go. */
 	private Answers inOrder(Hold held, Callable<Result> first, Callable<Result> second) throws Exception {
-		Future<Result> one;
-		Future<Result> two;
-		try (held) {
-			one = executor.submit(first);
-			awaitWaiters(1);
-			two = executor.submit(second);
-			awaitWaiters(2);
-		}
-		return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+		return ports.withRecordWaitOfTheCommand(() -> {
+			Future<Result> one;
+			Future<Result> two;
+			try (held) {
+				one = executor.submit(first);
+				awaitWaiters(1);
+				two = executor.submit(second);
+				awaitWaiters(2);
+			}
+			return new Answers(one.get(60, TimeUnit.SECONDS), two.get(60, TimeUnit.SECONDS));
+		});
 	}
 
 	/** The command with the version of the block as it is now, so a request that waited carries the one from before. */
@@ -399,9 +401,64 @@ class LandlordConcurrencyPostgresTest extends LandlordApiTestBase {
 		Answers recordedFirst = inOrder(leadHeld(recorded.leadId()), recording(recorded.leadId(), NAME, recordPhone()),
 				() -> withdraw(owner, ended.requestId(), passwordOf(owner)));
 		SurveyApiTestSupport.ok(recordedFirst.first());
-		assertRefused(404, "NOT_FOUND", recordedFirst.second());
-		assertNull(jdbc.queryForMap("select withdrawn_at from inventory_owner_proofs where id = ?", endedProof).get("withdrawn_at"));
+		assertEquals(204, recordedFirst.second().status(), recordedFirst.second().rawBody());
+		assertNotNull(jdbc.queryForMap("select withdrawn_at from inventory_owner_proofs where id = ?", endedProof).get("withdrawn_at"));
 		assertEquals("AWAITING_OWNER", blockOk(sale, recorded.leadId()).path("status").asString());
+		assertEquals("CHECK_REQUIRED", blockOk(sale, recorded.leadId()).path("paperOwner").path("state").asString());
+	}
+
+	/** A lead whose account confirmed before it went to paper, with that account's withdrawal as a request. */
+	private record Leaving(String leadId, String accountProof, Callable<Result> withdrawal) {
+	}
+
+	private Leaving leaving(String text, String phone) throws Exception {
+		TestUser owner = owner();
+		Passed passed = selectedHouse(text);
+		Issued issued = confirmedOnAccount(passed, owner);
+		String account = proofIdOf(passed.leadId());
+		recorded(passed.leadId(), NAME, phone);
+		return new Leaving(passed.leadId(), account, () -> withdraw(owner, issued.requestId(), passwordOf(owner)));
+	}
+
+	private void assertLeft(Leaving lead, Result answer) {
+		assertEquals(204, answer.status(), answer.rawBody());
+		assertNotNull(proofRow(lead.accountProof()).get("withdrawn_at"));
+	}
+
+	/** Behind the account's word the accepted evidence is recorded again; before it the evidence still stands. */
+	@Test
+	void accountsTry_vsRecord() throws Exception {
+		String phone = recordPhone();
+		Leaving left = leaving("Race Word Record", phone);
+		accepted(manager, left.leadId());
+		Answers leftFirst = inOrder(leadHeld(left.leadId()), left.withdrawal(), recording(left.leadId(), NAME, phone));
+		assertLeft(left, leftFirst.first());
+		SurveyApiTestSupport.ok(leftFirst.second());
+
+		String phoneToo = recordPhone();
+		Leaving later = leaving("Race Word Record Too", phoneToo);
+		accepted(manager, later.leadId());
+		String standing = proofInForce(later.leadId());
+		Answers recordFirst = inOrder(leadHeld(later.leadId()), recording(later.leadId(), NAME, phoneToo), later.withdrawal());
+		assertRefused(409, "LANDLORD_ALREADY_CHECKED", recordFirst.first());
+		assertLeft(later, recordFirst.second());
+		assertEquals(standing, proofInForce(later.leadId()));
+	}
+
+	/** The meeting was before the account's word: it accepts nothing behind it, and what it accepted before it completes nothing. */
+	@Test
+	void accountsTry_vsAccept() throws Exception {
+		Leaving left = leaving("Race Word Accept", recordPhone());
+		Answers leftFirst = inOrder(leadHeld(left.leadId()), left.withdrawal(), accepting(manager, left.leadId()));
+		assertLeft(left, leftFirst.first());
+		assertRefused(400, "PAPER_CHECK_INCOMPLETE", leftFirst.second());
+		assertEquals("AWAITING_OWNER", intakeRow(left.leadId()).get("status"));
+
+		Leaving later = leaving("Race Word Accept Too", recordPhone());
+		Answers acceptFirst = inOrder(leadHeld(later.leadId()), accepting(manager, later.leadId()), later.withdrawal());
+		SurveyApiTestSupport.ok(acceptFirst.first());
+		assertLeft(later, acceptFirst.second());
+		assertTrue(blockOk(sale, later.leadId()).path("takesEvidence").asBoolean());
 	}
 
 	// ==================== a check ====================
