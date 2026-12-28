@@ -12,6 +12,7 @@ import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperDocumentType;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.intake.ScopeHash;
 import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
@@ -182,6 +183,21 @@ class CasePolicyTest {
         assertEquals("L:01PROP:01INTAKE:" + "a".repeat(16), PairKey.linkPlace("01PROP", "01INTAKE", scope));
         assertEquals("I:01A:01B:" + "a".repeat(16) + ":" + "b".repeat(16), PairKey.intakes("01A", scope, "01B", other));
         assertEquals("I:01A:01B:" + "a".repeat(16) + ":" + "b".repeat(16), PairKey.intakes("01B", other, "01A", scope));
+    }
+
+    /** SP-3: the links of the home are in the key, so one more link is a new question, and without a link the key stays what it was. */
+    @Test
+    void pairKey_withLinks() {
+        String scope = "a".repeat(64);
+        String withoutLinks = PairKey.property("01PROP", "01INTAKE", scope);
+        String withLinks = PairKey.property("01PROP", "01INTAKE", scope, List.of("01LINKA", "01LINKB"));
+
+        assertEquals(withoutLinks, PairKey.property("01PROP", "01INTAKE", scope, List.of()));
+        assertEquals(withoutLinks + ":" + ScopeHash.sha256("01LINKA,01LINKB").substring(0, 16), withLinks);
+        assertEquals(withLinks, PairKey.property("01PROP", "01INTAKE", scope, List.of("01LINKB", "01LINKA")));
+        assertNotEquals(withLinks, PairKey.property("01PROP", "01INTAKE", scope, List.of("01LINKA")));
+        assertNotEquals(withLinks, PairKey.property("01PROP", "01INTAKE", scope, List.of("01LINKA", "01LINKB", "01LINKC")));
+        assertTrue(PairKey.property("P".repeat(36), "I".repeat(26), scope, List.of("01LINKA")).length() <= 120);
     }
 
     // ==================== showsAnotherOwner: brokerage-agreement BR-3 (c), E-15 (SV-215) ====================

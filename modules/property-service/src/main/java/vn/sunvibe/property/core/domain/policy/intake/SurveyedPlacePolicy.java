@@ -35,7 +35,7 @@ public final class SurveyedPlacePolicy {
 
     /** Whether the link was surveyed at the place of this intake. */
     public static boolean atPlace(InventoryIntake asking, LinkedPlaceRow link) {
-        return DuplicateSignal.samePlace(placeOf(asking), placeOf(link, Set.of()));
+        return DuplicateSignal.samePlace(placeOf(asking), placeOf(link));
     }
 
     /** The place at which an intake was surveyed, with the codes it selected. */
@@ -44,8 +44,8 @@ public final class SurveyedPlacePolicy {
                 row.getSource().longitude(), row.getSelection().stream().map(SelectedSpace::code).collect(Collectors.toSet()));
     }
 
-    /** @param codes the codes of the home: what one link brought counts at the place of another too */
-    public static Place placeOf(LinkedPlaceRow link, Set<String> codes) {
-        return new Place(link.assetType(), link.addressNorm(), link.latitudeOrNull(), link.longitudeOrNull(), codes);
+    /** The same for a link, without codes: those are the home's, because what one link brought counts at the place of another too. */
+    public static Place placeOf(LinkedPlaceRow link) {
+        return new Place(link.assetType(), link.addressNorm(), link.latitudeOrNull(), link.longitudeOrNull(), Set.of());
     }
 }
