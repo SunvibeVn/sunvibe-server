@@ -31898,7 +31898,7 @@
           },
           "correction" : {
             "type" : [ "boolean", "null" ],
-            "description" : "True: a manager typed this evidence over an accepted one. It carries no phone, and waits for the recheck when the contact changed. Null when recheckOnly"
+            "description" : "True: a manager typed this evidence over an accepted one. Nobody typed a phone for it, so phoneDiffers does not hold the acceptance; it waits for the recheck when the contact changed. Null when recheckOnly"
           },
           "countingRefusalUsed" : {
             "type" : [ "boolean", "null" ],

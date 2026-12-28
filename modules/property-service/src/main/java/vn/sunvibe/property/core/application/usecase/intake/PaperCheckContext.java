@@ -53,8 +53,9 @@ public record PaperCheckContext(
         @Schema(nullable = true, description = "True: a manager said that the lead's landlord is the person of this record, so a"
                 + " typed number that differs does not hold the acceptance; a call has to reach the stored phone. Null when"
                 + " recheckOnly") Boolean boundByAnswer,
-        @Schema(nullable = true, description = "True: a manager typed this evidence over an accepted one. It carries no phone, and"
-                + " waits for the recheck when the contact changed. Null when recheckOnly") Boolean correction,
+        @Schema(nullable = true, description = "True: a manager typed this evidence over an accepted one. Nobody typed a phone for"
+                + " it, so phoneDiffers does not hold the acceptance; it waits for the recheck when the contact changed. Null when"
+                + " recheckOnly") Boolean correction,
         @Schema(allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION"}) String documentType,
         LocalDate documentDate, String fileReference,
         @Schema(nullable = true, description = "Null when recheckOnly") Instant recordedAt,
