@@ -31,8 +31,9 @@ public class InventoryIntakeReadService implements IntakeReadUseCase {
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
         IntakeState state = evaluator.readToShow(lead, now);
+        IntakeBlockView block = assembler.blockToShow(state, actor, now);
         trail.recordAccess(actor.userId(), leadId, state.currentOrNull() == null ? null : state.currentOrNull().getId(), null,
                 "BLOCK_READ", now);
-        return assembler.block(state, actor, now);
+        return block;
     }
 }
