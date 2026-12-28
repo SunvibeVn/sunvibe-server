@@ -42,6 +42,15 @@ public interface InventoryIntakeDomainRepository {
     /** {@link #findCompletedByResult} of each property in one statement; an empty input reads nothing. */
     List<InventoryIntake> findCompletedByResults(Collection<String> propertyIds);
 
+    /**
+     * The completed links of a ward, by intake id: where its homes were surveyed besides their stored place (property-create intake
+     * spec 4.10, SP-1).
+     */
+    List<LinkedPlaceRow> findLinkedPlacesOfWard(String wardCode);
+
+    /** The completed links onto each of these homes, by intake id, in one statement; an empty input reads nothing. */
+    List<LinkedPlaceRow> findLinkedPlacesOfHomes(Collection<String> propertyIds);
+
     /** The open rows of a ward: the competing intakes of the signal (property-create intake spec 4.10). */
     List<InventoryIntake> findOpenOfWard(String wardCode);
 
