@@ -1,13 +1,15 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -16,82 +18,19 @@ import org.junit.jupiter.params.provider.EnumSource;
 import tools.jackson.databind.JsonNode;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
-import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
 import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * A home stands where it is stored and where the leads of its completed links were surveyed (property-create intake spec 4.10,
- * SP-1 to SP-8, S-33), through the real filter chain. In these tests lead A is surveyed at X and links to a home, and lead B,
+ * SP-1 to SP-6, S-33), through the real filter chain. In these tests lead A is surveyed at X and links to a home, and lead B,
  * surveyed at X too, asks for a create. Needs Docker.
  */
-class SurveyedPlaceApiPostgresTest extends LandlordApiTestBase {
-
-	private static final String WARD_NAME = "Hải Châu";
+class SurveyedPlaceApiPostgresTest extends SurveyedPlaceApiTestBase {
 
 	@Override
 	String phonePrefix() {
 		return "0374";
-	}
-
-	// ==================== homes and leads ====================
-
-	/** A home of this account, stored at this address, with one unit; no intake made it. */
-	private String homeAt(String address, TestUser owner) {
-		String id = property(owner.userId(), WARD, WARD_NAME, address, "HOUSE", AddressNormalizer.normalize(address));
-		ownership(id, owner.userId());
-		unit(id, "U" + SEQUENCE.incrementAndGet(), "AVAILABLE");
-		return id;
-	}
-
-	/** A house surveyed here, whose owner has confirmed and is checked. */
-	private Passed checkedHouse(String address, TestUser owner) throws Exception {
-		Passed passed = house(address);
-		onAccountPath(() -> checked(passed, owner));
-		return passed;
-	}
-
-	private Result link(Passed passed, String home) throws Exception {
-		return linkTarget(passed.leadId(), home, passed.spaceIds(), List.of(unitOf(home)));
-	}
-
-	/** The lead links to this home and completes; where the places differ, a manager says first that they are one home. */
-	private void linked(Passed passed, String home) throws Exception {
-		linked(passed, home, List.of(unitOf(home)));
-	}
-
-	private void linked(Passed passed, String home, List<String> units) throws Exception {
-		Result chosen = linkTarget(passed.leadId(), home, passed.spaceIds(), units);
-		SurveyApiTestSupport.ok(chosen);
-		if ("CASE_OPEN".equals(chosen.body().path("status").asString())) {
-			ruled(caseOf(passed, "LINK_PLACE"), "SAME_ASSET", null);
-		}
-		available(passed.leadId(), passed.spaceIds(), "VACANT");
-		completed(passed.leadId());
-	}
-
-	// ==================== cases ====================
-
-	/** The latest case of this signal that names the lead's intake on either side. */
-	private String caseOf(Passed passed, String signal) {
-		String intake = intakeId(passed.leadId());
-		return jdbc.queryForObject("select id from inventory_duplicate_cases where signal = ? and (intake_id = ? or"
-				+ " candidate_intake_id = ?) order by created_at desc, id desc limit 1", String.class, signal, intake, intake);
-	}
-
-	private Result decide(TestUser caller, String caseId, String outcome, String proceedingOrNull) throws Exception {
-		Map<String, Object> body = new LinkedHashMap<>();
-		body.put("outcome", outcome);
-		body.put("proceedingIntakeId", proceedingOrNull);
-		body.put("basis", "Compared both files");
-		body.put("expectedVersion", jdbc.queryForObject("select version from inventory_duplicate_cases where id = ?", Long.class,
-				caseId));
-		return api.post(caller, CASES + "/" + caseId + "/decision", body);
-	}
-
-	/** The manager rules on the case; the answer must be 200. */
-	private void ruled(String caseId, String outcome, String proceedingOrNull) throws Exception {
-		SurveyApiTestSupport.ok(decide(manager, caseId, outcome, proceedingOrNull));
 	}
 
 	private void assertCaseOpen(String signal, Passed passed) throws Exception {
@@ -333,7 +272,7 @@ class SurveyedPlaceApiPostgresTest extends LandlordApiTestBase {
 		assertAsked(create, "ADDRESS", home);
 	}
 
-	/** That manager was asked whether the link may go on, not whether a second home may be made. */
+	/** That manager was asked about a link, and this question is about the home. */
 	@Test
 	void create_linkPlaceRuledDifferent_stillCase() throws Exception {
 		TestUser owner = owner();
@@ -513,5 +452,191 @@ class SurveyedPlaceApiPostgresTest extends LandlordApiTestBase {
 
 		assertForcedTo(home, create);
 		assertLinksWithoutAQuestion(create, home);
+	}
+
+	// ==================== a create that waits while the link completes (SP-5) ====================
+
+	/** A lead whose link onto a home elsewhere may complete, and a create at its place that waits in a case with that lead. */
+	private Linked linkThatACreateWaitsFor(String text) throws Exception {
+		String place = unique(text);
+		Landlord landlord = landlord(Path.ACCOUNT);
+		String home = homeOf(landlord, unique(text + " Stored"));
+		Passed link = houseOf(landlord, place);
+		SurveyApiTestSupport.ok(link(link, home));
+		ruled(caseOf(link, "LINK_PLACE"), "SAME_ASSET", null);
+		available(link.leadId(), link.spaceIds(), "VACANT");
+		Passed create = houseOf(landlord(Path.ACCOUNT), place);
+		assertEquals("CASE_OPEN", asksForACreate(create));
+		assertCaseOpen("INTAKE", create);
+		assertEquals(List.of(), askedHomes(create));
+		return new Linked(place, landlord, home, link, create);
+	}
+
+	/** The home of each case of this lead's intake that names one and is stored open. */
+	private List<String> askedHomes(Passed passed) {
+		return openCases(passed).stream().map(item -> item.get(1)).filter(Objects::nonNull).toList();
+	}
+
+	@Test
+	void link_completesWhileACreateWaits_theCreateStaysHeld() throws Exception {
+		Linked linked = linkThatACreateWaitsFor("Handed On");
+		Passed create = linked.create();
+		String betweenTheLeads = caseOf(create, "INTAKE");
+		Map<String, Object> before = intakeRow(create.leadId());
+
+		completed(linked.link().leadId());
+
+		assertEquals("CASE_OPEN", blockOk(sale, create.leadId()).path("status").asString());
+		assertEquals(List.of(linked.home()), askedHomes(create));
+		assertEquals(before, intakeRow(create.leadId()));
+		String aboutTheHome = caseOf(create, "ADDRESS");
+		List<String> open = listedIds(manager, "OPEN");
+		assertTrue(open.contains(aboutTheHome));
+		assertFalse(open.contains(betweenTheLeads));
+		assertFalse(listedIds(manager, "DECIDED").contains(betweenTheLeads));
+		assertRefused(409, "INTAKE_STATE", complete(sale, create.leadId(), versionOf(sale, create.leadId()), "0".repeat(64)));
+		assertRefused(409, "INTAKE_STATE", decide(manager, betweenTheLeads,
+				decision(betweenTheLeads, "DIFFERENT_ASSET", null, null)));
+
+		ruled(aboutTheHome, "DIFFERENT_ASSET", null);
+
+		available(create.leadId(), create.spaceIds(), "VACANT");
+		assertEquals(200, complete(create).status());
+	}
+
+	/** SP-3: the older ruling was about the home without this link. */
+	@Test
+	void link_completesWhileACreateWaits_afterAnOlderRuling_case() throws Exception {
+		TestUser owner = owner();
+		String place = unique("Older Ruling");
+		String home = homeAt(place, owner);
+		Passed link = checkedHouse(place, owner);
+		Passed create = checkedHouse(place, owner());
+		assertEquals("CASE_OPEN", asksForACreate(create));
+		String older = caseOf(create, "ADDRESS");
+		ruled(older, "DIFFERENT_ASSET", null);
+		assertCaseOpen("INTAKE", create);
+
+		linked(link, home);
+
+		assertEquals("CASE_OPEN", blockOk(sale, create.leadId()).path("status").asString());
+		assertEquals(List.of(home), askedHomes(create));
+		assertNotEquals(older, caseOf(create, "ADDRESS"));
+	}
+
+	@Test
+	void link_completesWhileACreateWaits_homeIsDisputed() throws Exception {
+		Linked linked = linkThatACreateWaitsFor("Disputed On");
+		String first = linked.link().leadId();
+		TestUser owner = linked.landlord().account();
+		completed(first);
+		String request = jdbc.queryForObject("select request_id from inventory_owner_proofs where id = ?", String.class,
+				proofIdOf(first));
+		assertEquals(204, withdraw(owner, request, passwordOf(owner)).status());
+		onAccountPath(() -> {
+			Issued again = issued(first, address(owner));
+			confirmed(owner, again);
+			return enter(owner, again.requestId(), started(manager, first));
+		});
+		Passed another = checkedHouse(linked.place(), owner);
+
+		assertRefused(409, "INTAKE_DISPUTED", link(another, linked.home()));
+		assertRefused(409, "INTAKE_DISPUTED", sendRestoration(first));
+
+		ruled(caseOf(linked.create(), "ADDRESS"), "DIFFERENT_ASSET", null);
+
+		SurveyApiTestSupport.ok(link(another, linked.home()));
+		SurveyApiTestSupport.ok(sendRestoration(first));
+	}
+
+	/** One case between two leads was ruled, the other is over because its create died. */
+	@Test
+	void link_completesWithNoCaseOpen_opensNone() throws Exception {
+		Linked ruled = linkThatACreateWaitsFor("Leads Ruled");
+		ruled(caseOf(ruled.create(), "INTAKE"), "DIFFERENT_ASSET", null);
+		Linked over = linkThatACreateWaitsFor("Create Closed");
+		closed(over.create().leadId());
+
+		completed(ruled.link().leadId());
+		completed(over.link().leadId());
+
+		assertEquals(0, casesWith(ruled.create(), ruled.home()));
+		assertEquals(0, casesWith(over.create(), over.home()));
+	}
+
+	/** The manager has named this home already, while the case between the two leads is still open. */
+	@Test
+	void link_completesWhileTheCreateIsBound_opensNone() throws Exception {
+		TestUser owner = owner();
+		String place = unique("Bound Here");
+		String home = homeAt(place, owner);
+		Passed link = checkedHouse(place, owner);
+		Passed create = checkedHouse(place, owner);
+		assertEquals("CASE_OPEN", asksForACreate(create));
+		ruled(caseOf(create, "ADDRESS"), "SAME_ASSET", null);
+		assertCaseOpen("INTAKE", create);
+
+		linked(link, home);
+
+		assertEquals(1, casesWith(create, home));
+		assertForcedTo(home, create);
+	}
+
+	/** Two homes of one owner within 50 m, and the manager has said which of them it is. */
+	@Test
+	void link_completesWhileTheCreateIsBoundElsewhere_opensNone() throws Exception {
+		TestUser owner = owner();
+		String place = unique("Bound Elsewhere");
+		String home = homeAt(place, owner);
+		String near = homeAt(unique("Bound Elsewhere Near"), owner);
+		jdbc.update("update properties set latitude = 16.2300000, longitude = 108.1300000 where id = ?", near);
+		Passed link = checkedHouse(place, owner);
+		Passed create = fixture.whole(leader, sale, "HOUSE", place, new BigDecimal("16.2304000"), new BigDecimal("108.1300000"));
+		onAccountPath(() -> checked(create, owner));
+		assertEquals("CASE_OPEN", asksForACreate(create));
+		ruled(caseOf(create, "ADDRESS"), "DIFFERENT_ASSET", null);
+		ruled(caseOf(create, "PIN"), "SAME_ASSET", null);
+		assertCaseOpen("INTAKE", create);
+
+		linked(link, home);
+
+		assertEquals(1, casesWith(create, home));
+		assertForcedTo(near, create);
+		linked(create, near);
+		assertEquals(near, intakeRow(create.leadId()).get("result_property_id"));
+	}
+
+	/**
+	 * The manager let the other lead go on with two rooms, and it changed to one of them since. That ruling holds nobody while
+	 * the lead is open, and names its home to the create again as soon as the link completes.
+	 */
+	@Test
+	void link_completesAsTheWinnerOfAnOlderSelection_opensNone() throws Exception {
+		TestUser owner = owner();
+		String place = unique("Rooms Changed");
+		String home = property(owner.userId(), WARD, WARD_NAME, unique("Rooms Changed Stored"), "WHOLE_BUILDING", null);
+		ownership(home, owner.userId());
+		String unit = unit(home, "U1", "AVAILABLE");
+		Passed link = fixture.parts(leader, sale, "WHOLE_BUILDING", place, "101", "102");
+		onAccountPath(() -> checked(link, owner));
+		Passed create = fixture.parts(leader, sale, "WHOLE_BUILDING", place, "101", "102");
+		onAccountPath(() -> checked(create, owner));
+		SurveyApiTestSupport.ok(createTarget(create.leadId(), create.spaceIds().getFirst()));
+		ruled(caseOf(create, "INTAKE"), "SAME_ASSET", intakeId(link.leadId()));
+		List<String> oneRoom = List.of(link.spaceIds().getFirst());
+		onAccountPath(() -> {
+			Issued again = proved(link.leadId(), oneRoom, owner);
+			return enter(owner, again.requestId(), started(manager, link.leadId()));
+		});
+		SurveyApiTestSupport.ok(linkTarget(link.leadId(), home, oneRoom, List.of(unit)));
+		ruled(caseOf(link, "LINK_PLACE"), "SAME_ASSET", null);
+		available(link.leadId(), oneRoom, "VACANT");
+		SurveyApiTestSupport.ok(createTarget(create.leadId(), create.spaceIds().getFirst()));
+		assertCaseOpen("INTAKE", create);
+
+		completed(link.leadId());
+
+		assertEquals(0, casesWith(create, home));
+		assertForcedTo(home, create);
 	}
 }

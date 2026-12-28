@@ -151,6 +151,8 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
             intakes.update(row);
             return new Outcome(row.getId(), true, null);
         }
+        List<InventoryIntake> waiting = target.mode() == TargetMode.LINK ? gate.waitingFor(row, target.propertyIdOrNull())
+                : List.of();
         OwnerRef owner = state.proofOrNull().owner();
         LocalDate today = IntakeCommandSupport.today(now);
         Written written = target.mode() == TargetMode.CREATE ? create(row, source, owner, actor, today)
@@ -158,6 +160,7 @@ public class IntakeCompletionService implements IntakeCompletionUseCase {
         mappings.saveAll(written.mappings());
         row.complete(written.propertyId(), state.proofOrNull().getId(), versions, hash, actor.userId(), now);
         intakes.update(row);
+        gate.askLinkedHome(written.propertyId(), waiting, now);
         support.event(row.getId(), actor, IntakeEventAction.COMPLETION, now);
         leads.recordActivity(leadId, new IntakeHistoryEntry(IntakeHistoryEntry.Type.INVENTORY_INTAKE_COMPLETED, actor.userId(),
                 row.getId(), row.getIntakeNo(), now));

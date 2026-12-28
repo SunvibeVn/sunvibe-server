@@ -5,8 +5,11 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
+import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
+import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
+import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
@@ -157,6 +160,58 @@ public class IntakeDuplicateGate {
         String scope = row.scopeHash();
         return answer(row.getId(), DuplicateCase.open(ulidGenerator.generateId(), row.getId(), propertyId, null,
                 PairKey.linkPlace(propertyId, row.getId(), scope), scope, null, CaseSignal.LINK_PLACE, now));
+    }
+
+    /**
+     * The intakes that this one keeps waiting while it is about to become a link onto this home (property-create intake spec 4.10,
+     * SP-5): each stands with it in a case that nobody has ruled. Not one that a manager has given a home already, because it can
+     * only link now, and not one that this home is asked about already. Read before the link is stored, because that ends the cases.
+     */
+    public List<InventoryIntake> waitingFor(InventoryIntake link, String propertyId) {
+        return evaluator.caseFacts(link).stream()
+                .filter(facts -> !facts.row().onProperty() && CasePolicy.read(facts) == Reading.OPEN)
+                .map(facts -> link.getId().equals(facts.row().getIntakeId()) ? facts.row().getCandidateIntakeId()
+                        : facts.row().getIntakeId())
+                .map(this::intake).filter(waiting -> casesOfNow(waiting)
+                        .noneMatch(item -> asksAbout(item, propertyId) || givesAHome(item, link))).toList();
+    }
+
+    /** The cases in which this intake is the one that waits, with its selection of now; without their sides. */
+    private Stream<DuplicateCase> casesOfNow(InventoryIntake waiting) {
+        String scope = waiting.scopeHash();
+        return cases.findForIntake(waiting.getId()).stream().filter(item -> CasePolicy.waitingIntake(item).equals(waiting.getId())
+                && CasePolicy.waitingScope(item).equals(scope));
+    }
+
+    private static boolean asksAbout(DuplicateCase item, String propertyId) {
+        return item.getStatus() == CaseStatus.OPEN && propertyId.equals(item.getCandidatePropertyId());
+    }
+
+    /** A ruling names a home itself, or by the result of the intake that goes on; the link is about to have one. */
+    private boolean givesAHome(DuplicateCase item, InventoryIntake link) {
+        return item.decidedAs(CaseOutcome.SAME_ASSET) && (item.onProperty() || item.getProceedingIntakeId().equals(link.getId())
+                || intake(item.getProceedingIntakeId()).getStatus() == IntakeStatus.COMPLETED);
+    }
+
+    private InventoryIntake intake(String intakeId) {
+        return intakes.findById(intakeId)
+                .orElseThrow(() -> new IllegalStateException("A case names a row that does not exist."));
+    }
+
+    /**
+     * Asks this home for each of these intakes as if it had asked for a create itself, once the link and its codes are stored
+     * (property-create intake spec 4.10, SP-5). It changes no intake: a case holds whoever stands in it.
+     */
+    public void askLinkedHome(String propertyId, List<InventoryIntake> waiting, Instant now) {
+        if (waiting.isEmpty()) {
+            return;
+        }
+        PropertyFacts property = inventory.property(propertyId).orElseThrow();
+        List<LinkedPlaceRow> links = intakes.findLinkedPlacesOfHomes(List.of(propertyId));
+        for (InventoryIntake row : waiting) {
+            Place place = SurveyedPlacePolicy.placeOf(row);
+            asks(row, place, List.of(home(row, place, propertyId, Stream.of(storedPlace(property)), links)), now);
+        }
     }
 
     /** property-create intake spec 4.10: no row is no hit, because the other side may have just left; a stored row answers by how it reads now. */
