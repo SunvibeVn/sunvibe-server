@@ -44,10 +44,13 @@ public class PropertyUnitInventoryAdapter implements UnitInventoryPort {
         if (unitIds.size() > MAX_UNITS) {
             throw new IllegalArgumentException("At most 250 units a call.");
         }
-        return intakes.forUnits(unitIds).stream()
-                .map(view -> new UnitAvailabilityFacts(view.unitId(), view.unitCodeOrNull(), view.availabilityState(),
-                        differs(view), usableSources(view)))
-                .toList();
+        return intakes.forUnits(unitIds).stream().map(PropertyUnitInventoryAdapter::toAvailability).toList();
+    }
+
+    /** One unit of property's read as listing reads its availability. */
+    static UnitAvailabilityFacts toAvailability(UnitIntakeView view) {
+        return new UnitAvailabilityFacts(view.unitId(), view.unitCodeOrNull(), view.availabilityState(), differs(view),
+                usableSources(view));
     }
 
     @Override

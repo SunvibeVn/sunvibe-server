@@ -27,12 +27,6 @@ app:
     # brokerage-agreement BR-10, E05-S11 spec S11-D16); a literal, and the profile guard closes it outside dev, test, lan.
     owner-online-answers:
       enabled: true
-    # The check that refuses the old English fee names is off here for now (on everywhere else, brokerage-agreement E-16,
-    # E05-S9b spec S9b-D12): the workspace end-to-end run of the web app still types English names before it locks a
-    # version. Follow-up: once the web app part of E05-S9b, which changes those names, is merged, a server change sets this
-    # to true.
-    fee-name-check:
-      enabled: false
   listing:
     # The anonymous listing read is on for local development (off by default elsewhere, listing-publish E06-S7 spec
     # E06S7-D7); the env var wins if set.

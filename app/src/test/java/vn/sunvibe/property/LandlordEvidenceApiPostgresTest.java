@@ -508,7 +508,11 @@ class LandlordEvidenceApiPostgresTest extends LandlordApiTestBase {
 		Passed passed = selectedHouse("Evidence Over Limit");
 		attemptsBefore(sale, passed.leadId(), 10);
 
-		assertRefused(429, "LANDLORD_EVIDENCE_LIMIT", record(passed.leadId(), NAME, recordPhone()));
+		Result refusal = record(passed.leadId(), NAME, recordPhone());
+
+		assertRefused(429, "LANDLORD_EVIDENCE_LIMIT", refusal);
+		// The contract declares no such header here (OpenApiDeclarationsTest)
+		assertNull(refusal.header("Retry-After"));
 
 		assertEquals(0, ports.staffContactCalls());
 		assertEquals(10, attempts(passed.leadId()));

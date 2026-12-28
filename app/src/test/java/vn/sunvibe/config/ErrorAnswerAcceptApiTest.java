@@ -279,7 +279,7 @@ class ErrorAnswerAcceptApiTest extends MediaApiTestBase {
 		String log = output.toString().substring(before);
 		assertEquals(ORIGIN, answer.header("Access-Control-Allow-Origin"), accept);
 		return new Exchange(answer.status(), answer.header("Content-Type"),
-				answer.body().replace(correlationId, "").replaceAll("\"errorTime\":\"[^\"]*\"", ""),
+				answer.body().replace(correlationId, ""),
 				log.lines().filter(line -> line.contains(correlationId)).toList(), log);
 	}
 

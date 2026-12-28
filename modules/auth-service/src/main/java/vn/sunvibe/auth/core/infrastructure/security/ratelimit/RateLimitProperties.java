@@ -61,6 +61,7 @@ public record RateLimitProperties(@DefaultValue("true") boolean enabled, List<Ru
      * with a valid key spends the budget of its visitor's IP, when it names one, then the key's own budget of
      * {@code keyLimit} per {@code window}.
      *
+     * @param method   the method it limits; a rule of GET limits HEAD too, unless an earlier rule matches it
      * @param path     the path as Spring MVC routes it (a {@code PathPattern})
      * @param bucket   optional name of the shared allowance; null when the rule has its own
      * @param keyLimit optional budget of the service key per window; null when the rule does not honour the key

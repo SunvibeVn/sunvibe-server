@@ -23,8 +23,11 @@ import vn.sunvibe.listing.core.application.usecase.ListingSitemapQueryUseCase;
 @Import(StatementCounter.Config.class)
 class ListingSitemapStatementsPostgresTest extends ListingPublicationApiTestBase {
 
-	/** The count of an answer with one shown listing, measured on the first green run (2026-12-26). */
-	private static final long MEASURED_FEED = 49;
+	/**
+	 * The count of an answer with one shown listing, measured on the first green run (2026-12-26). SV-362: property's read
+	 * of the units once a chunk instead of twice, 19 statements less.
+	 */
+	private static final long MEASURED_FEED = 30;
 
 	@Autowired
 	private StatementCounter counter;

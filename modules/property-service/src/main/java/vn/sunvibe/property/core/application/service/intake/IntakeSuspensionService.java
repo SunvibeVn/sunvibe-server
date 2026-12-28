@@ -53,8 +53,8 @@ public class IntakeSuspensionService implements IntakeSuspensionUseCase {
     private IntakeBlockView suspendLocked(String leadId, IntakeActor actor, String unitIdOrNull, String reason,
                                           Long expectedVersion) {
         String text = IntakeText.require(REASON_FIELD, reason, IntakeText.MAX_REASON);
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         requireNotAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         Optional<InventoryIntake> named = unitIdOrNull == null ? onLead(state) : Optional.of(completedRowOf(state, unitIdOrNull));
@@ -78,8 +78,8 @@ public class IntakeSuspensionService implements IntakeSuspensionUseCase {
     private IntakeBlockView releaseLocked(String leadId, IntakeActor actor, String suspensionId, String releaseReason,
                                           Long expectedVersion) {
         String text = IntakeText.require(RELEASE_REASON_FIELD, releaseReason, IntakeText.MAX_REASON);
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         requireNotAssignee(lead, actor);
         IntakeState state = support.lockedState(lead, now);
         IntakeSuspension suspension = suspensions.findById(suspensionId).filter(item -> item.getLeadId().equals(leadId))

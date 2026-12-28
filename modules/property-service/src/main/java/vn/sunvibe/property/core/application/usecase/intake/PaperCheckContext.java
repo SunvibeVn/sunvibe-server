@@ -24,6 +24,8 @@ public record PaperCheckContext(
         @Schema(description = "True: a withdrawal stands in the way, and an acceptance answers INTAKE_STATE") boolean stopped,
         @Schema(description = "A hint: this caller has used their one counting refusal on this lead") boolean countingRefusalUsed,
         @Schema(description = "A hint: an acceptance would refuse the landlord's stored phone") boolean storedPhoneNotAccepted,
+        @Schema(description = "True: a manager said that the lead's landlord is the person of this record, so a typed number that"
+                + " differs does not hold the acceptance; a call has to reach the stored phone") boolean boundByAnswer,
         @Schema(allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION"}) String documentType,
         LocalDate documentDate, String fileReference, Instant recordedAt,
         @Schema(nullable = true, description = "Null once it is no longer kept") String typedName,

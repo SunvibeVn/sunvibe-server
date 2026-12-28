@@ -65,7 +65,7 @@ public class OwnerCheckService implements OwnerCheckUseCase {
         Instant now = IntakeCommandSupport.now();
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
-        IntakeState state = evaluator.read(lead, now);
+        IntakeState state = evaluator.readToShow(lead, now);
         requireNotWorked(state, actor);
         ownerPaths.requireAccount(state);
         requireLiveProof(state, EnumSet.of(OwnerCheckState.REQUIRED, OwnerCheckState.DONE));
@@ -83,8 +83,8 @@ public class OwnerCheckService implements OwnerCheckUseCase {
 
     private StartedCheck startLocked(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
         String text = IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON);
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
         ownerPaths.requireAccount(state);
@@ -110,8 +110,8 @@ public class OwnerCheckService implements OwnerCheckUseCase {
 
     private IntakeBlockView refuseLocked(String leadId, IntakeActor actor, String proofId, String basis, Long expectedVersion) {
         String text = IntakeText.require(BASIS_FIELD, basis, IntakeText.MAX_REASON);
-        Instant now = IntakeCommandSupport.now();
         IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        Instant now = IntakeCommandSupport.now();
         IntakeState state = support.lockedState(lead, now);
         requireNotWorked(state, actor);
         requireNoRefusalBy(actor, leadId);

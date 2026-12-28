@@ -241,6 +241,8 @@ app:
         # Owner confirmations and the owner request (property-create intake spec 7.4)
         - { method: POST, path: "/api/v1/me/property-confirmations/**", limit: 10, window: 15m, bucket: me-property-confirmation }
         - { method: POST, path: "/api/v1/staff/owner-leads/*/inventory-intake/owner-confirmation", limit: 30, window: 1h, bucket: owner-confirmation-request }
+        # The staff list of duplicate cases; one case has no limit
+        - { method: GET, path: /api/v1/staff/inventory-cases, limit: 60, window: 1m, bucket: staff-case-list }
         # The owner's brokerage agreement confirmation (with the password) and rejection (brokerage-agreement E05-S5 spec S5-D4)
         - { method: POST, path: "/api/v1/me/brokerage-agreements/**", limit: 10, window: 15m, bucket: me-brokerage-agreement }
         # The anonymous list of live listings (listing-search E07-S13 spec E07S13-D14, assumption): 60 a minute per
@@ -317,12 +319,6 @@ app:
       # test profiles open it for the end-to-end runs. RuntimeAgreementSwitches keeps it closed outside the dev, test and
       # lan profiles whatever this value or an environment variable says, so every deployed environment refuses them.
       enabled: false
-    fee-name-check:
-      # An agreement version is locked for signing or activated only when no mandatory fee holds one of the old English
-      # prefill names (brokerage-agreement BR-8, E-16; E05-S9b spec S9b-D12): 409 AGREEMENT_FEE_NAME_NOT_ALLOWED. On by
-      # default; the dev profile alone turns it off. RuntimeAgreementSwitches keeps it on outside the dev, test and lan
-      # profiles whatever this value or an environment variable says.
-      enabled: true
   listing:
     public-read:
       # The three anonymous listing reads (ADR-012 decision 4): one listing by its public code (listing-publish E06-S7

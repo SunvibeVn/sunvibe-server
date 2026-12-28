@@ -17,7 +17,6 @@ import org.springframework.context.annotation.Primary;
 
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.integration.BrokerageAdvertisingRightAdapter;
-import vn.sunvibe.integration.PropertyUnitInventoryAdapter;
 import vn.sunvibe.integration.PropertyWardCatalogAdapter;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingAnswerFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AdvertisingReviewFacts;
@@ -25,9 +24,8 @@ import vn.sunvibe.listing.core.application.shared.external.brokerage.Advertising
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementStandingFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.AgreementTermsFacts;
 import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitAgreementPair;
-import vn.sunvibe.listing.core.application.shared.external.property.UnitAddressFacts;
+import vn.sunvibe.listing.core.application.shared.external.brokerage.UnitDisplayFacts;
 import vn.sunvibe.listing.core.application.shared.external.property.UnitAvailabilityFacts;
-import vn.sunvibe.listing.core.application.shared.external.property.UnitInventoryPort;
 import vn.sunvibe.listing.core.application.shared.external.property.WardCatalogPort;
 import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
 
@@ -38,8 +36,8 @@ import vn.sunvibe.listing.core.application.shared.external.property.WardFacts;
  * or property's set read an unknown availability, so an entry cannot be read; (b) the catalog does not know the card's
  * ward, or places it in another province. With the class's switch back off the same listing is among the cards again.
  * E05's and property's answers are the real ones, replaced only while the switch says so, through primary ports that
- * delegate every other call, as {@code ListingPublicReadUnknownCodeApiPostgresTest} does; the list reads E05 through
- * the set form {@code reviews(...)}, so its double overrides it too. A context of its own, the rate limiter off. Needs
+ * delegate every other call, as {@code ListingPublicReadUnknownCodeApiPostgresTest} does; the list reads both through
+ * {@code displayFacts(...)} (SV-362), so its double overrides that too. A context of its own, the rate limiter off. Needs
  * Docker.
  */
 @Import(ListingPublicListUnknownCodeApiPostgresTest.ScratchAnswers.class)
@@ -127,9 +125,14 @@ class ListingPublicListUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 				facts.inEffectOrNull(), facts.pendingStartDateOrNull(), facts.pendingOrNull());
 	}
 
+	/** property's availability "SCRATCH", the other fields copied. */
+	private static UnitAvailabilityFacts scratchAvailability(UnitAvailabilityFacts unit) {
+		return new UnitAvailabilityFacts(unit.unitId(), unit.unitCodeOrNull(), "SCRATCH", unit.availabilityDiffers());
+	}
+
 	/**
-	 * E05's review answers with the group "SCRATCH_GROUP" (one pair and the set form), property's availability
-	 * "SCRATCH", the catalog's ward unknown or in province "00", each only while the switch says so; every other call the
+	 * E05's review answers with the group "SCRATCH_GROUP" or property's availability "SCRATCH" in the display facts the
+	 * list reads, the catalog's ward unknown or in province "00", each only while the switch says so; every other call the
 	 * real adapter's.
 	 */
 	@TestConfiguration
@@ -167,34 +170,17 @@ class ListingPublicListUnknownCodeApiPostgresTest extends ListingPublicReadApiTe
 							: review;
 				}
 
-				/** The set form the list reads (round-1 repair): without it the port's default refuses every list GET. */
+				/** The one read of the list (SV-362): without it the port's default refuses every list GET. */
 				@Override
-				public List<AdvertisingReviewFacts> reviews(Collection<UnitAgreementPair> pairs) {
-					List<AdvertisingReviewFacts> reviews = real.reviews(pairs);
-					return scratch != Scratch.GROUP ? reviews : reviews.stream()
-							.map(ListingPublicListUnknownCodeApiPostgresTest::scratchGroup)
-							.toList();
-				}
-			};
-		}
-
-		@Bean
-		@Primary
-		UnitInventoryPort scratchAvailabilityUnits(PropertyUnitInventoryAdapter real) {
-			return new UnitInventoryPort() {
-
-				@Override
-				public List<UnitAvailabilityFacts> availability(Collection<String> unitIds) {
-					List<UnitAvailabilityFacts> facts = real.availability(unitIds);
-					return scratch != Scratch.AVAILABILITY ? facts : facts.stream()
-							.map(unit -> new UnitAvailabilityFacts(unit.unitId(), unit.unitCodeOrNull(), "SCRATCH",
-									unit.availabilityDiffers()))
-							.toList();
-				}
-
-				@Override
-				public Optional<UnitAddressFacts> address(String unitId) {
-					return real.address(unitId);
+				public UnitDisplayFacts displayFacts(Collection<UnitAgreementPair> pairs) {
+					UnitDisplayFacts facts = real.displayFacts(pairs);
+					return switch (scratch) {
+						case GROUP -> new UnitDisplayFacts(facts.reviews().stream()
+								.map(ListingPublicListUnknownCodeApiPostgresTest::scratchGroup).toList(), facts.units());
+						case AVAILABILITY -> new UnitDisplayFacts(facts.reviews(), facts.units().stream()
+								.map(ListingPublicListUnknownCodeApiPostgresTest::scratchAvailability).toList());
+						default -> facts;
+					};
 				}
 			};
 		}

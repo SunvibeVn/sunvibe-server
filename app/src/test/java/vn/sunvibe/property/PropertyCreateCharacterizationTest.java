@@ -2,7 +2,6 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -821,8 +820,7 @@ class PropertyCreateCharacterizationTest {
 		JsonNode body = json.readTree(response.body());
 
 		assertEquals(415, response.statusCode(), response.body());
-		assertEquals(415, body.path("code").asInt());
-		assertEquals("UNSUPPORTED_MEDIA_TYPE", body.path("message").asString());
+		assertErrorBody("MALFORMED_REQUEST", "UNSUPPORTED_MEDIA_TYPE", body);
 		assertTrue(response.headers().firstValue("Accept").orElse("").contains("application/json"),
 				response.headers().map().toString());
 	}
@@ -841,8 +839,7 @@ class PropertyCreateCharacterizationTest {
 		JsonNode body = json.readTree(response.body());
 
 		assertEquals(405, response.statusCode(), response.body());
-		assertEquals(405, body.path("code").asInt());
-		assertEquals("METHOD_NOT_ALLOWED", body.path("message").asString());
+		assertErrorBody("METHOD_NOT_ALLOWED", "METHOD_NOT_ALLOWED", body);
 		assertEquals("POST", response.headers().firstValue("Allow").orElse(""));
 	}
 
@@ -859,8 +856,32 @@ class PropertyCreateCharacterizationTest {
 		JsonNode body = json.readTree(response.body());
 
 		assertEquals(404, response.statusCode(), response.body());
-		assertEquals(404, body.path("code").asInt());
-		assertEquals("RESOURCE_NOT_FOUND", body.path("message").asString());
+		assertErrorBody("NOT_FOUND", "RESOURCE_NOT_FOUND", body);
+	}
+
+	/** A body that cannot be read: 400, and nothing of it comes back. */
+	@Test
+	void create_unreadableBody_returns400() throws Exception {
+		HttpResponse<String> response = http.send(
+				HttpRequest.newBuilder(uri(ENDPOINT))
+						.timeout(REQUEST_TIMEOUT)
+						.header("Content-Type", "application/json")
+						.header("Authorization", "Bearer " + admin.secret())
+						.POST(HttpRequest.BodyPublishers.ofString("{\"title\":"))
+						.build(),
+				HttpResponse.BodyHandlers.ofString());
+
+		assertEquals(400, response.statusCode(), response.body());
+		assertErrorBody("MALFORMED_REQUEST", "BAD_REQUEST", json.readTree(response.body()));
+	}
+
+	/** ADR-010: a code in words, no entry, the correlation id, and nothing else. */
+	private static void assertErrorBody(String code, String message, JsonNode body) {
+		assertEquals(Set.of("code", "message", "errors", "correlationId"), Set.copyOf(body.propertyNames()), body.toString());
+		assertEquals("\"" + code + "\"", body.path("code").toString());
+		assertEquals(message, body.path("message").asString());
+		assertEquals("[]", body.path("errors").toString());
+		assertFalse(body.path("correlationId").asString().isBlank(), body.toString());
 	}
 
 	// ==================== Units and ownership ====================

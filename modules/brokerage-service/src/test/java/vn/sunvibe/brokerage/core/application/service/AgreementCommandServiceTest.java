@@ -1806,7 +1806,7 @@ class AgreementCommandServiceTest {
                 AgreementCommandService.activationEvents(UNIT, now, now, now.plus(Duration.ofDays(200))));
     }
 
-    // ==================== E05-S9b: the old English fee names (spec S9b-D11, S9b-D12) ====================
+    // ==================== E05-S9b: the old English fee names (spec S9b-D11) ====================
 
     /** Complete terms whose second fee still has an old English prefill name. */
     private static final VersionTerms ENGLISH_NAME_TERMS = new VersionTerms(8_000_000L,
@@ -1859,30 +1859,6 @@ class AgreementCommandServiceTest {
         assertEquals(0, calls.stream().filter(call -> call.startsWith("basis")).count());
         assertEquals(List.of(), trail.events());
         assertNothingActivated();
-    }
-
-    /** SW-2 (spec S9b-D12): where the check is switched off, a version with an English fee name locks and activates. */
-    @Test
-    void feeNameCheckOff_englishNames_lockAndActivateAsToday() {
-        LocalDate today = AgreementVersion.todayInVietnam(clock());
-        switches = FixedAgreementSwitches.feeNameCheckOff();
-        storeEnglishNameDraft("U1", FEE);
-
-        service().sendDraft(new AgreementSendCommand(AGREEMENT, 0L), VIEWER);
-
-        AgreementVersion locked = agreements.findById(AGREEMENT).orElseThrow().getVersions().getFirst();
-        assertEquals(VersionStatus.AWAITING_OWNER, locked.getStatus());
-        assertEquals(ENGLISH_NAME_TERMS, locked.getTerms());
-
-        storeEnglishNameConfirmed(new AgreementPeriod(today, today.plusMonths(6)));
-        basisOfUnit();
-        service().activate(activateCommand(0L, 1, ActivationStatement.VERSION, today), MANAGER_VIEWER);
-
-        AgreementVersion activated = agreements.findById(AGREEMENT).orElseThrow().getVersions().getFirst();
-        assertEquals(VersionStatus.EFFECTIVE, activated.getStatus());
-        assertEquals(ENGLISH_NAME_TERMS, activated.getTerms());
-        assertEquals(List.of(AgreementEventType.VERSION_SENT, AgreementEventType.ACTIVATED),
-                trail.events().stream().map(RecordingAgreementTrail.Event::type).toList());
     }
 
     /** Stores {@link #AGREEMENT} DRAFTING on the unit, its version 1 a DRAFT on {@link #ENGLISH_NAME_TERMS}. */

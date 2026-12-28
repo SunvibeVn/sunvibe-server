@@ -75,7 +75,7 @@ public class ListingSitemapQueryService implements ListingSitemapQueryUseCase {
                     DisplayConditionsAssembler.MAX_ROWS);
             Map<String, FreshnessSummary> freshness = new HashMap<>();
             chunk.forEach(candidate -> freshness.put(candidate.row().listingId(), candidate.freshness()));
-            List<ListingConditions> facts = assembler.withoutLock(chunk.stream().map(SitemapCandidate::row).toList(),
+            List<ListingConditions> facts = assembler.fromOneRead(chunk.stream().map(SitemapCandidate::row).toList(),
                     freshness, now);
             if (!facts.stream().allMatch(ListingConditions::readable)) {
                 throw new IllegalStateException("a listing's display facts could not be read");

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import vn.sunvibe.shared.dto.response.error.BaseErrorModel;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
 import vn.sunvibe.property.core.presentation.controller.property.PropertyController;
 import vn.sunvibe.property.core.presentation.dto.request.PropertyCreateRequest;
@@ -32,8 +31,7 @@ class PropertyControllerOpenApiTest {
                 .collect(Collectors.toMap(ApiResponse::responseCode, Function.identity()));
 
         assertSchema(responses.get("201"), PropertyCreateResponse.class);
-        assertEquals(java.util.List.of(ErrorResponse.class, BaseErrorModel.class),
-                Arrays.asList(responses.get("400").content()[0].schema().anyOf()));
+        assertSchema(responses.get("400"), ErrorResponse.class);
         assertSchema(responses.get("401"), ErrorResponse.class);
         assertSchema(responses.get("403"), ErrorResponse.class);
         assertSchema(responses.get("409"), ErrorResponse.class);

@@ -6,6 +6,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import vn.sunvibe.brokerage.core.application.shared.external.lead.BasisLeadAssigneePort;
+import vn.sunvibe.brokerage.core.application.shared.external.property.UnitBasisFacts;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingPair;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightUseCase;
 import vn.sunvibe.brokerage.core.application.usecase.AdvertisingRightView;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 
 /**
  * Use Case Implementation - the published, viewer-less answer for listing (E05-S6 spec S6-D9 to S6-D11). The set reads
@@ -44,14 +46,12 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
 
     @Override
     public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs) {
-        List<AdvertisingPair> distinct = pairs.stream()
-                .filter(pair -> pair != null && pair.unitId() != null && pair.agreementId() != null)
-                .distinct().toList();
-        requireAtMostMax(distinct.size());
-        if (distinct.isEmpty()) {
-            return List.of();
-        }
-        return answer(distinct);
+        return answer(distinct(pairs), assembler::answers);
+    }
+
+    @Override
+    public List<AdvertisingRightView> answers(Collection<AdvertisingPair> pairs, List<UnitBasisFacts> units) {
+        return answer(distinct(pairs), (effective, now) -> assembler.answers(effective, units, now));
     }
 
     @Override
@@ -110,14 +110,27 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
             return Optional.empty();
         }
         // read after the lock, in the same transaction: a stop or activation that commits first is what it sees
-        return answer(List.of(pair)).stream().findFirst();
+        return answer(List.of(pair), assembler::answers).stream().findFirst();
+    }
+
+    /** The pairs without nulls and repeats, at most {@link #MAX_PAIRS}. */
+    private static List<AdvertisingPair> distinct(Collection<AdvertisingPair> pairs) {
+        List<AdvertisingPair> distinct = pairs.stream()
+                .filter(pair -> pair != null && pair.unitId() != null && pair.agreementId() != null)
+                .distinct().toList();
+        requireAtMostMax(distinct.size());
+        return distinct;
     }
 
     /**
      * The answers of distinct, non-null pairs, in their order: a pair whose agreement is unknown or rests on another
      * unit is left out (fail closed).
      */
-    private List<AdvertisingRightView> answer(List<AdvertisingPair> pairs) {
+    private List<AdvertisingRightView> answer(List<AdvertisingPair> pairs, BiFunction<List<BrokerageAgreement>, Instant,
+            List<AdvertisingRightView>> composed) {
+        if (pairs.isEmpty()) {
+            return List.of();
+        }
         Map<String, BrokerageAgreement> found = new HashMap<>();
         agreements.findAllById(pairs.stream().map(AdvertisingPair::agreementId).distinct().toList())
                 .forEach(agreement -> found.put(agreement.getId(), agreement));
@@ -130,7 +143,7 @@ public class AdvertisingRightService implements AdvertisingRightUseCase {
                 .filter(Objects::nonNull)
                 .map(agreement -> agreement.effectiveAt(now))
                 .toList();
-        return matched.isEmpty() ? List.of() : assembler.answers(matched, now);
+        return matched.isEmpty() ? List.of() : composed.apply(matched, now);
     }
 
     private static void requireAtMostMax(int count) {

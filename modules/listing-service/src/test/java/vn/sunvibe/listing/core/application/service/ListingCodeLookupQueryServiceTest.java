@@ -93,8 +93,8 @@ class ListingCodeLookupQueryServiceTest {
     private static final int CASES = 14;
 
     private final InMemoryListingRepository listings = new InMemoryListingRepository();
-    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort();
     private final StubUnitInventoryPort units = new StubUnitInventoryPort();
+    private final StubAdvertisingRightPort rights = new StubAdvertisingRightPort().unitsFrom(units);
     private final StubUnitProfilePort profiles = new StubUnitProfilePort();
     private final StubWardCatalogPort wards = new StubWardCatalogPort();
     private final Map<String, String> names = new HashMap<>(Map.of(SALE, SALE_NAME));

@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import vn.sunvibe.property.core.domain.model.intake.AvailabilityChoice;
 import vn.sunvibe.property.core.domain.model.intake.AvailabilityItem;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
+import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.CaseStatus;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
@@ -24,6 +25,7 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.IntakeSuspension;
 import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
@@ -35,6 +37,7 @@ import vn.sunvibe.property.core.domain.model.intake.SelectedSpace;
 import vn.sunvibe.property.core.domain.model.intake.SpaceUnitMapping;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
 import vn.sunvibe.property.core.domain.model.intake.UnitMapping;
+import vn.sunvibe.property.core.domain.model.ownership.OwnerRef;
 import vn.sunvibe.property.core.domain.model.property.enums.AssetType;
 import vn.sunvibe.property.core.domain.model.property.enums.RentalLayout;
 import vn.sunvibe.property.core.domain.model.party.CheckMethod;
@@ -312,6 +315,30 @@ class IntakeEntityMapperTest {
                     "space_code", "code-1", "unit_id", "unit-1", "canonical", true);
 
             var row = mapper.toEntity(new UnitMapping("intake-1", "space-1", "code-1", "unit-1", true));
+
+            assertEquals(columns, StoredColumns.of(row));
+            assertEquals(columns, StoredColumns.of(mapper.toEntity(mapper.toDomain(row))));
+        }
+
+        /** An account or a landlord record on each side, never both, so the columns of the owners need three rows. */
+        @Test
+        void caseOwnerAnswer_everyFieldDistinct_keepsEachColumn() {
+            assertAnswer(OwnerRef.party("party-1"), OwnerRef.party("party-2"), "target-1",
+                    expected("waiting_party_id", "party-1", "other_party_id", "party-2", "target_party_id", "target-1"));
+            assertAnswer(OwnerRef.user("user-1"), OwnerRef.party("party-2"), null,
+                    expected("waiting_user_id", "user-1", "other_party_id", "party-2"));
+            assertAnswer(OwnerRef.party("party-1"), OwnerRef.user("user-2"), null,
+                    expected("waiting_party_id", "party-1", "other_user_id", "user-2"));
+        }
+
+        private void assertAnswer(OwnerRef waiting, OwnerRef other, String targetOrNull, Map<String, Object> ofOwners) {
+            Map<String, Object> columns = expected("id", 11L, "case_id", "case-1", "waiting_proof_id", "proof-1",
+                    "answer", OwnerAnswer.SAME_PERSON, "basis", "basis-1", "answered_by_user_id", "answerer-1",
+                    "answered_at", at(1));
+            columns.putAll(ofOwners);
+
+            var row = mapper.toEntity(new CaseOwnerAnswer(11L, "case-1", "proof-1", waiting, other,
+                    OwnerAnswer.SAME_PERSON, targetOrNull, "basis-1", "answerer-1", at(1)));
 
             assertEquals(columns, StoredColumns.of(row));
             assertEquals(columns, StoredColumns.of(mapper.toEntity(mapper.toDomain(row))));
