@@ -79,9 +79,18 @@ class PaperOwnerAssembler {
         if (proofIdOrNull == null) {
             return latestAcceptance(proofs.findByLeadId(leadId));
         }
-        return Optional.of(Optional.of(proofIdOrNull).filter(ID.asMatchPredicate()).flatMap(id -> proofs.findOnLead(leadId, id))
-                .filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
+        return Optional.of(Optional.of(evidence(leadId, proofIdOrNull)).filter(OwnerProof::accepted)
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND)));
+    }
+
+    /**
+     * The lead's evidence on paper with this id, in whatever state.
+     *
+     * @throws IntakeRefusedException NOT_FOUND for an id that names none of this lead
+     */
+    OwnerProof evidence(String leadId, String proofId) {
+        return Optional.of(proofId).filter(ID.asMatchPredicate()).flatMap(id -> proofs.findOnLead(leadId, id))
+                .filter(OwnerProof::isPaper).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
     }
 
     /** Where the latest evidence of the current row stands. */

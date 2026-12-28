@@ -218,6 +218,13 @@ final class PaperOwnerFixture {
 				sinceOrNull == null ? null : Timestamp.from(sinceOrNull), partyId);
 	}
 
+	/** This user released the phone of the record, and the lead had left that very phone. */
+	void leadPhoneDropped(String partyId, String leadId, String byUserId) {
+		jdbc.update("insert into landlord_party_history (id, party_id, type, actor_user_id, lead_id, occurred_at) values (?, ?,"
+						+ " 'LEAD_PHONE_DROPPED', ?, ?, ?)", ROW_IDS.incrementAndGet(), partyId, byUserId, leadId,
+				Timestamp.from(Instant.now()));
+	}
+
 	/** A released phone is a recheck, then a phone of null. */
 	void phone(String partyId, String phoneOrNull) {
 		jdbc.update("update landlord_parties set phone = ? where id = ?", phoneOrNull, partyId);

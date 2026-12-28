@@ -191,6 +191,28 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 	}
 
 	@Test
+	void takeBack_byRole() throws Exception {
+		String lead = selectedHouse("Role Take Back").leadId();
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+		paperOwners().leadPhoneDropped(record, lead, sale.userId());
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, restoreLeadPhone(survey.user("Take Back " + role, role), lead, leadPhoneRestoration(proof)).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, restoreLeadPhone(caller, lead, leadPhoneRestoration(proof)).status(), caller.userId());
+		}
+		assertEquals(401, restoreLeadPhone(null, lead, leadPhoneRestoration(proof)).status());
+		assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"), "who is refused by role is no checker who had a part");
+
+		for (TestUser caller : List.of(manager, admin, staff("Take Back Super", "SUPER_ADMIN"))) {
+			SurveyApiTestSupport.ok(restoreLeadPhone(caller, lead, leadPhoneRestoration(proof)));
+			paperOwners().leadPhoneDropped(record, lead, sale.userId());
+		}
+	}
+
+	@Test
 	void contactPaths_roleBeforeBody() throws Exception {
 		String lead = selectedHouse("Role Contact Body").leadId();
 		TestUser outside = survey.user("Contact Body Outside", "TENANT");

@@ -41,6 +41,9 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 	private static final String TRIED = "LANDLORD_CONTACT_TRIED";
 	private static final String TAKEN = "LANDLORD_NUMBER_TAKEN";
 	private static final String REFUSED = "LANDLORD_PHONE_REFUSED";
+	private static final String RESTORATION = "lead-phone-restoration";
+	/** The commands that need somebody who had no part in the record. */
+	private static final Set<String> OF_A_CHECKER = Set.of(RESTORATION);
 
 	@Autowired
 	private InventoryIntakeReadinessUseCase readiness;
@@ -621,6 +624,122 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(accepted.record(), partyOf(lead));
 	}
 
+	// ==================== a dropped number of a lead is taken back ====================
+
+	/** Accepted evidence of a lead that left the landlord's own phone, which this manager then released. */
+	private Accepted releasedBy(TestUser releaser, String text) throws Exception {
+		Accepted accepted = accepted(text);
+		leadPhone(accepted.leadId(), accepted.phone());
+		phoneReleased(releaser, accepted.leadId());
+		assertEquals(List.of(accepted.leadId()), droppedLeads(accepted.record()));
+		return accepted;
+	}
+
+	private void assertNotTakenBack(int status, String code, TestUser caller, Accepted accepted) throws Exception {
+		assertNothingStored(status, code, accepted.leadId(),
+				() -> restoreLeadPhone(caller, accepted.leadId(), leadPhoneRestoration(accepted.proofId())));
+	}
+
+	private int leadNumbersLeft(TestUser reader, String leadId) throws Exception {
+		return landlordOk(reader, leadId).path("managed").path("change").path("leadNumbersLeft").asInt();
+	}
+
+	/** The entry of the history is all that is written: the record keeps its version and its mark, and the homes stay paused. */
+	@Test
+	void takeBack_numberServesAgain() throws Exception {
+		Homes homes = homes("Take Back");
+		String lead = homes.leads().get(0);
+		String record = homes.shared().party();
+		leadPhone(lead, homes.shared().phone());
+		phoneReleased(admin, lead);
+		Map<String, Object> before = party(record);
+		assertEquals(2, leadNumbersLeft(manager, lead));
+
+		Result answer = restoreLeadPhone(manager, lead, leadPhoneRestoration(homes.shared().firstProof()));
+
+		SurveyApiTestSupport.ok(answer);
+		assertEquals(3, answer.body().path("managed").path("change").path("leadNumbersLeft").asInt());
+		assertEquals(before, party(record));
+		assertEquals(List.of(false, false, false), usable(homes));
+		Map<String, Object> entry = lastHistory(record);
+		assertEquals("LEAD_PHONE_RESTORED", entry.get("type"));
+		assertEquals(manager.userId(), entry.get("actor_user_id"));
+		assertEquals(lead, entry.get("lead_id"));
+		assertEquals("The owner of the lead answered on it", entry.get("basis"));
+	}
+
+	/** Whoever took the number away does not give it back, also when the contact was checked since (4.6). */
+	@Test
+	void takeBack_notByReleaser() throws Exception {
+		Accepted accepted = releasedBy(admin, "Take Back Releaser");
+		assertNotTakenBack(403, "OWNER_CHECK_NOT_ALLOWED", admin, accepted);
+
+		paperOwners().phone(accepted.record(), recordPhone());
+		paperOwners().recheck(accepted.record(), null);
+		assertNotTakenBack(403, "OWNER_CHECK_NOT_ALLOWED", admin, accepted);
+
+		SurveyApiTestSupport.ok(restoreLeadPhone(manager, accepted.leadId(), leadPhoneRestoration(accepted.proofId())));
+	}
+
+	@Test
+	void takeBack_notMarked_409() throws Exception {
+		Accepted never = accepted("Take Back Never");
+		assertNotTakenBack(409, "LANDLORD_RECHECK_STATE", manager, never);
+		paperOwners().leadPhoneDropped(accepted("Take Back Other Record").record(), never.leadId(), admin.userId());
+		assertNotTakenBack(409, "LANDLORD_RECHECK_STATE", manager, never);
+
+		Accepted once = releasedBy(admin, "Take Back Once");
+		SurveyApiTestSupport.ok(restoreLeadPhone(manager, once.leadId(), leadPhoneRestoration(once.proofId())));
+		assertNotTakenBack(409, "LANDLORD_RECHECK_STATE", manager, once);
+	}
+
+	@Test
+	void takeBack_versionDiffers_409() throws Exception {
+		Accepted accepted = releasedBy(admin, "Take Back Version");
+
+		assertNothingStored(409, "CONCURRENT_MODIFICATION", accepted.leadId(), () -> restoreLeadPhone(manager, accepted.leadId(),
+				with(leadPhoneRestoration(accepted.proofId()), "landlordVersion", 99)));
+	}
+
+	/** Who works the lead, or typed a contact since the release: one row of the log for each, however often they try. */
+	@Test
+	void takeBack_excluded_403_logged() throws Exception {
+		Accepted accepted = releasedBy(admin, "Take Back Excluded");
+		contactChanged(manager, accepted.leadId(), NEW_NAME, null);
+		TestUser both = staff("Take Back Assignee", "SALE", "SALES_MANAGER");
+		fixture.checklists().reassign(leader, accepted.leadId(), both);
+
+		for (TestUser caller : List.of(manager, both)) {
+			for (int i = 0; i < 2; i++) {
+				assertRefused(403, "OWNER_CHECK_NOT_ALLOWED",
+						restoreLeadPhone(caller, accepted.leadId(), leadPhoneRestoration(accepted.proofId())));
+			}
+			Map<String, Object> row = jdbc.queryForMap("select * from inventory_access_logs where lead_id = ? and action = ? and"
+					+ " user_id = ?", accepted.leadId(), DENIED, caller.userId());
+			assertEquals(accepted.record(), row.get("party_id"));
+			assertEquals(proofRow(accepted.proofId()).get("intake_id"), row.get("intake_id"));
+		}
+		assertEquals("CONTACT_CHANGED", lastHistory(accepted.record()).get("type"));
+	}
+
+	/** Evidence that waits speaks for its lead too: the answer is what the read of the landlord says without an acceptance. */
+	@Test
+	void takeBack_waitingEvidence_ok() throws Exception {
+		Accepted accepted = accepted("Take Back Accepted");
+		String waiting = selectedHouse("Take Back Waiting").leadId();
+		String proof = paperOwners().waiting(intakeId(waiting), accepted.record());
+		leadPhone(waiting, accepted.phone());
+		phoneReleased(admin, accepted.leadId());
+		assertEquals(List.of(waiting), droppedLeads(accepted.record()));
+
+		Result answer = restoreLeadPhone(manager, waiting, leadPhoneRestoration(proof));
+
+		SurveyApiTestSupport.ok(answer);
+		assertEquals(landlordOk(manager, waiting), answer.body());
+		assertEquals(waiting, lastHistory(accepted.record()).get("lead_id"));
+		assertEquals("LEAD_PHONE_RESTORED", lastHistory(accepted.record()).get("type"));
+	}
+
 	// ==================== the limit (7.6) ====================
 
 	private void triedBefore(TestUser user, String leadId, String action, int number) {
@@ -724,14 +843,23 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		commands.put("contact", (caller, leadId, proofId) -> changeContact(caller, leadId,
 				contact(proofId, "Nguyễn Thị Số " + "ABCDEFGHIJ".charAt(SEQUENCE.incrementAndGet() % 10), null)));
 		commands.put("phone-release", (caller, leadId, proofId) -> releasePhone(caller, leadId, phoneRelease(proofId)));
+		commands.put(RESTORATION, (caller, leadId, proofId) -> restoreLeadPhone(caller, leadId, leadPhoneRestoration(proofId)));
 		return commands;
+	}
+
+	/** The record waits for a recheck, and the number of the lead was taken away by somebody who sends no command here. */
+	private Accepted waitingForRecheck(String text) throws Exception {
+		Accepted accepted = accepted(text);
+		paperOwners().leadPhoneDropped(accepted.record(), accepted.leadId(), sale.userId());
+		paperOwners().recheck(accepted.record(), Instant.now().minusSeconds(1800));
+		return accepted;
 	}
 
 	/** The same body as the managers' read right after, and one row of the log for it (P6-D27). */
 	@Test
 	void contactCommands_answerAsTheRead() throws Exception {
 		for (Map.Entry<String, ContactCommand> command : commands().entrySet()) {
-			Accepted accepted = accepted("Contact Answer");
+			Accepted accepted = waitingForRecheck("Contact Answer");
 			int reads = accessRows(accepted.leadId(), "LANDLORD_READ");
 
 			Result answer = command.getValue().send(admin, accepted.leadId(), accepted.proofId());
@@ -745,6 +873,10 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 			fixture.checklists().reassign(leader, accepted.leadId(), both);
 			paperOwners().phone(accepted.record(), accepted.phone());
 			Result own = command.getValue().send(both, accepted.leadId(), accepted.proofId());
+			if (OF_A_CHECKER.contains(command.getKey())) {
+				assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", own);
+				continue;
+			}
 			SurveyApiTestSupport.ok(own);
 			assertTrue(own.body().path("managed").isNull(), "who works the lead reads what its assignee reads: " + own.rawBody());
 		}
@@ -763,7 +895,12 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		String waiting = paperOwners().waiting(intakeId(waitingLead), elsewhere.record());
 		for (Map.Entry<String, ContactCommand> command : commands().entrySet()) {
 			Map<String, Object> record = party(elsewhere.record());
-			assertRefused(404, "NOT_FOUND", command.getValue().send(admin, waitingLead, waiting));
+			Result onWaiting = command.getValue().send(admin, waitingLead, waiting);
+			if (RESTORATION.equals(command.getKey())) {
+				assertRefused(409, "LANDLORD_RECHECK_STATE", onWaiting);
+			} else {
+				assertRefused(404, "NOT_FOUND", onWaiting);
+			}
 			for (String named : List.of(elsewhere.proofId(), waiting)) {
 				assertRefused(404, "NOT_FOUND", command.getValue().send(admin, onAccount.leadId(), named));
 			}
@@ -776,7 +913,7 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 	/** Evidence of the same landlord, accepted on another lead, is not this lead's to speak with. */
 	@Test
 	void contactCommands_proofOfAnotherLead_404() throws Exception {
-		Accepted accepted = accepted("Contact Own Lead");
+		Accepted accepted = waitingForRecheck("Contact Own Lead");
 		Accepted other = acceptedOf(accepted.record(), accepted.phone(), "Contact Other Lead");
 		for (Map.Entry<String, ContactCommand> command : commands().entrySet()) {
 			List<Object> before = storedOf(accepted.leadId());

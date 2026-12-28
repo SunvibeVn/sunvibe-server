@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.usecase.intake;
 
 import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
+import vn.sunvibe.property.core.application.command.LandlordLeadPhoneCommand;
 import vn.sunvibe.property.core.application.command.LandlordPhoneReleaseCommand;
 
 /**
@@ -17,4 +18,10 @@ public interface LandlordContactUseCase {
      * checked. The own phone of a lead that is the released one, or that nobody can say anything about, counts no more.
      */
     LandlordView release(String leadId, IntakeActor actor, LandlordPhoneReleaseCommand command);
+
+    /**
+     * For a checker who had no part in the landlord's record and did not release its phone: the own phone of this lead, which the
+     * release had taken away, counts as an independent number again. The contact goes on waiting for its check.
+     */
+    LandlordView restoreLeadPhone(String leadId, IntakeActor actor, LandlordLeadPhoneCommand command);
 }

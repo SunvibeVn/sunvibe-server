@@ -20,6 +20,7 @@ import vn.sunvibe.property.core.application.usecase.intake.LandlordContactUseCas
 import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
 import vn.sunvibe.property.core.presentation.converter.LandlordRequestConverter;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordContactRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordLeadPhoneRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordPhoneReleaseRequest;
 import vn.sunvibe.property.core.presentation.resolver.IntakeActorResolver;
 import vn.sunvibe.shared.dto.response.error.ErrorResponse;
@@ -98,5 +99,34 @@ public class StaffLandlordContactController {
     })
     public LandlordView releasePhone(@PathVariable("leadId") String leadId, @Valid @RequestBody LandlordPhoneReleaseRequest request) {
         return contacts.release(leadId, actors.current(), converter.toCommand(request));
+    }
+
+    @PostMapping("/lead-phone-restoration")
+    @Operation(summary = "Let the own phone of this lead count as an independent number again, after a release of the landlord's"
+            + " phone had taken it away. For a checker who had no part in the landlord's record and did not release the phone; the"
+            + " contact goes on waiting for its check")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "What the read of the landlord answers this caller"),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED with its fields, or MALFORMED_REQUEST",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "Caller is no SALES_MANAGER or ADMIN, or OWNER_CHECK_NOT_ALLOWED: they had"
+                    + " a part in the landlord's record or released its phone",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "The lead does not exist or is not visible, it has no such evidence on"
+                    + " paper, or the intake is off",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "LANDLORD_RECHECK_STATE: no release of this landlord's phone took the"
+                    + " number of the lead away, or it counts again already; or CONCURRENT_MODIFICATION",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "503", description = "CHANGE_IN_PROGRESS: another change holds what this one "
+                    + "needs; nothing was stored; send the same request again",
+                    headers = @Header(name = "Retry-After", description = "Seconds to wait", schema = @Schema(type = "integer")),
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public LandlordView restoreLeadPhone(@PathVariable("leadId") String leadId,
+                                         @Valid @RequestBody LandlordLeadPhoneRequest request) {
+        return contacts.restoreLeadPhone(leadId, actors.current(), converter.toCommand(request));
     }
 }

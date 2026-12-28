@@ -70,7 +70,13 @@ class LandlordCheckerChecks {
                 party.getCreatedByUserId(), party.getCheckedAt() != null, party.getNameByUserId(), party.getPhoneByUserId()));
     }
 
-    /** Whether they may check this landlord's contact, or give back a phone that a release took, from this lead. */
+    /** Whether they may let the own phone of this lead count again: whoever released the landlord's phone last there may not. */
+    boolean mayRestoreLeadPhone(IntakeActor actor, LandlordParty party, String leadId) {
+        return mayCheckRecord(actor, party, leadId)
+                && !actor.userId().equals(parties.dropActorsByLead(party.getId()).get(leadId));
+    }
+
+    /** Whether they may check this landlord's contact from this lead. */
     boolean mayCheckRecord(IntakeActor actor, LandlordParty party, String leadId) {
         return actor.checkerRole() && !LandlordCheckerPolicy.excluded(actor.userId(), recordFacts(party, leadId));
     }

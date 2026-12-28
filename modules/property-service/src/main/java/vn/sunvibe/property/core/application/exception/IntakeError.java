@@ -28,6 +28,7 @@ public enum IntakeError {
     LANDLORD_CONTACT_NOT_ACCEPTED(400, "The landlord's phone is not accepted."),
     LANDLORD_PHONE_DIFFERS(409, "The phone on this evidence is not the phone of the landlord's record."),
     LANDLORD_RECHECK_PENDING(409, "The landlord's contact waits for a new check."),
+    LANDLORD_RECHECK_STATE(409, "Nothing of the landlord waits for this."),
     LANDLORD_NUMBER_TAKEN(409, "Another landlord has this phone."),
     LANDLORD_UNCHANGED(400, "Nothing about the landlord would change."),
     LANDLORD_DEAD_END(409, "Nobody, or no number, would be left to check the landlord. Confirm to go on."),

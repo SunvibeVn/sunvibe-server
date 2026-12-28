@@ -400,6 +400,39 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		}
 	}
 
+	// ==================== the body of a restoration ====================
+
+	private Map<String, Object> restorationBody() throws Exception {
+		checkBodies();
+		return leadPhoneRestoration(evidenceOfCheck);
+	}
+
+	private Result restorationSent(Map<String, Object> body) throws Exception {
+		return restoreLeadPhone(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void takeBack_unknownField_400() throws Exception {
+		for (String field : List.of("phone", "identityNumber", "affectedProperties", "deadEndConfirmed", "Basis")) {
+			Result answer = restorationSent(with(restorationBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		for (String field : restorationBody().keySet()) {
+			SurveyApiTestSupport.assertError(restorationSent(with(restorationBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+		assertRefused(409, "LANDLORD_RECHECK_STATE", restorationSent(restorationBody()));
+	}
+
+	@Test
+	void takeBack_identityNumberInBasis_400() throws Exception {
+		for (String basis : List.of("The card says 079 000 000 000", "Passport B1234567", " ")) {
+			Result answer = restorationSent(with(restorationBody(), "basis", basis));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+			assertFalse(answer.rawBody().contains("1234567") || answer.rawBody().contains("000 000"), answer.rawBody());
+		}
+	}
+
 	// ==================== the body of a withdrawal ====================
 
 	/** A good body of each scope: its versions are never the current ones, and its evidence was not accepted. */

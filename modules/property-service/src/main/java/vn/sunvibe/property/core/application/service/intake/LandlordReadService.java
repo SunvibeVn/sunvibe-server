@@ -57,8 +57,8 @@ public class LandlordReadService implements LandlordReadUseCase {
      * What a command about the landlord answers, in its transaction and after its writes: what {@link #read} would, for the
      * same caller and with the same row of the log.
      */
-    public LandlordView answer(IntakeLead lead, IntakeActor actor, String proofId, Instant now) {
-        return shown(evaluator.read(lead, now), actor, proofId, now);
+    public LandlordView answer(IntakeLead lead, IntakeActor actor, String proofIdOrNull, Instant now) {
+        return shown(evaluator.read(lead, now), actor, proofIdOrNull, now);
     }
 
     private LandlordView shown(IntakeState state, IntakeActor actor, String proofIdOrNull, Instant now) {

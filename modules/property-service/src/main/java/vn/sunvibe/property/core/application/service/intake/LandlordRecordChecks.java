@@ -67,6 +67,11 @@ class LandlordRecordChecks {
                 .toList();
     }
 
+    /** Whether this record, when it gave up its phone, took the own phone of the lead away, and nobody gave it back since. */
+    boolean tookPhoneOf(String leadId, LandlordParty party) {
+        return parties.dropActorsByLead(party.getId()).containsKey(leadId);
+    }
+
     /** What is known about the lead's phone as an independent number, beside the phone the record has now. */
     LeadPhone leadPhone(String leadId, LandlordParty party) {
         LeadPhoneMarks marks = parties.leadPhoneMarks(leadId);

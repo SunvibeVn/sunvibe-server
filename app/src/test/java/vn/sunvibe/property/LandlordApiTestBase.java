@@ -304,6 +304,7 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		paths.put("landlord-evidence/corrections", "POST");
 		paths.put("landlord/contact", "PUT");
 		paths.put("landlord/phone-release", "POST");
+		paths.put("landlord/lead-phone-restoration", "POST");
 		return paths;
 	}
 
@@ -377,6 +378,19 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		Result answer = releasePhone(caller, leadId, with(phoneRelease(proofInForce(leadId)), "deadEndConfirmed", true));
 		SurveyApiTestSupport.ok(answer);
 		return answer.body();
+	}
+
+	/** The own phone of the lead of this evidence counts again, as a whole body. */
+	Map<String, Object> leadPhoneRestoration(String proofId) {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(proofRow(proofId).get("party_id")).get("version"));
+		body.put("basis", "The owner of the lead answered on it");
+		return body;
+	}
+
+	Result restoreLeadPhone(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord/lead-phone-restoration", body);
 	}
 
 	/** This phone is the one that the owner of the lead left. */

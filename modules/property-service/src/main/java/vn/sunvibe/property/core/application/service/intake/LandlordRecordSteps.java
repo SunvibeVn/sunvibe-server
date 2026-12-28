@@ -165,8 +165,18 @@ public class LandlordRecordSteps {
             record(party.getId(), LandlordPartyHistoryType.LEAD_PHONE_DROPPED, losing, userId, now);
         }
         parties.update(party.released(now));
-        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), party.getId(),
-                LandlordPartyHistoryType.PHONE_RELEASED, userId, leadId, null, basis, null, null, now));
+        recordDecision(party.getId(), LandlordPartyHistoryType.PHONE_RELEASED, leadId, basis, userId, now);
+    }
+
+    /** The own phone of this lead counts again (spec 4.6). The locked record stays as it is, and so does its recheck. */
+    void restoreLeadPhone(LandlordParty party, String basis, String leadId, String userId, Instant now) {
+        recordDecision(party.getId(), LandlordPartyHistoryType.LEAD_PHONE_RESTORED, leadId, basis, userId, now);
+    }
+
+    private void recordDecision(LandlordPartyId id, LandlordPartyHistoryType type, String leadId, String basis, String userId,
+                                Instant now) {
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, userId, leadId, null, basis,
+                null, null, now));
     }
 
     /** The landlord of this locked record stops every home. Each entry counts one step of the counter. */
