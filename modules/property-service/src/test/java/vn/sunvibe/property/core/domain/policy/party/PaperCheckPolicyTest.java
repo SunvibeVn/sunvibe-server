@@ -49,7 +49,7 @@ class PaperCheckPolicyTest {
     private final List<Executable> rows = new ArrayList<>();
 
     private void row(String name, List<String> expected, CheckInput input, LeadPhone leadPhone) {
-        rows.add(() -> assertEquals(expected, PaperCheckPolicy.violations(input, leadPhone, NOW), name));
+        rows.add(() -> assertEquals(expected, PaperCheckPolicy.violations(input, leadPhone, NOW, null), name));
     }
 
     private static CheckInput call(LeadSender sender, CheckNumber... numbers) {
@@ -104,6 +104,22 @@ class PaperCheckPolicyTest {
                 new CheckInput(CheckMethod.CALL, NOW.plusSeconds(1), Set.of(), LeadSender.STAFF, false), OTHER);
 
         assertAll(rows);
+    }
+
+    /** The call or the meeting comes after the last stop and not after now; the field stands once, whatever is wrong with it. */
+    @Test
+    void contactedAt_table() {
+        assertContact(ENOUGH, EARLIER, null);
+        assertContact(ENOUGH, EARLIER, EARLIER.minus(1, ChronoUnit.MICROS));
+        assertContact(List.of("contactedAt"), EARLIER, EARLIER);
+        assertContact(List.of("contactedAt"), EARLIER, EARLIER.plus(1, ChronoUnit.MICROS));
+        assertContact(List.of("contactedAt"), NOW.plusSeconds(1), NOW.plusSeconds(2));
+        assertContact(List.of("contactedAt"), NOW.plusSeconds(1), EARLIER);
+    }
+
+    private static void assertContact(List<String> expected, Instant contactedAt, Instant earliestAfterOrNull) {
+        assertEquals(expected, PaperCheckPolicy.violations(new CheckInput(CheckMethod.IN_PERSON, contactedAt, null,
+                LeadSender.LANDLORD, true), OTHER, NOW, earliestAfterOrNull));
     }
 
     @Test

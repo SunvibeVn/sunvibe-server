@@ -1,14 +1,28 @@
 package vn.sunvibe.property.core.infrastructure.persistence.repository.party;
 
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.party.LandlordPartyHistoryEntity;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 
 /** Spring Data access to the history of landlord records, used by its adapter only. */
 @Repository
 public interface LandlordPartyHistoryJpaRepository extends JpaRepository<LandlordPartyHistoryEntity, Long> {
 
     List<LandlordPartyHistoryEntity> findByPartyIdOrderByOccurredAtAscIdAsc(String partyId);
+
+    List<LandlordPartyHistoryEntity> findByPartyIdAndTypeOrderByOccurredAtDescIdDesc(String partyId, LandlordPartyHistoryType type,
+                                                                                    Limit limit);
+
+    long countByPartyIdAndType(String partyId, LandlordPartyHistoryType type);
+
+    @Query("select max(h.occurredAt) from LandlordPartyHistoryEntity h where h.partyId = :partyId and h.type = :type")
+    Optional<Instant> findLatestOfType(@Param("partyId") String partyId, @Param("type") LandlordPartyHistoryType type);
 }

@@ -5,11 +5,13 @@ import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.LandlordStandingFacts;
 import vn.sunvibe.property.core.domain.model.party.LeadPhoneMarks;
@@ -21,6 +23,7 @@ import vn.sunvibe.property.core.infrastructure.persistence.repository.party.Land
 import vn.sunvibe.property.core.infrastructure.persistence.repository.party.LandlordPartyJpaRepository;
 
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -129,6 +132,22 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     public List<LandlordPartyHistoryEntry> findHistory(LandlordPartyId partyId) {
         return historyJpaRepository.findByPartyIdOrderByOccurredAtAscIdAsc(partyId.getValue()).stream()
                 .map(this::read).toList();
+    }
+
+    @Override
+    public List<LandlordPartyHistoryEntry> newestOfType(LandlordPartyId id, LandlordPartyHistoryType type, int limit) {
+        return historyJpaRepository.findByPartyIdAndTypeOrderByOccurredAtDescIdDesc(id.getValue(), type, Limit.of(limit)).stream()
+                .map(this::read).toList();
+    }
+
+    @Override
+    public long countOfType(LandlordPartyId id, LandlordPartyHistoryType type) {
+        return historyJpaRepository.countByPartyIdAndType(id.getValue(), type);
+    }
+
+    @Override
+    public Optional<Instant> lastStopAt(LandlordPartyId id) {
+        return historyJpaRepository.findLatestOfType(id.getValue(), LandlordPartyHistoryType.STOPPED);
     }
 
     @Override

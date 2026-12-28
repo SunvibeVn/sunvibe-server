@@ -71,6 +71,7 @@ public class CaseOwnerAnswerService implements CaseOwnerAnswerUseCase {
         if (!item.decidedAs(CaseOutcome.SAME_ASSET)) {
             throw refused(IntakeError.INTAKE_STATE);
         }
+        steps.lockUndecidedCases(locked);
         checks.lockRecords(item);
         checks.requireIndependent(item, actor);
 

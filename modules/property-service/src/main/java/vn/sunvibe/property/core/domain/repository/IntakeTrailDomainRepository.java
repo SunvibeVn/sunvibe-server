@@ -3,6 +3,7 @@ package vn.sunvibe.property.core.domain.repository;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -15,6 +16,9 @@ public interface IntakeTrailDomainRepository {
     int MAX_LEADS = 250;
 
     void recordEvent(String intakeId, String actorUserIdOrNull, String action, Instant occurredAt);
+
+    /** When this happened last on any intake of the lead. */
+    Optional<Instant> latestOnLead(String leadId, String action);
 
     void recordAccess(String userId, String leadId, String intakeIdOrNull, String caseIdOrNull, String action,
                       Instant accessedAt);

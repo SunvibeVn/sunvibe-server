@@ -20,8 +20,6 @@ import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
-import java.util.Optional;
-import java.util.regex.Pattern;
 
 /**
  * Use Case Implementation - what the assignee and a manager read about the landlord (property-create paper-owner spec 5.3).
@@ -34,12 +32,11 @@ import java.util.regex.Pattern;
 public class LandlordReadService implements LandlordReadUseCase {
 
     private static final String READ = "LANDLORD_READ";
-    /** The form of an id: no other text reaches the database, which refuses a NUL character. */
-    private static final Pattern ID = Pattern.compile("[0-9A-Za-z-]{1,26}");
 
     private final IntakeLeadPort leads;
     private final IntakeEvaluator evaluator;
     private final PaperOwnerAssembler paperOwners;
+    private final LandlordStopAssembler stops;
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final IntakeTrailDomainRepository trail;
@@ -55,10 +52,11 @@ public class LandlordReadService implements LandlordReadUseCase {
         PaperOwnerState paperState = paperOwners.state(state, ofRow);
         OwnerProof latest = proofs.latestPaperOnLead(leadId).orElse(null);
         String refusalReason = ofRow == null ? null : PaperOwnerAssembler.refusalReason(paperState, ofRow.evidenceOrNull());
-        OwnerProof accepted = readsAsAssignee(lead, latest, actor) ? null : accepted(leadId, proofIdOrNull);
+        OwnerProof accepted = readsAsAssignee(lead, latest, actor) ? null
+                : paperOwners.acceptance(leadId, proofIdOrNull).orElse(null);
         if (accepted != null) {
             trail.recordLandlordAccess(actor.userId(), leadId, accepted.getIntakeId(), accepted.owner().id(), READ, now);
-            return managed(paperState, refusalReason, accepted);
+            return managed(leadId, paperState, refusalReason, accepted, now);
         }
         OwnerProof shown = ofRow != null ? ofRow : latest;
         String currentRow = state.currentOrNull() == null ? null : state.currentOrNull().getId();
@@ -70,7 +68,7 @@ public class LandlordReadService implements LandlordReadUseCase {
         PaperEvidence evidence = shown.evidenceOrNull();
         String fullName = evidence.nameOnDocumentOrNull();
         String phone = evidence.typedPhoneOrNull();
-        if (ofRow != null && ofRow.accepted() && ofRow.inForce()) {
+        if (ofRow != null && paperOwners.showsRecord(ofRow)) {
             LandlordParty party = partyOf(ofRow);
             fullName = party.getFullName();
             phone = party.getPhone();
@@ -85,23 +83,16 @@ public class LandlordReadService implements LandlordReadUseCase {
                 || latestOrNull != null && actor.userId().equals(latestOrNull.evidenceOrNull().recordedByUserId());
     }
 
-    /** The acceptance that was asked for, or the latest one; one that was cancelled, or is no acceptance here, is not found. */
-    private OwnerProof accepted(String leadId, String proofIdOrNull) {
-        if (proofIdOrNull == null) {
-            return PaperOwnerAssembler.latestAcceptance(proofs.findByLeadId(leadId)).orElse(null);
-        }
-        return Optional.of(proofIdOrNull).filter(ID.asMatchPredicate()).flatMap(id -> proofs.findOnLead(leadId, id))
-                .filter(OwnerProof::isPaper).filter(OwnerProof::accepted).orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
-    }
-
     /** The state stays that of the lead's block, whichever acceptance is shown. */
-    private LandlordView managed(PaperOwnerState paperState, String refusalReason, OwnerProof accepted) {
+    private LandlordView managed(String leadId, PaperOwnerState paperState, String refusalReason, OwnerProof accepted,
+                                 Instant now) {
         PaperEvidence evidence = accepted.evidenceOrNull();
         LandlordParty party = partyOf(accepted);
         return new LandlordView(paperState.name(), refusalReason, party.getFullName(), party.getPhone(),
                 evidence.documentType().name(), evidence.documentDate(), evidence.fileReference(),
                 new LandlordView.Managed(accepted.getId(), party.getVersion(), party.getState().name(), party.getRecheckSince(),
-                        party.getPendingName(), party.getPendingPhone()));
+                        party.getPendingName(), party.getPendingPhone(), stops.affectedProperties(party.getId(), now),
+                        stops.stops(party.getId()), stops.withdrawals(leadId)));
     }
 
     private LandlordParty partyOf(OwnerProof proof) {

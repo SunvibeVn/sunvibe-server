@@ -2,10 +2,11 @@ package vn.sunvibe.property.core.application.service.intake;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import vn.sunvibe.property.core.application.exception.IntakeError;
+import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
 import vn.sunvibe.property.core.domain.model.intake.CaseOutcome;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
-import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
@@ -23,27 +24,39 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** Where the evidence on paper of a lead's current row stands, as its assignee reads it (property-create paper-owner spec 5.3). */
 @Component
 @RequiredArgsConstructor
 class PaperOwnerAssembler {
 
+    /** The form of an id: no other text reaches the database, which refuses a NUL character. */
+    private static final Pattern ID = Pattern.compile("[0-9A-Za-z-]{1,26}");
+
     private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final DuplicateCaseDomainRepository cases;
     private final CaseOwnerAnswerDomainRepository answers;
+    private final LandlordStopChecks stops;
 
-    /** The part of the block. */
-    IntakeBlockView.PaperOwner block(IntakeState state) {
+    /**
+     * @param view the part of the block
+     * @param held the evidence stands, so the assignee has nothing to record
+     */
+    record Reading(IntakeBlockView.PaperOwner view, boolean held) {
+    }
+
+    Reading read(IntakeState state) {
         OwnerProof latest = latest(state);
+        boolean held = counts(latest) && stops.held(state, latest);
         PaperOwnerState paperState = state(state, latest);
         if (latest == null) {
-            return new IntakeBlockView.PaperOwner(paperState.name(), null, null, null);
+            return new Reading(new IntakeBlockView.PaperOwner(paperState.name(), null, null, null), false);
         }
         PaperEvidence evidence = latest.evidenceOrNull();
-        return new IntakeBlockView.PaperOwner(paperState.name(), refusalReason(paperState, evidence),
-                evidence.documentType().name(), evidence.documentDate());
+        return new Reading(new IntakeBlockView.PaperOwner(paperState.name(), refusalReason(paperState, evidence),
+                evidence.documentType().name(), evidence.documentDate()), held);
     }
 
     /** The latest evidence of the lead's current row, in any state; null without a current row or without any. */
@@ -57,18 +70,46 @@ class PaperOwnerAssembler {
                 .max(Comparator.comparing(OwnerProof::getOwnerCheckAt).thenComparing(OwnerProof::getId));
     }
 
-    /** The record is read only for accepted evidence in force: nothing about it shows before. */
+    /**
+     * The lead's evidence that a manager asked for by its id, or its latest acceptance, if it has one.
+     *
+     * @throws IntakeRefusedException NOT_FOUND for an id that names no acceptance of this lead, or a cancelled one
+     */
+    Optional<OwnerProof> acceptance(String leadId, String proofIdOrNull) {
+        if (proofIdOrNull == null) {
+            return latestAcceptance(proofs.findByLeadId(leadId));
+        }
+        return Optional.of(Optional.of(proofIdOrNull).filter(ID.asMatchPredicate()).flatMap(id -> proofs.findOnLead(leadId, id))
+                .filter(OwnerProof::isPaper).filter(OwnerProof::accepted)
+                .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND)));
+    }
+
+    /** Where the latest evidence of the current row stands. */
     PaperOwnerState state(IntakeState state, OwnerProof latestOrNull) {
-        boolean counts = latestOrNull != null && latestOrNull.accepted() && latestOrNull.inForce();
-        LandlordStandingFacts record = counts ? record(latestOrNull) : null;
-        boolean standing = counts && state.proofLive();
-        boolean kept = standing && state.currentOrNull().getStatus() == IntakeStatus.COMPLETED
-                && latestOrNull.getId().equals(state.currentOrNull().getProofId());
-        boolean ended = latestOrNull != null && PaperOwnerStatePolicy.answerCanHaveEnded(latestOrNull)
+        boolean byAccountOnly = latestOrNull != null && stops.stoppedByAccountOnly(latestOrNull);
+        LandlordStandingFacts record = latestOrNull != null && showsRecord(latestOrNull, byAccountOnly) ? record(latestOrNull) : null;
+        boolean held = counts(latestOrNull) && stops.heldAsShown(state, latestOrNull);
+        boolean ended = latestOrNull != null && PaperOwnerStatePolicy.answerCanHaveEnded(latestOrNull, byAccountOnly)
                 && endedByAnswer(latestOrNull);
         return PaperOwnerStatePolicy.of(new StateFacts(latestOrNull,
-                record != null && record.state() == LandlordPartyState.STOPPED, record != null && record.recheckDue(), standing,
-                kept, ended));
+                record != null && record.state() == LandlordPartyState.STOPPED, record != null && record.recheckDue(), held,
+                ended, byAccountOnly));
+    }
+
+    private static boolean counts(OwnerProof latestOrNull) {
+        return latestOrNull != null && latestOrNull.accepted() && latestOrNull.inForce();
+    }
+
+    /**
+     * What is stored about the landlord shows for accepted evidence in force, and nothing of it before. A stop that only an
+     * account put on the evidence leaves it shown, or its absence would tell what the state does not (PL-48).
+     */
+    boolean showsRecord(OwnerProof evidence) {
+        return showsRecord(evidence, stops.stoppedByAccountOnly(evidence));
+    }
+
+    private static boolean showsRecord(OwnerProof evidence, boolean stoppedByAccountOnly) {
+        return counts(evidence) || stoppedByAccountOnly && evidence.getVoidedAt() == null;
     }
 
     /**

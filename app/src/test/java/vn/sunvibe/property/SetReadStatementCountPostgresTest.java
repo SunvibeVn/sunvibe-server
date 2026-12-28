@@ -96,6 +96,10 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 	private static final long BLOCK_WITH_DECIDED_CASE = 43;
 	/** The same once the account's proof is over; counted before anybody could answer. */
 	private static final long BLOCK_WITHOUT_PROOF = 38;
+	/** The block of an account's intake whose confirmation waits for its check, without any case. */
+	private static final long BLOCK_THAT_WAITS = 24;
+	/** The block of an account's result. */
+	private static final long BLOCK_OF_A_RESULT = 42;
 
 	private static final String[] CODES = {"P101", "P102", "P103", "P104", "P105"};
 
@@ -448,6 +452,27 @@ class SetReadStatementCountPostgresTest extends IntakeApiTestBase {
 
 		assertNull(answer.get().paperOwner());
 		assertEquals(BLOCK_WITHOUT_PROOF - CASE_READ_TOGETHER, statements);
+	}
+
+	/** Pin (property-create paper-owner): the block of an account's intake, while the confirmation waits for its check and as a result. */
+	@Test
+	void block_accountRow_statementCount() throws Exception {
+		IntakeActor actor = new IntakeActor(new IntakeViewer(sale.userId(), false), true, false, false);
+		AtomicReference<IntakeBlockView> answer = new AtomicReference<>();
+		Passed waits = house(unique("Counted Account Waits"));
+		proved(waits, owner());
+
+		long waiting = counted(() -> blocks.block(waits.leadId(), actor), answer);
+		assertEquals("OWNER_CONFIRMED", answer.get().status());
+		assertEquals("REQUIRED", answer.get().ownerCheck());
+
+		Passed done = house(unique("Counted Account Result"));
+		createdHouse(done, owner());
+		long completed = counted(() -> blocks.block(done.leadId(), actor), answer);
+		assertEquals("COMPLETED", answer.get().status());
+		assertEquals("USABLE", answer.get().readiness().state());
+
+		assertEquals(List.of(BLOCK_THAT_WAITS, BLOCK_OF_A_RESULT), List.of(waiting, completed));
 	}
 
 	@Test

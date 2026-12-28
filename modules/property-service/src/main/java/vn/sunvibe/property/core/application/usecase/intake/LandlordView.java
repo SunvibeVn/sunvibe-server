@@ -34,7 +34,13 @@ public record LandlordView(
                           @Schema(nullable = true, description = "The contact has to be checked again since then")
                           Instant recheckSince,
                           @Schema(nullable = true) String pendingName,
-                          @Schema(nullable = true) String pendingPhone) {
+                          @Schema(nullable = true) String pendingPhone,
+                          @Schema(description = "How many homes of the landlord there are; a command about all of them sends"
+                                  + " it back") int affectedProperties,
+                          @Schema(description = "When the landlord stopped everything, on whatever lead it was recorded")
+                          LandlordWithdrawalsView.Entries stops,
+                          @Schema(description = "The withdrawals that staff recorded on this lead")
+                          LandlordWithdrawalsView.Entries withdrawals) {
 
         /** The evidence and the state only: the rest is the landlord's. */
         @Override

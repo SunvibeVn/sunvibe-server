@@ -3,6 +3,7 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,7 @@ import vn.sunvibe.acquisition.AcquisitionApiTestSupport.Result;
 import vn.sunvibe.acquisition.AcquisitionApiTestSupport.TestUser;
 import vn.sunvibe.auth.core.domain.model.user.enums.UserStatus;
 import vn.sunvibe.survey.PassedRevisionFixture.Passed;
+import vn.sunvibe.survey.SurveyApiTestSupport;
 
 /**
  * The owner's request, confirmation, decline and withdrawal (property-create intake spec 4.6, 7.3, S-4 to S-9) through the real
@@ -603,6 +605,87 @@ class OwnerConfirmationApiPostgresTest extends IntakeApiTestBase {
 		assertEquals(204, withdraw(owner, issued.requestId(), passwordOf(owner)).status());
 
 		assertRefused(404, "NOT_FOUND", withdraw(owner, issued.requestId(), passwordOf(owner)));
+	}
+
+	private int suspendedEntries(String leadId) {
+		return count("select count(*) from owner_lead_activities where lead_id = ? and type = 'INVENTORY_INTAKE_SUSPENDED'", leadId);
+	}
+
+	/** The account's one proof of the lead is withdrawn and not voided, with one event of nobody and one mail. */
+	private void assertWithdrawnOnce(String leadId, TestUser owner) {
+		Map<String, Object> proof = jdbc.queryForMap("select * from inventory_owner_proofs where lead_id = ?", leadId);
+		assertNotNull(proof.get("withdrawn_at"));
+		assertNull(proof.get("voided_at"));
+		List<Map<String, Object>> events = jdbc.queryForList("select * from inventory_intake_events where intake_id = ? and action ="
+				+ " 'OWNER_WITHDRAWN'", intakeRow(leadId).get("id"));
+		assertEquals(1, events.size());
+		assertNull(events.getFirst().get("actor_user_id"));
+		assertEquals(proof.get("withdrawn_at"), events.getFirst().get("occurred_at"));
+		assertEquals(1, notices(owner, "OWNER_WITHDRAWN"));
+	}
+
+	/** Pin (property-create paper-owner): all that an account's withdrawal writes, on an open intake and on a result. */
+	@Test
+	void withdraw_account_wholeEffect() throws Exception {
+		Passed open = house(unique("Whole Effect Open"));
+		TestUser first = owner();
+		Issued ofOpen = proved(open, first);
+
+		assertEquals(204, withdraw(first, ofOpen.requestId(), passwordOf(first)).status());
+
+		assertWithdrawnOnce(open.leadId(), first);
+		assertEquals("DRAFT", intakeRow(open.leadId()).get("status"));
+		assertEquals(0, suspendedEntries(open.leadId()));
+
+		Passed done = house(unique("Whole Effect Result"));
+		TestUser second = owner();
+		Issued ofResult = checked(done, second);
+		SurveyApiTestSupport.ok(createTarget(done.leadId(), null));
+		available(done.leadId(), done.spaceIds(), "VACANT");
+		completed(done.leadId());
+		Map<String, Object> before = intakeRow(done.leadId());
+
+		assertEquals(204, withdraw(second, ofResult.requestId(), passwordOf(second)).status());
+
+		assertWithdrawnOnce(done.leadId(), second);
+		Map<String, Object> after = intakeRow(done.leadId());
+		assertEquals("COMPLETED", after.get("status"));
+		assertNotNull(after.get("proof_id"));
+		assertEquals(before.get("proof_id"), after.get("proof_id"));
+		assertEquals((Long) before.get("version") + 1, after.get("version"));
+		assertEquals(1, suspendedEntries(done.leadId()));
+		Map<String, Object> entry = jdbc.queryForMap("select * from owner_lead_activities where lead_id = ? and type ="
+				+ " 'INVENTORY_INTAKE_SUSPENDED'", done.leadId());
+		assertNull(entry.get("actor_user_id"));
+		assertEquals(after.get("id"), entry.get("reference_id"));
+	}
+
+	/** Pin (property-create paper-owner): a confirmation that a manager refused is not found, before a password is counted. */
+	@Test
+	void withdraw_refusedConfirmation_404() throws Exception {
+		Passed passed = house(unique("Refused Confirmation"));
+		TestUser owner = owner();
+		Issued issued = proved(passed, owner);
+		SurveyApiTestSupport.ok(refuse(manager, passed.leadId(), proofIdOf(passed.leadId()), "Somebody else answered the call",
+				versionOf(manager, passed.leadId())));
+		List<Object> before = storedAbout(passed.leadId(), owner);
+
+		assertRefused(404, "NOT_FOUND", withdraw(owner, issued.requestId(), "wrong-password"));
+		assertRefused(404, "NOT_FOUND", withdraw(owner, issued.requestId(), passwordOf(owner)));
+
+		assertEquals(before, storedAbout(passed.leadId(), owner));
+		assertEquals(0, notices(owner, "OWNER_WITHDRAWN"));
+	}
+
+	/** What a withdrawal could change: the intakes, proofs, requests, events and History of the lead, and the password counter. */
+	private List<Object> storedAbout(String leadId, TestUser owner) {
+		String ofLead = " where intake_id in (select id from inventory_intakes where lead_id = ?) order by id";
+		return List.of(jdbc.queryForList("select * from inventory_intakes where lead_id = ? order by id", leadId),
+				jdbc.queryForList("select * from inventory_owner_proofs" + ofLead, leadId),
+				jdbc.queryForList("select * from inventory_owner_requests" + ofLead, leadId),
+				jdbc.queryForList("select * from inventory_intake_events" + ofLead, leadId),
+				jdbc.queryForList("select * from owner_lead_activities where lead_id = ? order by id", leadId),
+				jdbc.queryForObject("select failed_login_attempts from users where id = ?", Integer.class, owner.userId()));
 	}
 
 	/** I-3: a confirm voids an earlier row, live or not, so a dead proof does not fail the partial index. */

@@ -382,4 +382,76 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 
 		assertEquals(before, count(events, lead));
 	}
+
+	// ==================== after a stop of every home ====================
+
+	private int stopsInHistory(String record) {
+		return (int) historyOf(record).stream().filter("STOPPED"::equals).count();
+	}
+
+	/** A cancellation is no word of the landlord: what they stopped stays stopped. */
+	@Test
+	void cancel_ofStoppedLandlord_staysStopped() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel Stopped", phone);
+		checked("Cancel Stopped Other", phone);
+		String record = partyOf(lead);
+		String proof = proofInForce(lead);
+		everyHomeStopped(manager, lead, proof);
+
+		SurveyApiTestSupport.ok(cancelPaper(manager, lead, cancellation(proof, (Long) party(record).get("version"),
+				versionOf(manager, lead))));
+
+		assertEquals("STOPPED", party(record).get("state"));
+		assertEquals(1, party(record).get("stops"));
+		assertEquals(1, stopsInHistory(record));
+	}
+
+	/** The one acceptance since the stop named the wrong person: the stop goes on, and evidence that waits since is still good. */
+	@Test
+	void cancel_ofTheFirstAcceptanceAfterAStop_stoppedAgain() throws Exception {
+		String phone = recordPhone();
+		String before = checked("Cancel Before The Stop", phone);
+		String record = partyOf(before);
+		everyHomeStopped(manager, before, proofInForce(before));
+		String after = selectedHouse("Cancel After The Stop").leadId();
+		recorded(after, NAME, phone);
+		acceptedRightNow(manager, after);
+		String waiting = selectedHouse("Cancel Beside The Stop").leadId();
+		recorded(waiting, NAME, phone);
+		assertEquals("ACTIVE", party(record).get("state"));
+
+		paperCancelled(manager, after);
+
+		assertEquals("STOPPED", party(record).get("state"));
+		assertEquals(1, party(record).get("stops"), "the landlord said nothing new");
+		assertEquals(1, stopsInHistory(record));
+		acceptedRightNow(manager, waiting);
+		assertEquals("ACTIVE", party(record).get("state"));
+
+		String again = selectedHouse("Cancel Second After The Stop").leadId();
+		recorded(again, NAME, phone);
+		acceptedRightNow(manager, again);
+		paperCancelled(manager, again);
+		assertEquals("ACTIVE", party(record).get("state"), "another acceptance since the stop remains");
+	}
+
+	/** A home that exists is corrected or withdrawn; that its evidence has ended opens no other way. */
+	@Test
+	void cancel_usedByCompletion_409() throws Exception {
+		for (String scope : List.of("PROPERTY", "LANDLORD")) {
+			Passed passed = house(unique("Cancel Used"));
+			completedOnPaper(passed, NAME, recordPhone());
+			String lead = passed.leadId();
+			String proof = (String) intakeRow(lead).get("proof_id");
+			if ("PROPERTY".equals(scope)) {
+				homeWithdrawn(manager, lead);
+			} else {
+				everyHomeStopped(manager, lead, proof);
+			}
+
+			assertNotCancelled(409, "INTAKE_STATE", lead, cancellation(proof, (Long) party(proofRow(proof).get("party_id"))
+					.get("version"), versionOf(manager, lead)));
+		}
+	}
 }

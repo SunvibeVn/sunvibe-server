@@ -17,15 +17,19 @@ import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationDeta
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationItem;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerConfirmationUseCase;
 import vn.sunvibe.property.core.application.usecase.intake.OwnerRequestSnapshot;
+import vn.sunvibe.property.core.domain.model.intake.IntakeStatus;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
+import vn.sunvibe.property.core.domain.model.intake.OwnerCheckState;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.OwnerRequest;
 import vn.sunvibe.property.core.domain.model.intake.OwnerStatement;
 import vn.sunvibe.property.core.domain.model.intake.ProofBinding;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.IntakeCodes;
 import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
+import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.domain.repository.OwnerRequestDomainRepository;
 import vn.sunvibe.shared.generator.id.IdGenerator;
@@ -34,11 +38,13 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 /**
@@ -52,10 +58,12 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
 
     private static final String PASSWORD_FIELD = "currentPassword";
     private static final String OWNER_CONFIRMED_EVENT = "OWNER_CONFIRMED";
-    private static final String OWNER_WITHDRAWN_EVENT = "OWNER_WITHDRAWN";
+    /** The event of an account that withdrew its own confirmation. */
+    static final String OWNER_WITHDRAWN_EVENT = "OWNER_WITHDRAWN";
 
     private final OwnerRequestDomainRepository requests;
     private final OwnerProofDomainRepository proofs;
+    private final LandlordPartyDomainRepository parties;
     private final InventoryIntakeDomainRepository intakes;
     private final IntakeTrailDomainRepository trail;
     private final IntakeLeadPort leads;
@@ -189,31 +197,89 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
     @Override
     public void withdraw(String userId, String requestId, String password) {
         OwnerRequest bound = bound(userId, requestId);
-        // A proof withdrawn or voided answers before the password counter can move; one that died another way answers under the
-        // lock, which reads the lead for the first time
-        if (proofs.findByRequestId(requestId).filter(OwnerProof::inForce).isEmpty()) {
+        // A proof withdrawn or voided answers before the password counter can move, unless the lead went to paper; one that died
+        // another way answers under the lock, which reads the lead for the first time
+        if (proofs.findByRequestId(requestId).filter(proof -> proof.inForce() || wentToPaper(proof)).isEmpty()) {
             throw notFound();
         }
         requirePassword(userId, password);
         run("withdrawn confirmation", () -> withdrawLocked(userId, bound));
     }
 
+    /**
+     * A live confirmation ends whoever refused the account before. Any other one is over or useless, and is heard only when the
+     * lead went to paper and no refusal is the last word on the account; then a result on paper stops with it, at the same time.
+     */
     private void withdrawLocked(String userId, OwnerRequest bound) {
-        Locked locked = lock(bound);
+        IntakeLead lead = lockLead(bound);
+        List<OwnerProof> ofLead = proofs.findByLeadId(lead.leadId());
+        Set<String> onPaper = ofLead.stream().filter(OwnerProof::isPaper).map(OwnerProof::getId).collect(Collectors.toSet());
+        // Nobody can make or restore a result while the lead is held
+        List<InventoryIntake> results = onPaper.isEmpty() ? List.of() : intakes.findByLeadId(lead.leadId()).stream()
+                .filter(row -> row.getStatus() == IntakeStatus.COMPLETED && onPaper.contains(row.getProofId())).toList();
+        Locked locked = lockRows(lead, bound, results);
+        OwnerProof proof = ofLead.stream().filter(found -> bound.getId().equals(found.getRequestId())).findFirst()
+                .flatMap(found -> lockProof(found.getId())).orElseThrow(OwnerConfirmationService::notFound);
+        List<OwnerProof> ofResults = lockEvidence(results, proof);
         Instant now = IntakeCommandSupport.now();
+        boolean counts = !onPaper.isEmpty() && wentToPaper(proof);
+        if (!counts && liveProof(evaluator.read(lead, now), locked.request()).isEmpty()) {
+            throw notFound();
+        }
+        if (proof.inForce()) {
+            endConfirmation(userId, locked, proof, now);
+        } else {
+            withdrawAgain(userId, locked, proof, now);
+        }
+        if (counts) {
+            stopResults(ofResults, now);
+        }
+    }
+
+    /**
+     * The evidence that these results name, then the cases that a confirmation in force closes, then the landlords' records:
+     * the order of the staff commands. Whoever waits too long for a record reads that a change is in progress, as for any
+     * other row here, and not that they should read again, for they have read nothing.
+     */
+    private List<OwnerProof> lockEvidence(List<InventoryIntake> results, OwnerProof confirmation) {
+        List<OwnerProof> evidence = results.stream().map(InventoryIntake::getProofId).distinct().sorted()
+                .map(id -> lockProof(id).orElseThrow()).toList();
+        if (!evidence.isEmpty() && confirmation.inForce()) {
+            support.lockUndecidedCases(List.of(confirmation.getIntakeId()));
+        }
+        evidence.stream().map(proof -> proof.owner().id()).distinct().sorted().forEach(recordId -> {
+            lockWaits.boundWait();
+            parties.lockById(LandlordPartyId.of(recordId));
+        });
+        return evidence;
+    }
+
+    /**
+     * The home stops for this lead and for every other one, until a later check (property-create paper-owner spec 4.7, PL-48).
+     * Nobody of the staff recorded anything, so there is no History entry and no row of theirs; and no version moves, which
+     * would tell the assignee what the state of the evidence does not.
+     */
+    private void stopResults(List<OwnerProof> evidence, Instant now) {
+        for (OwnerProof proof : evidence) {
+            proof.withdraw(now);
+            proofs.save(proof);
+        }
+    }
+
+    private void endConfirmation(String userId, Locked locked, OwnerProof proof, Instant now) {
         OwnerRequest request = locked.request();
         InventoryIntake row = locked.row();
-        OwnerProof proof = liveProof(evaluator.read(locked.lead(), now), request)
-                .flatMap(found -> lockProof(found.getId())).orElseThrow(OwnerConfirmationService::notFound);
-
         proof.withdraw(now);
         proofs.save(proof);
         request.clearSnapshot();
         requests.save(request);
         if (row.getStatus().isOpen()) {
             support.closeUndecidedCases(row.getId());
+        }
+        if (row.getStatus().isOpen() && row.getStatus() != IntakeStatus.DRAFT) {
             row.backToDraft(now);
         } else {
+            // Never a row that was completed on paper: recording ended its confirmation, and no request follows such a result
             row.recordChange(now);
             if (proof.getId().equals(row.getProofId())) {
                 // property-create intake spec 4.12: a null actor, so no owner name appears, and only for the proof in force of the result
@@ -224,6 +290,36 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
         intakes.update(row);
         users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWN);
         trail.recordEvent(row.getId(), null, OWNER_WITHDRAWN_EVENT, now);
+    }
+
+    /**
+     * The confirmation is over, and the account's word still counts: it is this lead's last stop, so a call from before it
+     * carries nothing (property-create paper-owner spec 4.7, PL-43). Each time moves it, the first one sends the mail. No row
+     * and no case changes; the assignee gets the form for new evidence and no word about the account.
+     */
+    private void withdrawAgain(String userId, Locked locked, OwnerProof proof, Instant now) {
+        boolean first = proof.getWithdrawnAt() == null;
+        // A ruling goes by whose word was in force when it was made, so the first end of the confirmation stays
+        proof.withdrawAgain(now);
+        proofs.save(proof);
+        if (first) {
+            users.notifyOwner(userId, OwnerNotice.OWNER_WITHDRAWN);
+        }
+        trail.recordEvent(locked.row().getId(), null, OWNER_WITHDRAWN_EVENT, now);
+    }
+
+    /**
+     * The lead has evidence on paper, on whatever row, and the last word of a manager on this account there is no refusal. It is
+     * about the account, so a refusal holds for its older requests too, until a manager has checked it after all. A check that
+     * was only started is no word yet, though it has a time.
+     */
+    private boolean wentToPaper(OwnerProof confirmation) {
+        List<OwnerProof> ofLead = proofs.findByLeadId(confirmation.getBinding().leadId());
+        return ofLead.stream().anyMatch(OwnerProof::isPaper) && ofLead.stream()
+                .filter(proof -> confirmation.getUserId().equals(proof.getUserId()))
+                .filter(proof -> proof.getOwnerCheck() != OwnerCheckState.REQUIRED)
+                .max(Comparator.comparing(OwnerProof::getOwnerCheckAt).thenComparing(OwnerProof::getId))
+                .map(proof -> proof.getOwnerCheck() != OwnerCheckState.REFUSED).orElse(true);
     }
 
     /**
@@ -324,12 +420,28 @@ public class OwnerConfirmationService implements OwnerConfirmationUseCase {
 
     /** property-create intake spec 5.3: lead, intake, request, each read again after its lock. */
     private Locked lock(OwnerRequest bound) {
-        IntakeLead lead = leads.lockForShare(leadIdOf(bound)).orElseThrow(OwnerConfirmationService::notFound);
-        lockWaits.boundWait();
-        InventoryIntake row = intakes.lockById(bound.getIntakeId()).orElseThrow(OwnerConfirmationService::notFound);
+        return lockRows(lockLead(bound), bound, List.of());
+    }
+
+    private IntakeLead lockLead(OwnerRequest bound) {
+        return leads.lockForShare(leadIdOf(bound)).orElseThrow(OwnerConfirmationService::notFound);
+    }
+
+    /**
+     * The intake of the request together with these, all in the order of their ids: two accounts hold one lead side by side, and
+     * each may need the other's row.
+     */
+    private Locked lockRows(IntakeLead lead, OwnerRequest bound, List<InventoryIntake> also) {
+        Set<String> ids = new TreeSet<>(also.stream().map(InventoryIntake::getId).toList());
+        ids.add(bound.getIntakeId());
+        Map<String, InventoryIntake> rows = new HashMap<>();
+        for (String id : ids) {
+            lockWaits.boundWait();
+            rows.put(id, intakes.lockById(id).orElseThrow(OwnerConfirmationService::notFound));
+        }
         lockWaits.boundWait();
         OwnerRequest request = requests.lockById(bound.getId()).orElseThrow(OwnerConfirmationService::notFound);
-        return new Locked(lead, row, request);
+        return new Locked(lead, rows.get(bound.getIntakeId()), request);
     }
 
     private Optional<OwnerProof> lockProof(String proofId) {

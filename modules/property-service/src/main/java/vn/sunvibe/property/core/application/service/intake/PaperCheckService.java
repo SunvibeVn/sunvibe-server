@@ -8,6 +8,7 @@ import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
+import vn.sunvibe.property.core.application.service.intake.LandlordReturnChecks.StoppedHomes;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
 import vn.sunvibe.property.core.application.usecase.intake.IntakeBlockView;
@@ -21,6 +22,8 @@ import vn.sunvibe.property.core.domain.model.party.ContactCheck;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
+import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy;
+import vn.sunvibe.property.core.domain.policy.party.LandlordReturnPolicy.Statement;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.CheckInput;
 import vn.sunvibe.property.core.domain.policy.party.PaperCheckPolicy.LeadPhone;
@@ -31,6 +34,7 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -38,9 +42,9 @@ import java.util.function.Supplier;
 
 /**
  * Use Case Implementation - what a checker decides about evidence on paper (property-create paper-owner spec 4.4, 5.2, 6). The
- * locks are taken in the order lead, intakes, evidence, landlord record. No surrounding transaction on purpose: a refusal that
- * leaves an access log row writes it in a second one, after the command has ended. Nobody is told anything, and no intake
- * event makes a checker somebody who worked the lead.
+ * locks are taken in the order lead, intakes, evidence, undecided cases, landlord record. No surrounding transaction on
+ * purpose: a refusal that leaves an access log row writes it in a second one, after the command has ended. Nobody is told
+ * anything, and no intake event makes a checker somebody who worked the lead.
  */
 @Slf4j
 @Service
@@ -62,6 +66,8 @@ public class PaperCheckService implements PaperCheckUseCase {
     private final IntakeBlockAssembler assembler;
     private final LandlordCheckerChecks checkers;
     private final LandlordRecordChecks recordChecks;
+    private final LandlordStopChecks stops;
+    private final LandlordReturnChecks returns;
     private final LandlordRecordSteps recordSteps;
     private final CaseAnswerSteps caseAnswers;
     private final LandlordAttemptChecks attempts;
@@ -114,13 +120,13 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (state.currentOrNull() == null || !state.proofLive() || !state.proofOrNull().waitsForCheck()) {
             throw refused(IntakeError.INTAKE_STATE);
         }
-        Held held = hold(state.proofOrNull());
+        Held held = hold(state, state.proofOrNull());
         if (!stillAllowed(actor, opened)) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
         OwnerProof proof = held.proof();
         LandlordParty party = held.party();
-        if (!proof.waitsForCheck() || recordChecks.stopped(party, leadId)) {
+        if (!proof.waitsForCheck() || !proof.sameCounter(party.getStops())) {
             throw refused(IntakeError.INTAKE_STATE);
         }
         support.requireGate(state);
@@ -143,14 +149,25 @@ public class PaperCheckService implements PaperCheckUseCase {
                 && !caseAnswers.binds(state, proof)) {
             throw refused(IntakeError.LANDLORD_PHONE_DIFFERS);
         }
-        requireEnough(input, recordChecks.leadPhone(leadId, party), now);
+        StoppedHomes stopped = returns.of(state, party);
+        String homeOrNull = stopped.meantOrNull(command.stoppedPropertyCodeOrNull());
+        List<String> aboutHome = LandlordReturnPolicy.violations(new Statement(stopped.ownHome(),
+                command.stoppedPropertyCodeOrNull() != null, homeOrNull != null, command.stillWantsAdvertisingOrNull()));
+        requireEnough(input, recordChecks.leadPhone(leadId, party), now,
+                stops.earliestAfter(state, party.getId().getValue()).orElse(null), aboutHome);
+        // Last, because it asks another module: what other leads built on the home would go on against the landlord's word
+        if (Boolean.FALSE.equals(command.stillWantsAdvertisingOrNull()) && returns.agreementOpen(homeOrNull)) {
+            throw refused(IntakeError.LANDLORD_AGREEMENT_OPEN);
+        }
         store(state, held, input, basis, actor, now);
         return Outcome.done(assembler.block(evaluator.read(state.lead(), now), actor, now));
     }
 
     /** A lead's phone that nobody could say anything about refuses every check, and no field of the body is wrong then. */
-    private static void requireEnough(CheckInput input, LeadPhone leadPhone, Instant now) {
-        List<String> missing = PaperCheckPolicy.violations(input, leadPhone, now);
+    private static void requireEnough(CheckInput input, LeadPhone leadPhone, Instant now, Instant earliestAfterOrNull,
+                                      List<String> aboutHome) {
+        List<String> missing = new ArrayList<>(PaperCheckPolicy.violations(input, leadPhone, now, earliestAfterOrNull));
+        missing.addAll(aboutHome);
         if (!leadPhone.answered() || !missing.isEmpty()) {
             throw new IntakeRefusedException(IntakeError.PAPER_CHECK_INCOMPLETE, leadPhone.answered() ? missing : List.of());
         }
@@ -175,7 +192,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (!opened.allowed()) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
-        Held held = hold(opened.proof());
+        Held held = hold(opened.state(), opened.proof());
         if (!stillAllowed(actor, opened)) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -222,7 +239,7 @@ public class PaperCheckService implements PaperCheckUseCase {
         if (!checkers.independentOfBothSides(actor, opened.proof().getIntakeId())) {
             return denied(leadId, opened.proof(), IntakeError.CASE_NOT_ALLOWED);
         }
-        Held held = hold(opened.proof());
+        Held held = hold(opened.state(), opened.proof());
         if (!stillAllowed(actor, opened)) {
             return denied(leadId, opened.proof(), IntakeError.OWNER_CHECK_NOT_ALLOWED);
         }
@@ -261,10 +278,11 @@ public class PaperCheckService implements PaperCheckUseCase {
         return new Opened(state, proof, allowed, now);
     }
 
-    /** The evidence, then its landlord record; what a command decides on is read once both are held. */
-    private Held hold(OwnerProof evidence) {
+    /** The evidence and the undecided cases, then the landlord record; what a command decides on is read once all are held. */
+    private Held hold(IntakeState state, OwnerProof evidence) {
         lockWaits.boundWait();
         proofs.lockById(evidence.getId()).orElseThrow();
+        support.lockUndecidedCases(state.rowIds());
         LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
         return new Held(proofs.findById(evidence.getId()).orElseThrow(), party);
     }

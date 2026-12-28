@@ -16,6 +16,8 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.DONE;
 import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.REFUSED;
 import static vn.sunvibe.property.core.domain.model.intake.OwnerCheckState.REQUIRED;
@@ -38,14 +40,14 @@ class PaperOwnerStatePolicyTest {
     }
 
     private static void assertState(PaperOwnerState expected, OwnerProof proofOrNull, boolean stopped, boolean recheck,
-                                    boolean standing, boolean kept) {
-        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, stopped, recheck, standing, kept)));
+                                    boolean held) {
+        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, stopped, recheck, held)));
     }
 
     /** Whatever is known about the record, with this evidence the answer is the same. */
     private static void assertWhateverTheRecord(PaperOwnerState expected, OwnerProof proofOrNull) {
-        for (int facts = 0; facts < 16; facts++) {
-            assertState(expected, proofOrNull, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0, (facts & 8) != 0);
+        for (int facts = 0; facts < 8; facts++) {
+            assertState(expected, proofOrNull, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0);
         }
     }
 
@@ -63,20 +65,17 @@ class PaperOwnerStatePolicyTest {
         assertWhateverTheRecord(PaperOwnerState.NONE, proof(DONE, null, NOW, NOW));
 
         OwnerProof accepted = proof(DONE, null, null, null);
-        for (int facts = 0; facts < 8; facts++) {
-            assertState(PaperOwnerState.STOPPED, accepted, true, (facts & 1) != 0, (facts & 2) != 0, (facts & 4) != 0);
-        }
         for (int facts = 0; facts < 4; facts++) {
-            assertState(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, (facts & 1) != 0, (facts & 2) != 0);
+            assertState(PaperOwnerState.STOPPED, accepted, true, (facts & 1) != 0, (facts & 2) != 0);
         }
-        assertState(PaperOwnerState.PROPERTY_PAUSED, accepted, false, false, false, false);
-        assertState(PaperOwnerState.CHECKED, accepted, false, false, true, false);
-        assertState(PaperOwnerState.CHECKED, accepted, false, false, false, true);
-        assertState(PaperOwnerState.CHECKED, accepted, false, false, true, true);
+        assertState(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, false);
+        assertState(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, true);
+        assertState(PaperOwnerState.PROPERTY_PAUSED, accepted, false, false, false);
+        assertState(PaperOwnerState.CHECKED, accepted, false, false, true);
     }
 
     private static void assertAfterAnAnswer(PaperOwnerState expected, OwnerProof proofOrNull) {
-        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, false, false, true, false, true)));
+        assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proofOrNull, false, false, true, true)));
     }
 
     /** A manager's answer ended the evidence: whoever ended it another way, or refused or cancelled it, comes first. */
@@ -92,5 +91,39 @@ class PaperOwnerStatePolicyTest {
         assertAfterAnAnswer(PaperOwnerState.NONE, proof(DONE, null, NOW, NOW));
         assertAfterAnAnswer(PaperOwnerState.CHECK_REQUIRED, proof(REQUIRED, null, null, null));
         assertAfterAnAnswer(PaperOwnerState.CHECKED, proof(DONE, null, null, null));
+    }
+
+    private static void assertStoppedByAccount(PaperOwnerState expected, OwnerProof proof, boolean stopped, boolean recheck,
+                                               boolean endedByAnswer) {
+        for (boolean held : List.of(true, false)) {
+            assertEquals(expected, PaperOwnerStatePolicy.of(new StateFacts(proof, stopped, recheck, held, endedByAnswer, true)));
+        }
+    }
+
+    /** Read as if nobody had withdrawn it, but never as checked: the assignee reads a paused home and nothing of the account. */
+    @Test
+    void stoppedByAccountOnly_readWithoutItsStamp() {
+        OwnerProof accepted = proof(DONE, NOW, null, null);
+        assertStoppedByAccount(PaperOwnerState.PROPERTY_PAUSED, accepted, false, false, false);
+        assertStoppedByAccount(PaperOwnerState.RECHECK_REQUIRED, accepted, false, true, false);
+        assertStoppedByAccount(PaperOwnerState.STOPPED, accepted, true, false, false);
+        assertStoppedByAccount(PaperOwnerState.STOPPED, accepted, true, true, false);
+
+        for (int facts = 0; facts < 4; facts++) {
+            boolean stopped = (facts & 1) != 0;
+            boolean recheck = (facts & 2) != 0;
+            assertStoppedByAccount(PaperOwnerState.CASE_ANSWERED, proof(DONE, NOW, NOW, null), stopped, recheck, true);
+            assertStoppedByAccount(PaperOwnerState.NONE, proof(DONE, NOW, NOW, null), stopped, recheck, false);
+            assertStoppedByAccount(PaperOwnerState.NONE, proof(DONE, NOW, NOW, NOW), stopped, recheck, true);
+        }
+    }
+
+    /** An answer that ended the evidence before still shows; what staff withdrew was not ended by one. */
+    @Test
+    void answerCanHaveEnded_stampOfAnAccountAlone() {
+        assertTrue(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, NOW, null), true));
+        assertFalse(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, NOW, null), false));
+        assertFalse(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, null, null), true));
+        assertFalse(PaperOwnerStatePolicy.answerCanHaveEnded(proof(DONE, NOW, NOW, NOW), true));
     }
 }

@@ -62,17 +62,21 @@ public record RateLimitProperties(@DefaultValue("true") boolean enabled, List<Ru
      * {@code keyLimit} per {@code window}.
      *
      * @param method   the method it limits; a rule of GET limits HEAD too, unless an earlier rule matches it
-     * @param path     the path as Spring MVC routes it (a {@code PathPattern})
+     * @param path     the path as Spring MVC routes it (a {@code PathPattern}), under {@value #API_PREFIX}: the
+     *                 filter answers for that API only, so a rule for another path stops the start-up
      * @param bucket   optional name of the shared allowance; null when the rule has its own
      * @param keyLimit optional budget of the service key per window; null when the rule does not honour the key
      */
     public record Rule(String method, String path, int limit, Duration window, String bucket, Integer keyLimit) {
 
+        private static final String API_PREFIX = "/api/v1/";
+
         /** Bound from configuration; with other constructors Spring Boot needs to be told which one. */
         @ConstructorBinding
         public Rule {
-            if (method == null || path == null || limit < 1 || window == null || window.isNegative() || window.isZero()
-                    || (bucket != null && bucket.isBlank()) || (keyLimit != null && keyLimit < 1)) {
+            if (method == null || path == null || !path.startsWith(API_PREFIX) || limit < 1 || window == null
+                    || window.isNegative() || window.isZero() || (bucket != null && bucket.isBlank())
+                    || (keyLimit != null && keyLimit < 1)) {
                 throw new IllegalArgumentException("Invalid rate limit rule: " + method + " " + path
                         + " limit=" + limit + " window=" + window + " bucket=" + bucket + " keyLimit=" + keyLimit);
             }

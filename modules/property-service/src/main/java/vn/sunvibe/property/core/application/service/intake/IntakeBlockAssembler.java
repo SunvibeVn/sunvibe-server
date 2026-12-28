@@ -44,7 +44,8 @@ public class IntakeBlockAssembler {
         boolean none = row == null || state.effectiveOrNull() == null;
         boolean cleared = !none && CurrentRowPolicy.readsCleared(row.getStatus(), state.effectiveOrNull());
         boolean work = !none && !cleared;
-        OwnerPath path = ownerPaths.of(state).orElse(null);
+        OwnerPathChecks.Reading path = ownerPaths.read(state);
+        PaperOwnerAssembler.Reading paper = path.pathOrNull() == OwnerPath.PAPER ? paperOwners.read(state) : null;
         return new IntakeBlockView(none ? null : state.effectiveOrNull().name(), none ? null : row.getVersion(),
                 gate(state), earlierResult(state), source(state),
                 none ? null : new IntakeBlockView.Selection(row.getSelection().stream().map(SelectedSpace::spaceId).toList()),
@@ -52,8 +53,9 @@ public class IntakeBlockAssembler {
                 work ? state.forcedPropertyId().map(this::code).orElse(null) : null,
                 work ? availability(row) : List.of(),
                 work ? CasePolicy.caseState(state.readings()).name() : CaseState.NONE.name(), result(state),
-                readiness.view(state, now), suspensions(state, actor), path == null ? null : path.name(),
-                path == OwnerPath.PAPER ? paperOwners.block(state) : null);
+                readiness.view(state, now), suspensions(state, actor),
+                path.pathOrNull() == null ? null : path.pathOrNull().name(), paper == null ? null : paper.view(),
+                path.takesEvidence() && (paper == null || !paper.held()));
     }
 
     private static IntakeBlockView.Gate gate(IntakeState state) {
@@ -80,22 +82,25 @@ public class IntakeBlockAssembler {
                 term.text()) : null, term.source(), term.date());
     }
 
+    /** Both owner fields tell of an account's confirmation, so a row on paper shows none. */
+    private static String ownerState(IntakeState state, Instant now) {
+        if (state.accountProofLive()) {
+            return "CONFIRMED";
+        }
+        return requestReadsWaiting(state, now) ? "WAITING" : "NONE";
+    }
+
     /**
      * property-create intake spec 4.2: a decline or a void reads WAITING until the end of the request, so staff cannot read it.
-     * Both owner fields tell of an account's confirmation, so a row on paper shows none.
      */
-    private static String ownerState(IntakeState state, Instant now) {
-        if (state.onPaper()) {
-            return "NONE";
-        }
-        if (state.proofLive()) {
-            return "CONFIRMED";
+    static boolean requestReadsWaiting(IntakeState state, Instant now) {
+        if (state.onPaper() || state.proofLive()) {
+            return false;
         }
         OwnerRequest request = state.latestRequestOrNull();
         boolean pending = request != null && request.getConsumedAt() == null && now.isBefore(request.getExpiresAt());
-        boolean waiting = state.effectiveOrNull() == IntakeStatus.AWAITING_OWNER
+        return state.effectiveOrNull() == IntakeStatus.AWAITING_OWNER
                 || (state.effectiveOrNull() == IntakeStatus.COMPLETED && pending);
-        return waiting ? "WAITING" : "NONE";
     }
 
     private static String ownerCheck(IntakeState state) {

@@ -34,9 +34,9 @@ import vn.sunvibe.survey.SurveyApiTestSupport;
 /**
  * How long a command of the inventory intake, of its cases, of the owner's confirmations and of a landlord's evidence waits
  * for a lock that another transaction holds (SV-472), with three seconds for each wait and seven for the whole here: over
- * HTTP, the lock held on another connection. The waits for a landlord's record and for the owner's account keep the 409 of
- * their specs ({@link PaperCompletionConcurrencyPostgresTest}, {@link LandlordConcurrencyPostgresTest},
- * {@link IntakeConcurrencyPostgresTest}). Needs Docker.
+ * HTTP, the lock held on another connection. The waits of staff for a landlord's record and for the owner's account keep the
+ * 409 of their specs ({@link PaperCompletionConcurrencyPostgresTest}, {@link LandlordConcurrencyPostgresTest},
+ * {@link IntakeConcurrencyPostgresTest}); an account that waits for the record has read nothing to read again. Needs Docker.
  */
 @TestPropertySource(properties = { "app.command.lock-wait=3s", "app.command.bound=7s" })
 @ExtendWith(OutputCaptureExtension.class)
@@ -65,6 +65,7 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 		CONFIRMATION("confirmation", 204),
 		DECLINED("declined confirmation", 204),
 		WITHDRAWAL("withdrawn confirmation", 204),
+		WITHDRAWAL_BEHIND_THE_RECORD("withdrawn confirmation", 204),
 		PHRASE("phrase entry", 204),
 		PHRASE_BEHIND_THE_PROOF("phrase entry", 204),
 		WRONG_CODE("wrong code", 400),
@@ -223,6 +224,7 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 					PHRASE_BEHIND_THE_PROOF, WRONG_CODE, WRONG_PHRASE -> ofTheAccount(sent);
 			case TARGET, AVAILABILITY, COMPLETION, COMPLETION_BEHIND_THE_INTAKE, RESTORATION, SUSPENSION, RELEASE,
 					CASE_DECISION, CASE_DECISION_BEHIND_THE_CASE -> afterTheCheck(sent);
+			case WITHDRAWAL_BEHIND_THE_RECORD -> stopOfAResultOnPaper();
 			case LANDLORD_EVIDENCE, LANDLORD_ATTEMPT, PAPER_ACCEPTANCE, PAPER_REFUSAL, PAPER_CANCELLATION -> onPaper(sent);
 			case CASE_ANSWER, CASE_ANSWER_BEHIND_THE_CASE -> answer(sent);
 		};
@@ -375,6 +377,21 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 		// The evidence, which both lock after the lead and the intake
 		return ofLead(lead, () -> sent == Sent.PAPER_ACCEPTANCE ? accept(manager, lead, body) : refusePaper(manager, lead, body))
 				.behind(() -> new Hold(PROOF, proofInForce(lead)));
+	}
+
+	/** The account confirmed before the lead went to paper; its word stops the result, whose landlord somebody else holds. */
+	private Command stopOfAResultOnPaper() throws Exception {
+		Passed passed = house(unique("Wait Account Result"));
+		TestUser account = owner();
+		Issued issued = onAccountPath(() -> proved(passed, account));
+		String phone = recordPhone();
+		recorded(passed.leadId(), NAME, phone);
+		accepted(manager, passed.leadId());
+		readyToComplete(passed);
+		completed(passed.leadId());
+		String record = partyOf(passed.leadId());
+		return new Command(() -> withdraw(account, issued.requestId(), passwordOf(account)), () -> new Hold(RECORD, record),
+				List.of(passed.leadId(), record, NAME, phone));
 	}
 
 	private Passed waitingEvidence(String text) throws Exception {

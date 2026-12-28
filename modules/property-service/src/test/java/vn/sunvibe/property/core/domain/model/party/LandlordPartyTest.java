@@ -241,6 +241,44 @@ class LandlordPartyTest {
         assertEquals(NAME, unused.getFullName());
     }
 
+    /** Also a second time, because evidence may have been made since the first (property-create paper-owner spec 4.7). */
+    @Test
+    void stopped_eachTime_movesTheCounter() {
+        LandlordParty once = inUse(NOW, NOW).stopped(LATER);
+        LandlordParty twice = once.stopped(LATER.plusSeconds(1));
+
+        assertEquals(LandlordPartyState.STOPPED, once.getState());
+        assertEquals(1, once.getStops());
+        assertEquals(3L, once.getVersion());
+        assertEquals(LATER, once.getUpdatedAt());
+        assertEquals(NOW, once.getCheckedAt());
+        assertEquals(NOW, once.getRecheckSince());
+        assertEquals(PHONE, once.getPhone());
+        assertEquals(LandlordPartyState.STOPPED, twice.getState());
+        assertEquals(2, twice.getStops());
+        assertEquals(4L, twice.getVersion());
+    }
+
+    @Test
+    void stopped_discardedRecord_throws() {
+        LandlordParty discarded = inUse(null, null).discarded(LATER);
+
+        assertThrows(IllegalStateException.class, () -> discarded.stopped(LATER));
+    }
+
+    @Test
+    void stoppedAgain_keepsTheCounter() {
+        LandlordParty active = inUse(null, null).stopped(NOW).verified(NAME, CREATOR, true, NOW);
+        assertEquals(LandlordPartyState.ACTIVE, active.getState());
+
+        LandlordParty again = active.stoppedAgain(LATER);
+
+        assertEquals(LandlordPartyState.STOPPED, again.getState());
+        assertEquals(1, again.getStops());
+        assertEquals(active.getVersion() + 1, again.getVersion());
+        assertThrows(IllegalStateException.class, () -> inUse(NOW, null).stoppedAgain(LATER));
+    }
+
     private static LandlordParty inUse(Instant checkedAt, Instant recheckSince) {
         return LandlordParty.load(ID, NAME, PHONE, LandlordPartyState.ACTIVE, 0, checkedAt, recheckSince, null, null, CREATOR,
                 CREATOR, CREATOR, null, null, null, null, 2L, NOW, NOW);

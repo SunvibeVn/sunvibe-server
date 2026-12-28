@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Objects;
 import java.util.Set;
 
@@ -42,6 +43,13 @@ public class IntakeTrailRepositoryAdapter implements IntakeTrailDomainRepository
     public void recordEvent(String intakeId, String actorUserIdOrNull, String action, Instant occurredAt) {
         jdbc.update("insert into inventory_intake_events (intake_id, actor_user_id, action, occurred_at)"
                 + " values (?, ?, ?, ?)", intakeId, actorUserIdOrNull, action, Timestamp.from(occurredAt));
+    }
+
+    @Override
+    public Optional<Instant> latestOnLead(String leadId, String action) {
+        return Optional.ofNullable(jdbc.queryForObject("select max(e.occurred_at) from inventory_intake_events e"
+                + " join inventory_intakes i on i.id = e.intake_id where i.lead_id = ? and e.action = ?", Timestamp.class, leadId,
+                action)).map(Timestamp::toInstant);
     }
 
     @Override

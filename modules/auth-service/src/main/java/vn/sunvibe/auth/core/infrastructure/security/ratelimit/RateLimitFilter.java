@@ -65,9 +65,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
     static final String SERVICE_KEY_HEADER = "X-Sunvibe-Service-Key";
     static final String VISITOR_IP_HEADER = "X-Sunvibe-Visitor-Ip";
 
-    /** A 429 on a path under it has the CORS headers, and its log line never names the client IP. */
-    private static final String VERSIONED_API_PREFIX = "/api/v1/";
-
     private static final Pattern DUPLICATE_SLASHES = Pattern.compile("/{2,}");
     private static final int IPV6_PREFIX_BYTES = 8;
 
@@ -135,20 +132,16 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
 
-        boolean versionedApi = rule.path().startsWith(VERSIONED_API_PREFIX);
+        // No line names the client IP
         if (rule.keyed()) {
             // E07S13-D13: the budget's word only, never the key, the visitor's IP or the remote address
             log.warn("Rate limit exceeded: {} {} budget={} [{}]", rule.method(), rule.path(), spent.budget(),
                     CorrelationId.current());
-        } else if (versionedApi) {
-            log.warn("Rate limit exceeded: {} {} [{}]", rule.method(), rule.path(), CorrelationId.current());
         } else {
-            log.warn("Rate limit exceeded: {} {} from {}", rule.method(), rule.path(), clientIp);
+            log.warn("Rate limit exceeded: {} {} [{}]", rule.method(), rule.path(), CorrelationId.current());
         }
-        if (versionedApi) {
-            // This filter answers before Spring Security's CORS filter, so the browser would not see the 429 otherwise.
-            applyCorsHeaders(request, response);
-        }
+        // This filter answers before Spring Security's CORS filter, so the browser would not see the 429 otherwise.
+        applyCorsHeaders(request, response);
         response.setStatus(HttpStatus.TOO_MANY_REQUESTS.value());
         response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);

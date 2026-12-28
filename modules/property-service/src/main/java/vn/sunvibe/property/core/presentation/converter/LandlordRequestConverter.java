@@ -3,11 +3,14 @@ package vn.sunvibe.property.core.presentation.converter;
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.command.CaseOwnerAnswerCommand;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
+import vn.sunvibe.property.core.application.command.LandlordWithdrawalCommand;
 import vn.sunvibe.property.core.application.command.PaperCancellationCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
+import vn.sunvibe.property.core.domain.model.party.WithdrawalReport;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.CaseOwnerAnswerRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordWithdrawalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckCancellationRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRefusalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRequest;
@@ -23,8 +26,8 @@ public class LandlordRequestConverter {
 
     public PaperCheckCommand toCommand(PaperCheckRequest request) {
         return new PaperCheckCommand(request.proofId(), request.landlordVersion(), request.method(), request.contactedAt(),
-                request.numbersUsed(), request.leadSentBy(), request.nameMatchesPaper(), request.questionVersion(), request.basis(),
-                request.expectedVersion());
+                request.numbersUsed(), request.leadSentBy(), request.nameMatchesPaper(), request.stoppedPropertyCode(),
+                request.stillWantsAdvertising(), request.questionVersion(), request.basis(), request.expectedVersion());
     }
 
     public PaperRefusalCommand toCommand(PaperCheckRefusalRequest request) {
@@ -35,6 +38,12 @@ public class LandlordRequestConverter {
     public PaperCancellationCommand toCommand(PaperCheckCancellationRequest request) {
         return new PaperCancellationCommand(request.proofId(), request.landlordVersion(), request.basis(),
                 request.expectedVersion());
+    }
+
+    public LandlordWithdrawalCommand toCommand(LandlordWithdrawalRequest request) {
+        return new LandlordWithdrawalCommand(request.scope(),
+                new WithdrawalReport(request.toldOn(), request.channel(), request.informant()), request.expectedVersion(),
+                request.proofId(), request.landlordVersion(), request.affectedProperties());
     }
 
     public CaseOwnerAnswerCommand toCommand(CaseOwnerAnswerRequest request) {

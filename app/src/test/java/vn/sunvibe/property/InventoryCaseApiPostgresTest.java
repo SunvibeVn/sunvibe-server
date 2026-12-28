@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -562,6 +563,62 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 		confirmed(pair.first().owner(), again);
 
 		assertEquals("CASE_OPEN", status(pair.second().leadId()));
+	}
+
+	/** Of two open intakes that one ruling made one home: the one that goes on, and the one that waits for it. */
+	private record Held(Passed winner, Passed waiting) {
+	}
+
+	private Held heldOfAccounts(String text) throws Exception {
+		Pair pair = competing(text);
+		decided(pair.caseId(), "SAME_ASSET", intakeOf(pair.first().leadId()));
+		return new Held(pair.first().passed(), pair.second().passed());
+	}
+
+	private Held heldOfRecords(String text) throws Exception {
+		PaperOwnerFixture paper = paperOwners();
+		String address = unique(text);
+		List<Passed> sides = List.of(house(address), house(address));
+		for (Passed side : sides) {
+			selected(side.leadId(), side.spaceIds());
+			paper.accepted(intakeOf(side.leadId()), paper.record(recordPhone()), Instant.now().minusSeconds(3600));
+		}
+		paper.pairDecided(intakeOf(sides.get(1).leadId()), intakeOf(sides.get(0).leadId()));
+		return new Held(sides.get(0), sides.get(1));
+	}
+
+	/** Pin (property-create paper-owner): the side that waits goes on by itself once the other side is gone. */
+	@Test
+	void heldSide_winnerGone_goesOn() throws Exception {
+		for (Held held : List.of(heldOfAccounts("Winner Gone Accounts"), heldOfRecords("Winner Gone Records"))) {
+			assertEquals("WAITING", caseState(held.waiting().leadId()));
+			assertEquals("CASE_OPEN", status(held.waiting().leadId()));
+
+			paperOwners().withdraw(proofIdInForce(held.winner().leadId()), Instant.now());
+
+			assertGoesOn(held.waiting());
+		}
+		for (Held held : List.of(heldOfAccounts("Winner Closed Accounts"), heldOfRecords("Winner Closed Records"))) {
+			assertEquals("WAITING", caseState(held.waiting().leadId()));
+
+			close(held.winner().leadId());
+
+			assertGoesOn(held.waiting());
+		}
+	}
+
+	private String proofIdInForce(String leadId) {
+		return jdbc.queryForObject("select id from inventory_owner_proofs where lead_id = ? and withdrawn_at is null"
+				+ " and voided_at is null", String.class, leadId);
+	}
+
+	private void assertGoesOn(Passed waiting) throws Exception {
+		assertEquals("DECIDED", caseState(waiting.leadId()));
+		assertEquals("OWNER_CONFIRMED", status(waiting.leadId()));
+		SurveyApiTestSupport.ok(createTarget(waiting.leadId(), null));
+		available(waiting.leadId(), waiting.spaceIds(), "VACANT");
+		completed(waiting.leadId());
+		assertEquals("COMPLETED", status(waiting.leadId()));
 	}
 
 	@Test

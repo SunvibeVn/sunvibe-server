@@ -180,4 +180,58 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 		assertEquals(NAME, landlordOk(otherSale, lead).path("fullName").asString(), "the next assignee goes on with the evidence");
 		assertEquals(1, accessRows(lead, "LANDLORD_READ"));
 	}
+
+	/** The assignee and every manager who sees the lead record it; nobody outside reads or records anything (spec 5.1). */
+	@Test
+	void property_byRole() throws Exception {
+		String lead = selectedHouse("Role Withdraw").leadId();
+		recorded(lead, NAME, recordPhone());
+		TestUser checker = staff("Withdraw Super", "SUPER_ADMIN");
+
+		for (String role : OUTSIDE) {
+			TestUser caller = survey.user("Withdraw " + role, role);
+			assertEquals(403, withdrawals(caller, lead).status(), role);
+			assertEquals(403, withdrawLandlord(caller, lead, withdrawal(versionOf(sale, lead))).status(), role);
+		}
+		assertRefused(404, "NOT_FOUND", withdrawals(otherSale, lead));
+		assertRefused(404, "NOT_FOUND", withdrawLandlord(otherSale, lead, withdrawal(versionOf(sale, lead))));
+		assertEquals(401, withdrawals(null, lead).status());
+		assertEquals(401, withdrawLandlord(null, lead, withdrawal(0L)).status());
+		assertEquals(0, withdrawalsOf(lead).size());
+
+		List<TestUser> callers = List.of(sale, leader, manager, admin, checker);
+		for (TestUser caller : callers) {
+			SurveyApiTestSupport.ok(withdrawals(caller, lead));
+			homeWithdrawn(caller, lead);
+		}
+		assertEquals(callers.stream().map(TestUser::userId).toList(),
+				withdrawalsOf(lead).stream().map(row -> row.get("recorded_by_user_id")).toList());
+	}
+
+	@Test
+	void withdrawals_roleBeforeBody() throws Exception {
+		String path = base(selectedHouse("Role Withdraw Body").leadId()) + "/landlord-withdrawals";
+
+		for (String role : OUTSIDE) {
+			Result answer = notJson(survey.user("Withdraw Body " + role, role), path, "POST");
+			assertEquals(403, answer.status(), role + ": " + answer.rawBody());
+			assertFalse(answer.rawBody().contains("MALFORMED_REQUEST"), answer.rawBody());
+		}
+		for (TestUser caller : List.of(sale, leader, manager, admin)) {
+			assertRefused(400, "MALFORMED_REQUEST", notJson(caller, path, "POST"));
+		}
+	}
+
+	@Test
+	void withdrawal_afterReassignment_404() throws Exception {
+		String lead = selectedHouse("Role Withdraw Reassigned").leadId();
+		recorded(lead, NAME, recordPhone());
+		Map<String, Object> body = withdrawal(versionOf(sale, lead));
+
+		fixture.checklists().reassign(leader, lead, otherSale);
+
+		assertRefused(404, "NOT_FOUND", withdrawals(sale, lead));
+		assertRefused(404, "NOT_FOUND", withdrawLandlord(sale, lead, body));
+		SurveyApiTestSupport.ok(withdrawLandlord(otherSale, lead, body));
+	}
 }
