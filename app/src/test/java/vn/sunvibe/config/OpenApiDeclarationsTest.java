@@ -198,7 +198,8 @@ class OpenApiDeclarationsTest {
 	/**
 	 * The three operations whose 429 never has the header: the limits of the landlord's evidence and contact name no moment
 	 * ({@code LandlordEvidenceApiPostgresTest} and {@code LandlordContactApiPostgresTest} hold the answers). The owner
-	 * confirmation has it with RATE_LIMITED only: its OWNER_REQUEST_LIMIT has none ({@code OwnerConfirmationApiPostgresTest}), and its 429 text says so.
+	 * confirmation has it with RATE_LIMITED only: its OWNER_REQUEST_LIMIT has none
+	 * ({@code OwnerConfirmationApiPostgresTest}), and its 429 text says so.
 	 */
 	@Test
 	void retryAfter_every429_isDeclaredExceptWhereTheAnswerHasNone() {
