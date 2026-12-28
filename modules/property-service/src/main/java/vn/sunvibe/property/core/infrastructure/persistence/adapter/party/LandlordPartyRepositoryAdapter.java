@@ -211,8 +211,8 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
     }
 
     @Override
-    public boolean recheckFinished(LandlordPartyId id) {
-        return historyJpaRepository.existsByPartyIdAndTypeIn(id.getValue(), FINISHED_RECHECKS);
+    public Optional<Instant> lastRecheckAt(LandlordPartyId id) {
+        return historyJpaRepository.findLatestOfTypes(id.getValue(), FINISHED_RECHECKS);
     }
 
     private LandlordParty read(LandlordPartyEntity entity) {

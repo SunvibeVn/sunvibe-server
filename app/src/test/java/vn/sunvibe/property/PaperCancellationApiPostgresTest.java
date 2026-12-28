@@ -168,6 +168,33 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** A check of the contact speaks for what it left alone: once the record fell out of use, only a new acceptance verifies it. */
+	@Test
+	void cancel_acceptedAfterTheRecordFellOutOfUse_nothingIsVerified() throws Exception {
+		String checkedPhone = recordPhone();
+		String lead = checked("Cancel Out Of Use", recordPhone());
+		String record = partyOf(lead);
+		contactChanged(admin, lead, null, checkedPhone);
+		contactRechecked(manager, lead, "NEW_CONTACT");
+		String next = selectedHouse("Cancel Out Of Use Next").leadId();
+		recorded(next, "Nguyễn Thị Sau", checkedPhone);
+		assertEquals(record, partyOf(next));
+		contactChanged(admin, lead, null, recordPhone());
+		paperCancelled(manager, lead);
+		assertNull(party(record).get("checked_at"));
+		assertNull(party(record).get("discarded_at"), "evidence waits");
+
+		acceptedRightNow(manager, next);
+		assertEquals("Nguyễn Thị Sau", party(record).get("full_name"));
+		paperCancelled(manager, next);
+
+		assertNull(party(record).get("checked_at"));
+		assertNotNull(party(record).get("discarded_at"));
+		String later = selectedHouse("Cancel Out Of Use Later").leadId();
+		recorded(later, NAME, checkedPhone);
+		assertNotEquals(record, partyOf(later));
+	}
+
 	/** Another acceptance speaks for the landlord, so somebody can still check the contact that waits. */
 	@Test
 	void cancel_changedAgain_otherAcceptanceLeft_waits() throws Exception {

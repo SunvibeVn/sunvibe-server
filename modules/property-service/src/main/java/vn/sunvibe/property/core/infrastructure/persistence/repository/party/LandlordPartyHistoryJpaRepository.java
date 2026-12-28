@@ -31,8 +31,6 @@ public interface LandlordPartyHistoryJpaRepository extends JpaRepository<Landlor
     @Query("select max(h.occurredAt) from LandlordPartyHistoryEntity h where h.partyId = :partyId and h.type in :types")
     Optional<Instant> findLatestOfTypes(@Param("partyId") String partyId, @Param("types") Collection<LandlordPartyHistoryType> types);
 
-    boolean existsByPartyIdAndTypeIn(String partyId, Collection<LandlordPartyHistoryType> types);
-
     @Query("select max(h.occurredAt) from LandlordPartyHistoryEntity h where h.partyId = :partyId and h.type = :type"
             + " and h.proofId = :proofId")
     Optional<Instant> findLatestAbout(@Param("partyId") String partyId, @Param("type") LandlordPartyHistoryType type,

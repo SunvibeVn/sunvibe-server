@@ -97,6 +97,6 @@ public interface LandlordPartyDomainRepository {
     /** When a manager last changed the contact of this record or released its phone; empty when nobody ever did. */
     Optional<Instant> lastContactChangeAt(LandlordPartyId id);
 
-    /** Whether somebody ever finished a recheck of the contact, whichever contact it left. */
-    boolean recheckFinished(LandlordPartyId id);
+    /** When somebody last finished a recheck of the contact, whichever contact it left; empty when nobody ever did. */
+    Optional<Instant> lastRecheckAt(LandlordPartyId id);
 }

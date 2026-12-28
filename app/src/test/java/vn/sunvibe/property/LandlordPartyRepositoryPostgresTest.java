@@ -288,17 +288,18 @@ class LandlordPartyRepositoryPostgresTest {
 	}
 
 	@Test
-	void recheckFinished_acceptedOrKept() {
+	void lastRecheckAt_acceptedOrKept() {
 		for (LandlordPartyHistoryType finished : List.of(LandlordPartyHistoryType.CONTACT_ACCEPTED,
 				LandlordPartyHistoryType.CONTACT_KEPT)) {
 			LandlordPartyId party = inserted(phone()).getId();
 			actedBy("01CHANGED", LandlordPartyHistoryType.CONTACT_CHANGED, party, NOW);
 			recorded(LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, party, id("LEAD"), NOW, null);
-			assertFalse(tx(() -> parties.recheckFinished(party)), finished.name());
+			assertEquals(Optional.empty(), tx(() -> parties.lastRecheckAt(party)), finished.name());
 
-			recorded(finished, party, id("LEAD"), NOW, LeadSender.LANDLORD);
+			recorded(finished, party, id("LEAD"), NOW.plusSeconds(2), LeadSender.LANDLORD);
+			recorded(finished, party, id("LEAD"), NOW.plusSeconds(1), LeadSender.LANDLORD);
 
-			assertTrue(tx(() -> parties.recheckFinished(party)), finished.name());
+			assertEquals(Optional.of(NOW.plusSeconds(2)), tx(() -> parties.lastRecheckAt(party)), finished.name());
 		}
 	}
 

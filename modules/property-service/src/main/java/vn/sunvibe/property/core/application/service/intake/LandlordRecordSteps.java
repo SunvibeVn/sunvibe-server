@@ -211,15 +211,17 @@ public class LandlordRecordSteps {
 
     /**
      * An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now, and a
-     * stop that only this acceptance had ended goes on. A contact that somebody checked by itself since stays verified. One that
-     * was changed again after that waits for a check only as long as an acceptance is left from which somebody could check it.
+     * stop that only this acceptance had ended goes on. A contact that is verified by a check of its own stays so. One that was
+     * changed again after that waits for a check only as long as an acceptance is left from which somebody could check it.
      */
     void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
         Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         String id = party.getId().getValue();
         boolean stillUsed = proofs.acceptanceCounts(id);
-        boolean checkedByItself = parties.recheckFinished(party.getId()) && (stillUsed || party.getRecheckSince() == null);
+        // An older check than the one the record goes by says nothing: the record was out of use in between
+        boolean checkedByItself = party.getCheckedAt() != null && (stillUsed || party.getRecheckSince() == null)
+                && parties.lastRecheckAt(party.getId()).filter(party.getCheckedAt()::equals).isPresent();
         LandlordParty after = checkedByItself ? party
                 : party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null), stillUsed, now);
         boolean stopGoesOn = after.getState() == LandlordPartyState.ACTIVE && after.getStops() > 0 && proofs.findByPartyId(id).stream()
