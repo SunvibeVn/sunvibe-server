@@ -367,6 +367,39 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		}
 	}
 
+	// ==================== the body of a release ====================
+
+	private Map<String, Object> releaseBody() throws Exception {
+		checkBodies();
+		return phoneRelease(evidenceOfCheck);
+	}
+
+	private Result releaseSent(Map<String, Object> body) throws Exception {
+		return releasePhone(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void release_unknownField_400() throws Exception {
+		for (String field : List.of("phone", "identityNumber", "fullName", "expectedVersion", "Basis")) {
+			Result answer = releaseSent(with(releaseBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		for (String field : releaseBody().keySet()) {
+			SurveyApiTestSupport.assertError(releaseSent(with(releaseBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+		assertRefused(404, "NOT_FOUND", releaseSent(releaseBody()));
+	}
+
+	@Test
+	void release_identityNumberInBasis_400() throws Exception {
+		for (String basis : List.of("The card says 079 000 000 000", "Passport B1234567", " ")) {
+			Result answer = releaseSent(with(releaseBody(), "basis", basis));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+			assertFalse(answer.rawBody().contains("1234567") || answer.rawBody().contains("000 000"), answer.rawBody());
+		}
+	}
+
 	// ==================== the body of a withdrawal ====================
 
 	/** A good body of each scope: its versions are never the current ones, and its evidence was not accepted. */

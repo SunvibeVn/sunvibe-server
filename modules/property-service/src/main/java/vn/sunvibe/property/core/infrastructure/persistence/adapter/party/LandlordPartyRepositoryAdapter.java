@@ -55,6 +55,14 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
                                 and (r.occurred_at, r.id) > (d.occurred_at, d.id))) as dropped
             from unnest(?::varchar[]) as l(id)
             """;
+    /** Of one moment the later id is the newer one, as in the marks above. */
+    private static final String DROP_ACTORS = """
+            select lead_id, actor_user_id from (
+                select distinct on (lead_id) lead_id, actor_user_id, type from landlord_party_history
+                where party_id = ? and type in ('LEAD_PHONE_DROPPED', 'LEAD_PHONE_RESTORED')
+                order by lead_id, occurred_at desc, id desc) latest
+            where type = 'LEAD_PHONE_DROPPED'
+            """;
     private static final Set<LandlordPartyHistoryType> CONTACT_ACTS = Set.of(LandlordPartyHistoryType.CONTACT_CHANGED,
             LandlordPartyHistoryType.PHONE_RELEASED, LandlordPartyHistoryType.EVIDENCE_CORRECTED);
     private static final Set<String> PHONE_INDEXES = Set.of("uq_landlord_parties_phone",
@@ -179,6 +187,15 @@ public class LandlordPartyRepositoryAdapter implements LandlordPartyDomainReposi
             }, (Object) leadIds.toArray(String[]::new));
         }
         return marks;
+    }
+
+    @Override
+    public Map<String, String> dropActorsByLead(LandlordPartyId id) {
+        Map<String, String> actors = new HashMap<>();
+        jdbc.query(DROP_ACTORS, row -> {
+            actors.put(row.getString("lead_id"), row.getString("actor_user_id"));
+        }, id.getValue());
+        return actors;
     }
 
     private LandlordParty read(LandlordPartyEntity entity) {

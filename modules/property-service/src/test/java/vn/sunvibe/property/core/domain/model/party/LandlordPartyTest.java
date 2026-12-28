@@ -233,6 +233,19 @@ class LandlordPartyTest {
         assertSame(party, party.verificationReadAgain(NOW, true, LATER));
     }
 
+    /** Nobody uses it, so no recheck of it is due any more. */
+    @Test
+    void verificationReadAgain_noLongerUsed_dropsTheMark() {
+        LandlordParty released = inUse(NOW, null).released(NOW);
+
+        LandlordParty unused = released.verificationReadAgain(null, false, LATER);
+
+        assertNull(unused.getRecheckSince());
+        assertNull(unused.getPhone());
+        assertNull(unused.getCheckedAt());
+        assertEquals(released.getVersion() + 1, unused.getVersion());
+    }
+
     /** The next acceptance may rename it, so a checker who read it before must not meet the version they read. */
     @Test
     void verificationReadAgain_noLongerUsed_newVersion() {

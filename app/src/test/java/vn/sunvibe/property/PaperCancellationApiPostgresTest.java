@@ -101,6 +101,49 @@ class PaperCancellationApiPostgresTest extends LandlordApiTestBase {
 		accepted(manager, lead);
 	}
 
+	/** Nobody uses the record any more, but evidence of another lead waits for it: it is recorded again, with a number. */
+	@Test
+	void cancel_afterRelease_otherLeadWaiting() throws Exception {
+		String phone = recordPhone();
+		String lead = checked("Cancel After Release", phone);
+		String record = partyOf(lead);
+		String waiting = selectedHouse("Cancel After Release Waiting").leadId();
+		recorded(waiting, NAME, phone);
+		assertEquals(record, partyOf(waiting));
+		phoneReleased(admin, lead);
+
+		paperCancelled(manager, lead);
+
+		Map<String, Object> party = party(record);
+		for (String gone : List.of("phone", "checked_at", "recheck_since", "pending_name", "pending_phone", "discarded_at")) {
+			assertNull(party.get(gone), gone);
+		}
+		assertRefused(409, "LANDLORD_PHONE_DIFFERS", accept(manager, waiting, meeting(checkContextOk(manager, waiting))));
+		recorded(waiting, NAME, phone);
+		assertEquals(record, partyOf(waiting));
+		accepted(manager, waiting);
+	}
+
+	/** What a manager typed over the acceptance waits for a landlord without a number, and stays refused when that one is cancelled. */
+	@Test
+	void cancel_afterCorrectionAndRelease_acceptRefused() throws Exception {
+		String lead = checked("Cancel After Both", recordPhone());
+		String record = partyOf(lead);
+		String accepted = proofInForce(lead);
+		corrected(admin, lead);
+		Map<String, Object> body = with(phoneRelease(accepted), "deadEndConfirmed", true);
+		SurveyApiTestSupport.ok(releasePhone(admin, lead, body));
+
+		SurveyApiTestSupport.ok(cancelPaper(manager, lead,
+				cancellation(accepted, (Long) party(record).get("version"), versionOf(manager, lead))));
+
+		assertNull(party(record).get("recheck_since"));
+		assertNull(party(record).get("discarded_at"));
+		assertRefused(409, "LANDLORD_PHONE_DIFFERS", accept(manager, lead, meeting(checkContextOk(manager, lead))));
+		paperRefused(manager, lead, "OTHER");
+		assertNotNull(party(record).get("discarded_at"));
+	}
+
 	/** One landlord, two homes: the other acceptance goes on, and it verifies the contact from its own time. */
 	@Test
 	void cancel_otherAcceptanceLeft_staysVerified() throws Exception {

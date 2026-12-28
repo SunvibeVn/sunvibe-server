@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
@@ -163,6 +164,29 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 			String typed = "Role Name " + "ABC".charAt(number++);
 			contactChanged(caller, lead, typed, null);
 			assertEquals(caller.userId(), party(partyOf(lead)).get("pending_name_by_user_id"), typed);
+		}
+	}
+
+	@Test
+	void release_byRole() throws Exception {
+		String lead = selectedHouse("Role Release").leadId();
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, releasePhone(survey.user("Release " + role, role), lead, phoneRelease(proof)).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, releasePhone(caller, lead, phoneRelease(proof)).status(), caller.userId());
+		}
+		assertEquals(401, releasePhone(null, lead, phoneRelease(proof)).status());
+		assertEquals(phone, party(record).get("phone"));
+
+		for (TestUser caller : List.of(manager, admin, staff("Release Super", "SUPER_ADMIN"))) {
+			phoneReleased(caller, lead);
+			assertNull(party(record).get("phone"));
+			paperOwners().phone(record, phone);
 		}
 	}
 

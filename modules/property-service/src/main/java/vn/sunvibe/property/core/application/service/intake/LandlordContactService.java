@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
+import vn.sunvibe.property.core.application.command.LandlordPhoneReleaseCommand;
 import vn.sunvibe.property.core.application.exception.IntakeError;
 import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
@@ -32,10 +33,10 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Use Case Implementation - a manager changes the contact of a landlord whose evidence was accepted (property-create paper-owner
- * spec 4.6, 6). It asks neither the gate nor the state of the lead, and writes no intake: the landlord's record alone says that
- * the homes wait. The locks are taken in the order lead, number, landlord record, ownership rows. A change is counted in a
- * transaction of its own before it, and a refusal about a number leaves its log row in one after it.
+ * Use Case Implementation - a manager changes or releases the contact of a landlord whose evidence was accepted (property-create
+ * paper-owner spec 4.6, 6). It asks neither the gate nor the state of the lead, and writes no intake: the landlord's record alone
+ * says that the homes wait. The locks are taken in the order lead, number, landlord record, ownership rows. Each of the two is
+ * counted in a transaction of its own before it, and a refusal about a number leaves its log row in one after it.
  */
 @Slf4j
 @Service
@@ -69,6 +70,13 @@ public class LandlordContactService implements LandlordContactUseCase {
         return run("landlord contact change", () -> changeLocked(leadId, actor, command, nameOrNull, phoneOrNull));
     }
 
+    @Override
+    public LandlordView release(String leadId, IntakeActor actor, LandlordPhoneReleaseCommand command) {
+        String basis = LandlordText.basis(command.basis());
+        countAttempt(leadId, actor);
+        return run("landlord phone release", () -> releaseLocked(leadId, actor, command, basis));
+    }
+
     /** Before any lock, so a scalar only; the command asks again whether the caller sees the lead once it holds it. */
     private void countAttempt(String leadId, IntakeActor actor) {
         commands.run("landlord contact attempt", () -> {
@@ -89,12 +97,9 @@ public class LandlordContactService implements LandlordContactUseCase {
 
     private LandlordView changeLocked(String leadId, IntakeActor actor, LandlordContactChangeCommand command,
                                       String nameOrNull, String phoneOrNull) {
-        IntakeLead lead = support.lockVisibleLead(leadId, actor);
-        OwnerProof evidence = paperOwners.acceptance(leadId, command.proofId()).orElseThrow();
-        if (phoneOrNull != null && !locks.tryNumber(phoneOrNull)) {
-            throw refused(IntakeError.CONCURRENT_MODIFICATION);
-        }
-        LandlordParty party = held(evidence, command.landlordVersion());
+        Opened opened = open(leadId, actor, command.proofId(), phoneOrNull, command.landlordVersion());
+        OwnerProof evidence = opened.evidence();
+        LandlordParty party = opened.party();
         requireAffected(party, command.affectedProperties());
         if (!party.differs(nameOrNull, phoneOrNull)) {
             throw refused(IntakeError.LANDLORD_UNCHANGED);
@@ -112,16 +117,38 @@ public class LandlordContactService implements LandlordContactUseCase {
             throw numberTaken(evidence, party, actor, List.of(PHONE_FIELD));
         }
         pauseHomes(party, now);
-        return reads.answer(lead, actor, evidence.getId(), now);
+        return reads.answer(opened.lead(), actor, evidence.getId(), now);
     }
 
-    /** The record as it is once it is held, in the version that the manager read. */
-    private LandlordParty held(OwnerProof evidence, long landlordVersion) {
+    private LandlordView releaseLocked(String leadId, IntakeActor actor, LandlordPhoneReleaseCommand command, String basis) {
+        Opened opened = open(leadId, actor, command.proofId(), null, command.landlordVersion());
+        LandlordParty party = opened.party();
+        requireAffected(party, command.affectedProperties());
+        if (party.getPhone() == null) {
+            throw refused(IntakeError.LANDLORD_UNCHANGED);
+        }
+        requireWayOut(party, leadId, actor, true, command.deadEndConfirmed());
+        // Before the first write: a lead that could not be asked must not lose its mark in silence (PL-23)
+        List<String> losingTheirPhone = recordChecks.leadsLosingTheirPhone(party);
+
+        Instant now = IntakeCommandSupport.now();
+        recordSteps.release(party, losingTheirPhone, basis, leadId, actor.userId(), now);
+        pauseHomes(party, now);
+        return reads.answer(opened.lead(), actor, opened.evidence().getId(), now);
+    }
+
+    /** The lead, its accepted evidence, and the record in the version that the manager read, once it is held. */
+    private Opened open(String leadId, IntakeActor actor, String proofId, String numberOrNull, long landlordVersion) {
+        IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        OwnerProof evidence = paperOwners.acceptance(leadId, proofId).orElseThrow();
+        if (numberOrNull != null && !locks.tryNumber(numberOrNull)) {
+            throw refused(IntakeError.CONCURRENT_MODIFICATION);
+        }
         LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
         if (party.getVersion() != landlordVersion) {
             throw refused(IntakeError.CONCURRENT_MODIFICATION);
         }
-        return party;
+        return new Opened(lead, evidence, party);
     }
 
     private void requireAffected(LandlordParty party, int shown) {
@@ -187,6 +214,9 @@ public class LandlordContactService implements LandlordContactUseCase {
 
     private static IntakeRefusedException refused(IntakeError error, String... fields) {
         return new IntakeRefusedException(error, List.of(fields));
+    }
+
+    private record Opened(IntakeLead lead, OwnerProof evidence, LandlordParty party) {
     }
 
     /** Carries a refusal that leaves a log row out of its transaction, which it rolls back; it reaches nobody else. */

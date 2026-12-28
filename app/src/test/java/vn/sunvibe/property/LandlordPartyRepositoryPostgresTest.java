@@ -243,6 +243,31 @@ class LandlordPartyRepositoryPostgresTest {
 		assertEquals(Map.of(), tx(() -> parties.leadPhoneMarks(List.of())));
 	}
 
+	/** Who released last decides for a lead that is marked now; what another record left on it is not asked. */
+	@Test
+	void dropActorsByLead_latestOfThisRecord() {
+		LandlordPartyId party = inserted(phone()).getId();
+		LandlordPartyId other = inserted(phone()).getId();
+		String marked = id("LEAD");
+		String takenBack = id("LEAD");
+		String markedAgain = id("LEAD");
+		dropped("01FIRST", party, marked, NOW);
+		dropped("01SECOND", party, takenBack, NOW);
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, party, takenBack, NOW, null);
+		dropped("01FIRST", party, markedAgain, NOW);
+		recorded(LandlordPartyHistoryType.LEAD_PHONE_RESTORED, party, markedAgain, NOW.plusSeconds(1), null);
+		dropped("01THIRD", party, markedAgain, NOW.plusSeconds(2));
+		dropped("01OTHER", other, takenBack, NOW.plusSeconds(3));
+
+		assertEquals(Map.of(marked, "01FIRST", markedAgain, "01THIRD"), tx(() -> parties.dropActorsByLead(party)));
+		assertEquals(Map.of(takenBack, "01OTHER"), tx(() -> parties.dropActorsByLead(other)));
+	}
+
+	private void dropped(String actor, LandlordPartyId party, String leadId, Instant at) {
+		run(() -> parties.recordHistory(new LandlordPartyHistoryEntry((long) SEQUENCE.incrementAndGet(), party,
+				LandlordPartyHistoryType.LEAD_PHONE_DROPPED, actor, leadId, null, null, null, null, at)));
+	}
+
 	/** Who changed, released or corrected since the mark, its own moment included; before it, or anything else, is not asked. */
 	@Test
 	void contactActorsSince_eachTypeFromTheMark() {

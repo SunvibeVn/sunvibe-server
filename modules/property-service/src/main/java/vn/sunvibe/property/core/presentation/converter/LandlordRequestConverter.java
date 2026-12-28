@@ -5,6 +5,7 @@ import vn.sunvibe.property.core.application.command.CaseOwnerAnswerCommand;
 import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
 import vn.sunvibe.property.core.application.command.LandlordCorrectionCommand;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
+import vn.sunvibe.property.core.application.command.LandlordPhoneReleaseCommand;
 import vn.sunvibe.property.core.application.command.LandlordWithdrawalCommand;
 import vn.sunvibe.property.core.application.command.PaperCancellationCommand;
 import vn.sunvibe.property.core.application.command.PaperCheckCommand;
@@ -14,6 +15,7 @@ import vn.sunvibe.property.core.presentation.dto.request.landlord.CaseOwnerAnswe
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordContactRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordCorrectionRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordPhoneReleaseRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordWithdrawalRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckCancellationRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.PaperCheckRefusalRequest;
@@ -36,6 +38,11 @@ public class LandlordRequestConverter {
     public LandlordContactChangeCommand toCommand(LandlordContactRequest request) {
         return new LandlordContactChangeCommand(request.proofId(), request.fullName(), request.phone(), request.landlordVersion(),
                 request.affectedProperties(), request.deadEndConfirmed());
+    }
+
+    public LandlordPhoneReleaseCommand toCommand(LandlordPhoneReleaseRequest request) {
+        return new LandlordPhoneReleaseCommand(request.proofId(), request.landlordVersion(), request.affectedProperties(),
+                request.basis(), request.deadEndConfirmed());
     }
 
     public PaperCheckCommand toCommand(PaperCheckRequest request) {

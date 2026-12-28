@@ -53,6 +53,7 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 	private volatile boolean paperPath = true;
 	private volatile Mode staffContact = Mode.REAL;
 	private volatile Mode leadPhone = Mode.REAL;
+	private volatile String leadWithoutAnswer;
 	private volatile Mode visitor = Mode.REAL;
 	private volatile Mode agreement = Mode.REAL;
 	private volatile Mode checker = Mode.REAL;
@@ -84,7 +85,8 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 
 	@Override
 	public Optional<LeadPhoneFacts> facts(String leadId, String phoneOrNull) {
-		return answer(leadPhone, leadPhoneCalls, Optional::empty, () -> leadPhones.facts(leadId, phoneOrNull));
+		Mode mode = leadId.equals(leadWithoutAnswer) ? Mode.LEAVES_OUT : leadPhone;
+		return answer(mode, leadPhoneCalls, Optional::empty, () -> leadPhones.facts(leadId, phoneOrNull));
 	}
 
 	@Override
@@ -123,6 +125,11 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 
 	void leadPhone(Mode mode) {
 		leadPhone = mode;
+	}
+
+	/** Nobody can say anything about the phone of this one lead. */
+	void noAnswerAbout(String leadId) {
+		leadWithoutAnswer = leadId;
 	}
 
 	void visitor(Mode mode) {
@@ -173,6 +180,7 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 
 	void reset() {
 		paperPath = true;
+		leadWithoutAnswer = null;
 		staffContact = Mode.REAL;
 		leadPhone = Mode.REAL;
 		visitor = Mode.REAL;

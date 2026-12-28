@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -427,6 +429,198 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(List.of(false, false, false), usable(homes));
 	}
 
+	// ==================== a release ====================
+
+	/** Refused at these entries, with nothing stored but the attempt. */
+	private void assertNotReleased(int status, String code, Accepted accepted, Map<String, Object> body, String... entries)
+			throws Exception {
+		Map<String, String> owners = ownersOf(accepted.record());
+		assertNothingStored(status, code, accepted.leadId(), () -> releasePhone(admin, accepted.leadId(), body), entries);
+		assertEquals(owners, ownersOf(accepted.record()));
+	}
+
+	/** The leads whose number this record's releases took away, one entry for each history row. */
+	private List<String> droppedLeads(String record) {
+		return jdbc.queryForList("select lead_id from landlord_party_history where party_id = ? and type = 'LEAD_PHONE_DROPPED'"
+				+ " order by lead_id", String.class, record);
+	}
+
+	private static List<String> sorted(String... leads) {
+		return Stream.of(leads).sorted().toList();
+	}
+
+	/**
+	 * The number of a lead that left the very phone counts no more, nor one that nobody can say anything about. Asked are the
+	 * leads with evidence that waits or was accepted once; the number is free for another landlord.
+	 */
+	@Test
+	void release_marksLeads_numberFree() throws Exception {
+		Accepted same = accepted("Release Same");
+		leadPhone(same.leadId(), same.phone());
+		Accepted another = acceptedOf(same.record(), same.phone(), "Release Another");
+		Accepted unknown = acceptedOf(same.record(), same.phone(), "Release Unknown");
+		ports.noAnswerAbout(unknown.leadId());
+		String waiting = selectedHouse("Release Waiting").leadId();
+		paperOwners().waiting(intakeId(waiting), same.record());
+		leadPhone(waiting, same.phone());
+		Accepted cancelled = acceptedOf(same.record(), same.phone(), "Release Cancelled");
+		leadPhone(cancelled.leadId(), same.phone());
+		paperOwners().cancel(cancelled.proofId(), Instant.now());
+		String refused = selectedHouse("Release Refused").leadId();
+		paperOwners().refuse(paperOwners().waiting(intakeId(refused), same.record()), "OTHER", "NOT_ASKED", manager.userId());
+		leadPhone(refused, same.phone());
+
+		phoneReleased(admin, another.leadId());
+
+		assertEquals(sorted(same.leadId(), unknown.leadId(), waiting, cancelled.leadId()), droppedLeads(same.record()));
+		Map<String, Object> entry = lastHistory(same.record());
+		assertEquals("PHONE_RELEASED", entry.get("type"));
+		assertEquals(another.leadId(), entry.get("lead_id"));
+		assertEquals(admin.userId(), entry.get("actor_user_id"));
+		assertEquals("The number belongs to somebody else now", entry.get("basis"));
+		assertEquals(entry.get("occurred_at"), party(same.record()).get("recheck_since"));
+
+		ports.reset();
+		String next = selectedHouse("Release Next Landlord").leadId();
+		recorded(next, NAME, same.phone());
+		assertNotEquals(same.record(), partyOf(next));
+		accepted(manager, next);
+	}
+
+	/** Every home pauses, and what waited for a recheck goes with the phone. */
+	@Test
+	void release_dropsPendingValues() throws Exception {
+		Homes homes = homes("Release Pending");
+		String record = homes.shared().party();
+		String lead = homes.leads().get(0);
+		contactChanged(admin, lead, NEW_NAME, recordPhone());
+		Map<String, Object> before = party(record);
+
+		JsonNode answer = phoneReleased(manager, lead);
+
+		assertPending(record, null, null, null, null);
+		Map<String, Object> after = party(record);
+		assertNull(after.get("phone"));
+		assertNull(after.get("phone_by_user_id"));
+		assertEquals(before.get("full_name"), after.get("full_name"));
+		assertEquals(before.get("recheck_since"), after.get("recheck_since"));
+		assertEquals(Set.of("UNVERIFIED"), new HashSet<>(ownersOf(record).values()));
+		assertEquals(List.of(false, false, false), usable(homes));
+		assertSetAgrees(homes);
+		assertTrue(answer.path("phone").isNull() && answer.path("managed").path("release").isNull(), answer.toString());
+	}
+
+	/** An answer without the lead's phone would lose a mark in silence, so the release ends (PL-23). */
+	@Test
+	void release_leadPhonePortFails_nothingStored() throws Exception {
+		Accepted accepted = accepted("Release Port Fails");
+		leadPhone(accepted.leadId(), accepted.phone());
+		ports.leadPhone(LandlordTestPorts.Mode.FAILS);
+
+		assertNotReleased(500, "INTERNAL_ERROR", accepted, with(phoneRelease(accepted.proofId()), "deadEndConfirmed", true));
+
+		assertEquals(1, accessRows(accepted.leadId(), TRIED));
+		assertEquals(List.of(), droppedLeads(accepted.record()));
+	}
+
+	@Test
+	void release_repeatedAfterFailure_marksTheLeads() throws Exception {
+		Accepted accepted = accepted("Release Repeated");
+		leadPhone(accepted.leadId(), accepted.phone());
+		Map<String, Object> body = with(phoneRelease(accepted.proofId()), "deadEndConfirmed", true);
+		ports.leadPhone(LandlordTestPorts.Mode.FAILS);
+		assertNotReleased(500, "INTERNAL_ERROR", accepted, body);
+		ports.leadPhone(LandlordTestPorts.Mode.REAL);
+
+		SurveyApiTestSupport.ok(releasePhone(admin, accepted.leadId(), body));
+
+		assertEquals(List.of(accepted.leadId()), droppedLeads(accepted.record()));
+	}
+
+	/** A lead is marked once for one record, however often that record gives up a phone; for another record it is marked anew. */
+	@Test
+	void release_twice_oneMarkPerLead() throws Exception {
+		Accepted accepted = accepted("Release Twice");
+		leadPhone(accepted.leadId(), accepted.phone());
+		phoneReleased(admin, accepted.leadId());
+		paperOwners().phone(accepted.record(), accepted.phone());
+
+		phoneReleased(manager, accepted.leadId());
+
+		assertEquals(List.of(accepted.leadId()), droppedLeads(accepted.record()));
+		assertEquals(List.of("LEAD_PHONE_DROPPED", "PHONE_RELEASED", "PHONE_RELEASED"), historyOf(accepted.record()));
+		Accepted other = new Accepted(accepted.leadId(), null, paperOwners().record(accepted.phone()), accepted.phone());
+		paperOwners().accepted(intakeId(accepted.leadId()), other.record(), Instant.now().minusSeconds(60));
+		phoneReleased(admin, accepted.leadId());
+		assertEquals(List.of(accepted.leadId()), droppedLeads(other.record()));
+	}
+
+	@Test
+	void release_withoutPhone_400() throws Exception {
+		Accepted accepted = accepted("Release Without Phone");
+		phoneReleased(admin, accepted.leadId());
+
+		assertNotReleased(400, "LANDLORD_UNCHANGED", accepted, phoneRelease(accepted.proofId()));
+	}
+
+	@Test
+	void release_staleOrDeadEnd_409() throws Exception {
+		Accepted accepted = accepted("Release Stale");
+		Map<String, Object> body = phoneRelease(accepted.proofId());
+
+		assertNotReleased(409, "CONCURRENT_MODIFICATION", accepted, with(body, "landlordVersion", 99));
+		assertNotReleased(409, "AFFECTED_PROPERTIES_CHANGED", accepted, with(body, "affectedProperties", 1));
+		leadPhone(accepted.leadId(), accepted.phone());
+		assertNotReleased(409, "LANDLORD_DEAD_END", accepted, body, "leadNumbersLeft");
+		ports.checker(LandlordTestPorts.Mode.LEAVES_OUT);
+		assertNotReleased(409, "LANDLORD_DEAD_END", accepted, body, "checkersLeft", "leadNumbersLeft");
+	}
+
+	/** Neither the record, its history, the log nor the answer holds the number that was given up. */
+	@Test
+	void release_numberStandsNowhere() throws Exception {
+		Accepted accepted = accepted("Release Nowhere");
+		String digits = accepted.phone().substring(3);
+
+		JsonNode answer = phoneReleased(admin, accepted.leadId());
+
+		assertFalse(answer.toString().contains(digits), answer.toString());
+		for (String rows : List.of("landlord_parties t where t.id = '" + accepted.record() + "'",
+				"landlord_party_history t where t.party_id = '" + accepted.record() + "'",
+				"inventory_access_logs t where t.lead_id = '" + accepted.leadId() + "'",
+				"inventory_owner_proofs t where t.party_id = '" + accepted.record() + "'")) {
+			assertEquals(0, count("select count(*) from " + rows + " and t::text like '%" + digits + "%'"), rows);
+			assertTrue(count("select count(*) from " + rows) > 0, rows);
+		}
+	}
+
+	/** A release asks about a number as a change does (P6-D22). */
+	@Test
+	void release_countsForTheLimit() throws Exception {
+		Accepted accepted = accepted("Release Limit");
+		triedBefore(admin, accepted.leadId(), TRIED, 29);
+		phoneReleased(admin, accepted.leadId());
+
+		assertNotReleased(429, "LANDLORD_EVIDENCE_LIMIT", accepted, phoneRelease(accepted.proofId()));
+		assertEquals(30, accessRows(accepted.leadId(), TRIED));
+	}
+
+	/** The new number waits as after any change; until then the landlord has none. */
+	@Test
+	void change_afterRelease_ok() throws Exception {
+		Accepted accepted = accepted("Release Then Change");
+		phoneReleased(admin, accepted.leadId());
+		String phone = recordPhone();
+
+		contactChanged(manager, accepted.leadId(), null, phone);
+
+		assertPending(accepted.record(), null, null, phone, manager);
+		assertNull(party(accepted.record()).get("phone"));
+		String lead = selectedHouse("Release Then Change Lead").leadId();
+		recorded(lead, NAME, phone);
+		assertEquals(accepted.record(), partyOf(lead));
+	}
+
 	// ==================== the limit (7.6) ====================
 
 	private void triedBefore(TestUser user, String leadId, String action, int number) {
@@ -529,6 +723,7 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		Map<String, ContactCommand> commands = new LinkedHashMap<>();
 		commands.put("contact", (caller, leadId, proofId) -> changeContact(caller, leadId,
 				contact(proofId, "Nguyễn Thị Số " + "ABCDEFGHIJ".charAt(SEQUENCE.incrementAndGet() % 10), null)));
+		commands.put("phone-release", (caller, leadId, proofId) -> releasePhone(caller, leadId, phoneRelease(proofId)));
 		return commands;
 	}
 
@@ -548,6 +743,7 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 
 			TestUser both = staff("Contact Assignee Manager", "SALE", "SALES_MANAGER");
 			fixture.checklists().reassign(leader, accepted.leadId(), both);
+			paperOwners().phone(accepted.record(), accepted.phone());
 			Result own = command.getValue().send(both, accepted.leadId(), accepted.proofId());
 			SurveyApiTestSupport.ok(own);
 			assertTrue(own.body().path("managed").isNull(), "who works the lead reads what its assignee reads: " + own.rawBody());

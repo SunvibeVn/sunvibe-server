@@ -24,6 +24,7 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -151,6 +152,21 @@ public class LandlordRecordSteps {
         lockWaits.boundWait();
         parties.update(party.contactChanged(nameOrNull, phoneOrNull, userId, now));
         record(party.getId(), LandlordPartyHistoryType.CONTACT_CHANGED, leadId, userId, now);
+    }
+
+    /**
+     * This locked record gives up its phone (spec 4.6). Each lead whose own phone counts no more gets an entry with its id, before
+     * that of the release.
+     *
+     * @param leadIdsLosingTheirPhone asked before the first write, so a failing answer leaves nothing behind
+     */
+    void release(LandlordParty party, List<String> leadIdsLosingTheirPhone, String basis, String leadId, String userId, Instant now) {
+        for (String losing : leadIdsLosingTheirPhone) {
+            record(party.getId(), LandlordPartyHistoryType.LEAD_PHONE_DROPPED, losing, userId, now);
+        }
+        parties.update(party.released(now));
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), party.getId(),
+                LandlordPartyHistoryType.PHONE_RELEASED, userId, leadId, null, basis, null, null, now));
     }
 
     /** The landlord of this locked record stops every home. Each entry counts one step of the counter. */

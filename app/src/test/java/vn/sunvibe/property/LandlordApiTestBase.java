@@ -303,6 +303,7 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 		Map<String, String> paths = new LinkedHashMap<>();
 		paths.put("landlord-evidence/corrections", "POST");
 		paths.put("landlord/contact", "PUT");
+		paths.put("landlord/phone-release", "POST");
 		return paths;
 	}
 
@@ -360,6 +361,27 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 				with(contact(proofInForce(leadId), fullName, phone), "deadEndConfirmed", true));
 		SurveyApiTestSupport.ok(answer);
 		return answer.body();
+	}
+
+	/** The landlord of this accepted evidence gives up the phone, as a whole body. */
+	Map<String, Object> phoneRelease(String proofId) {
+		return with(aboutLandlord(proofId), "basis", "The number belongs to somebody else now");
+	}
+
+	Result releasePhone(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.post(caller, base(leadId) + "/landlord/phone-release", body);
+	}
+
+	/** This manager releases the phone of the landlord whose evidence is in force, whoever is left; the answer must be 200. */
+	JsonNode phoneReleased(TestUser caller, String leadId) throws Exception {
+		Result answer = releasePhone(caller, leadId, with(phoneRelease(proofInForce(leadId)), "deadEndConfirmed", true));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** This phone is the one that the owner of the lead left. */
+	void leadPhone(String leadId, String phone) {
+		assertEquals(1, jdbc.update("update owner_leads set phone_normalized = ? where id = ?", phone, leadId));
 	}
 
 	/** The verification of the OWNER row of each home of this record. */

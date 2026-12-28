@@ -224,6 +224,10 @@ class IntakeContractTest {
 		assertCodes(change, "409", "CONCURRENT_MODIFICATION", "AFFECTED_PROPERTIES_CHANGED", "LANDLORD_NUMBER_TAKEN",
 				"LANDLORD_DEAD_END");
 		assertCodes(change, "429", "LANDLORD_EVIDENCE_LIMIT");
+		JsonNode release = paths.path(LANDLORD + "/phone-release").path("post").path("responses");
+		assertCodes(release, "400", "VALIDATION_FAILED", "LANDLORD_UNCHANGED");
+		assertCodes(release, "409", "CONCURRENT_MODIFICATION", "AFFECTED_PROPERTIES_CHANGED", "LANDLORD_DEAD_END");
+		assertCodes(release, "429", "LANDLORD_EVIDENCE_LIMIT");
 		for (JsonNode account : List.of(paths.path(intake + "/owner-confirmation").path("post"),
 				paths.path(intake + "/owner-check-context").path("get"), paths.path(intake + "/owner-check/start").path("post"),
 				paths.path(intake + "/owner-check/refusal").path("post"))) {
@@ -348,7 +352,7 @@ class IntakeContractTest {
 				assertTrue(refusal.contains("MALFORMED_REQUEST"), operation.getKey() + " " + path.getKey() + ": " + refusal);
 			}
 		}
-		assertEquals(24, bodies);
+		assertEquals(25, bodies);
 	}
 
 	/** An example of a person is the invented number, or none. */
