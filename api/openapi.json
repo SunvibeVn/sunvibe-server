@@ -10668,7 +10668,7 @@
     },
     "/api/v1/staff/owner-leads/{leadId}" : {
       "get" : {
-        "description" : "Contact data, consent, possible duplicates and history. Every call is recorded in the access log. A lead the caller may not see answers 404 like a lead that does not exist.",
+        "description" : "Contact data, consent and possible duplicates; the history is read in pages with getOwnerLeadHistory. Every call is recorded in the access log. A lead the caller may not see answers 404 like a lead that does not exist.",
         "operationId" : "get",
         "parameters" : [ {
           "in" : "path",
@@ -11134,6 +11134,85 @@
       }
     },
     "/api/v1/staff/owner-leads/{leadId}/intent-changes" : {
+      "get" : {
+        "description" : "20 changes a page, newest first; the 20 newest of all are in the detail of the lead. Changes recorded while the caller pages on do not move these. Every call is recorded in the access log. A lead the caller may not see answers 404 like a lead that does not exist.",
+        "operationId" : "getOwnerLeadIntentChanges",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "leadId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "description" : "Only changes whose newIntentCycle is smaller: the newIntentCycle of the oldest change the caller has",
+          "in" : "query",
+          "name" : "beforeCycle",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "minimum" : 1
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/LeadIntentChangePageResponse"
+                }
+              }
+            },
+            "description" : "One page of older changes; empty when there is none"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED on beforeCycle; MALFORMED_REQUEST: the query cannot be read"
+          },
+          "401" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Authentication required"
+          },
+          "403" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "Caller is not sale staff or ADMIN"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: no such lead, or the caller may not see it"
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ],
+        "summary" : "Read the older requirement changes of an owner lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
+        "tags" : [ "Owner leads (staff)" ]
+      },
       "post" : {
         "description" : "Allowed in ASSIGNED, CONTACTED, ON_HOLD and SURVEY_SCHEDULED, unless the cycle has a current PASSED checklist revision (one that was not requalified); ASSIGNED and SURVEY_SCHEDULED move to CONTACTED. Starts a new intent cycle and cancels the scheduled survey appointment, if any. askingPrice must be sent: a price or null.",
         "operationId" : "changeIntent",
@@ -26865,7 +26944,7 @@
           },
           "items" : {
             "type" : "array",
-            "description" : "At most 50 entries, newest first; the detail lists the same entries oldest first",
+            "description" : "At most 50 entries, newest first",
             "items" : {
               "$ref" : "#/components/schemas/LeadActivityResponse"
             }
@@ -27070,6 +27149,24 @@
           }
         },
         "required" : [ "confirmedOn", "text" ]
+      },
+      "LeadIntentChangePageResponse" : {
+        "type" : "object",
+        "description" : "One page of the older requirement changes of an owner lead, newest first",
+        "properties" : {
+          "hasMore" : {
+            "type" : "boolean",
+            "description" : "Whether changes older than the last item exist; send its newIntentCycle as beforeCycle to get them"
+          },
+          "items" : {
+            "type" : "array",
+            "description" : "At most 20 changes, newest first",
+            "items" : {
+              "$ref" : "#/components/schemas/LeadIntentChange"
+            }
+          }
+        },
+        "required" : [ "hasMore", "items" ]
       },
       "LeadNoteResponse" : {
         "type" : "object",
@@ -30195,15 +30292,8 @@
       },
       "OwnerLeadDetailResponse" : {
         "type" : "object",
-        "description" : "Owner lead with contact data, consent, possible duplicates and history",
+        "description" : "Owner lead with contact data, consent and possible duplicates; the history has a read of its own",
         "properties" : {
-          "activities" : {
-            "type" : "array",
-            "description" : "History, oldest first",
-            "items" : {
-              "$ref" : "#/components/schemas/LeadActivityResponse"
-            }
-          },
           "addressDetail" : {
             "type" : "string"
           },
@@ -30263,10 +30353,15 @@
           },
           "intentChanges" : {
             "type" : "array",
-            "description" : "Requirement changes recorded by staff, oldest first (survey-schedule US-5)",
+            "description" : "Requirement changes recorded by staff (survey-schedule US-5): at most the 20 newest, oldest first",
             "items" : {
               "$ref" : "#/components/schemas/LeadIntentChange"
             }
+          },
+          "intentChangesTotal" : {
+            "type" : "integer",
+            "format" : "int64",
+            "description" : "Requirement changes of the lead in all, those not in intentChanges included"
           },
           "latitude" : {
             "type" : [ "number", "null" ],
