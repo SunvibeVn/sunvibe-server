@@ -50,7 +50,20 @@ public class LandlordReadService implements LandlordReadUseCase {
         IntakeLead lead = leads.findVisible(leadId, actor.viewer())
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.NOT_FOUND));
         Instant now = IntakeCommandSupport.now();
-        IntakeState state = evaluator.readToShow(lead, now);
+        return shown(evaluator.readToShow(lead, now), actor, proofIdOrNull, now);
+    }
+
+    /**
+     * What a command about the landlord answers, in its transaction and after its writes: what {@link #read} would, for the
+     * same caller and with the same row of the log.
+     */
+    public LandlordView answer(IntakeLead lead, IntakeActor actor, String proofId, Instant now) {
+        return shown(evaluator.read(lead, now), actor, proofId, now);
+    }
+
+    private LandlordView shown(IntakeState state, IntakeActor actor, String proofIdOrNull, Instant now) {
+        IntakeLead lead = state.lead();
+        String leadId = lead.leadId();
         OwnerProof ofRow = paperOwners.latest(state);
         PaperOwnerState paperState = paperOwners.state(state, ofRow);
         OwnerProof latest = proofs.latestPaperOnLead(leadId).orElse(null);

@@ -141,6 +141,31 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 		}
 	}
 
+	/** The same for the contact of the landlord; what they were refused for is never the lead. */
+	@Test
+	void contact_byRole() throws Exception {
+		String lead = selectedHouse("Role Contact").leadId();
+		String proof = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().minusSeconds(3600));
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, changeContact(survey.user("Contact " + role, role), lead, contact(proof, "Role Outside", null)).status(),
+					role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, changeContact(caller, lead, contact(proof, "Role Staff", null)).status(), caller.userId());
+		}
+		assertEquals(401, changeContact(null, lead, contact(proof, "Role Nobody", null)).status());
+		assertEquals(0, accessRows(lead, "LANDLORD_CONTACT_TRIED"));
+		assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"));
+
+		int number = 0;
+		for (TestUser caller : List.of(manager, admin, staff("Contact Super", "SUPER_ADMIN"))) {
+			String typed = "Role Name " + "ABC".charAt(number++);
+			contactChanged(caller, lead, typed, null);
+			assertEquals(caller.userId(), party(partyOf(lead)).get("pending_name_by_user_id"), typed);
+		}
+	}
+
 	@Test
 	void contactPaths_roleBeforeBody() throws Exception {
 		String lead = selectedHouse("Role Contact Body").leadId();

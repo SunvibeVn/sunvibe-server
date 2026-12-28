@@ -141,6 +141,18 @@ public class LandlordRecordSteps {
         recordCheck(party.getId(), LandlordPartyHistoryType.EVIDENCE_CORRECTED, evidence, null, null, userId, now);
     }
 
+    /**
+     * A manager types another contact of this locked record (spec 4.6), under the lock of the phone when one is typed.
+     *
+     * @throws vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException another record holds the phone all the same;
+     *                                                                               the caller's transaction has to end
+     */
+    void changeContact(LandlordParty party, String nameOrNull, String phoneOrNull, String leadId, String userId, Instant now) {
+        lockWaits.boundWait();
+        parties.update(party.contactChanged(nameOrNull, phoneOrNull, userId, now));
+        record(party.getId(), LandlordPartyHistoryType.CONTACT_CHANGED, leadId, userId, now);
+    }
+
     /** The landlord of this locked record stops every home. Each entry counts one step of the counter. */
     void stop(LandlordParty party, WithdrawalReport report, String leadId, String userId, Instant now) {
         parties.update(party.stopped(now));

@@ -302,6 +302,7 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 	private static Map<String, String> managerPaths() {
 		Map<String, String> paths = new LinkedHashMap<>();
 		paths.put("landlord-evidence/corrections", "POST");
+		paths.put("landlord/contact", "PUT");
 		return paths;
 	}
 
@@ -331,6 +332,42 @@ abstract class LandlordApiTestBase extends IntakeApiTestBase {
 	String corrected(TestUser caller, String leadId) throws Exception {
 		SurveyApiTestSupport.ok(correct(caller, leadId, correction(leadId)));
 		return proofInForce(leadId);
+	}
+
+	/** The landlord of this accepted evidence, with the version and the homes that a manager would have read just now. */
+	Map<String, Object> aboutLandlord(String proofId) {
+		Object party = proofRow(proofId).get("party_id");
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("proofId", proofId);
+		body.put("landlordVersion", party(party).get("version"));
+		body.put("affectedProperties", ownersOf(party).size());
+		body.put("deadEndConfirmed", false);
+		return body;
+	}
+
+	/** This name and phone are what a manager types now, as a whole body; null leaves the value as it is. */
+	Map<String, Object> contact(String proofId, String fullName, String phone) {
+		return with(with(aboutLandlord(proofId), "fullName", fullName), "phone", phone);
+	}
+
+	Result changeContact(TestUser caller, String leadId, Map<String, Object> body) throws Exception {
+		return api.put(caller, base(leadId) + "/landlord/contact", body);
+	}
+
+	/** This manager changes the contact of the landlord whose evidence is in force, whoever is left; the answer must be 200. */
+	JsonNode contactChanged(TestUser caller, String leadId, String fullName, String phone) throws Exception {
+		Result answer = changeContact(caller, leadId,
+				with(contact(proofInForce(leadId), fullName, phone), "deadEndConfirmed", true));
+		SurveyApiTestSupport.ok(answer);
+		return answer.body();
+	}
+
+	/** The verification of the OWNER row of each home of this record. */
+	Map<String, String> ownersOf(Object party) {
+		Map<String, String> states = new TreeMap<>();
+		jdbc.queryForList("select property_id, verification_state from property_ownerships where party_id = ? and relation_type ="
+				+ " 'OWNER'", party).forEach(row -> states.put((String) row.get("property_id"), (String) row.get("verification_state")));
+		return states;
 	}
 
 	// ==================== a withdrawal ====================

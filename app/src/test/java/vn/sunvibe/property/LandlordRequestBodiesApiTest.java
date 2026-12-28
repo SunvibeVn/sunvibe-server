@@ -314,6 +314,59 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		}
 	}
 
+	// ==================== the body of a contact ====================
+
+	/** A good body about evidence that was not accepted, so it ends with a 404. */
+	private Map<String, Object> contactBody() throws Exception {
+		checkBodies();
+		return contact(evidenceOfCheck, "Nguyễn Thị Mới", recordPhone());
+	}
+
+	private Result contactSent(Map<String, Object> body) throws Exception {
+		return changeContact(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void contact_unknownField_400() throws Exception {
+		for (String field : List.of("identityNumber", "basis", "expectedVersion", "Phone", "landlordId")) {
+			Result answer = contactSent(with(contactBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		assertRefused(404, "NOT_FOUND", contactSent(contactBody()));
+	}
+
+	/** The rules of a recording hold for both values, and neither comes back in the answer. */
+	@Test
+	void contact_digitInName_400() throws Exception {
+		for (String name : List.of("Nguyễn Thị 079000000000", "Nguyễn ² Mẫu", "A", " ", "N".repeat(101))) {
+			Result answer = contactSent(with(contactBody(), "fullName", name));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "fullName");
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		for (String phone : List.of("", "12345", "+84900000", "not a phone")) {
+			SurveyApiTestSupport.assertError(contactSent(with(contactBody(), "phone", phone)), 400, "VALIDATION_FAILED", "phone");
+		}
+	}
+
+	/** A value that is left out stays as it is; everything else says what the manager read, and has to be there. */
+	@Test
+	void contact_missingEachField_400() throws Exception {
+		for (String field : List.of("proofId", "landlordVersion", "affectedProperties", "deadEndConfirmed")) {
+			Map<String, Object> absent = new LinkedHashMap<>(contactBody());
+			absent.remove(field);
+			SurveyApiTestSupport.assertError(contactSent(absent), 400, "VALIDATION_FAILED", field);
+			SurveyApiTestSupport.assertError(contactSent(with(contactBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+		SurveyApiTestSupport.assertError(contactSent(with(contactBody(), "affectedProperties", -1)), 400, "VALIDATION_FAILED",
+				"affectedProperties");
+		for (String field : List.of("fullName", "phone")) {
+			Map<String, Object> absent = new LinkedHashMap<>(contactBody());
+			absent.remove(field);
+			assertRefused(404, "NOT_FOUND", contactSent(absent));
+		}
+	}
+
 	// ==================== the body of a withdrawal ====================
 
 	/** A good body of each scope: its versions are never the current ones, and its evidence was not accepted. */

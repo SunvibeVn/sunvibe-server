@@ -2,6 +2,7 @@ package vn.sunvibe.property.core.presentation.converter;
 
 import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.command.CaseOwnerAnswerCommand;
+import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
 import vn.sunvibe.property.core.application.command.LandlordCorrectionCommand;
 import vn.sunvibe.property.core.application.command.LandlordEvidenceCommand;
 import vn.sunvibe.property.core.application.command.LandlordWithdrawalCommand;
@@ -10,6 +11,7 @@ import vn.sunvibe.property.core.application.command.PaperCheckCommand;
 import vn.sunvibe.property.core.application.command.PaperRefusalCommand;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalReport;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.CaseOwnerAnswerRequest;
+import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordContactRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordCorrectionRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordEvidenceRequest;
 import vn.sunvibe.property.core.presentation.dto.request.landlord.LandlordWithdrawalRequest;
@@ -29,6 +31,11 @@ public class LandlordRequestConverter {
     public LandlordCorrectionCommand toCommand(LandlordCorrectionRequest request) {
         return new LandlordCorrectionCommand(request.proofId(), request.fullName(), request.documentType(), request.documentDate(),
                 request.fileReference(), request.landlordVersion(), request.expectedVersion());
+    }
+
+    public LandlordContactChangeCommand toCommand(LandlordContactRequest request) {
+        return new LandlordContactChangeCommand(request.proofId(), request.fullName(), request.phone(), request.landlordVersion(),
+                request.affectedProperties(), request.deadEndConfirmed());
     }
 
     public PaperCheckCommand toCommand(PaperCheckRequest request) {

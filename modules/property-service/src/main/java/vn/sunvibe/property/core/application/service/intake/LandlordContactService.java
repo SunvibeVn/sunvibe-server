@@ -1,0 +1,206 @@
+package vn.sunvibe.property.core.application.service.intake;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import vn.sunvibe.property.core.application.command.LandlordContactChangeCommand;
+import vn.sunvibe.property.core.application.exception.IntakeError;
+import vn.sunvibe.property.core.application.exception.IntakeRefusedException;
+import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
+import vn.sunvibe.property.core.application.shared.external.lead.LeadVisibilityPort;
+import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
+import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
+import vn.sunvibe.property.core.application.usecase.intake.IntakeActor;
+import vn.sunvibe.property.core.application.usecase.intake.LandlordContactUseCase;
+import vn.sunvibe.property.core.application.usecase.intake.LandlordView;
+import vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException;
+import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
+import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.repository.IntakeTrailDomainRepository;
+import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
+import vn.sunvibe.property.core.domain.repository.PropertyOwnershipDomainRepository;
+import vn.sunvibe.shared.transaction.CommandTransaction;
+import vn.sunvibe.shared.transaction.LockWaitPort;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+
+/**
+ * Use Case Implementation - a manager changes the contact of a landlord whose evidence was accepted (property-create paper-owner
+ * spec 4.6, 6). It asks neither the gate nor the state of the lead, and writes no intake: the landlord's record alone says that
+ * the homes wait. The locks are taken in the order lead, number, landlord record, ownership rows. A change is counted in a
+ * transaction of its own before it, and a refusal about a number leaves its log row in one after it.
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class LandlordContactService implements LandlordContactUseCase {
+
+    private static final String PHONE_FIELD = "phone";
+    private static final String NUMBER_TAKEN = "LANDLORD_NUMBER_TAKEN";
+
+    private final CommandTransaction commands;
+    private final LockWaitPort lockWaits;
+    private final IntakeCommandSupport support;
+    private final LandlordAttemptChecks attempts;
+    private final PaperOwnerAssembler paperOwners;
+    private final LandlordRecordSteps recordSteps;
+    private final LandlordRecordChecks recordChecks;
+    private final LandlordDeadEndChecks deadEnds;
+    private final LandlordReadService reads;
+    private final LeadVisibilityPort leads;
+    private final StaffContactPort staffContacts;
+    private final LandlordLockPort locks;
+    private final LandlordPartyDomainRepository parties;
+    private final PropertyOwnershipDomainRepository ownerships;
+    private final IntakeTrailDomainRepository trail;
+
+    @Override
+    public LandlordView change(String leadId, IntakeActor actor, LandlordContactChangeCommand command) {
+        String nameOrNull = command.fullNameOrNull() == null ? null : LandlordText.fullName(command.fullNameOrNull());
+        String phoneOrNull = command.phoneOrNull() == null ? null : LandlordText.phone(command.phoneOrNull());
+        countAttempt(leadId, actor);
+        return run("landlord contact change", () -> changeLocked(leadId, actor, command, nameOrNull, phoneOrNull));
+    }
+
+    /** Before any lock, so a scalar only; the command asks again whether the caller sees the lead once it holds it. */
+    private void countAttempt(String leadId, IntakeActor actor) {
+        commands.run("landlord contact attempt", () -> {
+            leads.facts(leadId, actor.viewer()).orElseThrow(() -> refused(IntakeError.NOT_FOUND));
+            attempts.requireUserWithinLimit(actor.userId(), leadId, IntakeCommandSupport.now());
+            return null;
+        });
+    }
+
+    private LandlordView run(String name, Supplier<LandlordView> command) {
+        try {
+            return commands.run(name, command);
+        } catch (LoggedRefusalException e) {
+            log(e);
+            throw e.refusal;
+        }
+    }
+
+    private LandlordView changeLocked(String leadId, IntakeActor actor, LandlordContactChangeCommand command,
+                                      String nameOrNull, String phoneOrNull) {
+        IntakeLead lead = support.lockVisibleLead(leadId, actor);
+        OwnerProof evidence = paperOwners.acceptance(leadId, command.proofId()).orElseThrow();
+        if (phoneOrNull != null && !locks.tryNumber(phoneOrNull)) {
+            throw refused(IntakeError.CONCURRENT_MODIFICATION);
+        }
+        LandlordParty party = held(evidence, command.landlordVersion());
+        requireAffected(party, command.affectedProperties());
+        if (!party.differs(nameOrNull, phoneOrNull)) {
+            throw refused(IntakeError.LANDLORD_UNCHANGED);
+        }
+        if (phoneOrNull != null) {
+            requireFree(phoneOrNull, party, evidence, actor);
+        }
+        requireWayOut(party, leadId, actor, false, command.deadEndConfirmed());
+
+        Instant now = IntakeCommandSupport.now();
+        try {
+            recordSteps.changeContact(party, nameOrNull, phoneOrNull, leadId, actor.userId(), now);
+        } catch (LandlordPhoneTakenException e) {
+            // Somebody wrote the number without its lock: who holds it cannot be read any more in this transaction
+            throw numberTaken(evidence, party, actor, List.of(PHONE_FIELD));
+        }
+        pauseHomes(party, now);
+        return reads.answer(lead, actor, evidence.getId(), now);
+    }
+
+    /** The record as it is once it is held, in the version that the manager read. */
+    private LandlordParty held(OwnerProof evidence, long landlordVersion) {
+        LandlordParty party = recordSteps.lock(LandlordPartyId.of(evidence.owner().id())).orElseThrow();
+        if (party.getVersion() != landlordVersion) {
+            throw refused(IntakeError.CONCURRENT_MODIFICATION);
+        }
+        return party;
+    }
+
+    private void requireAffected(LandlordParty party, int shown) {
+        if (ownerships.countHomesOf(party.getId(), IntakeCommandSupport.today(IntakeCommandSupport.now())) != shown) {
+            throw refused(IntakeError.AFFECTED_PROPERTIES_CHANGED);
+        }
+    }
+
+    /** No staff phone (BR-24), and nobody else's in use or pending. Whether the holder is in use says how to go on (E-31). */
+    private void requireFree(String phone, LandlordParty party, OwnerProof evidence, IntakeActor actor) {
+        // A phone the port leaves out counts as a staff phone
+        if (!Boolean.FALSE.equals(staffContacts.standings(Set.of(phone)).get(phone))) {
+            throw new LoggedRefusalException(refused(IntakeError.LANDLORD_CONTACT_NOT_ACCEPTED, PHONE_FIELD),
+                    LandlordAttemptChecks.PHONE_REFUSED, now -> trail.recordLandlordAccess(actor.userId(),
+                            evidence.getBinding().leadId(), evidence.getIntakeId(), null, LandlordAttemptChecks.PHONE_REFUSED, now));
+        }
+        Optional<LandlordParty> holder = parties.findByPhone(phone).or(() -> parties.findByPendingPhone(phone))
+                .filter(found -> !found.getId().equals(party.getId()));
+        if (holder.isPresent()) {
+            throw numberTaken(evidence, party, actor,
+                    List.of(PHONE_FIELD, recordChecks.used(holder.get()) ? "holder.USED" : "holder.UNUSED"));
+        }
+    }
+
+    /** The row names the record that was to be changed, never the holder. */
+    private LoggedRefusalException numberTaken(OwnerProof evidence, LandlordParty party, IntakeActor actor, List<String> entries) {
+        return new LoggedRefusalException(new IntakeRefusedException(IntakeError.LANDLORD_NUMBER_TAKEN, entries), NUMBER_TAKEN,
+                now -> trail.recordLandlordAccess(actor.userId(), evidence.getBinding().leadId(), evidence.getIntakeId(),
+                        party.getId().getValue(), NUMBER_TAKEN, now));
+    }
+
+    /** The last question: without a checker or a number the homes wait until a meeting, so the manager has to know (E-29). */
+    private void requireWayOut(LandlordParty party, String leadId, IntakeActor actor, boolean release, boolean confirmed) {
+        LandlordDeadEndChecks.DeadEnd left = deadEnds.after(party, leadId, actor.userId(), release);
+        List<String> missing = new ArrayList<>();
+        if (left.checkersLeft() == 0) {
+            missing.add("checkersLeft");
+        }
+        if (left.leadNumbersLeft() == 0) {
+            missing.add("leadNumbersLeft");
+        }
+        if (!missing.isEmpty() && !confirmed) {
+            throw new IntakeRefusedException(IntakeError.LANDLORD_DEAD_END, missing);
+        }
+    }
+
+    private void pauseHomes(LandlordParty party, Instant now) {
+        lockWaits.boundWait();
+        ownerships.unverifyHomesOf(party.getId(), IntakeCommandSupport.today(now));
+    }
+
+    /** The refusal goes out even when its row cannot be stored: one line then says so, without an id. */
+    private void log(LoggedRefusalException refused) {
+        try {
+            commands.run(LandlordAttemptChecks.LOG_ROW, () -> {
+                refused.row.accept(IntakeCommandSupport.now());
+                return null;
+            });
+        } catch (RuntimeException e) {
+            log.warn("The access log row {} was not stored: {}", refused.action, e.getClass().getSimpleName());
+        }
+    }
+
+    private static IntakeRefusedException refused(IntakeError error, String... fields) {
+        return new IntakeRefusedException(error, List.of(fields));
+    }
+
+    /** Carries a refusal that leaves a log row out of its transaction, which it rolls back; it reaches nobody else. */
+    private static final class LoggedRefusalException extends RuntimeException {
+
+        private final transient IntakeRefusedException refusal;
+        private final String action;
+        private final transient Consumer<Instant> row;
+
+        private LoggedRefusalException(IntakeRefusedException refusal, String action, Consumer<Instant> row) {
+            super(null, null, false, false);
+            this.refusal = refusal;
+            this.action = action;
+            this.row = row;
+        }
+    }
+}

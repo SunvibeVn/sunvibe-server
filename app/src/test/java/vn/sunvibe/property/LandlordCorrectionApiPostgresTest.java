@@ -12,7 +12,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -240,14 +239,6 @@ class LandlordCorrectionApiPostgresTest extends CaseAnswerApiTestBase {
 		SurveyApiTestSupport.ok(sendRestoration(lead));
 		assertEquals(Map.of(home, "VERIFIED", elsewhere, "VERIFIED"), ownersOf(party));
 		assertTrue(usable(lead));
-	}
-
-	/** The verification of the OWNER row of each home of this record. */
-	private Map<String, String> ownersOf(String party) {
-		Map<String, String> states = new TreeMap<>();
-		jdbc.queryForList("select property_id, verification_state from property_ownerships where party_id = ? and relation_type ="
-				+ " 'OWNER'", party).forEach(row -> states.put((String) row.get("property_id"), (String) row.get("verification_state")));
-		return states;
 	}
 
 	/** A pending contact is no reason to leave wrong evidence in force. */

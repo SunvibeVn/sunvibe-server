@@ -32,6 +32,12 @@ public interface PropertyOwnershipDomainRepository {
      */
     void unverifyOwner(PropertyId propertyId, LandlordPartyId party, LocalDate today);
 
+    /**
+     * The same for every OWNER row of this landlord record that is valid on that day. Takes their locks in the order of their
+     * ids; the record is locked already, so no other command adds one.
+     */
+    void unverifyHomesOf(LandlordPartyId party, LocalDate today);
+
     /** How many homes have one OWNER row that is valid on that day, and it names this landlord record. */
     long countHomesOf(LandlordPartyId party, LocalDate today);
 }
