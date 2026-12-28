@@ -178,6 +178,22 @@ class LeadIntakePostgresTest extends MediaApiTestBase {
 		assertEquals(Set.of(sale.userId(), otherSale.userId()), facts.earlierAssignees());
 	}
 
+	/** The same in each read of one lead, and each lead of a set keeps its own. */
+	@Test
+	void everyRead_earlierAssigneesOfEachLead() throws Exception {
+		String moved = survey.lead(leader, sale, "CONTACTED");
+		checklists.reassign(leader, moved, otherSale);
+		String kept = survey.lead(leader, sale, "CONTACTED");
+		Set<String> both = Set.of(sale.userId(), otherSale.userId());
+
+		assertEquals(both, inTransaction(() -> leads.findVisible(moved, manager())).orElseThrow().earlierAssignees());
+		assertEquals(both, inTransaction(() -> leads.findVisibleForUpdate(moved, manager())).orElseThrow().earlierAssignees());
+		assertEquals(both, inTransaction(() -> leads.lockForShare(moved)).orElseThrow().earlierAssignees());
+		Map<String, LeadIntakeFacts> facts = inTransaction(() -> leads.systemFacts(List.of(moved, kept)));
+		assertEquals(both, facts.get(moved).earlierAssignees());
+		assertEquals(Set.of(sale.userId()), facts.get(kept).earlierAssignees());
+	}
+
 	@Test
 	void otherLeadsOfPhone_excludesThisLead() throws Exception {
 		String first = survey.lead(leader, sale, "CONTACTED");

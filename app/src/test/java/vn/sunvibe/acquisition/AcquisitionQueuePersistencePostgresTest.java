@@ -415,9 +415,9 @@ class AcquisitionQueuePersistencePostgresTest {
 		candidates.saveAll(a.getId(), List.of(b.getId()), T0);
 		candidates.saveAll(c.getId(), List.of(a.getId()), T0);
 
-		Set<String> found = candidates.leadIdsWithVisibleCandidate(idValues(a, b, c, lonely), Optional.empty());
+		Set<OwnerLeadId> found = candidates.leadIdsWithVisibleCandidate(leadIds(a, b, c, lonely), Optional.empty());
 
-		assertEquals(Set.copyOf(idValues(a, b, c)), found);
+		assertEquals(Set.copyOf(leadIds(a, b, c)), found);
 	}
 
 	@Test
@@ -427,13 +427,13 @@ class AcquisitionQueuePersistencePostgresTest {
 		OwnerLead c = saveLead(lead(OwnerLeadStatus.ASSIGNED, SALE_B, WARD_1, T0));
 		candidates.saveAll(a.getId(), List.of(b.getId(), c.getId()), T0);
 
-		Set<String> forSaleA = candidates.leadIdsWithVisibleCandidate(idValues(a, b, c), Optional.of(SALE_A));
-		Set<String> forSaleB = candidates.leadIdsWithVisibleCandidate(idValues(a, b, c), Optional.of(SALE_B));
-		Set<String> forOutsider = candidates.leadIdsWithVisibleCandidate(idValues(a, b, c), Optional.of(LEADER));
+		Set<OwnerLeadId> forSaleA = candidates.leadIdsWithVisibleCandidate(leadIds(a, b, c), Optional.of(SALE_A));
+		Set<OwnerLeadId> forSaleB = candidates.leadIdsWithVisibleCandidate(leadIds(a, b, c), Optional.of(SALE_B));
+		Set<OwnerLeadId> forOutsider = candidates.leadIdsWithVisibleCandidate(leadIds(a, b, c), Optional.of(LEADER));
 
 		// a repeats b (visible to SALE_A) and c (visible to SALE_B); b and c repeat only a, which nobody holds
-		assertEquals(Set.copyOf(idValues(a)), forSaleA);
-		assertEquals(Set.copyOf(idValues(a)), forSaleB);
+		assertEquals(Set.copyOf(leadIds(a)), forSaleA);
+		assertEquals(Set.copyOf(leadIds(a)), forSaleB);
 		assertEquals(Set.of(), forOutsider);
 		assertEquals(Set.of(), candidates.leadIdsWithVisibleCandidate(List.of(), Optional.empty()));
 	}
@@ -570,10 +570,10 @@ class AcquisitionQueuePersistencePostgresTest {
 		activities.save(note(6102L, a.getId(), t3));
 		activities.save(note(6103L, b.getId(), t2));
 
-		Map<String, Instant> latest = activities.findLatestOccurredAt(
-				List.of(a.getId().getValue(), b.getId().getValue(), "01UNKNOWN00000000000000000"));
+		Map<OwnerLeadId, Instant> latest = activities.findLatestOccurredAt(
+				List.of(a.getId(), b.getId(), OwnerLeadId.of("01UNKNOWN00000000000000000")));
 
-		assertEquals(Map.of(a.getId().getValue(), t3, b.getId().getValue(), t2), latest);
+		assertEquals(Map.of(a.getId(), t3, b.getId(), t2), latest);
 		assertEquals(Map.of(), activities.findLatestOccurredAt(List.of()));
 	}
 
@@ -830,8 +830,8 @@ class AcquisitionQueuePersistencePostgresTest {
 		return page.items().stream().map(lead -> lead.getId().getValue()).toList();
 	}
 
-	private static List<String> idValues(OwnerLead... leads) {
-		return ids(leads);
+	private static List<OwnerLeadId> leadIds(OwnerLead... leads) {
+		return Arrays.stream(leads).map(OwnerLead::getId).toList();
 	}
 
 	private static void await(CyclicBarrier barrier) {

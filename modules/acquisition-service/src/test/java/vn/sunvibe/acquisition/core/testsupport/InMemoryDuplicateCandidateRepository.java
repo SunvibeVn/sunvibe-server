@@ -48,10 +48,10 @@ public class InMemoryDuplicateCandidateRepository implements DuplicateCandidateD
     }
 
     @Override
-    public Set<String> leadIdsWithVisibleCandidate(Collection<String> leadIds,
-                                                   Optional<String> visibleToUserIdOrEmptyForAll) {
+    public Set<OwnerLeadId> leadIdsWithVisibleCandidate(Collection<OwnerLeadId> leadIds,
+                                                        Optional<String> visibleToUserIdOrEmptyForAll) {
         return leadIds.stream()
-                .filter(leadId -> !visibleCandidates(OwnerLeadId.of(leadId), visibleToUserIdOrEmptyForAll).isEmpty())
+                .filter(leadId -> !visibleCandidates(leadId, visibleToUserIdOrEmptyForAll).isEmpty())
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 

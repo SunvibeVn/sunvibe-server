@@ -32,13 +32,13 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
     }
 
     @Override
-    public Map<String, Set<String>> findAssigneeIds(Collection<String> leadIds) {
-        Map<String, Set<String>> assignees = new java.util.HashMap<>();
+    public Map<OwnerLeadId, Set<String>> findAssigneeIds(Collection<OwnerLeadId> leadIds) {
+        Map<OwnerLeadId, Set<String>> assignees = new java.util.HashMap<>();
         for (OwnerLeadActivity activity : activities) {
-            if (leadIds.contains(activity.getLeadId().getValue())) {
+            if (leadIds.contains(activity.getLeadId())) {
                 for (String id : new String[]{activity.getFromAssigneeId(), activity.getToAssigneeId()}) {
                     if (id != null) {
-                        assignees.computeIfAbsent(activity.getLeadId().getValue(), key -> new LinkedHashSet<>()).add(id);
+                        assignees.computeIfAbsent(activity.getLeadId(), key -> new LinkedHashSet<>()).add(id);
                     }
                 }
             }
@@ -102,11 +102,11 @@ public class InMemoryOwnerLeadActivityRepository implements OwnerLeadActivityDom
     }
 
     @Override
-    public Map<String, Instant> findLatestOccurredAt(Collection<String> leadIds) {
-        latestLookups.add(List.copyOf(leadIds));
+    public Map<OwnerLeadId, Instant> findLatestOccurredAt(Collection<OwnerLeadId> leadIds) {
+        latestLookups.add(leadIds.stream().map(OwnerLeadId::getValue).toList());
         return activities.stream()
-                .filter(activity -> leadIds.contains(activity.getLeadId().getValue()))
-                .collect(Collectors.toMap(activity -> activity.getLeadId().getValue(), OwnerLeadActivity::getOccurredAt,
+                .filter(activity -> leadIds.contains(activity.getLeadId()))
+                .collect(Collectors.toMap(OwnerLeadActivity::getLeadId, OwnerLeadActivity::getOccurredAt,
                         (left, right) -> left.isAfter(right) ? left : right));
     }
 
