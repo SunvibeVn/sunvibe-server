@@ -60,6 +60,7 @@ import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritory;
 import vn.sunvibe.acquisition.core.domain.model.territory.SaleTerritoryChange;
 import vn.sunvibe.acquisition.core.domain.repository.ConsentRecordDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.DuplicateCandidateDomainRepository;
+import vn.sunvibe.acquisition.core.domain.repository.LeadIntentChangeSlice;
 import vn.sunvibe.acquisition.core.domain.repository.LeadSearchCriteria;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadAccessLogDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
@@ -639,7 +640,7 @@ class AcquisitionQueuePersistencePostgresTest {
 		assertEquals("01APPOINTMENT0000000000000", activity.getReferenceId());
 		assertEquals(2, activity.getReferenceNo());
 
-		List<OwnerLeadIntentChange> history = intentChanges.findByLeadIdOrderByOccurredAt(lead.getId());
+		List<OwnerLeadIntentChange> history = intentChanges.findNewest(lead.getId(), 20).items();
 		assertEquals(1, history.size());
 		OwnerLeadIntentChange row = history.get(0);
 		assertEquals(9101L, row.getId());
@@ -687,12 +688,63 @@ class AcquisitionQueuePersistencePostgresTest {
 		intentChanges.save(OwnerLeadIntentChange.create(9201L, lead.getId(), back, "Back to monthly", basis, SALE_A,
 				T1));
 
-		OwnerLeadIntentChange row = intentChanges.findByLeadIdOrderByOccurredAt(lead.getId()).get(0);
+		OwnerLeadIntentChange row = intentChanges.findNewest(lead.getId(), 20).items().get(0);
 		assertEquals(Optional.of(night), row.getFromPrice());
 		assertEquals(Optional.of(month), row.getToPrice());
 		assertEquals(3, row.getNewIntentCycle());
 		assertEquals(3, leads.findById(lead.getId()).orElseThrow().getIntentCycle());
 		assertEquals(OwnerLeadStatus.CONTACTED, leads.findById(lead.getId()).orElseThrow().getStatus());
+	}
+
+	/**
+	 * intent-changes-limit spec IC-D6: the cycle orders the changes, then the id, whatever the clock said; the number counts
+	 * the changes of this lead alone.
+	 */
+	@Test
+	void intentChanges_newest_followTheCycleNotTheTime() {
+		OwnerLead lead = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		OwnerLead other = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		OwnerLead without = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		changesAgainstTheClock(lead);
+		change(9510L, other, 9, T1);
+
+		LeadIntentChangeSlice newest = intentChanges.findNewest(lead.getId(), 3);
+
+		assertEquals(List.of(9501L, 9504L, 9503L), newest.items().stream().map(OwnerLeadIntentChange::getId).toList());
+		assertEquals(4, newest.totalElements());
+		assertEquals(new LeadIntentChangeSlice(List.of(), 0), intentChanges.findNewest(without.getId(), 3));
+	}
+
+	@Test
+	void intentChanges_before_followTheCycleNotTheTime() {
+		OwnerLead lead = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		OwnerLead other = saveLead(lead(OwnerLeadStatus.CONTACTED, SALE_A, WARD_1, T0));
+		changesAgainstTheClock(lead);
+		change(9510L, other, 2, T1);
+
+		assertEquals(List.of(9504L, 9503L, 9502L), idsBefore(lead, 4, 5));
+		assertEquals(List.of(9504L, 9503L), idsBefore(lead, 4, 2));
+		assertEquals(List.of(9502L), idsBefore(lead, 3, 5));
+		assertEquals(List.of(), idsBefore(lead, 2, 5));
+	}
+
+	private List<Long> idsBefore(OwnerLead lead, int beforeCycle, int limit) {
+		return intentChanges.findBefore(lead.getId(), beforeCycle, limit).stream().map(OwnerLeadIntentChange::getId)
+				.toList();
+	}
+
+	/** Cycle 4 has the earliest time and the lowest id; two rows share cycle 3. */
+	private void changesAgainstTheClock(OwnerLead lead) {
+		change(9501L, lead, 4, T0);
+		change(9502L, lead, 2, T1.plusSeconds(60));
+		change(9503L, lead, 3, T1);
+		change(9504L, lead, 3, T1);
+	}
+
+	private void change(long id, OwnerLead lead, int cycle, Instant occurredAt) {
+		intentChanges.save(OwnerLeadIntentChange.load(id, lead.getId(), OwnerLeadIntent.LONG_TERM_RENT, Optional.empty(),
+				OwnerLeadIntent.SHORT_TERM_RENT, Optional.empty(), "reason",
+				new ConfirmationBasis(LocalDate.parse("2026-10-17"), "Owner said so"), SALE_A, cycle, occurredAt));
 	}
 
 	@Test

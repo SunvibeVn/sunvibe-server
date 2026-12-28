@@ -1,6 +1,7 @@
 package vn.sunvibe.acquisition.core.application.usecase;
 
 import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
+import vn.sunvibe.acquisition.core.application.query.LeadIntentChangePageView;
 import vn.sunvibe.acquisition.core.application.query.LeadListQuery;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadDetail;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadSummary;
@@ -37,4 +38,13 @@ public interface OwnerLeadQueryUseCase {
      *                                                                                      not visible to the viewer
      */
     LeadActivityPageView history(LeadViewer viewer, String leadId, String cursorOrNull);
+
+    /**
+     * One page of the requirement changes that started a cycle before {@code beforeCycle}, newest first, and one
+     * access-log row for the viewer: reason and basis are private survey content (survey-schedule BR-5).
+     *
+     * @throws vn.sunvibe.acquisition.core.application.exception.OwnerLeadNotFoundException the lead is unknown or
+     *                                                                                      not visible to the viewer
+     */
+    LeadIntentChangePageView intentChanges(LeadViewer viewer, String leadId, int beforeCycle);
 }

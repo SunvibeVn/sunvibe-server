@@ -8,6 +8,7 @@ import vn.sunvibe.acquisition.core.application.query.DuplicateCandidateView;
 import vn.sunvibe.acquisition.core.application.query.IntentChangeView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityPageView;
 import vn.sunvibe.acquisition.core.application.query.LeadActivityView;
+import vn.sunvibe.acquisition.core.application.query.LeadIntentChangePageView;
 import vn.sunvibe.acquisition.core.application.query.LeadListQuery;
 import vn.sunvibe.acquisition.core.application.query.LeadScope;
 import vn.sunvibe.acquisition.core.application.query.OwnerLeadDetail;
@@ -29,6 +30,7 @@ import vn.sunvibe.acquisition.core.domain.repository.ConsentRecordDomainReposito
 import vn.sunvibe.acquisition.core.domain.repository.DuplicateCandidateDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.LeadSearchCriteria;
 import vn.sunvibe.acquisition.core.domain.repository.LeadActivitySlice;
+import vn.sunvibe.acquisition.core.domain.repository.LeadIntentChangeSlice;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadAccessLogDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadActivityDomainRepository;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadDomainRepository;
@@ -49,9 +51,9 @@ import java.util.Set;
  * <p>
  * Lists and opens owner leads for staff. Every lookup goes through {@link LeadVisibility}; duplicate candidates are
  * counted and shown only when the viewer can see them (acquisition-owner-lead-queue C-17). Opening a lead, or a page
- * of its History, writes one access-log row in the same transaction (acquisition-owner-lead-queue BR-7); listing
- * writes nothing. Staff names (acquisition-owner-lead-queue-ui C-18) are looked up once per answer, only for ids of
- * rows the viewer may see.
+ * of its History or of its older requirement changes, writes one access-log row in the same transaction
+ * (acquisition-owner-lead-queue BR-7, survey-schedule BR-5); listing writes nothing. Staff names
+ * (acquisition-owner-lead-queue-ui C-18) are looked up once per answer, only for ids of rows the viewer may see.
  */
 @Service
 @Transactional
@@ -59,6 +61,8 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
 
     /** Rows of one page of the History (history-pages spec HP-D2). */
     static final int HISTORY_PAGE_SIZE = 50;
+    /** Requirement changes the detail carries, and those of one older page (intent-changes-limit spec IC-D1, IC-D3). */
+    static final int INTENT_CHANGES_SHOWN = 20;
     /** Names no row: generated ids are positive. */
     private static final long NO_ROW = -1;
 
@@ -148,15 +152,16 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                         .orElse(null);
         ConsentRecord consent = consents.findById(lead.getConsentRecordId())
                 .orElseThrow(() -> new IllegalStateException("The consent record of a lead is missing."));
-        List<OwnerLeadIntentChange> changes = intentChanges.findByLeadIdOrderByOccurredAt(lead.getId());
-        // One name lookup for the assignee and every requirement change
+        LeadIntentChangeSlice newest = intentChanges.findNewest(lead.getId(), INTENT_CHANGES_SHOWN);
+        List<OwnerLeadIntentChange> changes = newest.items().reversed();
+        // One name lookup for the assignee and the requirement changes the answer carries
         List<String> staffIds = new ArrayList<>();
         staffIds.add(lead.getAssignedUserId());
         changes.forEach(change -> staffIds.add(change.getActorUserId()));
         Map<String, String> names = staffNames.lookup(staffIds);
         List<IntentChangeView> changeViews = changes.stream().map(change -> IntentChangeView.of(change, names))
                 .toList();
-        return detail(lead, candidates, duplicateOf, consent, changeViews, names);
+        return detail(lead, candidates, duplicateOf, consent, changeViews, newest.totalElements(), names);
     }
 
     @Override
@@ -174,6 +179,22 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                 .toList());
         return new LeadActivityPageView(rows.stream().map(row -> LeadActivityView.of(row, names)).toList(),
                 slice.totalElements(), hasMore, hasMore ? rows.getLast().getId().toString() : null);
+    }
+
+    @Override
+    public LeadIntentChangePageView intentChanges(LeadViewer viewer, String leadId, int beforeCycle) {
+        OwnerLead lead = visibility.requireVisible(viewer, leadId);
+        recordAccess(viewer, lead);
+
+        // One row more than the page tells whether an older one exists
+        List<OwnerLeadIntentChange> found = intentChanges.findBefore(lead.getId(), beforeCycle,
+                INTENT_CHANGES_SHOWN + 1);
+        boolean hasMore = found.size() > INTENT_CHANGES_SHOWN;
+        List<OwnerLeadIntentChange> rows = hasMore ? found.subList(0, INTENT_CHANGES_SHOWN) : found;
+        Map<String, String> names = staffNames.lookup(rows.stream().map(OwnerLeadIntentChange::getActorUserId)
+                .toList());
+        return new LeadIntentChangePageView(rows.stream().map(change -> IntentChangeView.of(change, names)).toList(),
+                hasMore);
     }
 
     /** A cursor is the id of a row in digits; more digits than an id can have name no row, like an unknown id. */
@@ -196,7 +217,8 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
 
     private static OwnerLeadDetail detail(OwnerLead lead, List<DuplicateCandidateView> candidates,
                                           String duplicateOf, ConsentRecord consent,
-                                          List<IntentChangeView> intentChanges, Map<String, String> names) {
+                                          List<IntentChangeView> intentChanges, long intentChangesTotal,
+                                          Map<String, String> names) {
         OwnerLeadDetail.AskingPriceView price = lead.getAskingPrice()
                 .map(p -> new OwnerLeadDetail.AskingPriceView(p.getAmount(), p.getCurrency(), p.getUnit()))
                 .orElse(null);
@@ -209,6 +231,6 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                 lead.getGeoPoint().map(GeoPoint::getLongitude).orElse(null), price, lead.getAvailableFrom(),
                 lead.getNotes(), lead.getPreferredCallbackTime(), lead.getSource(), duplicateOf,
                 lead.getCloseReason(), new ConsentView(consent.getNoticeVersion(), consent.getAcceptedAt()),
-                candidates, intentChanges);
+                candidates, intentChanges, intentChangesTotal);
     }
 }

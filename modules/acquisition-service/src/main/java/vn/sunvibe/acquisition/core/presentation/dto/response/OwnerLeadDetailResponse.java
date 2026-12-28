@@ -58,8 +58,11 @@ public record OwnerLeadDetailResponse(
         ConsentResponse consent,
         @Schema(description = "Possible duplicates the caller can see, in either direction")
         List<DuplicateCandidateResponse> duplicateCandidates,
-        @Schema(description = "Requirement changes recorded by staff, oldest first (survey-schedule US-5)")
-        List<IntentChangeResponse> intentChanges) {
+        @Schema(description = "Requirement changes recorded by staff (survey-schedule US-5): at most the 20 newest, "
+                + "oldest first")
+        List<IntentChangeResponse> intentChanges,
+        @Schema(description = "Requirement changes of the lead in all, those not in intentChanges included")
+        long intentChangesTotal) {
 
     /** The price the owner hopes to get, in whole VND per unit. */
     public record AskingPriceResponse(long amount, @Schema(example = "VND") String currency, PriceUnit unit) {

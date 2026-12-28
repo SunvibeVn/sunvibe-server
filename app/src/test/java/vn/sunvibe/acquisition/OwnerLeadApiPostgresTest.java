@@ -376,7 +376,7 @@ class OwnerLeadApiPostgresTest {
 		assertFalse(fieldNames(detail).contains("lastActivityAt"));
 		assertTrue(fieldNames(detail).containsAll(List.of("phone", "email", "addressDetail", "latitude", "longitude",
 				"askingPrice", "availableFrom", "notes", "preferredCallbackTime", "source", "duplicateOfLeadId",
-				"closeReason", "consent", "duplicateCandidates")), fieldNames(detail).toString());
+				"closeReason", "consent", "duplicateCandidates", "intentChangesTotal")), fieldNames(detail).toString());
 		assertFalse(fieldNames(detail).contains("activities"), "the History has a read of its own (SV-055)");
 		String raw = result.rawBody().toLowerCase(java.util.Locale.ROOT);
 		assertFalse(raw.contains("snapshot") || raw.contains("hash"), result.rawBody());
@@ -437,6 +437,7 @@ class OwnerLeadApiPostgresTest {
 		expected.put("duplicateCandidates", List.of(Map.of("id", original, "requestCode", requestCode(original),
 				"status", "ASSIGNED", "createdAt", instant("select created_at from owner_leads where id = ?", original))));
 		expected.put("intentChanges", List.of());
+		expected.put("intentChangesTotal", 0);
 
 		assertEquals(api.json().readTree(api.json().writeValueAsString(expected)), okDetail(sale1, lead));
 	}

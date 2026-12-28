@@ -46,6 +46,7 @@ import vn.sunvibe.acquisition.core.presentation.dto.request.ChangeLeadIntentRequ
 import vn.sunvibe.acquisition.core.presentation.dto.request.ChangeLeadStatusRequest;
 import vn.sunvibe.acquisition.core.presentation.dto.response.AssignLeadsResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadActivityPageResponse;
+import vn.sunvibe.acquisition.core.presentation.dto.response.LeadIntentChangePageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadNoteResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.LeadPageResponse;
 import vn.sunvibe.acquisition.core.presentation.dto.response.OwnerLeadDetailResponse;
@@ -358,6 +359,41 @@ public class OwnerLeadController {
                                                                  @Valid @RequestBody ChangeLeadIntentRequest request) {
         return ResponseEntity.ok(responseConverter.toSummary(
                 commandUseCase.changeIntent(viewer(), requestConverter.toCommand(leadId, request))));
+    }
+
+    /**
+     * GET /api/v1/staff/owner-leads/{leadId}/intent-changes
+     * <p>
+     * The requirement changes older than those the caller has, in pages (survey-schedule BR-8). Every read is recorded
+     * in the access log.
+     */
+    @GetMapping("/{leadId}/intent-changes")
+    @Operation(operationId = "getOwnerLeadIntentChanges", summary = "Read the older requirement changes of an owner "
+            + "lead (SALE: own leads only; SALE_LEADER, SALES_MANAGER, ADMIN, SUPER_ADMIN)",
+            description = "20 changes a page, newest first; the 20 newest of all are in the detail of the lead. "
+                    + "Changes recorded while the caller pages on do not move these. Every call is recorded in the "
+                    + "access log. A lead the caller may not see answers 404 like a lead that does not exist.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "One page of older changes; empty when there is none",
+                    content = @Content(schema = @Schema(implementation = LeadIntentChangePageResponse.class))),
+            @ApiResponse(responseCode = "400", description = "VALIDATION_FAILED on beforeCycle; "
+                    + "MALFORMED_REQUEST: the query cannot be read",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "401", description = "Authentication required",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "403", description = "Caller is not sale staff or ADMIN",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+            @ApiResponse(responseCode = "404", description = "NOT_FOUND: no such lead, or the caller may not see it",
+                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    })
+    public ResponseEntity<LeadIntentChangePageResponse> intentChanges(
+            @PathVariable("leadId") String leadId,
+            @Parameter(description = "Only changes whose newIntentCycle is smaller: the newIntentCycle of the oldest "
+                    + "change the caller has")
+            @RequestParam("beforeCycle")
+            @Min(value = 1, message = "beforeCycle must be at least 1.") int beforeCycle) {
+        return ResponseEntity.ok(responseConverter.toIntentChangePage(
+                queryUseCase.intentChanges(viewer(), leadId, beforeCycle)));
     }
 
     /**
