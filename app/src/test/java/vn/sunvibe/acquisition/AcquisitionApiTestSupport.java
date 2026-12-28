@@ -175,6 +175,16 @@ public final class AcquisitionApiTestSupport {
 		return send(request(caller, path).GET().build());
 	}
 
+	/** The whole History of a lead as the caller, oldest first; for a lead with at most one page of it. */
+	public JsonNode history(TestUser caller, String leadId) throws Exception {
+		Result page = get(caller, "/api/v1/staff/owner-leads/" + leadId + "/activities");
+		assertEquals(200, page.status(), page.rawBody());
+		assertFalse(page.body().path("hasMore").asBoolean(), "the History has more than one page");
+		List<JsonNode> newestFirst = new ArrayList<>();
+		page.body().path("items").forEach(newestFirst::add);
+		return json.createArrayNode().addAll(newestFirst.reversed());
+	}
+
 	/** POST of the body as JSON, as the caller ({@code null}: without a token). */
 	public Result post(TestUser caller, String path, Object body) throws Exception {
 		return send(request(caller, path)

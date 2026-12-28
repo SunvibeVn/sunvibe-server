@@ -424,7 +424,7 @@ class SurveyLeadHooksApiPostgresTest {
 	private JsonNode assertHistoryNames(Booked booked, String type) throws Exception {
 		assertEquals(1, jdbc.queryForObject("select count(*) from owner_lead_activities where lead_id = ? and type = ? "
 				+ "and reference_id = ?", Integer.class, booked.leadId(), type, booked.id()));
-		JsonNode activities = api.get(leader, LEADS + "/" + booked.leadId()).body().path("activities");
+		JsonNode activities = api.history(leader, booked.leadId());
 		JsonNode latest = activities.path(activities.size() - 1);
 		assertEquals(type, latest.path("type").asString(), activities.toString());
 		assertEquals(booked.id(), latest.path("referenceId").asString());

@@ -20,9 +20,6 @@ public interface OwnerLeadActivityDomainRepository {
 
     Optional<OwnerLeadActivity> findById(long id);
 
-    /** The history of one lead, oldest first. */
-    List<OwnerLeadActivity> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId);
-
     /**
      * At most {@code limit} rows of one lead, newest first (time, then id), with the number of all its rows. Starts
      * after the row {@code beforeIdOrNull}, or at the newest when it is null; an id that is no row of this lead gives

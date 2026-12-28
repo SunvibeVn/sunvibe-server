@@ -1,12 +1,15 @@
 package vn.sunvibe.acquisition.core.infrastructure.persistence.adapter;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadId;
 import vn.sunvibe.acquisition.core.domain.model.lead.OwnerLeadIntentChange;
+import vn.sunvibe.acquisition.core.domain.repository.LeadIntentChangeSlice;
 import vn.sunvibe.acquisition.core.domain.repository.OwnerLeadIntentChangeDomainRepository;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.mapper.manual.OwnerLeadIntentChangeEntityMapper;
 import vn.sunvibe.acquisition.core.infrastructure.persistence.repository.OwnerLeadIntentChangeJpaRepository;
+import vn.sunvibe.acquisition.core.infrastructure.persistence.repository.OwnerLeadIntentChangeJpaRepository.CountedIntentChange;
 
 import java.util.List;
 
@@ -32,8 +35,16 @@ public class OwnerLeadIntentChangeRepositoryAdapter implements OwnerLeadIntentCh
     }
 
     @Override
-    public List<OwnerLeadIntentChange> findByLeadIdOrderByOccurredAt(OwnerLeadId leadId) {
-        return jpaRepository.findByLeadIdOrderByOccurredAtAscIdAsc(leadId.getValue()).stream()
+    public LeadIntentChangeSlice findNewest(OwnerLeadId leadId, int limit) {
+        List<CountedIntentChange> rows = jpaRepository.findNewest(leadId.getValue(), Limit.of(limit));
+        return new LeadIntentChangeSlice(rows.stream().map(row -> mapper.toDomain(row.getChange())).toList(),
+                rows.isEmpty() ? 0 : rows.getFirst().getTotal());
+    }
+
+    @Override
+    public List<OwnerLeadIntentChange> findBefore(OwnerLeadId leadId, int beforeCycle, int limit) {
+        return jpaRepository.findByLeadIdAndNewIntentCycleLessThanOrderByNewIntentCycleDescIdDesc(leadId.getValue(),
+                        beforeCycle, Limit.of(limit)).stream()
                 .map(mapper::toDomain)
                 .toList();
     }

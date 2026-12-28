@@ -437,9 +437,11 @@ class BrokerageEligibilityApiPostgresTest extends IntakeApiTestBase {
 	}
 
 	private int historySize(String leadId) throws Exception {
-		Result detail = api.get(leader, LEADS + "/" + leadId);
-		assertEquals(200, detail.status(), detail.rawBody());
-		return detail.body().path("activities").size();
+		Result history = api.get(leader, LEADS + "/" + leadId + "/activities");
+		assertEquals(200, history.status(), history.rawBody());
+		int rows = history.body().path("totalElements").asInt();
+		assertTrue(rows > 0, "a lead has a History");
+		return rows;
 	}
 
 	@Test
