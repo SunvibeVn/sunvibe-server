@@ -93,11 +93,10 @@ public class LeadIntakeService implements LeadIntakeUseCase {
         if (ids.isEmpty()) {
             return Map.of();
         }
-        Map<String, Set<String>> assignees = activities.findAssigneeIds(ids.stream().map(OwnerLeadId::getValue).toList());
+        Map<OwnerLeadId, Set<String>> assignees = activities.findAssigneeIds(ids);
         Map<String, LeadIntakeFacts> facts = new LinkedHashMap<>();
         for (OwnerLead lead : leads.findAllById(ids)) {
-            String id = lead.getId().getValue();
-            facts.put(id, facts(lead, assignees.getOrDefault(id, Set.of())));
+            facts.put(lead.getId().getValue(), facts(lead, assignees.getOrDefault(lead.getId(), Set.of())));
         }
         return facts;
     }
@@ -121,7 +120,7 @@ public class LeadIntakeService implements LeadIntakeUseCase {
     }
 
     private LeadIntakeFacts facts(OwnerLead lead) {
-        String id = lead.getId().getValue();
+        OwnerLeadId id = lead.getId();
         return facts(lead, activities.findAssigneeIds(List.of(id)).getOrDefault(id, Set.of()));
     }
 

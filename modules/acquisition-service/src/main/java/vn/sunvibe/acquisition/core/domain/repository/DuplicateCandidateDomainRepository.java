@@ -22,7 +22,8 @@ public interface DuplicateCandidateDomainRepository {
      * viewer is given as the id of the person who sees only the leads assigned to them, or empty for a viewer who
      * sees every lead.
      */
-    Set<String> leadIdsWithVisibleCandidate(Collection<String> leadIds, Optional<String> visibleToUserIdOrEmptyForAll);
+    Set<OwnerLeadId> leadIdsWithVisibleCandidate(Collection<OwnerLeadId> leadIds,
+                                                 Optional<String> visibleToUserIdOrEmptyForAll);
 
     /**
      * Candidate leads of one lead, either direction, only those visible to the viewer (see

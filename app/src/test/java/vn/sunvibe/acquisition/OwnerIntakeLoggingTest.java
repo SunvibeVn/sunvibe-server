@@ -111,7 +111,7 @@ class OwnerIntakeLoggingTest {
 				}
 
 				@Override
-				public Map<String, Instant> findLatestOccurredAt(Collection<String> leadIds) {
+				public Map<OwnerLeadId, Instant> findLatestOccurredAt(Collection<OwnerLeadId> leadIds) {
 					return real.findLatestOccurredAt(leadIds);
 				}
 
@@ -126,7 +126,7 @@ class OwnerIntakeLoggingTest {
 				}
 
 				@Override
-				public Map<String, Set<String>> findAssigneeIds(Collection<String> leadIds) {
+				public Map<OwnerLeadId, Set<String>> findAssigneeIds(Collection<OwnerLeadId> leadIds) {
 					return real.findAssigneeIds(leadIds);
 				}
 
