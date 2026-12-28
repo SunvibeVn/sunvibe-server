@@ -409,6 +409,34 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 		assertEquals(0, historyOf(known.record(), "LEAD_PHONE_RESTORED"));
 	}
 
+	/** A correction speaks of the landlord its author read, so what another lead changed meanwhile is compared under the lock. */
+	@Test
+	void correction_vsCommandOnAnotherLead_409() throws Exception {
+		for (String command : List.of("change", "release", "stop")) {
+			Known known = known("Race Correction Behind " + command);
+			Known elsewhere = elsewhere(known);
+			Map<String, Object> stop = landlordStop(known.proofId(), versionOf(manager, known.leadId()));
+			Callable<Result> first = switch (command) {
+				case "change" -> changing(manager, known, recordPhone());
+				case "release" -> releasing(manager, known);
+				default -> () -> withdrawLandlord(manager, known.leadId(), stop);
+			};
+			Callable<Result> correction = commandOf(correction(elsewhere.leadId()),
+					body -> correct(admin, elsewhere.leadId(), body));
+			List<Map<String, Object>> before = proofsOf(elsewhere);
+
+			Answers answers = inOrder(recordHeld(known.record()), first, correction);
+
+			SurveyApiTestSupport.ok(answers.first());
+			assertRefused(409, command.equals("stop") ? "INTAKE_STATE" : MOVED_ON, answers.second());
+			assertEquals(before, proofsOf(elsewhere), command);
+		}
+	}
+
+	private List<Map<String, Object>> proofsOf(Known known) {
+		return jdbc.queryForList("select * from inventory_owner_proofs where lead_id = ? order by id", known.leadId());
+	}
+
 	// ==================== the recheck ====================
 
 	/** Who may check is asked again under the lock: a manager whose own change came first is no checker of it any more. */
@@ -448,7 +476,9 @@ class LandlordContactConcurrencyPostgresTest extends LandlordApiTestBase {
 	@Test
 	void recheck_twice_oneStored() throws Exception {
 		TestUser changer = staff("Race Contact Changer", "SALES_MANAGER");
-		Known known = changed("Race Recheck Twice", changer, recordPhone());
+		Known known = known("Race Recheck Twice");
+		// A name alone: two rechecks of one number that waits would already meet at the lock of that number
+		contactChanged(changer, known.leadId(), "Nguyễn Thị Đổi", null);
 		Known elsewhere = elsewhere(known);
 
 		Answers answers = inOrder(recordHeld(known.record()), rechecking(manager, known), rechecking(admin, elsewhere));

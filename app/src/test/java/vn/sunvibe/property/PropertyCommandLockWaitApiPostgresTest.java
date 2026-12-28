@@ -188,11 +188,12 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 		Map<String, Object> restoration = leadPhoneRestoration(proof);
 		Map<String, Object> recheck = contactCheck(proof, "NEW_CONTACT");
 		Map<String, Object> correction = correction(lead);
-		Map<String, Callable<Result>> commands = Map.of("change", () -> changeContact(admin, lead, change),
-				"release", () -> releasePhone(admin, lead, release),
-				"lead phone", () -> restoreLeadPhone(manager, lead, restoration),
-				"recheck", () -> checkContact(manager, lead, recheck),
-				"correction", () -> correct(admin, lead, correction));
+		Map<String, Callable<Result>> commands = new LinkedHashMap<>();
+		commands.put("change", () -> changeContact(admin, lead, change));
+		commands.put("release", () -> releasePhone(admin, lead, release));
+		commands.put("lead phone", () -> restoreLeadPhone(manager, lead, restoration));
+		commands.put("recheck", () -> checkContact(manager, lead, recheck));
+		commands.put("correction", () -> correct(admin, lead, correction));
 		String before = storedRows();
 
 		for (Map.Entry<String, Callable<Result>> command : commands.entrySet()) {
@@ -201,6 +202,7 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 				long start = System.nanoTime();
 				Result refused = command.getValue().call();
 				letGo.cancel(false);
+				assertEquals(503, refused.status(), command.getKey());
 				assertChangeInProgress(refused, millisSince(start));
 			}
 			assertEquals(before, storedRows(), command.getKey());
