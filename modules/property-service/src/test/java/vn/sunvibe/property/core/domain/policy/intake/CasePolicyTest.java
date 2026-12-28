@@ -95,6 +95,22 @@ class CasePolicyTest {
         assertEquals(Optional.of("01PROPERTY"), CasePolicy.forcedProperty(List.of(facts)));
     }
 
+    /** SP-6: only a ruling on the home itself settles what else was asked; a pair of intakes compared two leads. */
+    @Test
+    void homeForcedByItsOwnRuling_pairOfIntakesDoesNotCount() {
+        CaseFacts onHome = new CaseFacts(decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T0), side(ME, true, OWNER, null), null, OWNER);
+        CaseFacts waits = new CaseFacts(decided(propertyCase("01C"), CaseOutcome.SAME_ASSET, null, T0), side(ME, true, STRANGER, null), null, OWNER);
+        CaseFacts apart = new CaseFacts(decided(propertyCase("01C"), CaseOutcome.DIFFERENT_ASSET, null, T0), side(ME, true, OWNER, null), null, OWNER);
+        CaseFacts onLeads = new CaseFacts(decided(intakeCase("01D"), CaseOutcome.SAME_ASSET, OTHER, T0), side(ME, true, OWNER, null),
+                completedSide(OTHER, "01PROPERTY"), OWNER);
+
+        assertTrue(CasePolicy.forcedByRulingOnHome(List.of(onLeads, onHome), "01PROPERTY"));
+        assertFalse(CasePolicy.forcedByRulingOnHome(List.of(onHome), "01OTHERHOME"));
+        assertFalse(CasePolicy.forcedByRulingOnHome(List.of(waits, apart), "01PROPERTY"));
+        assertEquals(Optional.of("01PROPERTY"), CasePolicy.forcedProperty(List.of(onLeads)));
+        assertFalse(CasePolicy.forcedByRulingOnHome(List.of(onLeads), "01PROPERTY"));
+    }
+
     /** spec 4.10 row 3: on another user's property the intake holds. */
     @Test
     void sameAsset_otherUsersProperty_waits() {

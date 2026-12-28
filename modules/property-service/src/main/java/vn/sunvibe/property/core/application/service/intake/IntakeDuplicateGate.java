@@ -9,6 +9,8 @@ import vn.sunvibe.property.core.domain.model.intake.CaseSignal;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.policy.intake.AddressNormalizer;
+import vn.sunvibe.property.core.domain.policy.intake.CasePolicy;
+import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.Reading;
 import vn.sunvibe.property.core.domain.policy.intake.DuplicateSignal;
 import vn.sunvibe.property.core.domain.policy.intake.DuplicateSignal.Place;
@@ -138,10 +140,15 @@ public class IntakeDuplicateGate {
 
     /**
      * A link whose place differs from the source's opens a case, because one asset can be typed two ways (property-create intake spec 4.7).
+     * It opens none where a manager has ruled that this intake is the home as it is stored (4.10, SP-6).
      *
+     * @param ofTheRow the cases of the row on its selection, read under the locks of the command
      * @return whether a case now holds the row in CASE_OPEN
      */
-    public boolean holdsLink(InventoryIntake row, String propertyId, Instant now) {
+    public boolean holdsLink(InventoryIntake row, List<CaseFacts> ofTheRow, String propertyId, Instant now) {
+        if (CasePolicy.forcedByRulingOnHome(ofTheRow, propertyId)) {
+            return false;
+        }
         PropertyFacts property = inventory.property(propertyId)
                 .orElseThrow(() -> new IntakeRefusedException(IntakeError.LINK_MAPPING_INVALID));
         if (DuplicateSignal.samePlace(SurveyedPlacePolicy.placeOf(row), storedPlace(property))) {

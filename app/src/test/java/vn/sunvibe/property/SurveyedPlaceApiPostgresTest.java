@@ -450,4 +450,68 @@ class SurveyedPlaceApiPostgresTest extends LandlordApiTestBase {
 		assertEquals("CASE_OPEN", asksForACreate(after));
 		assertAsked(after, "ADDRESS", result);
 	}
+
+	// ==================== what a ruling on the home itself settles (SP-6) ====================
+
+	/** The lead links to the home the manager named: no further question, and it completes. */
+	private void assertLinksWithoutAQuestion(Passed passed, String home) throws Exception {
+		int asked = casesWith(passed, home);
+		assertEquals("OWNER_CONFIRMED", link(passed, home).body().path("status").asString());
+		available(passed.leadId(), passed.spaceIds(), "VACANT");
+
+		assertEquals(200, complete(passed).status());
+
+		assertEquals(home, intakeRow(passed.leadId()).get("result_property_id"));
+		assertEquals(asked, casesWith(passed, home));
+	}
+
+	@Test
+	void sameAsset_sameOwner_linkWithoutASecondCase() throws Exception {
+		TestUser owner = owner();
+		String place = unique("Same Owner");
+		String home = homeAt(unique("Same Owner Stored"), owner);
+		linked(checkedHouse(place, owner), home);
+		Passed create = checkedHouse(place, owner);
+		assertEquals("CASE_OPEN", asksForACreate(create));
+
+		ruled(caseOf(create, "ADDRESS"), "SAME_ASSET", null);
+
+		assertForcedTo(home, create);
+		assertLinksWithoutAQuestion(create, home);
+	}
+
+	@Test
+	void sameAsset_afterLinkPlaceRuledDifferent_linkCompletes() throws Exception {
+		TestUser owner = owner();
+		String place = unique("Place Then Home");
+		String home = homeAt(unique("Place Then Home Stored"), owner);
+		linked(checkedHouse(place, owner), home);
+		Passed create = checkedHouse(place, owner);
+		SurveyApiTestSupport.ok(link(create, home));
+		ruled(caseOf(create, "LINK_PLACE"), "DIFFERENT_ASSET", null);
+		assertEquals("CASE_OPEN", asksForACreate(create));
+
+		ruled(caseOf(create, "ADDRESS"), "SAME_ASSET", null);
+
+		assertForcedTo(home, create);
+		assertLinksWithoutAQuestion(create, home);
+	}
+
+	@Test
+	void sameAsset_afterIntakesRuledDifferent_linkCompletes() throws Exception {
+		TestUser owner = owner();
+		String place = unique("Leads Then Home");
+		String home = homeAt(unique("Leads Then Home Stored"), owner);
+		Passed first = checkedHouse(place, owner);
+		Passed create = checkedHouse(place, owner);
+		assertEquals("CASE_OPEN", asksForACreate(create));
+		ruled(caseOf(create, "INTAKE"), "DIFFERENT_ASSET", null);
+		linked(first, home);
+		assertEquals("CASE_OPEN", asksForACreate(create));
+
+		ruled(caseOf(create, "ADDRESS"), "SAME_ASSET", null);
+
+		assertForcedTo(home, create);
+		assertLinksWithoutAQuestion(create, home);
+	}
 }
