@@ -1,6 +1,7 @@
 package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -184,7 +185,7 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 		selected(after.leadId(), after.spaceIds());
 		acceptedNow(after.leadId(), paper.record(recordPhone()));
 		names.put(repeated(after, home), "REPEAT_BESIDE_RESULT");
-		// Who sees a case goes by the current survey; an answer about the owners asks about the earlier ones too
+		// Whoever made a survey that a side stands on has no part in the case, also when that survey was taken back
 		Passed back = ofRecord("Taken Back");
 		names.put(decidedOn(back, home), "TAKEN_BACK");
 		visitOf(back, "visit_performed_by");
@@ -309,9 +310,9 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 
 		assertEquals(List.of("OPEN_ACCEPTED_AGAIN", "OPEN_AFTER_STOP", "OPEN_NEW_SURVEY", "OPEN_ACCOUNTS"),
 				listed(oneSide, "OPEN"));
-		assertEquals(List.of("DUE_HOME", "ANSWERED", "REPEAT_DUE", "REPEAT_BESIDE_RESULT", "TAKEN_BACK", "TWO_OWNERS", "FIRST_OF_TWO",
-				"SECOND_OF_TWO_DUE"), listed(oneSide, "DECIDED"));
-		assertEquals(List.of("DUE_HOME", "REPEAT_DUE", "TAKEN_BACK", "SECOND_OF_TWO_DUE"), listed(oneSide, "ANSWER_DUE"));
+		assertEquals(List.of("DUE_HOME", "ANSWERED", "REPEAT_DUE", "REPEAT_BESIDE_RESULT", "TWO_OWNERS", "FIRST_OF_TWO", "SECOND_OF_TWO_DUE"),
+				listed(oneSide, "DECIDED"));
+		assertEquals(List.of("DUE_HOME", "REPEAT_DUE", "SECOND_OF_TWO_DUE"), listed(oneSide, "ANSWER_DUE"));
 	}
 
 	@Test
@@ -325,6 +326,32 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 			assertEquals(List.of(), listed(everywhere, status));
 			assertEquals(0, page(everywhere, status, 20, 0).body().path("totalElements").asInt());
 		}
+	}
+
+	/** A home of a record that the first of two leads made and the second one links to. */
+	private static Home linkedHome(TwoLeads leads) {
+		return new Home(leads.home(), leads.party(), leads.first().leadId());
+	}
+
+	/** The lead was surveyed twice. Whoever made the first survey only has a part where that one links to the home. */
+	@Test
+	void list_leadIsASideHereAndALinkThere_eachOnItsOwn() throws Exception {
+		TwoLeads leads = twoLeadsOneHome("List Side And Link", Instant.now().minusSeconds(86_400));
+		TestUser surveyor = staff("List First Survey", "SALES_MANAGER");
+		assertEquals(1, jdbc.update("update survey_checklist_submissions set visit_performed_by = ? where checklist_id = ?",
+				surveyor.userId(), leads.second().checklistId()));
+		Passed again = newSurvey(leads.second(), "List Side Again");
+		selected(again.leadId(), again.spaceIds());
+		acceptedNow(again.leadId(), paperOwners().record(recordPhone()));
+		String asSide = openCase(again.leadId(), home("List Side Other Home"));
+		String asLink = askedAbout("List Link There", linkedHome(leads)).caseId();
+
+		List<List<Object>> items = items(surveyor, "OPEN", 50).stream().map(CaseListApiPostgresTest::item).toList();
+
+		assertEquals(openedOneByOne(surveyor, "OPEN"), items);
+		List<Object> ids = items.stream().map(List::getFirst).toList();
+		assertTrue(ids.contains(asSide));
+		assertFalse(ids.contains(asLink));
 	}
 
 	// ==================== the statements ====================
@@ -379,6 +406,43 @@ class CaseListApiPostgresTest extends CaseAnswerApiTestBase {
 			assertTrue(answer.get().totalElements() >= totals.get(status) + 8, status);
 			assertEquals(answer.get().totalElements(), answer.get().items().size(), status);
 			assertTrue(stored(status).size() < 250, status);
+		}
+		assertEquals(few, many);
+	}
+
+	/** Homes with so many links each, and two cases about every one of them. */
+	private void growLinks(String text, int homes, int links) throws Exception {
+		for (int number = 0; number < homes; number++) {
+			String name = "Links " + text + " " + number;
+			TwoLeads leads = twoLeadsOneHome(name, Instant.now().minusSeconds(86_400));
+			for (int link = 1; link < links; link++) {
+				Passed more = selectedHouse(name + " More " + link);
+				acceptedNow(more.leadId(), leads.party());
+				readyToLinkThere(more, leads.home());
+				completed(more.leadId());
+			}
+			askedAbout(name + " Open", linkedHome(leads));
+			decidedOn(ofRecord(name + " Due"), linkedHome(leads));
+		}
+	}
+
+	@Test
+	void list_fewLinksOrMany_sameStatements() throws Exception {
+		growLinks("Few", 1, 1);
+		Map<String, Long> few = new LinkedHashMap<>();
+		Map<String, Long> listed = new LinkedHashMap<>();
+		AtomicReference<CasePage> answer = new AtomicReference<>();
+		for (String status : STATUSES) {
+			few.put(status, statements(manager, status, answer));
+			listed.put(status, answer.get().totalElements());
+		}
+
+		growLinks("Many", 3, 3);
+
+		Map<String, Long> many = new LinkedHashMap<>();
+		for (String status : STATUSES) {
+			many.put(status, statements(manager, status, answer));
+			assertTrue(answer.get().totalElements() >= listed.get(status) + 3, status);
 		}
 		assertEquals(few, many);
 	}

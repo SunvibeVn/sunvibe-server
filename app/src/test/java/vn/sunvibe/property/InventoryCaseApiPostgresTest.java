@@ -897,12 +897,12 @@ class InventoryCaseApiPostgresTest extends IntakeApiTestBase {
 	private static final String HOME = """
 			"candidate": {"kind": "PROPERTY", "intakeId": null, "code": "HOME",
 			  "boundary": {"assetType": "HOUSE", "layout": null, "wardName": "Hải Châu", "addressText": "ADDRESS"},
-			  "units": [{"code": "U1", "location": null}], "ownerMatches": false}""";
+			  "units": [{"code": "U1", "location": null}], "ownerMatches": false, "surveyedPlaces": [], "earlierRulings": []}""";
 	/** The intake of another account. */
 	private static final String SECOND_SIDE = """
 			"candidate": {"kind": "INTAKE", "intakeId": "SECOND_INTAKE", "code": "SECOND_LEAD",
 			  "boundary": {"assetType": "HOUSE", "layout": "WHOLE", "wardName": "Hải Châu", "addressText": "ADDRESS"},
-			  "units": [{"code": "A1", "location": "Floor 1"}], "ownerMatches": false}""";
+			  "units": [{"code": "A1", "location": "Floor 1"}], "ownerMatches": false, "surveyedPlaces": [], "earlierRulings": []}""";
 
 	private JsonNode view(String signal, String candidate, String outcomeOrNull) {
 		String decision = outcomeOrNull == null

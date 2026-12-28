@@ -17,6 +17,7 @@ import vn.sunvibe.property.core.domain.policy.intake.CasePolicy.CaseFacts;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.PropertyFacts;
+import vn.sunvibe.property.core.domain.repository.InventoryReadRepository.UnitFacts;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +33,7 @@ class InventoryCaseAssembler {
     private final IntakeSourcePort sources;
     private final IntakeEvaluator evaluator;
     private final CaseOwnerAssembler owners;
+    private final CaseHomeAssembler homes;
 
     /** The names in it leave rows in the access log, so this needs a transaction that writes. */
     InventoryCaseView view(DuplicateCase item, IntakeActor actor) {
@@ -43,19 +45,21 @@ class InventoryCaseAssembler {
                 item.getOutcome() == null ? null : item.getOutcome().name(),
                 named.mayRead() || facts.answers().isEmpty() ? item.getBasis() : null, item.getDecidedAt(),
                 new InventoryCaseView.IntakeSide(row.getId(), lead.leadCode(), lead.wardName(), parts(row)),
-                item.onProperty() ? propertyCandidate(item, facts) : intakeCandidate(item, facts), named.waitingIntakeIdOrNull(),
+                item.onProperty() ? propertyCandidate(item, row, facts) : intakeCandidate(item, facts), named.waitingIntakeIdOrNull(),
                 named.sides(), named.answers(), named.answers().stream().anyMatch(InventoryCaseView.OwnerAnswer::due),
                 item.getVersion());
     }
 
-    private InventoryCaseView.Candidate propertyCandidate(DuplicateCase item, CaseFacts facts) {
+    private InventoryCaseView.Candidate propertyCandidate(DuplicateCase item, InventoryIntake asking, CaseFacts facts) {
         PropertyFacts property = inventory.property(item.getCandidatePropertyId())
                 .orElseThrow(() -> new IllegalStateException("A case names a property that does not exist."));
-        List<OwnerRequestSnapshot.Part> units = inventory.unitsOf(property.id()).stream()
-                .map(unit -> new OwnerRequestSnapshot.Part(unit.code(), unit.locationLabelOrNull())).toList();
+        List<UnitFacts> units = inventory.unitsOf(property.id());
         return new InventoryCaseView.Candidate("PROPERTY", null, property.code(),
                 new InventoryCaseView.Boundary(property.assetTypeOrNull(), property.layoutOrNull(), property.wardName(),
-                        property.street()), units, sameOwner(facts.side().checkedOwnerOrNull(), facts.propertyOwnerOrNull()));
+                        property.street()),
+                units.stream().map(unit -> new OwnerRequestSnapshot.Part(unit.code(), unit.locationLabelOrNull())).toList(),
+                sameOwner(facts.side().checkedOwnerOrNull(), facts.propertyOwnerOrNull()),
+                homes.surveyedPlaces(asking, property.id(), units.stream().map(UnitFacts::id).toList()), homes.earlierRulings(item));
     }
 
     private InventoryCaseView.Candidate intakeCandidate(DuplicateCase item, CaseFacts facts) {
@@ -65,7 +69,8 @@ class InventoryCaseAssembler {
         return new InventoryCaseView.Candidate("INTAKE", other.getId(), lead.leadCode(),
                 new InventoryCaseView.Boundary(other.getAssetType().name(), other.getRentalScope().name(), lead.wardName(),
                         source.map(IntakeSource::addressText).orElse(null)), parts(other),
-                sameOwner(facts.side().checkedOwnerOrNull(), facts.candidateOrNull().checkedOwnerOrNull()));
+                sameOwner(facts.side().checkedOwnerOrNull(), facts.candidateOrNull().checkedOwnerOrNull()), List.of(),
+                List.of());
     }
 
     /** Null when one of the two owners is not known. */

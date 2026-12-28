@@ -5,6 +5,8 @@ import org.springframework.stereotype.Component;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLead;
 import vn.sunvibe.property.core.application.shared.external.lead.IntakeLeadPort;
 import vn.sunvibe.property.core.application.shared.external.survey.IntakeSourcePort;
+import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
+import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorPort;
 import vn.sunvibe.property.core.domain.model.intake.CaseOwnerAnswer;
 import vn.sunvibe.property.core.domain.model.intake.DuplicateCase;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
@@ -16,11 +18,13 @@ import vn.sunvibe.property.core.domain.repository.CaseOwnerAnswerDomainRepositor
 import vn.sunvibe.property.core.domain.repository.DuplicateCaseDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.InventoryReadRepository;
+import vn.sunvibe.property.core.domain.repository.LinkedPlaceRow;
 import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** Reads each row when it is asked for and keeps none, so a command that asks again after a lock or a write sees what stands then. */
 @Component
@@ -36,6 +40,7 @@ class SingleCaseReads implements CaseReads {
     private final IntakeLeadPort leads;
     private final IntakeOwners owners;
     private final IntakeWork work;
+    private final SourceVisitorPort visitors;
 
     @Override
     public InventoryIntake row(String intakeId) {
@@ -95,7 +100,17 @@ class SingleCaseReads implements CaseReads {
     }
 
     @Override
-    public OwnerCheckerPolicy.Work work(IntakeLead lead) {
-        return work.of(lead);
+    public List<LinkedPlaceRow> linksOfHome(String propertyId) {
+        return intakes.findLinkedPlacesOfHomes(List.of(propertyId));
+    }
+
+    @Override
+    public Optional<SourceVisitorFacts> visitorsOf(String revisionId) {
+        return Optional.ofNullable(visitors.visitors(Set.of(revisionId)).get(revisionId));
+    }
+
+    @Override
+    public Optional<OwnerCheckerPolicy.Work> work(IntakeLead lead) {
+        return Optional.of(work.of(lead));
     }
 }
