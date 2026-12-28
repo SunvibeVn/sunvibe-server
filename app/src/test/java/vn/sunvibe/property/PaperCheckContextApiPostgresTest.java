@@ -627,6 +627,8 @@ class PaperCheckContextApiPostgresTest extends LandlordApiTestBase {
 		paperRefused(manager, lead, "DOCUMENT_MISSING");
 		recorded(lead, NAME, landlord.phone());
 		String waits = proofInForce(lead);
+		// By now they could check the contact, but there is nothing to check
+		assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", contextOf(corrector, lead, landlord.proofId()));
 		SurveyApiTestSupport.ok(changeContact(admin, lead,
 				with(contact(landlord.proofId(), "Nguyễn Thị Đóng", null), "deadEndConfirmed", true)));
 		SurveyApiTestSupport.ok(contextOf(corrector, lead, landlord.proofId()));
