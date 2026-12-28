@@ -914,21 +914,24 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
   holds, for the inside and for the outside, the latest day an owner withdrew the permission; the records hold every
   withdrawal. The dates decide the answer, the records say why. Run this after the deploy of `V202612271000` and
   `V202612271001`, after a restore of the database, and after any correction by hand. It only reads, ended agreements
-  too, and shows ids and dates only (brokerage-agreement BR-17):
-  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT a.id, a.interior_photos_withdrawn_on, r.interior_in_records,
-  a.exterior_photos_withdrawn_on, r.exterior_in_records FROM brokerage_agreements a LEFT JOIN (SELECT agreement_id,
+  too, and shows ids and dates only. The dates are private as well (brokerage-agreement BR-17): the list goes into no pull
+  request, issue or chat.
+  `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "SELECT a.id, a.unit_id, a.interior_photos_withdrawn_on,
+  r.interior_in_records, a.exterior_photos_withdrawn_on, r.exterior_in_records FROM brokerage_agreements a
+  LEFT JOIN (SELECT agreement_id,
   max(reported_on) FILTER (WHERE withdrawal_type IN ('INTERIOR', 'BOTH')) AS interior_in_records,
   max(reported_on) FILTER (WHERE withdrawal_type IN ('EXTERIOR', 'BOTH')) AS exterior_in_records
   FROM brokerage_agreement_photo_consent_withdrawals GROUP BY agreement_id) r ON r.agreement_id = a.id
   WHERE a.interior_photos_withdrawn_on IS DISTINCT FROM r.interior_in_records
   OR a.exterior_photos_withdrawn_on IS DISTINCT FROM r.exterior_in_records ORDER BY a.id;"`
-  It must answer no row. The server writes a date and its record in one transaction, so a row here comes from a write
-  outside the server or from an incomplete restore. Change nothing by hand; take the list to the owner. Where the date on
-  the agreement is missing or earlier than the one in the records, the server may answer photos on that the owner
-  withdrew: until it is settled, do the two things of step 3 of the entry above. Where it is later, or has no record, the
-  photos stay off.
-- **An older and a newer version at the same time, around E05-S9b** (read from the code, not run). Section A rules it out:
-  one instance, the old one stopped first. If it happens all the same:
+  It must answer no row. After a restore that says only that the two agree: a withdrawal recorded after the backup is gone
+  from both. Record it again with the date the owner said it, and until then do the two things of step 3 of the entry above.
+  The server writes a date and its record in one transaction, so a row here comes from a write outside the server or from
+  an incomplete restore. Change nothing by hand; take the list to the owner. Where the date on the agreement is missing
+  or earlier than the one in the records, the server may answer photos on that the owner withdrew: until it is settled, do the two things of step 3 of the entry above. Where it is later, or has no record, the
+  photos may be off without a record that says why.
+- **The photo permission while a version older than E05-S9b runs beside a newer one** (read from the code, not run).
+  Section A rules it out: one instance, the old one stopped first. If it happens all the same:
   - The new instance applies the two migrations as it starts. Each waits at most 5 s for its lock on
     `brokerage_agreements` and holds it for a moment; without the lock the start fails and is tried again. The older
     instance goes on working with the new columns and the new table there.
@@ -939,9 +942,14 @@ Before uploads are turned on in production (spec 9.4), and at each deploy where 
     to the staff page, to the review of a listing and to the photo upload. In the history of the agreement it shows the
     withdrawal as `OTHER`. The event of a withdrawal may be delivered by it; nothing is lost by that, because the
     event holds only the unit, and what listing checks on it does not include the photo permission.
-  - So stop the older instance. No row has to be corrected afterwards. The statement of the entry above shows that. When
-    a withdrawal was recorded in that time, look again at the photos that were added, and at the reviews that were
-    decided, for the unit of that agreement.
+  - So stop the older instance. No date and no record has to be corrected afterwards; the statement of the entry above shows
+    that. Then list the agreements with the statement of step 2 before a rollback, whenever their withdrawals were
+    recorded, and look again at the photos that were added, and at the reviews that were decided, for their units while the
+    older instance ran.
+  - The fee names are another rule of the same slice (brokerage-agreement BR-8, E-16). The older instance still proposes
+    the four old English names and lets a version with one be locked and activated. The newer one refuses to activate a
+    version that was locked so: a manager refuses it, and the Sale opens a new draft. One that was activated keeps the
+    name until a new version.
 - **The staff phone read before the paper path is turned on** (property-create paper-owner spec 7.5; SV-353), and every
   quarter after that. Its switch: section C4.
   1. How many accounts there are, and how many have a `username` and no `phone_key`:

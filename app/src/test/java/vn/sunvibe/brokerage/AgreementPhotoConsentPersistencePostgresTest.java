@@ -301,8 +301,8 @@ class AgreementPhotoConsentPersistencePostgresTest {
 				.sorted().toList(), rows.stream().map(row -> row.get("id") + "|" + row.get("interior_photos_withdrawn_on")
 						+ "|" + row.get("interior_in_records") + "|" + row.get("exterior_photos_withdrawn_on") + "|"
 						+ row.get("exterior_in_records")).toList());
-		assertEquals(List.of("id", "interior_photos_withdrawn_on", "interior_in_records", "exterior_photos_withdrawn_on",
-				"exterior_in_records"), List.copyOf(rows.getFirst().keySet()));
+		assertEquals(List.of("id", "unit_id", "interior_photos_withdrawn_on", "interior_in_records",
+				"exterior_photos_withdrawn_on", "exterior_in_records"), List.copyOf(rows.getFirst().keySet()));
 	}
 
 	private static String onlyStatement(String entry) {
