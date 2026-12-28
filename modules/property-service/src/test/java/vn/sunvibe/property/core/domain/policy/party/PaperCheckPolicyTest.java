@@ -131,6 +131,19 @@ class PaperCheckPolicyTest {
         assertEquals(Optional.of(LeadPhoneReason.DROPPED), PaperCheckPolicy.unusable(new LeadPhone(true, false, false, true, false)));
     }
 
+    /** A recheck: a lead that spoke for the landlord only since the contact changed vouches for no number (spec 4.6). */
+    @Test
+    void violations_leadWithoutEarlierEvidence_numberDoesNotCount() {
+        LeadPhone later = SAME.withoutEarlierEvidence();
+
+        assertEquals(Optional.of(LeadPhoneReason.NO_EARLIER_EVIDENCE), PaperCheckPolicy.unusable(later));
+        assertEquals(NUMBERS, PaperCheckPolicy.violations(call(LeadSender.LANDLORD, LEAD_PHONE, LANDLORD_PHONE), later, NOW, null));
+        assertEquals(ENOUGH, PaperCheckPolicy.violations(call(LeadSender.LANDLORD, ORIGINAL_DOCUMENT_PHONE, LANDLORD_PHONE), later,
+                NOW, null));
+        assertEquals(Optional.of(LeadPhoneReason.DROPPED), PaperCheckPolicy.unusable(
+                new LeadPhone(true, false, false, true, false).withoutEarlierEvidence()));
+    }
+
     private static OwnerProof account(OwnerCheckState check, String checkerOrNull, boolean started) {
         return OwnerProof.load("01ACCOUNT", "01INTAKE", "01REQUEST", BINDING, "01OWNER", "owner-link-2026-11", EARLIER, null, null, check, 2,
                 null, started ? EARLIER : null, 0, checkerOrNull, checkerOrNull == null ? null : "A note", null);

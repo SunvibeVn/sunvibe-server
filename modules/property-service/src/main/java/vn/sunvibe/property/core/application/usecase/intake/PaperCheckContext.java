@@ -1,6 +1,7 @@
 package vn.sunvibe.property.core.application.usecase.intake;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Builder;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -9,57 +10,164 @@ import java.util.List;
 /**
  * What a checker reads before calling or meeting the landlord (property-create paper-owner spec 7.2). It speaks of one
  * evidence: the one the checker named, or the one that waits, else the latest acceptance, which can only be cancelled. The
- * lead's phone is never here.
+ * lead's phone is never here. Whoever may not check the evidence, but may check the landlord's contact, gets with
+ * {@code recheckOnly} what that needs; every other field is null for them, so that none reads as if there were nothing.
  *
  * @param version        the version of the intake this evidence stands on, which a command about it sends back
  * @param nameAfterCheck the name the checker compares with the paper
  */
+@Builder
 public record PaperCheckContext(
         String proofId, long version, long landlordVersion,
         @Schema(description = "The version of the questions to ask; an acceptance sends it back") String questionVersion,
         @Schema(description = "True for an acceptance, which can only be cancelled; false for evidence that waits") boolean accepted,
         @Schema(description = "False: the evidence stands on an earlier intake of the lead and can only be refused or cancelled")
         boolean onCurrentIntake,
-        boolean gateReady,
+        @Schema(description = "True: this caller may not check the evidence, only the landlord's contact, and every field that says"
+                + " so is null. Before the contact changed, and for evidence that waits, they get no answer") boolean recheckOnly,
+        @Schema(nullable = true, description = "Null when recheckOnly") Boolean gateReady,
         @Schema(description = "True: the landlord's contact waits for a check of its own, which comes first") boolean recheckDue,
-        @Schema(description = "True: the landlord stopped everything after this evidence was recorded, so it can only be refused"
-                + " or cancelled, and the landlord's paper is recorded again") boolean stopped,
+        @Schema(nullable = true, description = "True: the landlord stopped everything after this evidence was recorded, so it can"
+                + " only be refused or cancelled, and the landlord's paper is recorded again. Null when recheckOnly") Boolean stopped,
         @Schema(nullable = true, description = "A call or a meeting counts only when it came after this time, the last stop of the"
-                + " lead's home, of the lead or of everything the landlord has; null when nothing ever stopped")
+                + " lead's home, of the lead or of everything the landlord has; null when nothing ever stopped, and when"
+                + " recheckOnly: the time in recheck counts then")
         Instant earliestContactAfter,
         @Schema(nullable = true, description = "The last stop on any home of the landlord, for a lead without a result: linked to"
-                + " such a home, it needs a call or a meeting after that stop too. Null with a result or without such a stop")
+                + " such a home, it needs a call or a meeting after that stop too. Null with a result or without such a stop, and"
+                + " when recheckOnly")
         Instant latestStopOnAnyHome,
-        @Schema(nullable = true, description = "When an account last withdrew its own confirmation on this lead")
+        @Schema(nullable = true, description = "When an account last withdrew its own confirmation on this lead. Null when"
+                + " recheckOnly, whether or not one did")
         Instant accountWithdrawnAt,
-        @Schema(description = "The withdrawals that staff recorded on this lead") LandlordWithdrawalsView.Entries withdrawals,
-        @Schema(description = "True: the landlord has stopped everything at least once") boolean landlordStoppedBefore,
-        @Schema(description = "A hint: this caller has used their one counting refusal on this lead") boolean countingRefusalUsed,
-        @Schema(description = "A hint: an acceptance would refuse the landlord's stored phone") boolean storedPhoneNotAccepted,
-        @Schema(description = "True: a manager said that the lead's landlord is the person of this record, so a typed number that"
-                + " differs does not hold the acceptance; a call has to reach the stored phone") boolean boundByAnswer,
+        @Schema(nullable = true, description = "The withdrawals that staff recorded on this lead. Null when recheckOnly")
+        LandlordWithdrawalsView.Entries withdrawals,
+        @Schema(nullable = true, description = "True: the landlord has stopped everything at least once. Null when recheckOnly")
+        Boolean landlordStoppedBefore,
+        @Schema(nullable = true, description = "A hint: this caller has used their one counting refusal on this lead. Null when"
+                + " recheckOnly") Boolean countingRefusalUsed,
+        @Schema(description = "A hint: an acceptance would refuse the landlord's stored phone, and so would a recheck that keeps it")
+        boolean storedPhoneNotAccepted,
+        @Schema(description = "A hint: a recheck would refuse the phone that waits; false when none waits")
+        boolean pendingPhoneNotAccepted,
+        @Schema(nullable = true, description = "True: a manager said that the lead's landlord is the person of this record, so a"
+                + " typed number that differs does not hold the acceptance; a call has to reach the stored phone. Null when"
+                + " recheckOnly") Boolean boundByAnswer,
+        @Schema(nullable = true, description = "True: a manager typed this evidence over an accepted one. Nobody typed a phone for"
+                + " it, so phoneDiffers does not hold the acceptance; it waits for the recheck when the contact changed. Null when"
+                + " recheckOnly") Boolean correction,
         @Schema(allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION"}) String documentType,
-        LocalDate documentDate, String fileReference, Instant recordedAt,
-        @Schema(nullable = true, description = "Null once it is no longer kept") String typedName,
-        @Schema(nullable = true, description = "Null once it is no longer kept") String typedPhone,
-        @Schema(description = "True: the landlord's record was accepted before, so its name stands and is not taken from the paper")
-        boolean recordInUse,
+        LocalDate documentDate, String fileReference,
+        @Schema(nullable = true, description = "Null when recheckOnly") Instant recordedAt,
+        @Schema(nullable = true, description = "Null once it is no longer kept, and when recheckOnly") String typedName,
+        @Schema(nullable = true, description = "Null once it is no longer kept, and when recheckOnly") String typedPhone,
+        @Schema(nullable = true, description = "True: the landlord's record was accepted before, so its name stands and is not taken"
+                + " from the paper. Null when recheckOnly")
+        Boolean recordInUse,
         @Schema(nullable = true) String storedName,
         @Schema(nullable = true, description = "Null after the landlord's record gave up its phone") String storedPhone,
-        boolean nameDiffers, boolean phoneDiffers,
+        @Schema(nullable = true, description = "Null when recheckOnly") Boolean nameDiffers,
+        @Schema(nullable = true, description = "Null when recheckOnly") Boolean phoneDiffers,
         @Schema(nullable = true) String pendingName,
         @Schema(nullable = true) String pendingPhone,
         @Schema(nullable = true, description = "The name to compare with the paper: the stored one of a record in use, else the"
-                + " typed one") String nameAfterCheck,
+                + " typed one. Null when recheckOnly") String nameAfterCheck,
         @Schema(description = "The landlord's stored phone is the lead's phone") boolean sameAsLeadPhone,
-        @Schema(description = "The lead's phone may serve as the independent number when the landlord sent the lead")
-        boolean leadPhoneUsable,
-        @Schema(nullable = true, description = "Only when the lead's phone never counts",
-                allowableValues = {"NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED"}) String leadPhoneReason,
-        @Schema(description = "The stopped homes that an acceptance has to speak of") Return returnAfterWithdrawal,
+        @Schema(nullable = true, description = "The lead's phone may serve as the independent number when the landlord sent the lead."
+                + " Null when recheckOnly: the one in recheck counts then")
+        Boolean leadPhoneUsable,
+        @Schema(nullable = true, description = "Only when the lead's phone never counts. NO_EARLIER_EVIDENCE is said in recheck alone",
+                allowableValues = {"NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", "NO_EARLIER_EVIDENCE"})
+        String leadPhoneReason,
+        @Schema(nullable = true, description = "The stopped homes that an acceptance has to speak of. Null when recheckOnly")
+        Return returnAfterWithdrawal,
         @Schema(description = "The lead's other evidence that waits or was accepted and not cancelled; proofId of the query shows it")
         List<Evidence> otherEvidence,
-        Signals signals, List<Refusal> refusals) {
+        @Schema(nullable = true, description = "What a check of the landlord's contact needs; null while the contact waits for none")
+        Recheck recheck,
+        @Schema(description = "When the landlord's record gave up its phone, on whatever lead") PhoneNotes phoneReleases,
+        @Schema(description = "When the own phone of a lead was let count again for this landlord") PhoneNotes phoneRestorations,
+        @Schema(nullable = true, description = "Null when recheckOnly") Signals signals,
+        @Schema(nullable = true, description = "The earlier refusals on this lead. Null when recheckOnly, whether or not there are"
+                + " any") List<Refusal> refusals) {
+
+    /** Lombok fills it; it prints nothing either. */
+    public static class PaperCheckContextBuilder {
+
+        @Override
+        public String toString() {
+            return "PaperCheckContextBuilder[]";
+        }
+    }
+
+    /** What whoever checks the landlord's contact has to know, beside the stored and the pending values. */
+    @Schema(name = "PaperCheckRecheck")
+    public record Recheck(
+            @Schema(description = "This caller had no part in the landlord's record, so they may send the check") boolean mayRecheck,
+            @Schema(nullable = true, description = "A call or a meeting counts only when it came after this time: the last stop, or"
+                    + " the last change of the contact")
+            Instant earliestContactAfter,
+            @Schema(nullable = true, description = "The phone that waits is the lead's phone; null when no phone waits")
+            Boolean newPhoneSameAsLeadPhone,
+            @Schema(description = "The lead's phone may serve as the independent number of this check when the landlord sent the lead")
+            boolean leadPhoneUsable,
+            @Schema(nullable = true, description = "Only when the lead's phone never counts for this check",
+                    allowableValues = {"NO_ANSWER", "STAFF_PHONE", "STAFF_SENT_LEAD", "DROPPED", "NO_EARLIER_EVIDENCE"})
+            String leadPhoneReason,
+            @Schema(nullable = true, description = "The papers that a new name is compared with; null when no name waits")
+            Papers evidences) {
+
+        /** Nothing: a part of it comes from the landlord's papers. */
+        @Override
+        public String toString() {
+            return "Recheck[]";
+        }
+    }
+
+    /** The accepted evidence of the landlord, on whatever lead. */
+    @Schema(name = "PaperCheckPapers")
+    public record Papers(@Schema(description = "How many there are") long total,
+                         @Schema(description = "The latest 250 of them, the last accepted first") List<Paper> newest) {
+
+        @Override
+        public String toString() {
+            return "Papers[]";
+        }
+    }
+
+    /** One accepted paper; it names no lead. */
+    @Schema(name = "PaperCheckPaper")
+    public record Paper(
+            @Schema(allowableValues = {"TITLE_CERTIFICATE", "SALE_CONTRACT", "AUTHORIZATION"}) String documentType,
+            LocalDate documentDate, String fileReference) {
+
+        @Override
+        public String toString() {
+            return "Paper[]";
+        }
+    }
+
+    /** What managers noted about a phone of this landlord. */
+    @Schema(name = "PaperCheckPhoneNotes")
+    public record PhoneNotes(@Schema(description = "How many there are") long total,
+                             @Schema(description = "The latest 50 of them, the latest first") List<PhoneNote> newest) {
+
+        @Override
+        public String toString() {
+            return "PhoneNotes[]";
+        }
+    }
+
+    /** One note; it names no lead and nobody. */
+    @Schema(name = "PaperCheckPhoneNote")
+    public record PhoneNote(Instant recordedAt, String basis,
+                            @Schema(description = "True: it was recorded on this lead") boolean ofThisLead) {
+
+        @Override
+        public String toString() {
+            return "PhoneNote[]";
+        }
+    }
 
     /**
      * @param recordProofs                  the live evidence of this landlord, on any lead
@@ -95,7 +203,8 @@ public record PaperCheckContext(
             String proofId,
             @Schema(description = "True for an acceptance, which can only be cancelled; false for evidence that waits")
             boolean accepted,
-            boolean onCurrentIntake) {
+            boolean onCurrentIntake,
+            @Schema(description = "True: it is of the same landlord as the evidence that is shown") boolean sameRecord) {
     }
 
     /** An earlier refusal on this lead. */

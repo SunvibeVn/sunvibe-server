@@ -3,6 +3,7 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -266,6 +267,247 @@ class LandlordRequestBodiesApiTest extends LandlordApiTestBase {
 		}
 		assertNoAttempt();
 		assertAccepted("documentDate", "1900-01-01");
+	}
+
+	// ==================== the body of a correction ====================
+
+	/** A good body: its versions are never the current ones, and the evidence it names was not accepted. */
+	private Map<String, Object> correctionBody() throws Exception {
+		checkBodies();
+		return correction(evidenceOfCheck, 99, 99L);
+	}
+
+	private Result correctionSent(Map<String, Object> body) throws Exception {
+		return correct(manager, passed.leadId(), body);
+	}
+
+	/** The landlord stays who they are, so a phone is no field of it. */
+	@Test
+	void correction_unknownField_400() throws Exception {
+		for (String field : List.of("phone", "identityNumber", "basis", "FullName", "landlordId")) {
+			Result answer = correctionSent(with(correctionBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		assertRefused(409, "INTAKE_STATE", correctionSent(correctionBody()));
+	}
+
+	/** The words of the paper keep the rules that they have where a Sale records them. */
+	@Test
+	void correction_digitInName_400() throws Exception {
+		for (String name : List.of("Nguyễn Thị 079000000000", "Nguyễn ² Mẫu", "A", " ", "N".repeat(101))) {
+			SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), "fullName", name)), 400, "VALIDATION_FAILED",
+					"fullName");
+		}
+		SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), "documentDate", today().plusDays(1).toString())), 400,
+				"VALIDATION_FAILED", "documentDate");
+		SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), "fileReference", "HS-2026-0001")), 400,
+				"VALIDATION_FAILED", "fileReference");
+	}
+
+	@Test
+	void correction_missingEachField_400() throws Exception {
+		for (String field : correctionBody().keySet()) {
+			Map<String, Object> absent = new LinkedHashMap<>(correctionBody());
+			absent.remove(field);
+			SurveyApiTestSupport.assertError(correctionSent(absent), 400, "VALIDATION_FAILED", field);
+			SurveyApiTestSupport.assertError(correctionSent(with(correctionBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+	}
+
+	// ==================== the body of a contact ====================
+
+	/** A good body about evidence that was not accepted, so it ends with a 404. */
+	private Map<String, Object> contactBody() throws Exception {
+		checkBodies();
+		return contact(evidenceOfCheck, "Nguyễn Thị Mới", recordPhone());
+	}
+
+	private Result contactSent(Map<String, Object> body) throws Exception {
+		return changeContact(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void contact_unknownField_400() throws Exception {
+		for (String field : List.of("identityNumber", "basis", "expectedVersion", "Phone", "landlordId")) {
+			Result answer = contactSent(with(contactBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		assertRefused(404, "NOT_FOUND", contactSent(contactBody()));
+	}
+
+	/** The rules of a recording hold for both values, and neither comes back in the answer. */
+	@Test
+	void contact_digitInName_400() throws Exception {
+		for (String name : List.of("Nguyễn Thị 079000000000", "Nguyễn ² Mẫu", "A", " ", "N".repeat(101))) {
+			Result answer = contactSent(with(contactBody(), "fullName", name));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "fullName");
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		for (String phone : List.of("", "12345", "+84900000", "not a phone")) {
+			SurveyApiTestSupport.assertError(contactSent(with(contactBody(), "phone", phone)), 400, "VALIDATION_FAILED", "phone");
+		}
+	}
+
+	/** A value that is left out stays as it is; everything else says what the manager read, and has to be there. */
+	@Test
+	void contact_missingEachField_400() throws Exception {
+		for (String field : List.of("proofId", "landlordVersion", "affectedProperties", "deadEndConfirmed")) {
+			Map<String, Object> absent = new LinkedHashMap<>(contactBody());
+			absent.remove(field);
+			SurveyApiTestSupport.assertError(contactSent(absent), 400, "VALIDATION_FAILED", field);
+			SurveyApiTestSupport.assertError(contactSent(with(contactBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+		SurveyApiTestSupport.assertError(contactSent(with(contactBody(), "affectedProperties", -1)), 400, "VALIDATION_FAILED",
+				"affectedProperties");
+		for (String field : List.of("fullName", "phone")) {
+			Map<String, Object> absent = new LinkedHashMap<>(contactBody());
+			absent.remove(field);
+			assertRefused(404, "NOT_FOUND", contactSent(absent));
+		}
+	}
+
+	// ==================== the body of a release ====================
+
+	private Map<String, Object> releaseBody() throws Exception {
+		checkBodies();
+		return phoneRelease(evidenceOfCheck);
+	}
+
+	private Result releaseSent(Map<String, Object> body) throws Exception {
+		return releasePhone(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void release_unknownField_400() throws Exception {
+		for (String field : List.of("phone", "identityNumber", "fullName", "expectedVersion", "Basis")) {
+			Result answer = releaseSent(with(releaseBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		for (String field : releaseBody().keySet()) {
+			SurveyApiTestSupport.assertError(releaseSent(with(releaseBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+		assertRefused(404, "NOT_FOUND", releaseSent(releaseBody()));
+	}
+
+	@Test
+	void release_identityNumberInBasis_400() throws Exception {
+		for (String basis : List.of("The card says 079 000 000 000", "Passport B1234567", " ")) {
+			Result answer = releaseSent(with(releaseBody(), "basis", basis));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+			assertFalse(answer.rawBody().contains("1234567") || answer.rawBody().contains("000 000"), answer.rawBody());
+		}
+	}
+
+	// ==================== the body of a restoration ====================
+
+	private Map<String, Object> restorationBody() throws Exception {
+		checkBodies();
+		return leadPhoneRestoration(evidenceOfCheck);
+	}
+
+	private Result restorationSent(Map<String, Object> body) throws Exception {
+		return restoreLeadPhone(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void takeBack_unknownField_400() throws Exception {
+		for (String field : List.of("phone", "identityNumber", "affectedProperties", "deadEndConfirmed", "Basis")) {
+			Result answer = restorationSent(with(restorationBody(), field, "079000000000"));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+			assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+		}
+		for (String field : restorationBody().keySet()) {
+			SurveyApiTestSupport.assertError(restorationSent(with(restorationBody(), field, null)), 400, "VALIDATION_FAILED", field);
+		}
+		assertRefused(409, "LANDLORD_RECHECK_STATE", restorationSent(restorationBody()));
+	}
+
+	@Test
+	void takeBack_identityNumberInBasis_400() throws Exception {
+		for (String basis : List.of("The card says 079 000 000 000", "Passport B1234567", " ")) {
+			Result answer = restorationSent(with(restorationBody(), "basis", basis));
+			SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+			assertFalse(answer.rawBody().contains("1234567") || answer.rawBody().contains("000 000"), answer.rawBody());
+		}
+	}
+
+	// ==================== the body of a recheck ====================
+
+	/** The outcomes that need a whole check, each with a good body. */
+	private List<Map<String, Object>> wholeChecks() throws Exception {
+		checkBodies();
+		return List.of(contactCheck(evidenceOfCheck, "NEW_CONTACT"), contactCheck(evidenceOfCheck, "CHECKED_CONTACT"));
+	}
+
+	private Map<String, Object> staffSentBody() throws Exception {
+		checkBodies();
+		return staffSentLead(evidenceOfCheck);
+	}
+
+	private Result recheckSent(Map<String, Object> body) throws Exception {
+		return checkContact(manager, passed.leadId(), body);
+	}
+
+	@Test
+	void recheck_unknownField_400() throws Exception {
+		List<Map<String, Object>> bodies = new ArrayList<>(wholeChecks());
+		bodies.add(staffSentBody());
+		for (Map<String, Object> body : bodies) {
+			for (String field : List.of("phone", "identityNumber", "expectedVersion", "stoppedPropertyCode", "stillWantsAdvertising")) {
+				Result answer = recheckSent(with(body, field, "079000000000"));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", field);
+				assertFalse(answer.rawBody().contains("079000000000"), answer.rawBody());
+			}
+			for (String field : body.keySet()) {
+				SurveyApiTestSupport.assertError(recheckSent(with(body, field, null)), 400, "VALIDATION_FAILED", field);
+			}
+			assertRefused(404, "NOT_FOUND", recheckSent(body));
+		}
+	}
+
+	/** That staff sent the lead is said alone: nobody finished a check, so none of its fields may look as if. */
+	@Test
+	void recheck_fieldsOfAnotherOutcome_400() throws Exception {
+		Map<String, Object> whole = wholeChecks().getFirst();
+		for (String field : List.of("method", "contactedAt", "leadSentBy", "nameMatchesPaper", "questionVersion")) {
+			SurveyApiTestSupport.assertError(recheckSent(with(staffSentBody(), field, whole.get(field))), 400, "VALIDATION_FAILED",
+					field);
+		}
+		SurveyApiTestSupport.assertError(recheckSent(with(staffSentBody(), "numbersUsed", List.of("LEAD_PHONE"))), 400,
+				"VALIDATION_FAILED", "numbersUsed");
+		assertRefused(400, "MALFORMED_REQUEST", recheckSent(with(whole, "outcome", "STAFF")));
+	}
+
+	@Test
+	void recheck_identityNumberInBasis_400() throws Exception {
+		List<Map<String, Object>> bodies = new ArrayList<>(wholeChecks());
+		bodies.add(staffSentBody());
+		for (Map<String, Object> body : bodies) {
+			for (String basis : List.of("The card says 079 000 000 000", "Passport B1234567", " ")) {
+				Result answer = recheckSent(with(body, "basis", basis));
+				SurveyApiTestSupport.assertError(answer, 400, "VALIDATION_FAILED", "basis");
+				assertFalse(answer.rawBody().contains("1234567") || answer.rawBody().contains("000 000"), answer.rawBody());
+			}
+		}
+	}
+
+	/** The questions change with the script, so an answer to the old ones counts for nothing. */
+	@Test
+	void recheck_oldQuestionVersion_400() throws Exception {
+		String lead = selectedHouse("Bodies Recheck Version").leadId();
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+		contactChanged(admin, lead, "Nguyễn Thị Câu Hỏi", null);
+		for (String version : List.of("landlord-check-2026-12", "x")) {
+			SurveyApiTestSupport.assertError(checkContact(manager, lead,
+					with(contactCheck(proof, "NEW_CONTACT"), "questionVersion", version)), 400, "VALIDATION_FAILED", "questionVersion");
+		}
+		SurveyApiTestSupport.assertError(checkContact(manager, lead,
+				with(contactCheck(proof, "NEW_CONTACT"), "contactedAt", "1999-12-31T00:00:00Z")), 400, "VALIDATION_FAILED", "contactedAt");
+		contactRechecked(manager, lead, "NEW_CONTACT");
 	}
 
 	// ==================== the body of a withdrawal ====================

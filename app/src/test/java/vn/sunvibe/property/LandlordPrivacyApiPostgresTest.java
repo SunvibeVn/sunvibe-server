@@ -3,11 +3,13 @@ package vn.sunvibe.property;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
@@ -388,6 +390,128 @@ class LandlordPrivacyApiPostgresTest extends LandlordApiTestBase {
 		for (String row : jdbc.queryForList("select t::text from inventory_owner_withdrawals t", String.class)) {
 			assertEquals(List.of(), found(row), row);
 		}
+	}
+
+	/** A command of a manager about the landlord of accepted evidence. */
+	private interface ContactCall {
+		Result send(TestUser caller, Map<String, Object> body) throws Exception;
+	}
+
+	/** Every way in which its body is sent back: a value in another place, a field nobody knows, what was read before. */
+	private void refusedContact(String what, TestUser caller, Map<String, Object> body, String phone, ContactCall call)
+			throws Exception {
+		for (String field : body.keySet()) {
+			if (!Set.of("phone", "basis").contains(field)) {
+				refused(what + ", the phone as " + field, 400, call.send(caller, with(body, field, "tel. " + phone)));
+			}
+		}
+		if (body.containsKey("basis")) {
+			refused(what + ", a number in the note", 400, call.send(caller, with(body, "basis", NOTE + " 079000000000")));
+		}
+		refused(what + ", an unknown field", 400, call.send(caller, with(body, "note", NAME + " " + phone)));
+		refused(what + ", the name as a field", 400, call.send(caller, with(body, NAME, REFERENCE)));
+		refused(what + ", by a Sale", 403, call.send(sale, body));
+		refused(what + ", other evidence", 404, call.send(caller, with(body, "proofId", UNKNOWN_ID)));
+		refused(what + ", a stale version", 409, call.send(caller, with(body, "landlordVersion", 99)));
+		String record = (String) proofRow(body.get("proofId")).get("party_id");
+		try (Hold held = new Hold("select id from landlord_parties where id = ? for no key update", record)) {
+			refused(what + ", while the record is held", 409, call.send(caller, body));
+		}
+	}
+
+	/** The staff port fails, and leaves the number out, first while the row of that refusal cannot be stored. */
+	private void refusedByTheStaffAnswer(String what, TestUser caller, Map<String, Object> body, ContactCall call) throws Exception {
+		ports.staffContact(LandlordTestPorts.Mode.FAILS);
+		refused(what + ", the staff answer fails", 500, call.send(caller, body));
+		ports.staffContact(LandlordTestPorts.Mode.LEAVES_OUT);
+		whileLogFails("LANDLORD_PHONE_REFUSED", () -> {
+			refused(what + ", the log row fails", 400, call.send(caller, body));
+			return null;
+		});
+		refused(what + ", a staff phone", 400, call.send(caller, body));
+		ports.staffContact(LandlordTestPorts.Mode.REAL);
+	}
+
+	/** Somebody has the number, and somebody writes it while the change is under way. */
+	private void refusedByAHolder(Map<String, Object> change, ContactCall call) throws Exception {
+		String holder = phone();
+		String elsewhere = selectedHouse("Privacy Contact Holder").leadId();
+		SurveyApiTestSupport.ok(sent(elsewhere, holder));
+		refused("a change, the number is taken", 409, call.send(admin, with(change, "phone", holder)));
+		whileLogFails("LANDLORD_NUMBER_TAKEN", () -> {
+			refused("a change, the number is taken and the log row fails", 409, call.send(admin, with(change, "phone", holder)));
+			return null;
+		});
+
+		Future<Result> late;
+		try (Hold written = new Hold(() -> jdbc.update("update landlord_parties set recheck_since = ?, pending_phone = ?,"
+				+ " pending_phone_by_user_id = ? where id = ?", Timestamp.from(Instant.now()), change.get("phone"), manager.userId(),
+				partyOf(elsewhere)))) {
+			late = executor.submit(() -> call.send(admin, change));
+			awaitWaiter();
+		}
+		refused("a change that meets the index", 409, late.get(60, TimeUnit.SECONDS));
+		assertTrue(lines().stream().anyMatch(line -> line.contains("uq_landlord_parties_pending_phone")),
+				"the driver's message was logged, so its silence about the number says something");
+	}
+
+	/** What managers type about a landlord's contact and note about it: in the record and its history, and nowhere else. */
+	@Test
+	void contacts_leaveNoValue() throws Exception {
+		TestUser worker = staff("Privacy Contact Worker", "SALES_MANAGER");
+		String phone = phone();
+		String lead = selectedHouse("Privacy Contact").leadId();
+		assertFoundIn("The new contact is " + NAME, NAME);
+		SurveyApiTestSupport.ok(sent(lead, phone));
+		done(accept(manager, lead, noted(meeting(checkContextOk(manager, lead)))));
+		leadPhone(lead, phone);
+		workedOn(lead, worker);
+		String proof = proofInForce(lead);
+
+		ContactCall changing = (caller, body) -> changeContact(caller, lead, body);
+		Map<String, Object> change = with(contact(proof, NAME + " Hai", phone()), "deadEndConfirmed", true);
+		refusedContact("a change", admin, change, phone, changing);
+		refused("a change, another number of homes", 409, changing.send(admin, with(change, "affectedProperties", 9)));
+		refusedByTheStaffAnswer("a change", admin, change, changing);
+		refusedByAHolder(change, changing);
+		SurveyApiTestSupport.ok(changing.send(admin, with(change, "phone", phone())));
+
+		ContactCall checking = (caller, body) -> checkContact(caller, lead, body);
+		Map<String, Object> check = noted(contactCheck(proof, "NEW_CONTACT"));
+		refusedContact("a recheck", manager, check, phone, checking);
+		refused("a recheck, the number as one of those used", 400,
+				checking.send(manager, with(with(check, "method", "CALL"), "numbersUsed", List.of(phone))));
+		refused("a recheck, a call before the change", 400, checking.send(manager, with(check, "contactedAt", Instant.EPOCH.toString())));
+		refused("a recheck by a worker", 403, checking.send(worker, check));
+		refused("a recheck by who typed it", 403, checking.send(admin, check));
+		refusedByTheStaffAnswer("a recheck", manager, check, checking);
+		SurveyApiTestSupport.ok(checking.send(manager, check));
+		refused("a recheck that is not due", 409, checking.send(manager, check));
+
+		ContactCall releasing = (caller, body) -> releasePhone(caller, lead, body);
+		leadPhone(lead, (String) party(partyOf(lead)).get("phone"));
+		Map<String, Object> release = with(noted(phoneRelease(proof)), "deadEndConfirmed", true);
+		refusedContact("a release", admin, release, phone, releasing);
+		ports.leadPhone(LandlordTestPorts.Mode.FAILS);
+		refused("a release, the lead answer fails", 500, releasing.send(admin, release));
+		ports.leadPhone(LandlordTestPorts.Mode.REAL);
+		SurveyApiTestSupport.ok(releasing.send(admin, release));
+
+		ContactCall restoring = (caller, body) -> restoreLeadPhone(caller, lead, body);
+		Map<String, Object> back = noted(leadPhoneRestoration(proof));
+		refusedContact("a number taken back", manager, back, phone, restoring);
+		refused("a number taken back by a worker", 403, restoring.send(worker, back));
+		SurveyApiTestSupport.ok(restoring.send(manager, back));
+		refused("a number taken back twice", 409, restoring.send(manager, back));
+
+		String another = selectedHouse("Privacy Correction").leadId();
+		SurveyApiTestSupport.ok(sent(another, phone()));
+		done(accept(manager, another, noted(meeting(checkContextOk(manager, another)))));
+		Map<String, Object> correction = with(with(correction(another), "fullName", NAME + " Ba"), "fileReference", REFERENCE);
+		refusedContact("a correction", admin, correction, phone, (caller, body) -> correct(caller, another, body));
+		done(correct(admin, another, correction));
+
+		assertNoValueLeft();
 	}
 
 	/** An account that had confirmed the lead stops its result: neither its command nor what staff read after it names the landlord. */

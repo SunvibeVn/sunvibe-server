@@ -5,6 +5,7 @@ import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -54,6 +55,9 @@ public interface OwnerProofDomainRepository {
 
     /** When an account's confirmation on this lead was withdrawn last, by the account or by staff. */
     Optional<Instant> latestAccountWithdrawal(String leadId);
+
+    /** The same for each of these leads that has one, in one statement; an empty input reads nothing. */
+    Map<String, Instant> latestAccountWithdrawals(Collection<String> leadIds);
 
     /** Whether the lead ever had evidence on paper, on any of its intakes and in any state. */
     boolean anyPaperOnLead(String leadId);

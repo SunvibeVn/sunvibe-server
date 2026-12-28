@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import vn.sunvibe.integration.AcquisitionLeadPhoneAdapter;
+import vn.sunvibe.integration.AuthCheckerDirectoryAdapter;
 import vn.sunvibe.integration.AuthStaffContactAdapter;
 import vn.sunvibe.integration.BrokerageUnitAgreementAdapter;
 import vn.sunvibe.integration.SurveySourceVisitorAdapter;
@@ -23,6 +24,7 @@ import vn.sunvibe.property.core.application.shared.external.lead.LeadPhoneFacts;
 import vn.sunvibe.property.core.application.shared.external.lead.LeadPhonePort;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorFacts;
 import vn.sunvibe.property.core.application.shared.external.survey.SourceVisitorPort;
+import vn.sunvibe.property.core.application.shared.external.user.CheckerDirectoryPort;
 import vn.sunvibe.property.core.application.shared.external.user.StaffContactPort;
 import vn.sunvibe.property.core.infrastructure.persistence.support.ShortRowWait;
 import vn.sunvibe.shared.transaction.LockWaitPort;
@@ -34,7 +36,7 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
  * not say. {@link #reset()} after each test.
  */
 final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, LeadPhonePort, SourceVisitorPort,
-		UnitAgreementPort {
+		UnitAgreementPort, CheckerDirectoryPort {
 
 	/** What a port does with a question. */
 	enum Mode {
@@ -45,24 +47,29 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 	private final LeadPhonePort leadPhones;
 	private final SourceVisitorPort sourceVisitors;
 	private final UnitAgreementPort agreements;
+	private final CheckerDirectoryPort checkers;
 	private final RowWait rowWait;
 
 	private volatile boolean paperPath = true;
 	private volatile Mode staffContact = Mode.REAL;
 	private volatile Mode leadPhone = Mode.REAL;
+	private volatile String leadWithoutAnswer;
 	private volatile Mode visitor = Mode.REAL;
 	private volatile Mode agreement = Mode.REAL;
+	private volatile Mode checker = Mode.REAL;
 	private final AtomicInteger staffContactCalls = new AtomicInteger();
 	private final AtomicInteger leadPhoneCalls = new AtomicInteger();
 	private final AtomicInteger visitorCalls = new AtomicInteger();
 	private final AtomicInteger agreementCalls = new AtomicInteger();
+	private final AtomicInteger checkerCalls = new AtomicInteger();
 
 	private LandlordTestPorts(StaffContactPort staffContacts, LeadPhonePort leadPhones, SourceVisitorPort sourceVisitors,
-			UnitAgreementPort agreements, RowWait rowWait) {
+			UnitAgreementPort agreements, CheckerDirectoryPort checkers, RowWait rowWait) {
 		this.staffContacts = staffContacts;
 		this.leadPhones = leadPhones;
 		this.sourceVisitors = sourceVisitors;
 		this.agreements = agreements;
+		this.checkers = checkers;
 		this.rowWait = rowWait;
 	}
 
@@ -78,7 +85,8 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 
 	@Override
 	public Optional<LeadPhoneFacts> facts(String leadId, String phoneOrNull) {
-		return answer(leadPhone, leadPhoneCalls, Optional::empty, () -> leadPhones.facts(leadId, phoneOrNull));
+		Mode mode = leadId.equals(leadWithoutAnswer) ? Mode.LEAVES_OUT : leadPhone;
+		return answer(mode, leadPhoneCalls, Optional::empty, () -> leadPhones.facts(leadId, phoneOrNull));
 	}
 
 	@Override
@@ -90,6 +98,12 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 	@Override
 	public boolean anyUnfinished(Set<String> unitIds) {
 		return answer(agreement, agreementCalls, () -> true, () -> agreements.anyUnfinished(unitIds));
+	}
+
+	/** Without an answer nobody can check any more. */
+	@Override
+	public Set<String> activeCheckers() {
+		return answer(checker, checkerCalls, Set::of, checkers::activeCheckers);
 	}
 
 	private static <T> T answer(Mode mode, AtomicInteger calls, Supplier<T> leftOut, Supplier<T> real) {
@@ -113,12 +127,21 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 		leadPhone = mode;
 	}
 
+	/** Nobody can say anything about the phone of this one lead. */
+	void noAnswerAbout(String leadId) {
+		leadWithoutAnswer = leadId;
+	}
+
 	void visitor(Mode mode) {
 		visitor = mode;
 	}
 
 	void agreement(Mode mode) {
 		agreement = mode;
+	}
+
+	void checker(Mode mode) {
+		checker = mode;
 	}
 
 	/**
@@ -142,11 +165,13 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 		leadPhone = Mode.FAILS;
 		visitor = Mode.FAILS;
 		agreement = Mode.FAILS;
+		checker = Mode.FAILS;
 	}
 
 	/** Since the last {@link #reset()}: a paper test that expects no call of a provider asks this. */
 	int calls() {
-		return staffContactCalls.get() + leadPhoneCalls.get() + visitorCalls.get() + agreementCalls.get();
+		return staffContactCalls.get() + leadPhoneCalls.get() + visitorCalls.get() + agreementCalls.get()
+				+ checkerCalls.get();
 	}
 
 	int staffContactCalls() {
@@ -155,14 +180,17 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 
 	void reset() {
 		paperPath = true;
+		leadWithoutAnswer = null;
 		staffContact = Mode.REAL;
 		leadPhone = Mode.REAL;
 		visitor = Mode.REAL;
 		agreement = Mode.REAL;
+		checker = Mode.REAL;
 		staffContactCalls.set(0);
 		leadPhoneCalls.set(0);
 		visitorCalls.set(0);
 		agreementCalls.set(0);
+		checkerCalls.set(0);
 	}
 
 	/** The real wait of 3 seconds, but in {@link LandlordTestPorts#withRecordWaitOfTheCommand}. */
@@ -194,10 +222,10 @@ final class LandlordTestPorts implements PaperPathSwitch, StaffContactPort, Lead
 		@Primary
 		LandlordTestPorts landlordTestPorts(AuthStaffContactAdapter staffContacts, AcquisitionLeadPhoneAdapter leadPhones,
 				SurveySourceVisitorAdapter sourceVisitors, ObjectProvider<BrokerageUnitAgreementAdapter> agreements,
-				RowWait rowWait) {
+				AuthCheckerDirectoryAdapter checkers, RowWait rowWait) {
 			// Looked up at the call: the provider's service reads intakes, whose owners ask this very bean about a phone
 			return new LandlordTestPorts(staffContacts, leadPhones, sourceVisitors,
-					unitIds -> agreements.getObject().anyUnfinished(unitIds), rowWait);
+					unitIds -> agreements.getObject().anyUnfinished(unitIds), checkers, rowWait);
 		}
 	}
 }

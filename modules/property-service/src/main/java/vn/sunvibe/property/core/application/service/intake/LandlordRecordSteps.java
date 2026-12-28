@@ -9,6 +9,7 @@ import vn.sunvibe.property.core.application.shared.lock.LandlordLockPort;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.PaperEvidence;
 import vn.sunvibe.property.core.domain.model.party.ContactCheck;
+import vn.sunvibe.property.core.domain.model.party.ContactCheckOutcome;
 import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryEntry;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyHistoryType;
@@ -24,6 +25,7 @@ import vn.sunvibe.shared.transaction.LockWaitPort;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -136,6 +138,70 @@ public class LandlordRecordSteps {
         recordCheck(party.getId(), LandlordPartyHistoryType.ACCEPTED, waiting, basis, check, userId, now);
     }
 
+    /** This evidence of the locked record takes the place of an accepted one that was typed wrong; the record stays as it is. */
+    void evidenceCorrected(LandlordParty party, OwnerProof evidence, String userId, Instant now) {
+        recordCheck(party.getId(), LandlordPartyHistoryType.EVIDENCE_CORRECTED, evidence, null, null, userId, now);
+    }
+
+    /**
+     * A manager types another contact of this locked record (spec 4.6), under the lock of the phone when one is typed.
+     *
+     * @throws vn.sunvibe.property.core.domain.exception.LandlordPhoneTakenException another record holds the phone all the same;
+     *                                                                               the caller's transaction has to end
+     */
+    void changeContact(LandlordParty party, String nameOrNull, String phoneOrNull, String leadId, String userId, Instant now) {
+        lockWaits.boundWait();
+        parties.update(party.contactChanged(nameOrNull, phoneOrNull, userId, now));
+        record(party.getId(), LandlordPartyHistoryType.CONTACT_CHANGED, leadId, userId, now);
+    }
+
+    /**
+     * This locked record gives up its phone (spec 4.6). Each lead whose own phone counts no more gets an entry with its id, before
+     * that of the release.
+     *
+     * @param leadIdsLosingTheirPhone asked before the first write, so a failing answer leaves nothing behind
+     */
+    void release(LandlordParty party, List<String> leadIdsLosingTheirPhone, String basis, String leadId, String userId, Instant now) {
+        for (String losing : leadIdsLosingTheirPhone) {
+            record(party.getId(), LandlordPartyHistoryType.LEAD_PHONE_DROPPED, losing, userId, now);
+        }
+        parties.update(party.released(now));
+        recordDecision(party.getId(), LandlordPartyHistoryType.PHONE_RELEASED, leadId, basis, userId, now);
+    }
+
+    /**
+     * Somebody independent checked the contact (spec 4.6).
+     *
+     * @param after the locked record as the check leaves it
+     */
+    void recheck(LandlordParty after, ContactCheckOutcome outcome, String basis, ContactCheck check, String leadId, String userId,
+                 Instant now) {
+        lockWaits.boundWait();
+        parties.update(after);
+        LandlordPartyHistoryType type = outcome == ContactCheckOutcome.NEW_CONTACT ? LandlordPartyHistoryType.CONTACT_ACCEPTED
+                : LandlordPartyHistoryType.CONTACT_KEPT;
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), after.getId(), type, userId, leadId,
+                null, basis, check, null, now));
+    }
+
+    /** The landlord said that staff sent this lead: kept once, and not again when an earlier check of the lead heard it (PL-16). */
+    void leadSentByStaff(LandlordParty party, String basis, String leadId, String userId, Instant now) {
+        if (!parties.leadPhoneMarks(leadId).staffSentLead()) {
+            recordDecision(party.getId(), LandlordPartyHistoryType.LEAD_SENT_BY_STAFF, leadId, basis, userId, now);
+        }
+    }
+
+    /** The own phone of this lead counts again (spec 4.6). The locked record stays as it is, and so does its recheck. */
+    void restoreLeadPhone(LandlordParty party, String basis, String leadId, String userId, Instant now) {
+        recordDecision(party.getId(), LandlordPartyHistoryType.LEAD_PHONE_RESTORED, leadId, basis, userId, now);
+    }
+
+    private void recordDecision(LandlordPartyId id, LandlordPartyHistoryType type, String leadId, String basis, String userId,
+                                Instant now) {
+        parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, userId, leadId, null, basis,
+                null, null, now));
+    }
+
     /** The landlord of this locked record stops every home. Each entry counts one step of the counter. */
     void stop(LandlordParty party, WithdrawalReport report, String leadId, String userId, Instant now) {
         parties.update(party.stopped(now));
@@ -145,14 +211,19 @@ public class LandlordRecordSteps {
 
     /**
      * An acceptance of this locked record was cancelled and is stored as such: who else verified the record counts now, and a
-     * stop that only this acceptance had ended goes on.
+     * stop that only this acceptance had ended goes on. A contact that is verified by a check of its own stays so. One that was
+     * changed again after that waits for a check only as long as an acceptance is left from which somebody could check it.
      */
     void afterCancellation(LandlordParty party, OwnerProof cancelled, String basis, String userId, Instant now) {
         Set<String> notByThem = Stream.of(party.getCreatedByUserId(), party.getNameByUserId(), party.getPhoneByUserId())
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         String id = party.getId().getValue();
-        LandlordParty after = party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null),
-                proofs.acceptanceCounts(id), now);
+        boolean stillUsed = proofs.acceptanceCounts(id);
+        // An older check than the one the record goes by says nothing: the record was out of use in between
+        boolean checkedByItself = party.getCheckedAt() != null && (stillUsed || party.getRecheckSince() == null)
+                && parties.lastRecheckAt(party.getId()).filter(party.getCheckedAt()::equals).isPresent();
+        LandlordParty after = checkedByItself ? party
+                : party.verificationReadAgain(proofs.firstCheckNotBy(id, notByThem).orElse(null), stillUsed, now);
         boolean stopGoesOn = after.getState() == LandlordPartyState.ACTIVE && after.getStops() > 0 && proofs.findByPartyId(id).stream()
                 .noneMatch(proof -> proof.accepted() && proof.sameCounter(after.getStops()));
         store(party, stopGoesOn ? after.stoppedAgain(now) : after);
@@ -169,10 +240,10 @@ public class LandlordRecordSteps {
         }
     }
 
-    private void recordCheck(LandlordPartyId id, LandlordPartyHistoryType type, OwnerProof evidence, String basis,
+    private void recordCheck(LandlordPartyId id, LandlordPartyHistoryType type, OwnerProof evidence, String basisOrNull,
                              ContactCheck checkOrNull, String userId, Instant now) {
         parties.recordHistory(new LandlordPartyHistoryEntry(snowflakeGenerator.generateId(), id, type, userId,
-                evidence.getBinding().leadId(), evidence.getId(), basis, checkOrNull, null, now));
+                evidence.getBinding().leadId(), evidence.getId(), basisOrNull, checkOrNull, null, now));
     }
 
     private LandlordParty correct(LandlordParty mine, String fullName, String phone, String userId, String leadId, Instant now) {

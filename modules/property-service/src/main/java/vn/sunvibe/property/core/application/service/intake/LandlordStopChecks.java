@@ -7,7 +7,9 @@ import vn.sunvibe.property.core.domain.model.intake.IntakeTarget;
 import vn.sunvibe.property.core.domain.model.intake.InventoryIntake;
 import vn.sunvibe.property.core.domain.model.intake.OwnerProof;
 import vn.sunvibe.property.core.domain.model.intake.TargetMode;
+import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
+import vn.sunvibe.property.core.domain.policy.intake.CurrentRowPolicy;
 import vn.sunvibe.property.core.domain.policy.intake.UnitStopPolicy;
 import vn.sunvibe.property.core.domain.repository.InventoryIntakeDomainRepository;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -61,6 +64,45 @@ class LandlordStopChecks {
     Optional<Instant> earliestAfter(IntakeState state, String partyId) {
         return latest(homeOf(state).flatMap(this::stopTimeOf), leadStopTime(state.lead().leadId()),
                 parties.lastStopAt(LandlordPartyId.of(partyId)));
+    }
+
+    /** The same for this evidence: what a manager typed over accepted evidence is checked by a call that came after that. */
+    Optional<Instant> earliestAfter(IntakeState state, OwnerProof evidence) {
+        LandlordPartyId party = LandlordPartyId.of(evidence.owner().id());
+        return latest(earliestAfter(state, party.getValue()), parties.correctionOf(party, evidence.getId()));
+    }
+
+    /** The same for a check of the contact itself, which also has to come after the last change of it (spec 4.4, 4.6). */
+    Optional<Instant> earliestAfterForRecheck(IntakeState state, LandlordPartyId party) {
+        return latest(earliestAfter(state, party.getValue()), parties.lastContactChangeAt(party));
+    }
+
+    /**
+     * The homes that go on once the contact of this locked record was checked (spec 4.6): some lead's latest result there names
+     * evidence of the record that stands, as {@link #standing} says of one lead. Read together, so that more homes take no more
+     * statements.
+     */
+    Set<String> standingHomesOf(LandlordParty party) {
+        Map<String, OwnerProof> inForce = proofs.findByPartyId(party.getId().getValue()).stream()
+                .filter(proof -> proof.accepted() && proof.inForce())
+                .collect(Collectors.toMap(OwnerProof::getId, Function.identity()));
+        Set<String> leadIds = inForce.values().stream().map(proof -> proof.getBinding().leadId()).collect(Collectors.toSet());
+        List<InventoryIntake> results = intakes.findByLeadIds(leadIds).stream()
+                .collect(Collectors.groupingBy(InventoryIntake::getLeadId)).values().stream()
+                .map(CurrentRowPolicy::latestCompleted).flatMap(Optional::stream)
+                .filter(row -> inForce.containsKey(row.getProofId())
+                        && IntakeEvaluator.proofLive(inForce.get(row.getProofId()), row, party.getStops())).toList();
+        Map<String, List<InventoryIntake>> onHomes = intakes.findCompletedByResults(results.stream()
+                        .map(InventoryIntake::getResultPropertyId).collect(Collectors.toSet())).stream()
+                .collect(Collectors.groupingBy(InventoryIntake::getResultPropertyId));
+        List<OwnerProof> named = proofs.findByIds(onHomes.values().stream().flatMap(List::stream).map(InventoryIntake::getProofId)
+                .filter(Objects::nonNull).collect(Collectors.toSet()));
+        Map<String, Instant> byStaff = withdrawals.latestRecordedAt(leadIds);
+        Map<String, Instant> byAccount = proofs.latestAccountWithdrawals(leadIds);
+        return results.stream().filter(row -> latest(latestStop(onHomes.get(row.getResultPropertyId()), named),
+                        Optional.ofNullable(byStaff.get(row.getLeadId())), Optional.ofNullable(byAccount.get(row.getLeadId())))
+                        .map(inForce.get(row.getProofId()).getConfirmedAt()::isAfter).orElse(true))
+                .map(InventoryIntake::getResultPropertyId).collect(Collectors.toSet());
     }
 
     /**

@@ -177,6 +177,38 @@ class PropertyCommandLockWaitApiPostgresTest extends LandlordApiTestBase {
 		SurveyApiTestSupport.ok(refusePaper(manager, lead, body));
 	}
 
+	/** What a manager does about a landlord waits for the lead as everything else does: its caller has nothing to read again. */
+	@Test
+	void contactCommands_leadLockHeld_503() throws Exception {
+		String lead = selectedHouse("Wait Contact").leadId();
+		String proof = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().minusSeconds(3600));
+		contactChanged(admin, lead, null, recordPhone());
+		Map<String, Object> change = with(contact(proof, NAME, null), "deadEndConfirmed", true);
+		Map<String, Object> release = with(phoneRelease(proof), "deadEndConfirmed", true);
+		Map<String, Object> restoration = leadPhoneRestoration(proof);
+		Map<String, Object> recheck = contactCheck(proof, "NEW_CONTACT");
+		Map<String, Object> correction = correction(lead);
+		Map<String, Callable<Result>> commands = new LinkedHashMap<>();
+		commands.put("change", () -> changeContact(admin, lead, change));
+		commands.put("release", () -> releasePhone(admin, lead, release));
+		commands.put("lead phone", () -> restoreLeadPhone(manager, lead, restoration));
+		commands.put("recheck", () -> checkContact(manager, lead, recheck));
+		commands.put("correction", () -> correct(admin, lead, correction));
+		String before = storedRows();
+
+		for (Map.Entry<String, Callable<Result>> command : commands.entrySet()) {
+			try (Hold held = new Hold(LEAD, lead)) {
+				ScheduledFuture<?> letGo = releaseAfter(held, LET_GO_MILLIS);
+				long start = System.nanoTime();
+				Result refused = command.getValue().call();
+				letGo.cancel(false);
+				assertEquals(503, refused.status(), command.getKey());
+				assertChangeInProgress(refused, millisSince(start));
+			}
+			assertEquals(before, storedRows(), command.getKey());
+		}
+	}
+
 	/** The refusal of a completion goes out although its access log row cannot be stored: that transaction waits no longer. */
 	@Test
 	void completion_staffPhone_logRowHasToWait_theRefusalStillGoesOut(CapturedOutput output) throws Exception {

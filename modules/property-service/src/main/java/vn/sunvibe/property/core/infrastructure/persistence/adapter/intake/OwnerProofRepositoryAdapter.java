@@ -11,12 +11,15 @@ import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 import vn.sunvibe.property.core.infrastructure.persistence.entity.intake.OwnerProofEntity;
 import vn.sunvibe.property.core.infrastructure.persistence.mapper.manual.IntakeEntityMapper;
 import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.OwnerProofJpaRepository;
+import vn.sunvibe.property.core.infrastructure.persistence.repository.intake.OwnerProofJpaRepository.LeadTimeRow;
 
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /** Repository Implementation - owner proofs. As for intake rows, no entity stays managed. */
 @Service
@@ -111,6 +114,12 @@ public class OwnerProofRepositoryAdapter implements OwnerProofDomainRepository {
     @Override
     public Optional<Instant> latestAccountWithdrawal(String leadId) {
         return jpaRepository.findLatestAccountWithdrawal(leadId);
+    }
+
+    @Override
+    public Map<String, Instant> latestAccountWithdrawals(Collection<String> leadIds) {
+        return leadIds.isEmpty() ? Map.of() : jpaRepository.findLatestAccountWithdrawals(leadIds).stream()
+                .collect(Collectors.toMap(LeadTimeRow::getLeadId, LeadTimeRow::getLatestAt));
     }
 
     @Override

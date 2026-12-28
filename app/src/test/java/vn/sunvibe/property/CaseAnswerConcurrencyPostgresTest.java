@@ -303,6 +303,48 @@ class CaseAnswerConcurrencyPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(answered.home().record(), partyOf(answered.leadId()));
 	}
 
+	/** The evidence of either side as its manager read it, corrected. */
+	private Callable<Result> correcting(String leadId) throws Exception {
+		Map<String, Object> body = correction(leadId);
+		return () -> correct(manager, leadId, body);
+	}
+
+	/**
+	 * An answer speaks of the last acceptance for the owner on the side that waits, and a correction leaves that one standing: the
+	 * answer goes through, and ends the corrected copy as it ends evidence that was recorded again. On the other side the copy is
+	 * evidence that its author has not read. An answer that ended the evidence leaves none to correct.
+	 */
+	@Test
+	void correction_vsAnswerOnTheCase() throws Exception {
+		Pair corrected = decidedPair("Race Correction Answer", OTHER);
+		String waitingLead = corrected.waiting().leadId();
+		Answers waitingFirst = inOrder(leadHeld(waitingLead), correcting(waitingLead),
+				answering(admin, corrected.caseId(), corrected.waitingProof(), corrected.winnerProof(), SAME));
+		SurveyApiTestSupport.ok(waitingFirst.first());
+		SurveyApiTestSupport.ok(waitingFirst.second());
+		assertEquals(List.of(OTHER, SAME), given(corrected.caseId()));
+		Map<String, Object> copy = jdbc.queryForMap("select * from inventory_owner_proofs where lead_id = ?"
+				+ " and owner_check = 'REQUIRED'", waitingLead);
+		assertEquals(lastAnsweredAt(corrected.caseId()), copy.get("voided_at"));
+
+		Pair unread = decidedPair("Race Winner Correction Answer", OTHER);
+		String winnerLead = unread.winner().leadId();
+		Answers winnerFirst = inOrder(leadHeld(winnerLead), correcting(winnerLead),
+				answering(admin, unread.caseId(), unread.waitingProof(), unread.winnerProof(), SAME));
+		SurveyApiTestSupport.ok(winnerFirst.first());
+		assertRefused(409, MOVED_ON, winnerFirst.second());
+		assertEquals(List.of(OTHER), given(unread.caseId()));
+
+		Pair answered = decidedPair("Race Answer Correction", OTHER);
+		String waiting = answered.waiting().leadId();
+		Answers answeredFirst = inOrder(leadHeld(waiting),
+				answering(admin, answered.caseId(), answered.waitingProof(), answered.winnerProof(), SAME), correcting(waiting));
+		SurveyApiTestSupport.ok(answeredFirst.first());
+		assertRefused(409, "INTAKE_STATE", answeredFirst.second());
+		assertEquals(List.of(OTHER, SAME), given(answered.caseId()));
+		assertNull(proofRow(answered.waitingProof()).get("corrected_at"));
+	}
+
 	// ==================== what the caller read about the other side ====================
 
 	@Test

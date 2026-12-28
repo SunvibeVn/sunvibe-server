@@ -78,7 +78,7 @@ Each line has to be true, with its evidence in the record:
    | `ACQUISITION_WORK_NOTICE_ENABLED` | `false` | `false` | step 5 of section 9 |
 
    `AUTH_TERMS_ALLOW_DRAFT` and the web app's `NEXT_PUBLIC_AUTH_ALLOW_DRAFT_LEGAL` are never set in production.
-8. The owner has read the eighteen migrations of the landlord record (C3 names them) and the record holds the date: that
+8. The owner has read the twenty-one migrations of the landlord record (C3 names them) and the record holds the date: that
    read is due before the first real data (SV-353).
 9. **PostgreSQL logs an error with its message alone.** `docker/test-env/compose.yaml` starts it with
    `log_error_verbosity=terse`, `log_min_error_statement=panic` and `log_parameter_max_length_on_error=0`: no detail line,
@@ -304,10 +304,17 @@ on this database again. Fix forward; never put a `NOT NULL` back on `properties`
 ### C3. Before the migrations of the landlord record (SV-353)
 
 Only for a database that already holds rows; on an empty one these files meet none. They are the eighteen files from
-`create_landlord_parties` to `index_inventory_access_logs_landlord_user`, and their heads say what each one locks. Tests
-ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production host.
+`create_landlord_parties` to `index_inventory_access_logs_landlord_user`, and three later ones that only add constraints:
+`add_landlord_parties_forgotten_check`, `add_inventory_owner_proofs_end_checks` and `validate_landlord_end_checks`. Their
+heads say what each one locks. Tests ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production host.
 
-1. **Before.** Where the database holds real data, the owner has read the eighteen files and the record holds the date;
+Which script runs before the start depends on the database. Without the table `landlord_parties` the eighteen are still to
+come: `landlord-schema-preflight.sql`, as below. With that table and without the constraint
+`chk_landlord_parties_forgotten_empty` only the three are: `landlord-path-status.sql`, and its lines
+`forgotten_with_a_value`, `corrected_not_voided` and `typed_value_alone` have to say 0, or the third file fails and the start
+ends. Another number goes to the hub; nothing is repaired by hand.
+
+1. **Before.** Where the database holds real data, the owner has read the files that are to come and the record holds the date;
    otherwise stop here (SV-353). Then `q landlord-schema-preflight.sql` and keep the output. A line `STOP from 100000`
    that is reached, or a line `STOP unless 0` that is not 0, goes to the owner. From 100,000 rows on, the `index_` files
    of that table have to be built `CONCURRENTLY`. That is decided **before this release is built**: a committed file
@@ -316,11 +323,15 @@ ran them on throw-away PostgreSQL 17 databases; nothing here ran on a production
    `property_ownerships` by hand there; the other two tables are created empty by the same start.
 2. **When.** Not while the nightly backup runs (section 10): a dump holds every table, and the files
    `add_party_to_inventory_owner_proofs`, `add_party_to_property_ownerships`, `allow_null_properties_owner_id` and
-   `add_party_to_inventory_access_logs` need theirs alone for a moment. An older server can write on the schema after
+   `add_party_to_inventory_access_logs` need theirs alone for a moment, and so do `add_landlord_parties_forgotten_check`
+   and `add_inventory_owner_proofs_end_checks`. An older server can write on the schema after
    any of the files, but the rule of section A stands: one API instance, never an old and a new version together.
 3. **Start the new instance.** A start that fails on a lock timeout or a deadlock has changed nothing in that file, and
    the files before it stay: start again. When the same file fails twice, stop and look for what holds its table.
-4. **After.** The script again: the two lines `STOP unless 0` say 0. Keep the last two numbers.
+4. **After.** The script again: its lines `STOP unless 0` say 0. After the eighteen, keep the last two numbers of the
+   preflight. No constraint of the two tables is left unvalidated, so this gives no row:
+   `SELECT conrelid::regclass, conname FROM pg_constraint WHERE NOT convalidated AND conrelid IN
+   ('landlord_parties'::regclass, 'inventory_owner_proofs'::regclass);`
    - `owner_rows_disagree` is the baseline of SV-261. It also counts a property with two valid `OWNER` rows of one user,
      which the API reads as one owner.
    - `staff_without_phone` has to be 0 before the paper path is turned on (SV-398). It also counts an account whose

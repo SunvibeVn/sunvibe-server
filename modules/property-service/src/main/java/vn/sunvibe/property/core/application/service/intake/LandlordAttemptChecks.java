@@ -25,6 +25,7 @@ public class LandlordAttemptChecks {
     static final String CHECK_DENIED = "PAPER_CHECK_DENIED";
     static final String PHONE_REFUSED = "LANDLORD_PHONE_REFUSED";
     private static final String EVIDENCE_TRIED = "LANDLORD_EVIDENCE_TRIED";
+    private static final String CONTACT_TRIED = "LANDLORD_CONTACT_TRIED";
     private static final int MAX_ON_LEAD = 10;
     private static final Duration LEAD_WINDOW = Duration.ofHours(24);
     private static final int MAX_OF_USER = 30;
@@ -37,11 +38,26 @@ public class LandlordAttemptChecks {
     /** Stores an attempt to record evidence on this lead, or refuses it and stores nothing. */
     public void requireWithinLimits(String userId, String leadId, Instant now) {
         locks.lockAttemptsOf(userId);
-        if (trail.evidenceAttemptsOnLead(leadId, now.minus(LEAD_WINDOW)) >= MAX_ON_LEAD
-                || trail.attemptsOfUser(userId, now.minus(USER_WINDOW)) >= MAX_OF_USER) {
+        if (trail.evidenceAttemptsOnLead(leadId, now.minus(LEAD_WINDOW)) >= MAX_ON_LEAD || overUserLimit(userId, now)) {
             throw new IntakeRefusedException(IntakeError.LANDLORD_EVIDENCE_LIMIT);
         }
         trail.recordLandlordAccess(userId, leadId, null, null, EVIDENCE_TRIED, now);
+    }
+
+    /**
+     * Stores an attempt to change the contact of this lead's landlord, or refuses it and stores nothing. It counts with the
+     * user's evidence and never for the lead, so a manager's errors keep no assignee from recording.
+     */
+    void requireUserWithinLimit(String userId, String leadId, Instant now) {
+        locks.lockAttemptsOf(userId);
+        if (overUserLimit(userId, now)) {
+            throw new IntakeRefusedException(IntakeError.LANDLORD_EVIDENCE_LIMIT);
+        }
+        trail.recordLandlordAccess(userId, leadId, null, null, CONTACT_TRIED, now);
+    }
+
+    private boolean overUserLimit(String userId, Instant now) {
+        return trail.attemptsOfUser(userId, now.minus(USER_WINDOW)) >= MAX_OF_USER;
     }
 
     /** Somebody who may not check this evidence tried to, on whichever path: one row per user, lead and hour. */

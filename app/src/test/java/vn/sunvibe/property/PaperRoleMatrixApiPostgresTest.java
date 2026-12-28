@@ -2,6 +2,7 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.http.HttpRequest;
@@ -116,6 +117,152 @@ class PaperRoleMatrixApiPostgresTest extends LandlordApiTestBase {
 				assertFalse(answer.rawBody().contains("MALFORMED_REQUEST"), answer.rawBody());
 			}
 			assertRefused(400, "MALFORMED_REQUEST", notJson(manager, base(lead) + "/" + path, "POST"));
+		}
+	}
+
+	/** Only SALES_MANAGER and ADMIN correct, SUPER_ADMIN by the hierarchy; who works the lead records again instead. */
+	@Test
+	void corrections_byRole() throws Exception {
+		String lead = selectedHouse("Role Correct").leadId();
+		String party = paperOwners().record(recordPhone());
+		paperOwners().accepted(intakeId(lead), party, Instant.now().minusSeconds(3600));
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, correct(survey.user("Correct " + role, role), lead, correction(lead)).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, correct(caller, lead, correction(lead)).status(), caller.userId());
+		}
+		assertEquals(401, correct(null, lead, correction(lead)).status());
+		assertEquals(1, evidences(lead));
+
+		for (TestUser caller : List.of(manager, admin, staff("Correct Super", "SUPER_ADMIN"))) {
+			assertEquals(caller.userId(), proofRow(corrected(caller, lead)).get("recorded_by_user_id"));
+			paperOwners().accepted(intakeId(lead), party, Instant.now());
+		}
+	}
+
+	/** The same for the contact of the landlord; what they were refused for is never the lead. */
+	@Test
+	void contact_byRole() throws Exception {
+		String lead = selectedHouse("Role Contact").leadId();
+		String proof = paperOwners().accepted(intakeId(lead), paperOwners().record(recordPhone()), Instant.now().minusSeconds(3600));
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, changeContact(survey.user("Contact " + role, role), lead, contact(proof, "Role Outside", null)).status(),
+					role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, changeContact(caller, lead, contact(proof, "Role Staff", null)).status(), caller.userId());
+		}
+		assertEquals(401, changeContact(null, lead, contact(proof, "Role Nobody", null)).status());
+		assertEquals(0, accessRows(lead, "LANDLORD_CONTACT_TRIED"));
+		assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"));
+
+		int number = 0;
+		for (TestUser caller : List.of(manager, admin, staff("Contact Super", "SUPER_ADMIN"))) {
+			String typed = "Role Name " + "ABC".charAt(number++);
+			contactChanged(caller, lead, typed, null);
+			assertEquals(caller.userId(), party(partyOf(lead)).get("pending_name_by_user_id"), typed);
+		}
+	}
+
+	@Test
+	void release_byRole() throws Exception {
+		String lead = selectedHouse("Role Release").leadId();
+		String phone = recordPhone();
+		String record = paperOwners().record(phone);
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, releasePhone(survey.user("Release " + role, role), lead, phoneRelease(proof)).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, releasePhone(caller, lead, phoneRelease(proof)).status(), caller.userId());
+		}
+		assertEquals(401, releasePhone(null, lead, phoneRelease(proof)).status());
+		assertEquals(phone, party(record).get("phone"));
+
+		for (TestUser caller : List.of(manager, admin, staff("Release Super", "SUPER_ADMIN"))) {
+			phoneReleased(caller, lead);
+			assertNull(party(record).get("phone"));
+			paperOwners().phone(record, phone);
+		}
+	}
+
+	@Test
+	void takeBack_byRole() throws Exception {
+		String lead = selectedHouse("Role Take Back").leadId();
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+		paperOwners().leadPhoneDropped(record, lead, sale.userId());
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, restoreLeadPhone(survey.user("Take Back " + role, role), lead, leadPhoneRestoration(proof)).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, restoreLeadPhone(caller, lead, leadPhoneRestoration(proof)).status(), caller.userId());
+		}
+		assertEquals(401, restoreLeadPhone(null, lead, leadPhoneRestoration(proof)).status());
+		assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"), "who is refused by role is no checker who had a part");
+
+		for (TestUser caller : List.of(manager, admin, staff("Take Back Super", "SUPER_ADMIN"))) {
+			SurveyApiTestSupport.ok(restoreLeadPhone(caller, lead, leadPhoneRestoration(proof)));
+			paperOwners().leadPhoneDropped(record, lead, sale.userId());
+		}
+	}
+
+	/** A checker, and none who worked a lead of the landlord, typed evidence that waits, or made the record (5.2, row 2). */
+	@Test
+	void recheck_byRoleAndExclusion() throws Exception {
+		String lead = selectedHouse("Role Recheck").leadId();
+		String record = paperOwners().record(recordPhone());
+		String proof = paperOwners().accepted(intakeId(lead), record, Instant.now().minusSeconds(3600));
+		String other = selectedHouse("Role Recheck Other").leadId();
+		paperOwners().accepted(intakeId(other), record, Instant.now().minusSeconds(3600));
+		String waiting = selectedHouse("Role Recheck Waiting").leadId();
+		String typed = paperOwners().waiting(intakeId(waiting), record);
+		contactChanged(admin, lead, "Role Recheck Name", null);
+
+		for (String role : OUTSIDE) {
+			assertEquals(403, checkContact(survey.user("Recheck " + role, role), lead, contactCheck(proof, "NEW_CONTACT")).status(), role);
+		}
+		for (TestUser caller : List.of(sale, otherSale, leader)) {
+			assertEquals(403, checkContact(caller, lead, contactCheck(proof, "NEW_CONTACT")).status(), caller.userId());
+		}
+		assertEquals(401, checkContact(null, lead, contactCheck(proof, "NEW_CONTACT")).status());
+		assertEquals(0, accessRows(lead, "PAPER_CHECK_DENIED"), "who is refused by role is no checker who had a part");
+
+		TestUser elsewhere = staff("Recheck Worked Elsewhere", "SALE", "SALES_MANAGER");
+		fixture.checklists().reassign(leader, other, elsewhere);
+		TestUser recorder = staff("Recheck Recorded Waiting", "SALES_MANAGER");
+		jdbc.update("update inventory_owner_proofs set recorded_by_user_id = ? where id = ?", recorder.userId(), typed);
+		TestUser creator = staff("Recheck Made The Record", "SALES_MANAGER");
+		jdbc.update("update landlord_parties set created_by_user_id = ? where id = ?", creator.userId(), record);
+		for (TestUser caller : List.of(elsewhere, recorder, creator)) {
+			assertRefused(403, "OWNER_CHECK_NOT_ALLOWED", checkContact(caller, lead, contactCheck(proof, "NEW_CONTACT")));
+		}
+		assertEquals(3, accessRows(lead, "PAPER_CHECK_DENIED"));
+
+		contactRechecked(staff("Recheck Super", "SUPER_ADMIN"), lead, "NEW_CONTACT");
+		contactChanged(admin, lead, "Role Recheck Again", null);
+		contactRechecked(manager, lead, "CHECKED_CONTACT");
+	}
+
+	@Test
+	void contactPaths_roleBeforeBody() throws Exception {
+		String lead = selectedHouse("Role Contact Body").leadId();
+		TestUser outside = survey.user("Contact Body Outside", "TENANT");
+
+		for (Map.Entry<String, String> path : MANAGER_PATHS.entrySet()) {
+			for (TestUser caller : List.of(sale, leader, outside)) {
+				Result answer = notJson(caller, base(lead) + "/" + path.getKey(), path.getValue());
+				assertEquals(403, answer.status(), path.getKey() + " " + answer.rawBody());
+				assertFalse(answer.rawBody().contains("MALFORMED_REQUEST"), answer.rawBody());
+			}
+			for (TestUser caller : List.of(manager, admin)) {
+				assertRefused(400, "MALFORMED_REQUEST", notJson(caller, base(lead) + "/" + path.getKey(), path.getValue()));
+			}
 		}
 	}
 

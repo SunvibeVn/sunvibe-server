@@ -16,6 +16,7 @@ import vn.sunvibe.property.core.domain.model.party.LandlordParty;
 import vn.sunvibe.property.core.domain.model.party.LandlordPartyId;
 import vn.sunvibe.property.core.domain.model.party.WithdrawalScope;
 import vn.sunvibe.property.core.domain.repository.LandlordPartyDomainRepository;
+import vn.sunvibe.property.core.domain.repository.OwnerProofDomainRepository;
 
 import java.time.Instant;
 import java.util.List;
@@ -32,7 +33,7 @@ public class LandlordWithdrawalReadService implements LandlordWithdrawalReadUseC
     private final IntakeLeadPort leads;
     private final IntakeCommandSupport support;
     private final IntakeEvaluator evaluator;
-    private final PaperOwnerAssembler paperOwners;
+    private final OwnerProofDomainRepository proofs;
     private final LandlordPartyDomainRepository parties;
     private final LandlordStopAssembler stops;
 
@@ -50,7 +51,8 @@ public class LandlordWithdrawalReadService implements LandlordWithdrawalReadUseC
         if (!actor.manager()) {
             return new LandlordWithdrawalsView(List.of(WithdrawalScope.PROPERTY), state.versionOrNull(), null, null);
         }
-        StopTarget landlord = paperOwners.acceptance(leadId, proofIdOrNull).map(proof -> target(proof, now)).orElse(null);
+        StopTarget landlord = PaperOwnerAssembler.acceptance(proofs.findByLeadId(leadId), proofIdOrNull)
+                .map(proof -> target(proof, now)).orElse(null);
         return new LandlordWithdrawalsView(landlord == null ? List.of(WithdrawalScope.PROPERTY)
                 : List.of(WithdrawalScope.PROPERTY, WithdrawalScope.LANDLORD), state.versionOrNull(), landlord, stops.withdrawals(leadId));
     }

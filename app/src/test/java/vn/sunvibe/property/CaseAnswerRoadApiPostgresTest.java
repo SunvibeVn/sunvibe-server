@@ -2,8 +2,10 @@ package vn.sunvibe.property;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -112,6 +114,34 @@ class CaseAnswerRoadApiPostgresTest extends CaseAnswerApiTestBase {
 		assertEquals(List.of(SAME, OTHER, SAME), answersOf(caseId).stream().map(row -> row.get("answer")).toList());
 	}
 
+	/** After an answer the lead speaks for another landlord, and a checker sees which of its evidence is whose (PL-46). */
+	@Test
+	void context_otherEvidence_sameRecord() throws Exception {
+		Asked asked = asked("Road Two Records");
+		String lead = asked.leadId();
+		String own = proofInForce(lead);
+		ruledSame(asked.caseId(), SAME);
+		recorded(lead, SECOND, (String) party(asked.record()).get("phone"));
+		assertEquals(asked.home().record(), partyOf(lead));
+		String bound = proofInForce(lead);
+		assertEquals(Map.of(own, false), otherEvidence(lead));
+
+		acceptedRightNow(admin, lead);
+		corrected(manager, lead);
+
+		assertEquals(Map.of(own, false, bound, true), otherEvidence(lead));
+	}
+
+	/** Whether the other evidence of the lead belongs to the landlord of what a checker reads now, by its id. */
+	private Map<String, Boolean> otherEvidence(String leadId) throws Exception {
+		Map<String, Boolean> sameRecord = new HashMap<>();
+		for (JsonNode other : checkContextOk(admin, leadId).path("otherEvidence")) {
+			assertTrue(other.path("sameRecord").isBoolean(), other.toString());
+			sameRecord.put(other.path("proofId").asString(), other.path("sameRecord").asBoolean());
+		}
+		return sameRecord;
+	}
+
 	/** Until its check ends, nobody goes on in place of the winner: the correction is no withdrawal. */
 	@Test
 	void winnerCorrects_holdsLoser() throws Exception {
@@ -122,6 +152,20 @@ class CaseAnswerRoadApiPostgresTest extends CaseAnswerApiTestBase {
 		paperOwners().waiting(intakeId(pair.winner().leadId()), pair.winnerRecord());
 
 		assertEquals("CHECK_REQUIRED", paperState(pair.winner().leadId()));
+		assertWaits(pair.waiting().leadId());
+	}
+
+	/** The same through the command, and the winner goes on once somebody else has checked what the manager typed. */
+	@Test
+	void winnerCorrects_byCommand_holdsLoser() throws Exception {
+		Pair pair = decidedPair("Road Winner Corrects Command", OTHER);
+
+		corrected(manager, pair.winner().leadId());
+
+		assertEquals("CHECK_REQUIRED", paperState(pair.winner().leadId()));
+		assertWaits(pair.waiting().leadId());
+		acceptedRightNow(admin, pair.winner().leadId());
+		assertEquals("CHECKED", paperState(pair.winner().leadId()));
 		assertWaits(pair.waiting().leadId());
 	}
 }
