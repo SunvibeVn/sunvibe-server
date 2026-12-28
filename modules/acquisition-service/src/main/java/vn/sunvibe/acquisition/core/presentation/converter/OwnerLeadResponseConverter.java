@@ -60,7 +60,6 @@ public class OwnerLeadResponseConverter {
                         .map(candidate -> new DuplicateCandidateResponse(candidate.id(), candidate.requestCode(),
                                 candidate.status(), candidate.createdAt()))
                         .toList(),
-                lead.activities().stream().map(this::toActivity).toList(),
                 lead.intentChanges().stream().map(OwnerLeadResponseConverter::toIntentChange).toList());
     }
 

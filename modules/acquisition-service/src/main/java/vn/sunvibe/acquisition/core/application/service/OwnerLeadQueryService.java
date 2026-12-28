@@ -148,19 +148,15 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
                         .orElse(null);
         ConsentRecord consent = consents.findById(lead.getConsentRecordId())
                 .orElseThrow(() -> new IllegalStateException("The consent record of a lead is missing."));
-        List<OwnerLeadActivity> rows = activities.findByLeadIdOrderByOccurredAt(lead.getId());
         List<OwnerLeadIntentChange> changes = intentChanges.findByLeadIdOrderByOccurredAt(lead.getId());
-        // One name lookup for the assignee, every id of the history and every requirement change
+        // One name lookup for the assignee and every requirement change
         List<String> staffIds = new ArrayList<>();
         staffIds.add(lead.getAssignedUserId());
-        rows.forEach(row -> staffIds.addAll(StaffNames.idsOf(row)));
         changes.forEach(change -> staffIds.add(change.getActorUserId()));
         Map<String, String> names = staffNames.lookup(staffIds);
-        List<LeadActivityView> history = rows.stream().map(row -> LeadActivityView.of(row, names)).toList();
         List<IntentChangeView> changeViews = changes.stream().map(change -> IntentChangeView.of(change, names))
                 .toList();
-        Instant lastActivityAt = rows.isEmpty() ? null : rows.get(rows.size() - 1).getOccurredAt();
-        return detail(lead, candidates, duplicateOf, consent, history, changeViews, names, lastActivityAt);
+        return detail(lead, candidates, duplicateOf, consent, changeViews, names);
     }
 
     @Override
@@ -200,21 +196,19 @@ public class OwnerLeadQueryService implements OwnerLeadQueryUseCase {
 
     private static OwnerLeadDetail detail(OwnerLead lead, List<DuplicateCandidateView> candidates,
                                           String duplicateOf, ConsentRecord consent,
-                                          List<LeadActivityView> history, List<IntentChangeView> intentChanges,
-                                          Map<String, String> names, Instant lastActivityAt) {
-        OwnerLeadSummary summary = OwnerLeadSummary.of(lead, !candidates.isEmpty(), names, lastActivityAt);
+                                          List<IntentChangeView> intentChanges, Map<String, String> names) {
         OwnerLeadDetail.AskingPriceView price = lead.getAskingPrice()
                 .map(p -> new OwnerLeadDetail.AskingPriceView(p.getAmount(), p.getCurrency(), p.getUnit()))
                 .orElse(null);
-        return new OwnerLeadDetail(summary.id(), summary.requestCode(), summary.status(), summary.intent(),
-                summary.contactName(), summary.provinceCode(), summary.wardCode(), summary.wardName(),
-                summary.propertyType(), summary.assignedUserId(), summary.assignedUserName(), summary.nextActionAt(),
-                summary.possibleDuplicate(), summary.createdAt(), summary.version(), lead.getPhone().getValue(),
-                lead.getEmail(),
+        return new OwnerLeadDetail(lead.getId().getValue(), lead.getRequestCode().getValue(), lead.getStatus(),
+                lead.getIntent(), lead.getContactName(), lead.getProvinceCode(), lead.getWardCode(),
+                lead.getWardName(), lead.getPropertyType(), lead.getAssignedUserId(),
+                StaffNames.nameOf(names, lead.getAssignedUserId()), lead.getNextActionAt(), !candidates.isEmpty(),
+                lead.getCreatedAt(), lead.getVersion(), lead.getPhone().getValue(), lead.getEmail(),
                 lead.getAddressDetail(), lead.getGeoPoint().map(GeoPoint::getLatitude).orElse(null),
                 lead.getGeoPoint().map(GeoPoint::getLongitude).orElse(null), price, lead.getAvailableFrom(),
                 lead.getNotes(), lead.getPreferredCallbackTime(), lead.getSource(), duplicateOf,
                 lead.getCloseReason(), new ConsentView(consent.getNoticeVersion(), consent.getAcceptedAt()),
-                candidates, history, intentChanges);
+                candidates, intentChanges);
     }
 }

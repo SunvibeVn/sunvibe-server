@@ -146,9 +146,10 @@ class OwnerLeadQueryServiceTest {
         assertEquals(2, view.newIntentCycle());
         assertEquals(12_000_000L, detail.intentChanges().get(1).toAskingPrice().amount());
         assertEquals("Le Cuong", detail.intentChanges().get(1).actorName());
-        assertEquals("01JAPPOINTMENTAAAAAAAAAAAA", detail.activities().get(0).referenceId());
-        assertEquals(2, detail.activities().get(0).referenceNo());
         assertEquals(1, directory.nameLookups());
+        LeadActivityView entry = service.history(ALL_LEADER, lead.getId().getValue(), null).items().get(0);
+        assertEquals("01JAPPOINTMENTAAAAAAAAAAAA", entry.referenceId());
+        assertEquals(2, entry.referenceNo());
     }
 
     // ==================== list ====================
@@ -394,7 +395,7 @@ class OwnerLeadQueryServiceTest {
     }
 
     @Test
-    void get_activitiesAscendingAndNoHashesExposed() {
+    void history_carriesTheValuesOfEachRow() {
         OwnerLead lead = stored(OwnerLeadStatus.ASSIGNED, SALE_A, WARD_X);
         Instant later = T0.plusSeconds(600);
         activities.save(OwnerLeadActivity.from(2L, lead.getId(), SALE_A,
@@ -403,9 +404,8 @@ class OwnerLeadQueryServiceTest {
         activities.save(OwnerLeadActivity.load(1L, lead.getId(), OwnerLeadActivityType.AUTO_ASSIGNED, null,
                 OwnerLeadStatus.NEW, OwnerLeadStatus.ASSIGNED, null, SALE_A, null, null, null, T0, null, null, null));
 
-        OwnerLeadDetail detail = service.get(OWN_A, lead.getId().getValue());
+        List<LeadActivityView> history = service.history(OWN_A, lead.getId().getValue(), null).items().reversed();
 
-        List<LeadActivityView> history = detail.activities();
         assertEquals(List.of(OwnerLeadActivityType.AUTO_ASSIGNED, OwnerLeadActivityType.NOTE_ADDED),
                 history.stream().map(LeadActivityView::type).toList());
         assertEquals(SALE_A, history.get(0).toAssigneeId());
@@ -416,7 +416,18 @@ class OwnerLeadQueryServiceTest {
         assertEquals("Called the owner", history.get(1).note());
         assertEquals(later, history.get(1).nextActionAt());
         assertEquals(later, history.get(1).occurredAt());
+    }
 
+    /** SV-055: opening a lead asks the History for nothing, so a long one costs the detail nothing. */
+    @Test
+    void get_leadWithAHistory_readsNoRowOfItAndExposesNoHash() {
+        OwnerLead lead = leadWithNotes(1, 3);
+
+        OwnerLeadDetail detail = service.get(OWN_A, lead.getId().getValue());
+
+        assertEquals(List.of(), activities.pageLimits());
+        assertEquals(List.of(), activities.latestLookups());
+        assertFalse(componentNames(OwnerLeadDetail.class).contains("activities"));
         ConsentView consent = detail.consent();
         assertEquals(ConsentRecord.CURRENT_NOTICE_VERSION, consent.noticeVersion());
         assertEquals(T0, consent.acceptedAt());
@@ -570,9 +581,12 @@ class OwnerLeadQueryServiceTest {
         assertEquals(0, directory.nameLookups());
     }
 
-    /** The detail names the assignee and every id of the history with one lookup; system and owner have no name. */
+    /**
+     * The detail names the assignee and who changed the requirement with one lookup, the History page every id of its
+     * rows with another; system and owner have no name.
+     */
     @Test
-    void detailMakesOneNameLookup() {
+    void detailAndHistoryMakeOneNameLookupEach() {
         OwnerLead lead = stored(OwnerLeadStatus.ASSIGNED, SALE_B, WARD_X);
         activities.save(OwnerLeadActivity.load(1L, lead.getId(), OwnerLeadActivityType.SUBMITTED, null, null,
                 OwnerLeadStatus.NEW, null, null, null, null, null, T0, null, null, null));
@@ -583,13 +597,23 @@ class OwnerLeadQueryServiceTest {
                 OwnerLeadStatus.ASSIGNED, OwnerLeadStatus.ASSIGNED, SALE_A, SALE_B, null, null, null,
                 T0.plusSeconds(2), null, null, null));
 
+        ConfirmationBasis basis = new ConfirmationBasis(LocalDate.parse("2026-10-20"), "Owner said so");
+        intentChanges.save(OwnerLeadIntentChange.create(4L, lead.getId(),
+                lead.changeIntent(OwnerLeadIntent.SHORT_TERM_RENT, Optional.empty(), basis), "Holiday", basis, LEADER,
+                T0.plusSeconds(3)));
+
         OwnerLeadDetail detail = service.get(ALL_LEADER, lead.getId().getValue());
 
         assertEquals(1, directory.nameLookups());
-        // exactly the assignee and every actor, from and to id of the history: nobody else is looked up
-        assertEquals(Set.of(SALE_A, SALE_B, LEADER), directory.lastNameLookup());
+        // exactly the assignee and the actor of the requirement change: nobody of the history is looked up
+        assertEquals(Set.of(SALE_B, LEADER), directory.lastNameLookup());
         assertEquals("Tran Binh", detail.assignedUserName());
-        List<LeadActivityView> history = detail.activities();
+
+        List<LeadActivityView> history = service.history(ALL_LEADER, lead.getId().getValue(), null).items().reversed();
+
+        assertEquals(2, directory.nameLookups());
+        // exactly every actor, from and to id of the rows
+        assertEquals(Set.of(SALE_A, SALE_B, LEADER), directory.lastNameLookup());
         assertNull(history.get(0).actorName());
         assertNull(history.get(0).fromAssigneeName());
         assertNull(history.get(0).toAssigneeName());

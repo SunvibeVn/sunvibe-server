@@ -20,7 +20,7 @@ public interface OwnerLeadQueryUseCase {
     PageResult<OwnerLeadSummary> list(LeadViewer viewer, LeadListQuery query);
 
     /**
-     * The detail of one lead, and one access-log row for the viewer.
+     * The detail of one lead without its History, and one access-log row for the viewer.
      *
      * @throws vn.sunvibe.acquisition.core.application.exception.OwnerLeadNotFoundException the lead is unknown or
      *                                                                                      not visible to the viewer
