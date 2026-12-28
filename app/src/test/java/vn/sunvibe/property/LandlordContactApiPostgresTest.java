@@ -387,7 +387,7 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 		for (boolean sent : List.of(true, false)) {
 			Accepted accepted = accepted("Contact Only Name");
 
-			JsonNode answer = contactChanged(admin, accepted.leadId(), "  Nguyễn  Thị  Tên Mới ", sent ? accepted.phone() : null);
+			JsonNode answer = contactChanged(admin, accepted.leadId(), "  " + NEW_NAME + " ", sent ? accepted.phone() : null);
 
 			assertPending(accepted.record(), NEW_NAME, admin, null, null);
 			assertEquals(accepted.phone(), party(accepted.record()).get("phone"));
@@ -1298,9 +1298,10 @@ class LandlordContactApiPostgresTest extends CaseAnswerApiTestBase {
 
 	private Map<String, ContactCommand> commands() {
 		Map<String, ContactCommand> commands = new LinkedHashMap<>();
-		commands.put("contact", (caller, leadId, proofId) -> changeContact(caller, leadId,
-				contact(proofId, "Nguyễn Thị Số " + "ABCDEFGHIJ".charAt(SEQUENCE.incrementAndGet() % 10), null)));
-		commands.put("phone-release", (caller, leadId, proofId) -> releasePhone(caller, leadId, phoneRelease(proofId)));
+		commands.put("contact", (caller, leadId, proofId) -> changeContact(caller, leadId, with(contact(proofId, "Nguyễn Thị Số "
+				+ "ABCDEFGHIJ".charAt(SEQUENCE.incrementAndGet() % 10), null), "deadEndConfirmed", true)));
+		commands.put("phone-release", (caller, leadId, proofId) -> releasePhone(caller, leadId,
+				with(phoneRelease(proofId), "deadEndConfirmed", true)));
 		commands.put(RESTORATION, (caller, leadId, proofId) -> restoreLeadPhone(caller, leadId, leadPhoneRestoration(proofId)));
 		commands.put(RECHECK, (caller, leadId, proofId) -> checkContact(caller, leadId, contactCheck(proofId, OLD)));
 		return commands;
