@@ -63,12 +63,12 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
     }
 
     @Override
-    public Map<String, Instant> findLatestOccurredAt(Collection<String> leadIds) {
+    public Map<OwnerLeadId, Instant> findLatestOccurredAt(Collection<OwnerLeadId> leadIds) {
         if (leadIds.isEmpty()) {
             return Map.of();
         }
-        return jpaRepository.findLatestOccurredAtPerLead(leadIds).stream()
-                .collect(Collectors.toMap(OwnerLeadActivityJpaRepository.LatestActivity::getLeadId,
+        return jpaRepository.findLatestOccurredAtPerLead(values(leadIds)).stream()
+                .collect(Collectors.toMap(latest -> OwnerLeadId.of(latest.getLeadId()),
                         OwnerLeadActivityJpaRepository.LatestActivity::getLatest));
     }
 
@@ -83,10 +83,10 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
     }
 
     @Override
-    public Map<String, Set<String>> findAssigneeIds(Collection<String> leadIds) {
-        Map<String, Set<String>> assignees = new HashMap<>();
-        for (OwnerLeadActivityJpaRepository.AssigneeMove move : jpaRepository.findAssigneeMoves(leadIds)) {
-            Set<String> ofLead = assignees.computeIfAbsent(move.getLeadId(), id -> new HashSet<>());
+    public Map<OwnerLeadId, Set<String>> findAssigneeIds(Collection<OwnerLeadId> leadIds) {
+        Map<OwnerLeadId, Set<String>> assignees = new HashMap<>();
+        for (OwnerLeadActivityJpaRepository.AssigneeMove move : jpaRepository.findAssigneeMoves(values(leadIds))) {
+            Set<String> ofLead = assignees.computeIfAbsent(OwnerLeadId.of(move.getLeadId()), id -> new HashSet<>());
             if (move.getFromAssigneeId() != null) {
                 ofLead.add(move.getFromAssigneeId());
             }
@@ -100,5 +100,9 @@ public class OwnerLeadActivityRepositoryAdapter implements OwnerLeadActivityDoma
     @Override
     public List<OwnerLeadActivity> findNewWork(Instant after, Instant upTo, int limit) {
         return jpaRepository.findNewWork(after, upTo, limit).stream().map(mapper::toDomain).toList();
+    }
+
+    private static List<String> values(Collection<OwnerLeadId> leadIds) {
+        return leadIds.stream().map(OwnerLeadId::getValue).toList();
     }
 }

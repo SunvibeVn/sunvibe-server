@@ -153,9 +153,8 @@ public class SurveyLeadService implements SurveyLeadUseCase {
                 : OwnerLeadActivity.reviewed(idGenerator.generateId(), lead.getId(), move.actorUserId(), change,
                         move.detailOrNull(), move.occurredAt());
         activities.save(activity);
-        String id = lead.getId().getValue();
         // acquisition-owner-lead-queue-ui C-49: read back after the save, so the answer holds the stored value
-        Instant lastActivityAt = activities.findLatestOccurredAt(List.of(id)).get(id);
+        Instant lastActivityAt = lastActivityAt(lead.getId());
         Map<String, String> names = staffNames.lookup(List.of(move.actorUserId()));
         SurveyLeadHistoryEntry entry = new SurveyLeadHistoryEntry(activity.getType().name(),
                 activity.getActorUserId(), StaffNames.nameOf(names, activity.getActorUserId()),
@@ -225,13 +224,14 @@ public class SurveyLeadService implements SurveyLeadUseCase {
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public SurveyChecklistActivityResult recordChecklistActivity(String leadId, SurveyChecklistActivity activity) {
-        OwnerLeadActivity entry = OwnerLeadActivity.checklistEvent(idGenerator.generateId(), OwnerLeadId.of(leadId),
+        OwnerLeadId id = OwnerLeadId.of(leadId);
+        OwnerLeadActivity entry = OwnerLeadActivity.checklistEvent(idGenerator.generateId(), id,
                 OwnerLeadActivityType.valueOf(activity.event().name()), activity.actorUserId(),
                 activity.checklistId(), activity.checklistNo(), activity.detailOrNull(), activity.occurredAt());
         // survey-checklist spec 4.9: an activity row only, as addNote; the lead row is never loaded or saved here
         activities.save(entry);
         // acquisition-owner-lead-queue-ui C-49: read back after the save, so the answer holds the stored value
-        Instant lastActivityAt = activities.findLatestOccurredAt(List.of(leadId)).get(leadId);
+        Instant lastActivityAt = lastActivityAt(id);
         Map<String, String> names = staffNames.lookup(List.of(activity.actorUserId()));
         return new SurveyChecklistActivityResult(lastActivityAt, new SurveyChecklistHistoryEntry(
                 entry.getType().name(), entry.getActorUserId(), StaffNames.nameOf(names, entry.getActorUserId()),
@@ -283,9 +283,13 @@ public class SurveyLeadService implements SurveyLeadUseCase {
                 lead.getGeoPoint().map(GeoPoint::getLongitude).orElse(null), monthly, lead.getAvailableFrom());
     }
 
+    /** Null for a lead without any history. */
+    private Instant lastActivityAt(OwnerLeadId id) {
+        return activities.findLatestOccurredAt(List.of(id)).get(id);
+    }
+
     private SurveyLeadFacts facts(OwnerLead lead) {
-        String id = lead.getId().getValue();
-        Instant lastActivityAt = activities.findLatestOccurredAt(List.of(id)).get(id);
+        Instant lastActivityAt = lastActivityAt(lead.getId());
         // survey-schedule spec A-25: a resumption's basis may not be older than the moment the lead went on hold
         Instant onHoldSince = lead.getStatus() == OwnerLeadStatus.ON_HOLD
                 ? activities.findLatestOccurredAtOfStatus(lead.getId(), OwnerLeadStatus.ON_HOLD).orElse(null)
@@ -294,7 +298,7 @@ public class SurveyLeadService implements SurveyLeadUseCase {
                 lead.getProvinceName(), lead.getWardCode(), lead.getWardName(),
                 lead.getGeoPoint().map(GeoPoint::getLatitude).orElse(null),
                 lead.getGeoPoint().map(GeoPoint::getLongitude).orElse(null));
-        return new SurveyLeadFacts(id, lead.getRequestCode().getValue(), lead.getStatus().name(),
+        return new SurveyLeadFacts(lead.getId().getValue(), lead.getRequestCode().getValue(), lead.getStatus().name(),
                 lead.getIntent().name(), lead.getIntentCycle(), lead.getAssignedUserId(), lead.getVersion(),
                 lastActivityAt, lead.getContactName(), place, lead.getCreatedAt(), onHoldSince);
     }
