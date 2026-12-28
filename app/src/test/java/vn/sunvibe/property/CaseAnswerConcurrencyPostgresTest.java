@@ -369,6 +369,39 @@ class CaseAnswerConcurrencyPostgresTest extends CaseAnswerApiTestBase {
 		}
 	}
 
+	/** A decision waits 3 seconds for the record of the home's landlord and not for whoever holds it (paper-owner spec 6.1). */
+	@Test
+	void decision_recordLockHeld_409() throws Exception {
+		Asked asked = asked("Race Record Held Decision");
+
+		assertRecordHeld409(asked.home().record(), asked.caseId(), deciding(manager, asked.caseId(), null, SAME));
+
+		assertEquals(List.of(SAME), given(asked.caseId()));
+	}
+
+	/** So does an answer about a decided case, here for the record of the waiting intake. */
+	@Test
+	void answer_recordLockHeld_409() throws Exception {
+		Asked asked = asked("Race Record Held Answer");
+		ruledSame(asked.caseId(), OTHER);
+
+		assertRecordHeld409(asked.record(), asked.caseId(), answering(admin, asked.caseId(), proofInForce(asked.leadId()), SAME));
+
+		assertEquals(List.of(OTHER, SAME), given(asked.caseId()));
+	}
+
+	/** The refusal comes while the record is held, and stores nothing; the same command goes through once the record is free. */
+	private void assertRecordHeld409(String record, String caseId, Callable<Result> command) throws Exception {
+		List<Object> before = storedOfCase(caseId);
+
+		try (Hold hold = new Hold("select id from landlord_parties where id = ? for no key update", record)) {
+			assertRefused(409, MOVED_ON, command.call());
+		}
+
+		assertEquals(before, storedOfCase(caseId));
+		SurveyApiTestSupport.ok(command.call());
+	}
+
 	/** Whoever takes over a side while their answer waits for its lead works on it from then on. */
 	@Test
 	void answer_callerBecameAssignee_403() throws Exception {

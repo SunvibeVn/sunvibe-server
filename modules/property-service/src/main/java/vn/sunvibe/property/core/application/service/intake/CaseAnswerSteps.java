@@ -30,6 +30,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
@@ -126,11 +128,17 @@ class CaseAnswerSteps {
      * typed number; then the intake itself is bound to nothing (BR-27).
      */
     Optional<LandlordPartyId> boundRecord(IntakeState state, String typedPhoneOrNull) {
+        return boundRecord(state, typedPhoneOrNull, evaluator::pairsHolding, evaluator::pairsWaiting);
+    }
+
+    private Optional<LandlordPartyId> boundRecord(IntakeState state, String typedPhoneOrNull,
+                                                  Function<InventoryIntake, List<CaseFacts>> pairsHolding,
+                                                  Function<List<InventoryIntake>, List<CaseFacts>> pairsWaiting) {
         if (state.currentOrNull() == null) {
             return Optional.empty();
         }
         if (state.latestCompletedOrNull() == null) {
-            return CaseOwnerAnswerPolicy.binding(evaluator.pairsHolding(state.currentOrNull()))
+            return CaseOwnerAnswerPolicy.binding(pairsHolding.apply(state.currentOrNull()))
                     .map(CaseOwnerAnswer::targetPartyIdOrNull).map(LandlordPartyId::of);
         }
         Optional<LandlordPartyId> holder = Optional.ofNullable(typedPhoneOrNull)
@@ -138,13 +146,24 @@ class CaseAnswerSteps {
                 .map(LandlordParty::getId);
         return holder.isEmpty() ? Optional.empty() : ownerPaths.landlordOfResult(state)
                 .filter(result -> CaseOwnerAnswerPolicy.leadsTo(OwnerRef.party(holder.get().getValue()),
-                        OwnerRef.party(result.getValue()), evaluator.pairsWaiting(state.rows())));
+                        OwnerRef.party(result.getValue()), pairsWaiting.apply(state.rows())));
     }
 
     /** An answer binds this evidence as long as evidence with its number would belong to its record now (spec 4.5). */
     boolean binds(IntakeState state, OwnerProof evidence) {
+        return binds(state, evidence, this::boundRecord);
+    }
+
+    /** The same for an answer that only shows it: the rows behind the cases are read together. Not after a lock or a write. */
+    boolean bindsToShow(IntakeState state, OwnerProof evidence) {
+        return binds(state, evidence, (shown, typedPhoneOrNull) -> boundRecord(shown, typedPhoneOrNull,
+                evaluator::pairsHoldingToShow, evaluator::pairsWaitingToShow));
+    }
+
+    private static boolean binds(IntakeState state, OwnerProof evidence,
+                                 BiFunction<IntakeState, String, Optional<LandlordPartyId>> boundRecord) {
         return state.currentOrNull() != null && evidence.getIntakeId().equals(state.currentOrNull().getId())
-                && boundRecord(state, evidence.evidenceOrNull().typedPhoneOrNull()).map(LandlordPartyId::getValue)
+                && boundRecord.apply(state, evidence.evidenceOrNull().typedPhoneOrNull()).map(LandlordPartyId::getValue)
                 .filter(evidence.owner().id()::equals).isPresent();
     }
 

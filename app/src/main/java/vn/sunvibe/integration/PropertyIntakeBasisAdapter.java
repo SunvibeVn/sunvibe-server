@@ -25,6 +25,11 @@ public class PropertyIntakeBasisAdapter implements IntakeBasisPort {
         return completedIntakes.latest(leadId).map(PropertyIntakeBasisAdapter::basis);
     }
 
+    @Override
+    public Optional<IntakeBasisFacts> latestBasisToShow(String leadId) {
+        return completedIntakes.latestToShow(leadId).map(PropertyIntakeBasisAdapter::basis);
+    }
+
     private static IntakeBasisFacts basis(CompletedIntakeView view) {
         return new IntakeBasisFacts(view.intakeId(), view.propertyId(), view.readiness().state(),
                 view.readiness().units().stream()
